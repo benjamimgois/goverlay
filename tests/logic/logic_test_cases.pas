@@ -142,6 +142,7 @@ type
     procedure TestBgmodDisabledOptiscalerPurgesHelixSRLeftovers;
     procedure TestBgmodFlatpakPathsAndLayerExport;
     procedure TestBgmodFlatpakLaunchSplashViaFlatpakRun;
+    procedure TestBgmodDeepUnrealWebView2Launcher;
   end;
 
   TReShadeLogicTests = class(TTestCase)
@@ -4032,6 +4033,30 @@ begin
   WritePEImportTestStub(RealExe, True, 'd3d11.dll');
   AssertEquals('Direct game executable is preserved unchanged',
     RealExe, ResolveRealGameExecutable(RealExe, GameRoot));
+
+  // 5. Depth-5 Unreal Engine tree with root WebView2 executable without "launcher" in filename
+  GameRoot := BaseDir + '/NestedUnrealWebView2';
+  ForceDirectories(GameRoot + '/Game/Client/HT/Binaries/Win64');
+  LauncherExe := GameRoot + '/NTE.exe';
+  RealExe := GameRoot + '/Game/Client/HT/Binaries/Win64/HT-Win64-Shipping.exe';
+  WritePEStub(LauncherExe, $8664, True);
+  AssignFile(F, GameRoot + '/WebView2Loader.dll'); Rewrite(F); WriteLn(F, 'WV2'); CloseFile(F);
+  WritePEImportTestStub(RealExe, True, 'd3d12.dll');
+
+  AssertTrue('WebView2 root wrapper receives negative score',
+    ScoreGameExecutableCandidate(LauncherExe, GameRoot) < 0);
+  AssertEquals('Depth-5 UE game resolves from WebView2 root exe to Binaries/Win64 shipping exe',
+    RealExe, ResolveRealGameExecutable(LauncherExe, GameRoot));
+  AssertEquals('FindMainGameExecutable finds depth-5 UE shipping exe',
+    RealExe, FindMainGameExecutable(GameRoot));
+
+  // 6. Launcher inside nested Client/ subfolder climbs to GameRoot and finds depth-5 UE exe
+  ForceDirectories(GameRoot + '/Client');
+  LauncherExe := GameRoot + '/Client/Start.exe';
+  WritePEStub(LauncherExe, $8664, True);
+  AssignFile(F, GameRoot + '/Client/WebView2Loader.dll'); Rewrite(F); WriteLn(F, 'WV2'); CloseFile(F);
+  AssertEquals('Launcher in Client/ subfolder climbs to GameRoot and resolves depth-5 UE exe',
+    RealExe, ResolveRealGameExecutable(LauncherExe, ''));
 end;
 
 procedure TBgmodSupervisorTests.TestBgmodReShadeD3D9ExportsD3DCompilerOverride;
@@ -4796,6 +4821,74 @@ begin
       Pos('exe: Cyberpunk2077.exe', Lines.Text) > 0);
   finally
     Lines.Free;
+  end;
+end;
+
+procedure TBgmodSupervisorTests.TestBgmodDeepUnrealWebView2Launcher;
+var
+  Proc: TProcess;
+  TestGameCfgDir, MockGameDir, MockLauncher, MockRealExe: string;
+  F: TextFile;
+  Ini: TIniFile;
+begin
+  EnsureBgmodBinary;
+
+  MockGameDir := IsolatedHome + '/games/NevernessToEverness';
+  ForceDirectories(MockGameDir + '/Game/Client/HT/Binaries/Win64');
+  TestGameCfgDir := IsolatedHome + '/.local/share/goverlay/gameconfig/NevernessToEverness';
+  ForceDirectories(TestGameCfgDir);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := FindTestHelperExecutable('cp');
+    Proc.Parameters.Add('-f');
+    Proc.Parameters.Add(GetBgmodBinaryPath);
+    Proc.Parameters.Add(TestGameCfgDir + '/bgmod');
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    fpChmod(PChar(TestGameCfgDir + '/bgmod'), &755);
+  finally
+    Proc.Free;
+  end;
+
+  MockLauncher := MockGameDir + '/NTE.exe';
+  AssignFile(F, MockLauncher); Rewrite(F);
+  WriteLn(F, '#!' + FindTestHelperExecutable('sh'));
+  WriteLn(F, 'exit 0');
+  CloseFile(F);
+  fpChmod(PChar(MockLauncher), &755);
+  AssignFile(F, MockGameDir + '/WebView2Loader.dll'); Rewrite(F); WriteLn(F, 'WV2'); CloseFile(F);
+
+  MockRealExe := MockGameDir + '/Game/Client/HT/Binaries/Win64/HT-Win64-Shipping.exe';
+  WritePEImportTestStub(MockRealExe, True, 'd3d12.dll');
+
+  AssignFile(F, TestGameCfgDir + '/bgmod.conf'); Rewrite(F);
+  WriteLn(F, '[Config]');
+  WriteLn(F, 'SHOW_LAUNCH_SPLASH=0');
+  WriteLn(F, 'CENTRAL_LOGS=1');
+  CloseFile(F);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := TestGameCfgDir + '/bgmod';
+    Proc.Parameters.Add(MockLauncher);
+    Proc.Options := [poWaitOnExit];
+    Proc.CurrentDirectory := MockGameDir;
+    Proc.Execute;
+    AssertEquals('bgmod should exit cleanly for depth-5 UE game launched via WebView2 exe', 0, Proc.ExitStatus);
+  finally
+    Proc.Free;
+  end;
+
+  Ini := TIniFile.Create(TestGameCfgDir + '/bgmod.conf');
+  try
+    AssertEquals('Cached TARGET_EXE in bgmod.conf is HT-Win64-Shipping.exe',
+      'HT-Win64-Shipping.exe', Ini.ReadString('Config', 'TARGET_EXE', ''));
+    AssertEquals('Cached GAME_DIR in bgmod.conf is depth-5 Binaries/Win64 directory',
+      MockGameDir + '/Game/Client/HT/Binaries/Win64',
+      ExcludeTrailingPathDelimiter(Ini.ReadString('Config', 'GAME_DIR', '')));
+  finally
+    Ini.Free;
   end;
 end;
 

@@ -58,3 +58,14 @@ When no explicit `[Launchers]` rule matches the command-line `.exe` argument, `b
 #### Scenario: Direct game executable without launcher remains unchanged
 - **WHEN** a game is launched directly with its real game `.exe` (not a launcher, and no higher-scoring candidate exists in the installation tree)
 - **THEN** `bgmod` and `bgmod-uninstaller` keep the original executable's directory and filename.
+
+### Requirement: Deep nested Unreal Engine and WebView2 launcher heuristic calibration
+The executable detection heuristic in both Goverlay (`pe_utils`) and `bgmod` / `bgmod-uninstaller` SHALL scan up to 6 directory levels below the installation root (skipping non-executable engine/anti-cheat subtrees) and penalize WebView2/Electron launcher directories so deeply nested Unreal Engine executables resolve reliably.
+
+#### Scenario: Depth-5 Unreal Engine game launched from root wrapper or launcher
+- **WHEN** a game installation root contains a root-level launcher executable and a real Unreal Engine executable nested 5 levels deep (e.g. `<Root>/<GameSubdir>/<Project>/Binaries/Win64/<Game>-Win64-Shipping.exe`)
+- **THEN** both `ResolveRealGameExecutable` / `FindMainGameExecutable` and `bgmod` / `bgmod-uninstaller` locate the shipping executable and resolve `GameDir` to `<Root>/<GameSubdir>/<Project>/Binaries/Win64/`
+
+#### Scenario: WebView2 or Electron launcher without "launcher" in filename
+- **WHEN** an initial executable shares its directory with `WebView2Loader.dll` or `icudtl.dat`/`resources.pak` (without engine or upscaler signatures) and a 3D game executable exists in a subdirectory
+- **THEN** the heuristic penalizes the WebView2/Electron executable and selects the real 3D game executable directory

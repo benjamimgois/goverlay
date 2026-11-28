@@ -356,6 +356,10 @@ begin
     (Low = 'launcher') or
     (Low = '2klauncher') or
     (Low = 'paradox launcher') or
+    (Low = 'pc_launcher') or
+    (Low = 'app') or
+    (Low = 'client') or
+    (Low = 'update') or
     (Low = 'boot') or
     (Low = 'bin') or
     (Low = 'binaries') or
@@ -511,12 +515,15 @@ begin
      FileExistsInDirCaseInsensitive(ExeDir, 'bink2w64.dll') then
     Inc(Result, 30);
 
-  // CEF / Electron / Qt UI Launcher signature
+  // CEF / Electron / Qt / WebView2 UI Launcher signature
   if (not HasUpscaler) and (not HasEngineSig) and
      (FileExistsInDirCaseInsensitive(ExeDir, 'libcef.dll') or
       FileExistsInDirCaseInsensitive(ExeDir, 'chrome_elf.dll') or
       FileExistsInDirCaseInsensitive(ExeDir, 'Qt5Core.dll') or
-      FileExistsInDirCaseInsensitive(ExeDir, 'Qt6Core.dll')) then
+      FileExistsInDirCaseInsensitive(ExeDir, 'Qt6Core.dll') or
+      FileExistsInDirCaseInsensitive(ExeDir, 'WebView2Loader.dll') or
+      FileExistsInDirCaseInsensitive(ExeDir, 'icudtl.dat') or
+      FileExistsInDirCaseInsensitive(ExeDir, 'resources.pak')) then
   begin
     Dec(Result, 100);
     HasLauncherPenalty := True;
@@ -571,6 +578,12 @@ begin
     (Low = 'sound') or
     (Low = 'music') or
     (Low = 'logs') or
+    (Low = 'saved') or
+    (Low = 'intermediate') or
+    (Low = 'deriveddatacache') or
+    (Low = 'webcache') or
+    (Low = 'easyanticheat') or
+    (Low = 'battleye') or
     ((Length(Low) > 5) and (Copy(Low, Length(Low) - 4, 5) = '_data'));
 end;
 
@@ -643,7 +656,7 @@ begin
   BestPath := '';
   BestScore := -1000;
   BestSize := -1;
-  ScanTreeForBestExe(InstallRoot, InstallRoot, 0, 4, BestPath, BestScore, BestSize);
+  ScanTreeForBestExe(InstallRoot, InstallRoot, 0, 6, BestPath, BestScore, BestSize);
 
   if (BestPath <> '') and (BestScore > 0) then
   begin
@@ -664,7 +677,7 @@ begin
   BestScore := -1000;
   BestSize := -1;
   ScanTreeForBestExe(ExcludeTrailingPathDelimiter(AGameDir),
-    ExcludeTrailingPathDelimiter(AGameDir), 0, 4, Result, BestScore, BestSize);
+    ExcludeTrailingPathDelimiter(AGameDir), 0, 6, Result, BestScore, BestSize);
 end;
 
 // A renderer module that loads Direct3D at run time (LoadLibrary("d3d8.dll"),
