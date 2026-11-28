@@ -44,19 +44,32 @@ begin
   Result := UserConfig;
 end;
 
+function c_getenv(name: PChar): PChar; cdecl; external 'c' name 'getenv';
+
+function GetLiveEnv(const AName: string): String;
+var
+  Val: PChar;
+begin
+  Val := c_getenv(PChar(AName));
+  if Val <> nil then
+    Result := string(Val)
+  else
+    Result := '';
+end;
+
 function ResolveSharedHostConfigDir(const SubDir: String): String;
 var
   ConfigHome, HomeDir: String;
 begin
-  ConfigHome := GetEnvironmentVariable('HOST_XDG_CONFIG_HOME');
-  if (ConfigHome = '') and (GetEnvironmentVariable('FLATPAK_ID') <> '') then
+  ConfigHome := GetLiveEnv('HOST_XDG_CONFIG_HOME');
+  if (ConfigHome = '') and (GetLiveEnv('FLATPAK_ID') <> '') then
   begin
-    HomeDir := GetEnvironmentVariable('HOME');
+    HomeDir := GetLiveEnv('HOME');
     if HomeDir = '' then HomeDir := GetUserDir;
     ConfigHome := IncludeTrailingPathDelimiter(HomeDir) + '.config';
   end;
   if ConfigHome = '' then
-    ConfigHome := GetEnvironmentVariable('XDG_CONFIG_HOME');
+    ConfigHome := GetLiveEnv('XDG_CONFIG_HOME');
   if ConfigHome = '' then
     ConfigHome := GetUserDir + '.config';
   Result := IncludeTrailingPathDelimiter(ConfigHome) + SubDir;
@@ -93,19 +106,10 @@ end;
 function GetGOverlayDataDir(): String;
 var
   DataHome: String;
-  UserName: String;
 begin
-  DataHome := GetEnvironmentVariable('HOST_XDG_DATA_HOME');
-  if (DataHome = '') and IsRunningInFlatpak then
-  begin
-    UserName := GetEnvironmentVariable('USER');
-    if UserName <> '' then
-      DataHome := '/home/' + UserName + '/.local/share'
-    else
-      DataHome := GetUserDir + '.local/share';
-  end;
+  DataHome := GetLiveEnv('HOST_XDG_DATA_HOME');
   if DataHome = '' then
-    DataHome := GetEnvironmentVariable('XDG_DATA_HOME');
+    DataHome := GetLiveEnv('XDG_DATA_HOME');
   if DataHome = '' then
     DataHome := GetUserDir + '.local/share';
   Result := IncludeTrailingPathDelimiter(DataHome) + 'goverlay';

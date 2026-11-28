@@ -554,14 +554,36 @@ end;
 // XDG / Flatpak-Aware Path Helpers
 // ============================================================================
 
+function c_getenv(name: PChar): PChar; cdecl; external 'c' name 'getenv';
+
+function GetLiveEnv(const AName: string): string;
+var
+  Val: PChar;
+begin
+  Val := c_getenv(PChar(AName));
+  if Val <> nil then
+    Result := string(Val)
+  else
+    Result := '';
+end;
+
 class function TConfigManager.GetHostConfigDir: string;
+var
+  HomeDir: string;
 begin
   // When running inside Flatpak, HOST_XDG_CONFIG_HOME points to the real
   // host config directory so we can read/write configs that are visible to
   // native (non-Flatpak) applications.
-  Result := GetEnvironmentVariable('HOST_XDG_CONFIG_HOME');
+  Result := GetLiveEnv('HOST_XDG_CONFIG_HOME');
+  if (Result = '') and (GetLiveEnv('FLATPAK_ID') <> '') then
+  begin
+    HomeDir := GetLiveEnv('HOME');
+    if HomeDir = '' then
+      HomeDir := GetUserDir;
+    Result := IncludeTrailingPathDelimiter(HomeDir) + '.config';
+  end;
   if Result = '' then
-    Result := GetEnvironmentVariable('XDG_CONFIG_HOME');
+    Result := GetLiveEnv('XDG_CONFIG_HOME');
   if Result = '' then
     Result := GetUserDir + '.config';
 end;
@@ -570,9 +592,9 @@ class function TConfigManager.GetHostDataDir: string;
 begin
   // When running inside Flatpak, HOST_XDG_DATA_HOME points to the real
   // host data directory.
-  Result := GetEnvironmentVariable('HOST_XDG_DATA_HOME');
+  Result := GetLiveEnv('HOST_XDG_DATA_HOME');
   if Result = '' then
-    Result := GetEnvironmentVariable('XDG_DATA_HOME');
+    Result := GetLiveEnv('XDG_DATA_HOME');
   if Result = '' then
     Result := GetUserDir + '.local/share';
 end;
