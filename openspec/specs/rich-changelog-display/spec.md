@@ -49,3 +49,14 @@ The system SHALL ensure the changelog dialog's vertical scrollbar and close cont
 #### Scenario: Closing dialog via close button or Escape key
 - **WHEN** the user clicks the top-right close button or presses the Escape key while the changelog dialog is open
 - **THEN** the dialog closes immediately without interfering with header drag behavior
+
+### Requirement: Word wrapping and viewport reflow
+The system SHALL wrap changelog headers, bullet items, and paragraphs within the available scrollbox viewport width and dynamically reflow block heights whenever the viewport width changes (including when the form is shown or a vertical scrollbar appears), without clipping text horizontally or vertically.
+
+#### Scenario: Long bullet or paragraph wraps across multiple lines
+- **WHEN** a changelog contains a header, bullet item, or paragraph whose single-line width exceeds the scrollbox content width (including under fractional DPI scaling such as 125% or larger interface fonts)
+- **THEN** the text wraps onto multiple lines within the content width, its container height expands to fit all lines, and no horizontal scrollbar appears
+
+#### Scenario: Reflow when vertical scrollbar reduces viewport width
+- **WHEN** the changelog dialog is shown with enough content to trigger a vertical scrollbar
+- **THEN** the layout recalculates block widths and heights against the updated scrollbox client width so no wrapped line is clipped by the scrollbar or panel edge

@@ -8604,6 +8604,7 @@ begin
     AssertTrue('Changelog dialog enables KeyPreview for Escape dismissal', Dlg.KeyPreview);
     AssertFalse('Changelog form itself should not bind HeaderMouseDown', Assigned(Dlg.OnMouseDown));
     AssertNotNull('HeaderPanel should be created', Dlg.HeaderPanel);
+    AssertFalse('HeaderPanel should not bind OnMouseDown drag', Assigned(Dlg.HeaderPanel.OnMouseDown));
     AssertTrue('HeaderPanel OnPaint handler should be assigned', Assigned(Dlg.HeaderPanel.OnPaint));
     AssertNotNull('CloseButtonPanel should be created as TWinControl', Dlg.CloseButtonPanel);
     AssertTrue('CloseButtonPanel OnClick handler should be assigned', Assigned(Dlg.CloseButtonPanel.OnClick));
@@ -8628,6 +8629,32 @@ begin
     Block3 := TChangelogBlock(Dlg.Blocks[3]);
     AssertEquals('Fourth block should be paragraph', Ord(cbtParagraph), Ord(Block3.BlockType));
     AssertEquals('Paragraph text matches', 'Some general notes about the release.', Block3.TextContent);
+
+    // Verify long headers, bullets, and paragraphs wrap within the scrollbox width
+    AssertFalse('ScrollBox horizontal scrollbar should be hidden', Dlg.ScrollBox.HorzScrollBar.Visible);
+    Dlg.SetChangelogText('2.0',
+      '### Very Long Section Header That Should Wrap Across Multiple Lines Inside The Changelog Dialog Viewport' + sLineBreak +
+      '- Very long bullet item describing a new feature, DPI scaling fix, and font rendering improvement that definitely exceeds 680 pixels in width and must wrap cleanly without clipping.' + sLineBreak +
+      'This is a long standalone paragraph with ampersands & special characters that must also wrap cleanly onto multiple lines inside the changelog scrollbox without overflowing horizontally.');
+
+    Block0 := TChangelogBlock(Dlg.Blocks[0]);
+    Block1 := TChangelogBlock(Dlg.Blocks[1]);
+    Block2 := TChangelogBlock(Dlg.Blocks[2]);
+
+    AssertFalse('Header ShowAccelChar should be disabled', Block0.TitleLbl.ShowAccelChar);
+    AssertTrue('Header label width should fit within panel width', Block0.TitleLbl.Width <= Block0.Panel.Width);
+    AssertTrue('Long header should wrap to multiple lines', Block0.TitleLbl.Height > 25);
+    AssertTrue('Header panel height should contain wrapped label', Block0.Panel.Height >= Block0.TitleLbl.Height);
+
+    AssertFalse('Bullet ShowAccelChar should be disabled', Block1.TextLbl.ShowAccelChar);
+    AssertTrue('Bullet label width should fit within panel width', Block1.TextLbl.Width <= Block1.Panel.Width - 20);
+    AssertTrue('Long bullet should wrap to multiple lines', Block1.TextLbl.Height > 25);
+    AssertTrue('Bullet panel height should contain wrapped label', Block1.Panel.Height >= Block1.TextLbl.Height);
+
+    AssertFalse('Paragraph ShowAccelChar should be disabled', Block2.TextLbl.ShowAccelChar);
+    AssertTrue('Paragraph label width should fit within panel width', Block2.TextLbl.Width <= Block2.Panel.Width);
+    AssertTrue('Long paragraph should wrap to multiple lines', Block2.TextLbl.Height > 25);
+    AssertTrue('Paragraph panel height should contain wrapped label', Block2.Panel.Height >= Block2.TextLbl.Height);
   finally
     Dlg.Free;
   end;

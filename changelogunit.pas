@@ -33,17 +33,17 @@ type
     FScrollBox: TScrollBox;
     FBlocks: TFPList;
     FActiveThreads: TFPList;
-    FDragging: Boolean;
-    FDragStart: TPoint;
     FClosing: Boolean;
+    FRelayouting: Boolean;
+    FUpdating: Boolean;
+    FLastLayoutWidth: Integer;
     procedure FormPaint(Sender: TObject);
     procedure HeaderPanelPaint(Sender: TObject);
     procedure FormClose(Sender: TObject; var CloseAction: TCloseAction);
     procedure FormDestroy(Sender: TObject);
+    procedure FormShow(Sender: TObject);
+    procedure ScrollBoxResize(Sender: TObject);
     procedure FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
-    procedure HeaderMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-    procedure HeaderMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
-    procedure HeaderMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure CloseBtnClick(Sender: TObject);
     procedure CloseIconMouseEnter(Sender: TObject);
     procedure CloseIconMouseLeave(Sender: TObject);
@@ -88,11 +88,7 @@ procedure ShowChangelogPopup(const AVersion, AText: string);
 implementation
 
 uses
-  themeunit
-  {$IFDEF LCLqt6}
-  , qt6, qtwidgets
-  {$ENDIF}
-  ;
+  themeunit;
 
 const
   FORM_W = 680;
@@ -298,12 +294,16 @@ begin
   KeyPreview := True;
   Color := RGBToColor(13, 16, 26); // Darker navy blue to contrast with main window
   FClosing := False;
+  FRelayouting := False;
+  FUpdating := False;
+  FLastLayoutWidth := -1;
   FBlocks := TFPList.Create;
   FActiveThreads := TFPList.Create;
 
   OnPaint := @FormPaint;
   OnClose := @FormClose;
   OnDestroy := @FormDestroy;
+  OnShow := @FormShow;
   OnKeyDown := @FormKeyDown;
 
   // Header Panel
@@ -314,9 +314,6 @@ begin
   FHeaderPanel.BevelInner := bvNone;
   FHeaderPanel.Color := Color;
   FHeaderPanel.OnPaint := @HeaderPanelPaint;
-  FHeaderPanel.OnMouseDown := @HeaderMouseDown;
-  FHeaderPanel.OnMouseMove := @HeaderMouseMove;
-  FHeaderPanel.OnMouseUp := @HeaderMouseUp;
 
   // Title Label
   FTitleLabel := TLabel.Create(Self);
@@ -326,9 +323,6 @@ begin
   FTitleLabel.Font.Style := [fsBold];
   FTitleLabel.Font.Color := clWhite;
   FTitleLabel.Caption := '🚀 What''s New in Goverlay';
-  FTitleLabel.OnMouseDown := @HeaderMouseDown;
-  FTitleLabel.OnMouseMove := @HeaderMouseMove;
-  FTitleLabel.OnMouseUp := @HeaderMouseUp;
 
   // Close "X" button inside a dedicated TWinControl for reliable Wayland hit-testing
   FCloseBtnPanel := TPanel.Create(Self);
@@ -339,8 +333,10 @@ begin
   FCloseBtnPanel.Color := Color;
   FCloseBtnPanel.Cursor := crHandPoint;
   FCloseBtnPanel.OnClick := @CloseBtnClick;
+  FCloseBtnPanel.OnMouseDown := @CloseIconMouseDown;
   FCloseBtnPanel.OnMouseEnter := @CloseIconMouseEnter;
   FCloseBtnPanel.OnMouseLeave := @CloseIconMouseLeave;
+  FCloseBtnPanel.BringToFront;
 
   FCloseIconLbl := TLabel.Create(Self);
   FCloseIconLbl.Parent := FCloseBtnPanel;
@@ -364,8 +360,10 @@ begin
   FScrollBox.BorderStyle := bsNone;
   FScrollBox.Color := Color;
   FScrollBox.AutoScroll := True;
+  FScrollBox.HorzScrollBar.Visible := False;
   FScrollBox.VertScrollBar.Tracking := True;
   FScrollBox.VertScrollBar.Smooth := True;
+  FScrollBox.OnResize := @ScrollBoxResize;
 
   ApplyModernScrollBarStylesheet(FScrollBox);
 end;
@@ -438,6 +436,18 @@ begin
   CloseAction := caFree;
 end;
 
+procedure TChangelogForm.FormShow(Sender: TObject);
+begin
+  if Assigned(FScrollBox) and (FScrollBox.ClientWidth <> FLastLayoutWidth) then
+    Relayout;
+end;
+
+procedure TChangelogForm.ScrollBoxResize(Sender: TObject);
+begin
+  if Assigned(FScrollBox) and (FScrollBox.ClientWidth <> FLastLayoutWidth) then
+    Relayout;
+end;
+
 procedure TChangelogForm.FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
 begin
   if Key = VK_ESCAPE then
@@ -447,69 +457,9 @@ begin
   end;
 end;
 
-procedure TChangelogForm.HeaderMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-{$IFDEF LCLqt6}
-var
-  W: QWidgetH;
-  WinHandle: QWindowH;
-{$ENDIF}
-begin
-  if Sender = FCloseIconLbl then
-  begin
-    Close;
-    Exit;
-  end;
-
-  if (Sender = FHeaderPanel) and
-    (X >= FCloseIconLbl.Left - 6) and
-    (X <= FCloseIconLbl.Left + FCloseIconLbl.Width + 6) and
-    (Y >= FCloseIconLbl.Top - 6) and
-    (Y <= FCloseIconLbl.Top + FCloseIconLbl.Height + 6) then
-  begin
-    Close;
-    Exit;
-  end;
-
-  if Button = mbLeft then
-  begin
-    {$IFDEF LCLqt6}
-    if HandleAllocated then
-    begin
-      W := QWidget_window(TQtWidget(Handle).Widget);
-      if Assigned(W) then
-      begin
-        WinHandle := QWidget_windowHandle(W);
-        if Assigned(WinHandle) and QWindow_startSystemMove(WinHandle) then
-          Exit;
-      end;
-    end;
-    {$ENDIF}
-    FDragging := True;
-    FDragStart := Mouse.CursorPos;
-  end;
-end;
-
-procedure TChangelogForm.HeaderMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
-var
-  CurPos: TPoint;
-begin
-  if FDragging then
-  begin
-    CurPos := Mouse.CursorPos;
-    Left := Left + (CurPos.X - FDragStart.X);
-    Top := Top + (CurPos.Y - FDragStart.Y);
-    FDragStart := CurPos;
-  end;
-end;
-
-procedure TChangelogForm.HeaderMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-begin
-  if Button = mbLeft then
-    FDragging := False;
-end;
-
 procedure TChangelogForm.CloseBtnClick(Sender: TObject);
 begin
+  if FClosing then Exit;
   Close;
 end;
 
@@ -525,7 +475,7 @@ end;
 
 procedure TChangelogForm.CloseIconMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
-  if Button = mbLeft then
+  if (Button = mbLeft) and (not FClosing) then
     Close;
 end;
 
@@ -566,7 +516,8 @@ begin
   Block.TitleLbl.Font.Style := [fsBold];
   Block.TitleLbl.Font.Color := RGBToColor(120, 180, 255);
   Block.TitleLbl.WordWrap := True;
-  Block.TitleLbl.AutoSize := True;
+  Block.TitleLbl.AutoSize := False;
+  Block.TitleLbl.ShowAccelChar := False;
   Block.TitleLbl.Caption := AText;
 
   Block.Panel.Height := Block.TitleLbl.Height + 12;
@@ -602,7 +553,8 @@ begin
   Block.TextLbl.Font.Size := 10;
   Block.TextLbl.Font.Color := RGBToColor(225, 232, 245);
   Block.TextLbl.WordWrap := True;
-  Block.TextLbl.AutoSize := True;
+  Block.TextLbl.AutoSize := False;
+  Block.TextLbl.ShowAccelChar := False;
   Block.TextLbl.Caption := AText;
 
   if Block.TextLbl.Height < 18 then
@@ -633,7 +585,8 @@ begin
   Block.TextLbl.Font.Size := 10;
   Block.TextLbl.Font.Color := RGBToColor(200, 210, 225);
   Block.TextLbl.WordWrap := True;
-  Block.TextLbl.AutoSize := True;
+  Block.TextLbl.AutoSize := False;
+  Block.TextLbl.ShowAccelChar := False;
   Block.TextLbl.Caption := AText;
 
   Block.Panel.Height := Block.TextLbl.Height + 4;
@@ -761,66 +714,99 @@ begin
     end;
   end;
 
-  Relayout;
+  if not FUpdating then
+    Relayout;
+end;
+
+function MeasureWrappedTextHeight(ACanvas: TCanvas; AFont: TFont; const AText: string; AMaxWidth: Integer): Integer;
+var
+  R: TRect;
+begin
+  Result := 18;
+  if (AMaxWidth <= 0) or (AText = '') then Exit;
+  ACanvas.Font.Assign(AFont);
+  R := Rect(0, 0, AMaxWidth, 0);
+  LCLIntf.DrawText(ACanvas.Handle, PChar(AText), Length(AText), R,
+    DT_LEFT or DT_TOP or DT_WORDBREAK or DT_CALCRECT or DT_NOPREFIX);
+  Result := R.Bottom - R.Top;
+  if Result < 18 then
+    Result := 18;
 end;
 
 procedure TChangelogForm.Relayout;
 var
-  i, CurY, ContentW: Integer;
+  i, CurY, ContentW, LblW, LblH: Integer;
   Block: TChangelogBlock;
+  MeasureBmp: TBitmap;
 begin
-  CurY := 10;
-  ContentW := FScrollBox.ClientWidth - 24;
-  if ContentW < 400 then ContentW := FORM_W - 60;
+  if FRelayouting then Exit;
+  FRelayouting := True;
+  MeasureBmp := TBitmap.Create;
+  try
+    MeasureBmp.SetSize(1, 1);
+    CurY := 10;
+    ContentW := FScrollBox.ClientWidth - 24;
+    if ContentW < 400 then ContentW := FORM_W - 60;
+    FLastLayoutWidth := FScrollBox.ClientWidth;
 
-  for i := 0 to FBlocks.Count - 1 do
-  begin
-    Block := TChangelogBlock(FBlocks[i]);
-    if not Block.Panel.Visible then Continue;
+    for i := 0 to FBlocks.Count - 1 do
+    begin
+      Block := TChangelogBlock(FBlocks[i]);
+      if not Block.Panel.Visible then Continue;
 
-    Block.Panel.Left := 4;
-    Block.Panel.Top := CurY;
-    Block.Panel.Width := ContentW;
+      Block.Panel.Left := 4;
+      Block.Panel.Top := CurY;
+      Block.Panel.Width := ContentW;
 
-    case Block.BlockType of
-      cbtHeader:
-        begin
-          if Assigned(Block.TitleLbl) then
+      case Block.BlockType of
+        cbtHeader:
           begin
-            Block.TitleLbl.Width := ContentW;
-            Block.Panel.Height := Block.TitleLbl.Height + 10;
+            if Assigned(Block.TitleLbl) then
+            begin
+              LblW := ContentW;
+              LblH := MeasureWrappedTextHeight(MeasureBmp.Canvas, Block.TitleLbl.Font, Block.TitleLbl.Caption, LblW);
+              Block.TitleLbl.SetBounds(0, 6, LblW, LblH);
+              Block.Panel.Height := LblH + 12;
+            end;
           end;
-        end;
-      cbtBullet:
-        begin
-          if Assigned(Block.TextLbl) then
+        cbtBullet:
           begin
-            Block.TextLbl.Width := ContentW - 24;
-            if Block.TextLbl.Height < 18 then
-              Block.Panel.Height := 20
-            else
-              Block.Panel.Height := Block.TextLbl.Height + 4;
+            if Assigned(Block.TextLbl) then
+            begin
+              LblW := ContentW - 24;
+              LblH := MeasureWrappedTextHeight(MeasureBmp.Canvas, Block.TextLbl.Font, Block.TextLbl.Caption, LblW);
+              Block.TextLbl.SetBounds(20, 2, LblW, LblH);
+              if LblH < 18 then
+                Block.Panel.Height := 20
+              else
+                Block.Panel.Height := LblH + 4;
+            end;
           end;
-        end;
-      cbtParagraph:
-        begin
-          if Assigned(Block.TextLbl) then
+        cbtParagraph:
           begin
-            Block.TextLbl.Width := ContentW - 8;
-            Block.Panel.Height := Block.TextLbl.Height + 4;
+            if Assigned(Block.TextLbl) then
+            begin
+              LblW := ContentW - 8;
+              LblH := MeasureWrappedTextHeight(MeasureBmp.Canvas, Block.TextLbl.Font, Block.TextLbl.Caption, LblW);
+              Block.TextLbl.SetBounds(4, 2, LblW, LblH);
+              Block.Panel.Height := LblH + 4;
+            end;
           end;
-        end;
-      cbtImage:
-        begin
-          if Assigned(Block.ImageCtrl) and Block.ImageCtrl.Visible then
+        cbtImage:
           begin
-            Block.ImageCtrl.Left := (ContentW - Block.ImageCtrl.Width) div 2;
-            if Block.ImageCtrl.Left < 0 then Block.ImageCtrl.Left := 0;
+            if Assigned(Block.ImageCtrl) and Block.ImageCtrl.Visible then
+            begin
+              Block.ImageCtrl.Left := (ContentW - Block.ImageCtrl.Width) div 2;
+              if Block.ImageCtrl.Left < 0 then Block.ImageCtrl.Left := 0;
+            end;
           end;
-        end;
+      end;
+
+      CurY := CurY + Block.Panel.Height + 6;
     end;
-
-    CurY := CurY + Block.Panel.Height + 6;
+  finally
+    MeasureBmp.Free;
+    FRelayouting := False;
   end;
 end;
 
@@ -831,69 +817,72 @@ var
   Line, Trimmed, ImgUrl, CurHeader: string;
 begin
   FTitleLabel.Caption := '🚀 What''s New in Goverlay ' + AVersion;
-  ClearBlocks;
-
-  if Trim(AText) = '' then
-  begin
-    AddParagraph('No release notes available for this version.');
-    Relayout;
-    Exit;
-  end;
-
-  Lines := TStringList.Create;
+  FUpdating := True;
   try
-    Lines.Text := AText;
-    for i := 0 to Lines.Count - 1 do
+    ClearBlocks;
+
+    if Trim(AText) = '' then
     begin
-      Line := Lines[i];
-      Trimmed := Trim(Line);
-      if Trimmed = '' then Continue;
+      AddParagraph('No release notes available for this version.');
+      Exit;
+    end;
 
-      // Detect HTML image tag <img ... src="..." /> or Markdown ![alt](url)
-      ImgUrl := '';
-      if Pos('<img', LowerCase(Trimmed)) > 0 then
-        ImgUrl := ExtractImgTagSrc(Trimmed)
-      else if (Pos('![', Trimmed) > 0) and (Pos('](', Trimmed) > 0) then
-        ImgUrl := ExtractMarkdownImgUrl(Trimmed);
-
-      if ImgUrl <> '' then
+    Lines := TStringList.Create;
+    try
+      Lines.Text := AText;
+      for i := 0 to Lines.Count - 1 do
       begin
-        AddImage(ImgUrl);
-        Continue;
-      end;
+        Line := Lines[i];
+        Trimmed := Trim(Line);
+        if Trimmed = '' then Continue;
 
-      // Detect Markdown headers: ###, ##, #
-      if (Copy(Trimmed, 1, 3) = '###') or (Copy(Trimmed, 1, 2) = '##') or (Copy(Trimmed, 1, 1) = '#') then
-      begin
-        CurHeader := Trimmed;
-        while (Length(CurHeader) > 0) and (CurHeader[1] = '#') do
-          Delete(CurHeader, 1, 1);
-        AddHeader(CleanMarkdownText(Trim(CurHeader)));
-        Continue;
-      end;
+        // Detect HTML image tag <img ... src="..." /> or Markdown ![alt](url)
+        ImgUrl := '';
+        if Pos('<img', LowerCase(Trimmed)) > 0 then
+          ImgUrl := ExtractImgTagSrc(Trimmed)
+        else if (Pos('![', Trimmed) > 0) and (Pos('](', Trimmed) > 0) then
+          ImgUrl := ExtractMarkdownImgUrl(Trimmed);
 
-      // Detect bullet points: - or *
-      if (Copy(Trimmed, 1, 2) = '- ') or (Copy(Trimmed, 1, 2) = '* ') then
-      begin
-        AddBullet(CleanMarkdownText(Trim(Copy(Trimmed, 3, MaxInt))));
-        Continue;
-      end;
+        if ImgUrl <> '' then
+        begin
+          AddImage(ImgUrl);
+          Continue;
+        end;
 
-      // Detect indented bullet points (e.g. "  - ")
-      if (Pos('- ', Trimmed) = 1) or (Pos('* ', Trimmed) = 1) then
-      begin
-        AddBullet(CleanMarkdownText(Trim(Copy(Trimmed, 3, MaxInt))));
-        Continue;
-      end;
+        // Detect Markdown headers: ###, ##, #
+        if (Copy(Trimmed, 1, 3) = '###') or (Copy(Trimmed, 1, 2) = '##') or (Copy(Trimmed, 1, 1) = '#') then
+        begin
+          CurHeader := Trimmed;
+          while (Length(CurHeader) > 0) and (CurHeader[1] = '#') do
+            Delete(CurHeader, 1, 1);
+          AddHeader(CleanMarkdownText(Trim(CurHeader)));
+          Continue;
+        end;
 
-      // Regular paragraph
-      AddParagraph(CleanMarkdownText(Trimmed));
+        // Detect bullet points: - or *
+        if (Copy(Trimmed, 1, 2) = '- ') or (Copy(Trimmed, 1, 2) = '* ') then
+        begin
+          AddBullet(CleanMarkdownText(Trim(Copy(Trimmed, 3, MaxInt))));
+          Continue;
+        end;
+
+        // Detect indented bullet points (e.g. "  - ")
+        if (Pos('- ', Trimmed) = 1) or (Pos('* ', Trimmed) = 1) then
+        begin
+          AddBullet(CleanMarkdownText(Trim(Copy(Trimmed, 3, MaxInt))));
+          Continue;
+        end;
+
+        // Regular paragraph
+        AddParagraph(CleanMarkdownText(Trimmed));
+      end;
+    finally
+      Lines.Free;
     end;
   finally
-    Lines.Free;
+    FUpdating := False;
+    Relayout;
   end;
-
-  Relayout;
 end;
 
 procedure ShowChangelogPopup(const AVersion, AText: string);
