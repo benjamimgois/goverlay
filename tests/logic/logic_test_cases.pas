@@ -6541,6 +6541,7 @@ end;
 procedure TNonSteamDiscoveryTests.TestFaugusCoversAndBannersFallback;
 var
   BaseDir, GameDir1, GameDir2, CoverFile, BannerFile, GamesJson: string;
+  HomeDir, CrossCfgDir, CrossDataBannersDir, CrossBannerFile, CrossGamesJson, CrossGameDir: string;
   Games: TGameDiscoveryArray;
 begin
   BaseDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME')) + 'faugus_covers_test';
@@ -6564,6 +6565,24 @@ begin
   AssertEquals('Faugus discovers 2 games', 2, Length(Games));
   AssertEquals('Empty cover falls back to covers/<gameid>.png', CoverFile, Games[0].CoverPath);
   AssertEquals('Empty cover falls back to banners/<gameid>.jpg when covers/ missing', BannerFile, Games[1].CoverPath);
+
+  // Cross-directory: games.json in ~/.config/faugus-launcher/ finds banner in ~/.local/share/faugus-launcher/banners/
+  HomeDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME'));
+  CrossCfgDir := HomeDir + '.config/faugus-launcher/';
+  CrossDataBannersDir := HomeDir + '.local/share/faugus-launcher/banners/';
+  CrossGameDir := BaseDir + '/games/NOLF2';
+  CrossBannerFile := CrossDataBannersDir + 'nolf2-id.png';
+  CrossGamesJson := CrossCfgDir + 'games.json';
+
+  WriteDiscoveryDummyFile(CrossGameDir + '/NOLF2.exe', 'MZ');
+  WriteDiscoveryDummyFile(CrossBannerFile, 'PNGDATA');
+  WriteDiscoveryDummyFile(CrossGamesJson,
+    '[{"gameid":"nolf2-id","title":"No One Lives Forever 2","path":"' + CrossGameDir + '/NOLF2.exe","cover":"","hidden":false}]');
+
+  SetLength(Games, 0);
+  ParseFaugusGamesJson(CrossGamesJson, Games);
+  AssertEquals('Cross-directory Faugus discovers 1 game', 1, Length(Games));
+  AssertEquals('Cross-directory Faugus resolves banner in sibling data dir', CrossBannerFile, Games[0].CoverPath);
 end;
 
 procedure TNonSteamDiscoveryTests.TestSteamSearchMatchScoring;

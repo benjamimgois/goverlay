@@ -736,16 +736,52 @@ var
   Data: TJSONData;
   Arr: TJSONArray;
   EntryObj: TJSONObject;
-  i, e: Integer;
-  Title, RawPath, PrefixPath, GameDir, CoverPath, CandidateExe, GameId, FaugusRoot: string;
+  i, e, r: Integer;
+  Title, RawPath, PrefixPath, GameDir, CoverPath, CandidateExe, GameId, FaugusRoot, HomeDir: string;
+  FaugusSearchRoots: array[0..4] of string;
   Item: TGameDiscoveryItem;
 const
   COVER_EXTS: array[0..3] of string = ('.png', '.jpg', '.jpeg', '.webp');
+
+  function FindFaugusImage(const AKey: string): string;
+  var
+    RootIdx, ExtIdx: Integer;
+    RootDir, Candidate: string;
+  begin
+    Result := '';
+    if AKey = '' then Exit;
+    for RootIdx := Low(FaugusSearchRoots) to High(FaugusSearchRoots) do
+    begin
+      RootDir := FaugusSearchRoots[RootIdx];
+      if (RootDir = '') or (not DirectoryExists(RootDir)) then Continue;
+      for ExtIdx := Low(COVER_EXTS) to High(COVER_EXTS) do
+      begin
+        Candidate := RootDir + 'covers' + PathDelim + AKey + COVER_EXTS[ExtIdx];
+        if FileExists(Candidate) then Exit(Candidate);
+      end;
+      for ExtIdx := Low(COVER_EXTS) to High(COVER_EXTS) do
+      begin
+        Candidate := RootDir + 'banners' + PathDelim + AKey + COVER_EXTS[ExtIdx];
+        if FileExists(Candidate) then Exit(Candidate);
+      end;
+    end;
+  end;
+
 begin
   Data := LoadJsonFileSafe(AGamesJsonFile);
   if not Assigned(Data) then
     Exit;
   FaugusRoot := IncludeTrailingPathDelimiter(ExtractFileDir(AGamesJsonFile));
+  HomeDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME'));
+  if HomeDir = PathDelim then HomeDir := IncludeTrailingPathDelimiter(GetUserDir);
+  FaugusSearchRoots[0] := FaugusRoot;
+  FaugusSearchRoots[1] := HomeDir + '.local/share/faugus-launcher/';
+  FaugusSearchRoots[2] := HomeDir + '.config/faugus-launcher/';
+  FaugusSearchRoots[3] := HomeDir + '.var/app/io.github.Faugus.faugus-launcher/data/faugus-launcher/';
+  FaugusSearchRoots[4] := HomeDir + '.var/app/io.github.Faugus.faugus-launcher/config/faugus-launcher/';
+  for r := 1 to High(FaugusSearchRoots) do
+    if SameFileName(FaugusSearchRoots[r], FaugusRoot) then
+      FaugusSearchRoots[r] := '';
   try
     if not (Data is TJSONArray) then
       Exit;
@@ -790,22 +826,10 @@ begin
       if (CoverPath <> '') and (not FileExists(CoverPath)) then
         CoverPath := '';
 
-      if (CoverPath = '') and (GameId <> '') then
-      begin
-        for e := Low(COVER_EXTS) to High(COVER_EXTS) do
-          if FileExists(FaugusRoot + 'covers' + PathDelim + GameId + COVER_EXTS[e]) then
-          begin
-            CoverPath := FaugusRoot + 'covers' + PathDelim + GameId + COVER_EXTS[e];
-            Break;
-          end;
-        if CoverPath = '' then
-          for e := Low(COVER_EXTS) to High(COVER_EXTS) do
-            if FileExists(FaugusRoot + 'banners' + PathDelim + GameId + COVER_EXTS[e]) then
-            begin
-              CoverPath := FaugusRoot + 'banners' + PathDelim + GameId + COVER_EXTS[e];
-              Break;
-            end;
-      end;
+      if CoverPath = '' then
+        CoverPath := FindFaugusImage(GameId);
+      if CoverPath = '' then
+        CoverPath := FindFaugusImage(Title);
 
       Item := Default(TGameDiscoveryItem);
       Item.Kind := gkNonSteam;

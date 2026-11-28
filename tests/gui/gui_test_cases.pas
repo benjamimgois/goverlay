@@ -2827,11 +2827,13 @@ end;
 procedure TGoverlayGuiTests.TestCustomCoverPersistenceAcrossRestart;
 var
   HomeDir, CustomDir, NonSteamDir: string;
+  FaugusCfgDir, FaugusDataDir, FaugusGamesJson, FaugusBannerFile, StaleNonSteamFile, FaugusMockGameDir: string;
   SteamCustomFile, NonSteamCustomFile, ResolvedPath: string;
   DummyCard: TPanel;
   OutGameName, OutSubPath, OutAppId: string;
   PaddedStream: TFileStream;
   Buffer: array[0..4095] of Byte;
+  SL: TStringList;
 begin
   HomeDir := IncludeTrailingPathDelimiter(GetUserDir);
   CustomDir := HomeDir + '.cache/goverlay/custom_covers/';
@@ -2874,6 +2876,54 @@ begin
   AssertTrue('ResolveNonSteamLocalCover prioritizes custom cover',
     ResolveNonSteamLocalCover('My Custom Game', '', ResolvedPath));
   AssertEquals('ResolveNonSteamLocalCover returns custom cover', NonSteamCustomFile, ResolvedPath);
+
+  // 2b. Verify ResolveNonSteamLocalCover prefers cross-directory Faugus cover over stale nonsteam_covers/ cache,
+  //     and FindCustomCover does not return nonsteam_covers/ automatic cache entries
+  FaugusCfgDir := HomeDir + '.config/faugus-launcher/';
+  FaugusDataDir := HomeDir + '.local/share/faugus-launcher/banners/';
+  FaugusMockGameDir := HomeDir + 'mock_faugus_nolf2/';
+  ForceDirectories(FaugusCfgDir);
+  ForceDirectories(FaugusDataDir);
+  ForceDirectories(FaugusMockGameDir);
+
+  StaleNonSteamFile := NonSteamDir + SanitizeFileName('Faugus Cross Game') + '.jpg';
+  PaddedStream := TFileStream.Create(StaleNonSteamFile, fmCreate);
+  try
+    PaddedStream.WriteBuffer(Buffer, SizeOf(Buffer));
+  finally
+    PaddedStream.Free;
+  end;
+
+  FaugusBannerFile := FaugusDataDir + 'faugus-cross-id.png';
+  PaddedStream := TFileStream.Create(FaugusBannerFile, fmCreate);
+  try
+    PaddedStream.WriteBuffer(Buffer, SizeOf(Buffer));
+  finally
+    PaddedStream.Free;
+  end;
+
+  FaugusGamesJson := FaugusCfgDir + 'games.json';
+  SL := TStringList.Create;
+  try
+    SL.Text := '[{"gameid":"faugus-cross-id","title":"Faugus Cross Game","path":"' +
+      FaugusMockGameDir + '","cover":"","hidden":false}]';
+    SL.SaveToFile(FaugusGamesJson);
+  finally
+    SL.Free;
+  end;
+
+  ResolvedPath := '';
+  AssertFalse('FindCustomCover must not match stale nonsteam_covers/ cache',
+    FindCustomCover('', 'Faugus Cross Game', ResolvedPath));
+  ResolvedPath := '';
+  AssertTrue('ResolveNonSteamLocalCover finds cross-directory Faugus banner',
+    ResolveNonSteamLocalCover('Faugus Cross Game', FaugusMockGameDir, ResolvedPath));
+  AssertEquals('Cross-directory Faugus banner takes precedence over stale nonsteam_covers/ cache',
+    FaugusBannerFile, ResolvedPath);
+
+  if FileExists(FaugusGamesJson) then DeleteFile(FaugusGamesJson);
+  if FileExists(FaugusBannerFile) then DeleteFile(FaugusBannerFile);
+  if FileExists(StaleNonSteamFile) then DeleteFile(StaleNonSteamFile);
 
   // 3. Test GetCardGameInfo parses AppId from Steam card Hint format: '(AppID) Name'#10'Path'
   DummyCard := TPanel.Create(goverlayform);

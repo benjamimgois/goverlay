@@ -600,7 +600,7 @@ end;
 
 function FindCustomCover(const AAppId, AGameName: string; out ACoverPath: string): Boolean;
 var
-  HomeDir, CustomDir, NonSteamDir, SanitizedName: string;
+  HomeDir, CustomDir, SanitizedName: string;
   Exts: array[0..3] of string;
 
   function CheckBase(const ABase: string): Boolean;
@@ -619,7 +619,6 @@ begin
 
   HomeDir := IncludeTrailingPathDelimiter(GetUserDir);
   CustomDir := HomeDir + '.cache/goverlay/custom_covers/';
-  NonSteamDir := HomeDir + '.cache/goverlay/nonsteam_covers/';
 
   Exts[0] := '.png';
   Exts[1] := '.jpg';
@@ -634,8 +633,6 @@ begin
   begin
     if CheckBase(CustomDir + SanitizedName) then Exit(True);
     if (SanitizedName <> AGameName) and CheckBase(CustomDir + AGameName) then Exit(True);
-    if CheckBase(NonSteamDir + SanitizedName) then Exit(True);
-    if (SanitizedName <> AGameName) and CheckBase(NonSteamDir + AGameName) then Exit(True);
   end;
 end;
 
@@ -826,8 +823,8 @@ var
   FolderBases: array[0..2] of string;
   i: Integer;
   FaugusGames: TGameDiscoveryArray;
-  fg: Integer;
-  NormSubPath: string;
+  fg, j: Integer;
+  NormSubPath, NonSteamDir, FaugusSearchDir: string;
 
   function CheckExts(const ABase: string): Boolean;
   var
@@ -903,6 +900,7 @@ begin
   FaugusDirs[2] := HomeDir + '.var/app/io.github.Faugus.faugus-launcher/data/faugus-launcher/';
   FaugusDirs[3] := HomeDir + '.var/app/io.github.Faugus.faugus-launcher/config/faugus-launcher/';
   NormSubPath := NormalizeDiscoveryPath(ASubPath);
+  Slug := MakeLutrisSlug(AGameName);
   for i := Low(FaugusDirs) to High(FaugusDirs) do
   begin
     FaugusDir := IncludeTrailingPathDelimiter(FaugusDirs[i]);
@@ -910,8 +908,10 @@ begin
 
     if CheckExts(FaugusDir + 'covers/' + AGameName) then Exit(True);
     if CheckExts(FaugusDir + 'covers/' + SanitizedName) then Exit(True);
+    if (Slug <> '') and CheckExts(FaugusDir + 'covers/' + Slug) then Exit(True);
     if CheckExts(FaugusDir + 'banners/' + AGameName) then Exit(True);
     if CheckExts(FaugusDir + 'banners/' + SanitizedName) then Exit(True);
+    if (Slug <> '') and CheckExts(FaugusDir + 'banners/' + Slug) then Exit(True);
 
     if FileExists(FaugusDir + 'games.json') then
     begin
@@ -932,6 +932,14 @@ begin
           begin
             if CheckExts(FaugusDir + 'covers/' + FaugusGames[fg].AppID) then Exit(True);
             if CheckExts(FaugusDir + 'banners/' + FaugusGames[fg].AppID) then Exit(True);
+            for j := Low(FaugusDirs) to High(FaugusDirs) do
+            begin
+              if j = i then Continue;
+              FaugusSearchDir := IncludeTrailingPathDelimiter(FaugusDirs[j]);
+              if not DirectoryExists(FaugusSearchDir) then Continue;
+              if CheckExts(FaugusSearchDir + 'covers/' + FaugusGames[fg].AppID) then Exit(True);
+              if CheckExts(FaugusSearchDir + 'banners/' + FaugusGames[fg].AppID) then Exit(True);
+            end;
           end;
         end;
       end;
@@ -941,7 +949,6 @@ begin
   // 5. Lutris (native and Flatpak)
   LutrisDirs[0] := HomeDir + '.local/share/lutris/';
   LutrisDirs[1] := HomeDir + '.var/app/net.lutris.Lutris/data/lutris/';
-  Slug := MakeLutrisSlug(AGameName);
   for i := Low(LutrisDirs) to High(LutrisDirs) do
   begin
     LutrisDir := IncludeTrailingPathDelimiter(LutrisDirs[i]);
@@ -955,6 +962,11 @@ begin
     if CheckExts(LutrisDir + 'coverart/' + SanitizedName) then Exit(True);
     if CheckExts(LutrisDir + 'banners/' + SanitizedName) then Exit(True);
   end;
+
+  // 6. GOverlay automatic non-Steam cover cache (fallback after launcher covers)
+  NonSteamDir := HomeDir + '.cache/goverlay/nonsteam_covers/';
+  if CheckExts(NonSteamDir + SanitizedName) then Exit(True);
+  if (SanitizedName <> AGameName) and CheckExts(NonSteamDir + AGameName) then Exit(True);
 end;
 
 
