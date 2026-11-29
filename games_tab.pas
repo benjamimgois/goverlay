@@ -95,10 +95,9 @@ type
     procedure GameCardMouseEnter(Sender: TObject);
     procedure GameCardMouseLeave(Sender: TObject);
     procedure GameCardMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-    procedure ActionPanelPaint(Sender: TObject);
-    procedure ActionPanelMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
-    procedure ActionPanelClick(Sender: TObject);
     function  GetCardPanel(AControl: TControl): TPanel;
+    procedure ShowGameCardMenu(ACardPanel: TPanel; const AScreenPos: TPoint);
+    procedure GameCardMenuButtonClick(Sender: TObject);
     procedure CreateActionPanel(CardPanel: TPanel);
     procedure GameHoverFolderClick(Sender: TObject);
     procedure GameHoverPrefixClick(Sender: TObject);
@@ -2374,9 +2373,8 @@ begin
           Inc(PendingCount);
         end;
         ApplyCardBrightness(CardPanel, 100);
+        CreateActionPanel(CardPanel);
       end;
-
-      CreateActionPanel(CardPanel);
     end;
 
     // Recalculate panel size based on loaded game cards
@@ -3391,19 +3389,13 @@ begin
   with FForm do
   begin
   if Button <> mbRight then Exit;
+  if not (Sender is TControl) then Exit;
 
-  if Sender is TPanel then
-    Panel := TPanel(Sender)
-  else if Sender is TImage then
-    Panel := TPanel(TImage(Sender).Parent)
-  else if Sender is TLabel then
-    Panel := TPanel(TLabel(Sender).Parent)
-  else
-    Exit;
+  Panel := GetCardPanel(TControl(Sender));
+  if not Assigned(Panel) then Exit;
 
   FRightClickedCard := Panel;
-
-  // Context menu on right-click is disabled; all actions are accessed exclusively via the floating button.
+  ShowGameCardMenu(Panel, Mouse.CursorPos);
   end;
 end;
 
@@ -3427,73 +3419,31 @@ begin
 end;
 
 
-procedure TGamesTabHelper.ActionPanelPaint(Sender: TObject);
+procedure TGamesTabHelper.ShowGameCardMenu(ACardPanel: TPanel; const AScreenPos: TPoint);
 var
-  Panel: TPanel;
-  cx, cy: Integer;
-  R: TRect;
-begin
-  if not (Sender is TPanel) then Exit;
-  Panel := TPanel(Sender);
-  cx := Panel.Width div 2;
-  cy := Panel.Height div 2;
-
-  with Panel.Canvas do
-  begin
-    R := Rect(1, 1, Panel.Width - 1, Panel.Height - 1);
-    Brush.Color := RGBToColor(16, 20, 30);
-    Brush.Style := bsSolid;
-    Pen.Style   := psClear;
-    RoundRect(R.Left, R.Top, R.Right, R.Bottom, Panel.Width, Panel.Height);
-
-    Brush.Color := clWhite;
-    Pen.Style   := psClear;
-    Rectangle(cx - 1, cy - 6, cx + 2, cy - 3);
-    Rectangle(cx - 1, cy - 1, cx + 2, cy + 2);
-    Rectangle(cx - 1, cy + 4, cx + 2, cy + 7);
-  end;
-end;
-
-
-procedure TGamesTabHelper.ActionPanelMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
-begin
-  if not (Sender is TControl) then Exit;
-  TControl(Sender).Hint := 'Game options';
-  TControl(Sender).ShowHint := True;
-end;
-
-
-procedure TGamesTabHelper.ActionPanelClick(Sender: TObject);
-var
-  Ctrl: TControl;
-  CardPanel: TPanel;
-  Pt: TPoint;
   GameName, GamePath, GameCfgDir: string;
   Lines, MarkerFiles: TStringList;
   i: Integer;
   HasMods: Boolean;
 begin
-  if not (Sender is TControl) then Exit;
-  Ctrl := TControl(Sender);
-  CardPanel := GetCardPanel(Ctrl);
-  if not Assigned(CardPanel) then Exit;
+  if not Assigned(ACardPanel) then Exit;
 
   with FForm do
   begin
-    FRightClickedCard := CardPanel;
+    FRightClickedCard := ACardPanel;
 
     if Assigned(FOpenPrefixMenuItem) then
       FOpenPrefixMenuItem.Visible :=
-        (CardPanel.Hint <> '') and (CardPanel.Hint[1] = '(');
+        (ACardPanel.Hint <> '') and (ACardPanel.Hint[1] = '(');
 
     if Assigned(FUninstallMenuItem) then
     begin
       HasMods := False;
-      if CardPanel.Hint <> '' then
+      if ACardPanel.Hint <> '' then
       begin
         Lines := TStringList.Create;
         try
-          Lines.Text := CardPanel.Hint;
+          Lines.Text := ACardPanel.Hint;
           if Lines.Count >= 2 then
           begin
             i := Pos(') ', Lines[0]);
@@ -3536,9 +3486,24 @@ begin
         FUninstallSeparatorMenuItem.Visible := HasMods;
     end;
 
-    Pt := Ctrl.ClientToScreen(Point(Ctrl.Width div 2, Ctrl.Height div 2));
-    FGameCardMenu.PopUp(Pt.X, Pt.Y);
+    FGameCardMenu.PopUp(AScreenPos.X, AScreenPos.Y);
   end;
+end;
+
+
+procedure TGamesTabHelper.GameCardMenuButtonClick(Sender: TObject);
+var
+  Ctrl: TControl;
+  Panel: TPanel;
+  Pt: TPoint;
+begin
+  if not (Sender is TControl) then Exit;
+  Ctrl := TControl(Sender);
+  Panel := GetCardPanel(Ctrl);
+  if not Assigned(Panel) then Exit;
+
+  Pt := Ctrl.ClientToScreen(Point(Ctrl.Width, Ctrl.Height));
+  ShowGameCardMenu(Panel, Pt);
 end;
 
 
@@ -3548,50 +3513,48 @@ var
   Bmp: TBitmap;
   cx, cy: Integer;
 begin
-  with FForm do
-  begin
-    if not Assigned(CardPanel) then Exit;
+  if not Assigned(CardPanel) then Exit;
 
-    ActionBtn := TImage.Create(CardPanel);
-    ActionBtn.Parent := CardPanel;
-    ActionBtn.SetBounds(CARD_W - 32, CARD_H - 32, 26, 26);
-    ActionBtn.Tag := 9990;
-    ActionBtn.Visible := False;
-    ActionBtn.Transparent := True;
-    ActionBtn.Cursor := crHandPoint;
+  ActionBtn := TImage.Create(CardPanel);
+  ActionBtn.Parent := CardPanel;
+  ActionBtn.SetBounds(CARD_W - 32, CARD_H - 32, 26, 26);
+  ActionBtn.Tag := 9990;
+  ActionBtn.Visible := False;
+  ActionBtn.Transparent := True;
+  ActionBtn.Cursor := crHandPoint;
+  ActionBtn.Hint := 'Game options';
+  ActionBtn.ShowHint := True;
 
-    Bmp := TBitmap.Create;
-    try
-      Bmp.SetSize(26, 26);
-      Bmp.Canvas.Brush.Color := clFuchsia;
-      Bmp.Canvas.FillRect(0, 0, 26, 26);
+  Bmp := TBitmap.Create;
+  try
+    Bmp.SetSize(26, 26);
+    Bmp.Canvas.Brush.Color := clFuchsia;
+    Bmp.Canvas.FillRect(0, 0, 26, 26);
 
-      // Dark circular pill
-      Bmp.Canvas.Brush.Color := RGBToColor(16, 20, 30);
-      Bmp.Canvas.Pen.Style   := psClear;
-      Bmp.Canvas.RoundRect(1, 1, 25, 25, 24, 24);
+    // Dark circular pill
+    Bmp.Canvas.Brush.Color := RGBToColor(16, 20, 30);
+    Bmp.Canvas.Pen.Style   := psClear;
+    Bmp.Canvas.RoundRect(1, 1, 25, 25, 24, 24);
 
-      // 3 white dots
-      cx := 13;
-      cy := 13;
-      Bmp.Canvas.Brush.Color := clWhite;
-      Bmp.Canvas.Pen.Style   := psClear;
-      Bmp.Canvas.Rectangle(cx - 1, cy - 6, cx + 2, cy - 3);
-      Bmp.Canvas.Rectangle(cx - 1, cy - 1, cx + 2, cy + 2);
-      Bmp.Canvas.Rectangle(cx - 1, cy + 4, cx + 2, cy + 7);
+    // 3 white dots
+    cx := 13;
+    cy := 13;
+    Bmp.Canvas.Brush.Color := clWhite;
+    Bmp.Canvas.Pen.Style   := psClear;
+    Bmp.Canvas.Rectangle(cx - 1, cy - 6, cx + 2, cy - 3);
+    Bmp.Canvas.Rectangle(cx - 1, cy - 1, cx + 2, cy + 2);
+    Bmp.Canvas.Rectangle(cx - 1, cy + 4, cx + 2, cy + 7);
 
-      ActionBtn.Picture.Bitmap.Assign(Bmp);
-      ActionBtn.Picture.Bitmap.TransparentColor := clFuchsia;
-      ActionBtn.Picture.Bitmap.Transparent := True;
-    finally
-      Bmp.Free;
-    end;
-
-    ActionBtn.OnMouseMove  := @ActionPanelMouseMove;
-    ActionBtn.OnClick      := @ActionPanelClick;
-    ActionBtn.OnMouseEnter := @GameCardMouseEnter;
-    ActionBtn.OnMouseLeave := @GameCardMouseLeave;
+    ActionBtn.Picture.Bitmap.Assign(Bmp);
+    ActionBtn.Picture.Bitmap.TransparentColor := clFuchsia;
+    ActionBtn.Picture.Bitmap.Transparent := True;
+  finally
+    Bmp.Free;
   end;
+
+  ActionBtn.OnClick := @GameCardMenuButtonClick;
+  ActionBtn.OnMouseEnter := @GameCardMouseEnter;
+  ActionBtn.OnMouseLeave := @GameCardMouseLeave;
 end;
 
 
