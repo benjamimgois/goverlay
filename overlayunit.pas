@@ -3977,11 +3977,11 @@ begin
   losslessScalingTabSheet.PageIndex   := optiscalertabsheet.PageIndex + 1;
   losslessScalingTabSheet.OnShow      := @losslessScalingTabSheetShow;
 
-  // Tweaks sub-tabs: EnvVars and Arguments
+  // Tweaks sub-tabs: EnvVars and Launch options
   tweaksTabSheet.Caption := 'EnvVars';
   launchArgsTabSheet := TTabSheet.Create(goverlayPageControl);
   launchArgsTabSheet.PageControl := goverlayPageControl;
-  launchArgsTabSheet.Caption     := 'Arguments';
+  launchArgsTabSheet.Caption     := 'Launch options';
   launchArgsTabSheet.TabVisible  := False;
   launchArgsTabSheet.PageIndex   := tweaksTabSheet.PageIndex + 1;
   launchArgsTabSheet.OnShow      := @launchArgsTabSheetShow;
@@ -5718,9 +5718,12 @@ begin
   // Only allow deleting custom rows (below predefined)
   if Row > TWEAK_ROW_COUNT then
   begin
-    // Guard against deleting predefined arguments
+    // Guard against deleting predefined arguments or predefined wrappers
     if (FTweaksGrid.Cells[1, Row] = TweakCategoryName(TWEAK_CAT_ARGS)) and
        FindPredefinedArg(FTweaksGrid.Cells[2, Row], ArgDesc) then
+      Exit;
+    if (FTweaksGrid.Cells[1, Row] = TweakCategoryName(TWEAK_CAT_WRAPPERS)) and
+       FindPredefinedWrapper(FTweaksGrid.Cells[2, Row], ArgDesc) then
       Exit;
     if (FActiveGameName <> '') and (FTweaksGrid.Cells[3, Row] = 'Global') then
       Exit;

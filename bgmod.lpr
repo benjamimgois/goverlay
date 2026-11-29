@@ -32,6 +32,7 @@ function execv(path: PChar; argv: PPChar): Integer; cdecl; external 'c' name 'ex
 function execvp(file_: PChar; argv: PPChar): Integer; cdecl; external 'c' name 'execvp';
 function execvpe(file_: PChar; argv: PPChar; envp: PPChar): Integer; cdecl; external 'c' name 'execvpe';
 function setenv(name: PChar; value: PChar; overwrite: Integer): Integer; cdecl; external 'c' name 'setenv';
+function setpgid(pid, pgid: cint): cint; cdecl; external 'c' name 'setpgid';
 
 procedure SetEnvironmentVariable(const Name, Value: string);
 begin
@@ -115,6 +116,78 @@ begin
   end;
   if Token <> '' then
     AList.Add(Token);
+end;
+
+procedure ReadRawConfigSection(const AFilePath, ASectionName: string; AOutLines: TStrings);
+var
+  Lines: TStringList;
+  i: Integer;
+  TrimLine, SecName: string;
+  InSection: Boolean;
+begin
+  if (AFilePath = '') or not FileExists(AFilePath) or not Assigned(AOutLines) then Exit;
+  Lines := TStringList.Create;
+  try
+    try
+      Lines.LoadFromFile(AFilePath);
+    except
+      Exit;
+    end;
+    InSection := False;
+    for i := 0 to Lines.Count - 1 do
+    begin
+      TrimLine := Trim(Lines[i]);
+      if (TrimLine = '') or (TrimLine[1] = ';') or (TrimLine[1] = '#') then
+        Continue;
+      if (Length(TrimLine) >= 2) and (TrimLine[1] = '[') and (TrimLine[Length(TrimLine)] = ']') then
+      begin
+        SecName := Trim(Copy(TrimLine, 2, Length(TrimLine) - 2));
+        InSection := SameText(SecName, ASectionName);
+        Continue;
+      end;
+      if InSection then
+        AOutLines.Add(TrimLine);
+    end;
+  finally
+    Lines.Free;
+  end;
+end;
+
+procedure ParseToggleCommandLine(const ALine: string; out ACmd: string; out AEnabled: Boolean);
+var
+  S: string;
+begin
+  S := Trim(ALine);
+  if (Length(S) >= 2) and (Copy(S, Length(S) - 1, 2) = '=1') then
+  begin
+    ACmd := Trim(Copy(S, 1, Length(S) - 2));
+    AEnabled := True;
+  end
+  else if (Length(S) >= 2) and (Copy(S, Length(S) - 1, 2) = '=0') then
+  begin
+    ACmd := Trim(Copy(S, 1, Length(S) - 2));
+    AEnabled := False;
+  end
+  else
+  begin
+    ACmd := S;
+    AEnabled := True;
+  end;
+end;
+
+function IsWrapperExecutableValid(const AExe: string): Boolean;
+var
+  Resolved: string;
+begin
+  Result := False;
+  if AExe = '' then Exit;
+  if Pos('/', AExe) > 0 then
+    Result := FileExists(AExe) and (not DirectoryExists(AExe)) and (fpAccess(PChar(AExe), X_OK) = 0)
+  else
+  begin
+    Resolved := FileSearch(AExe, GetEnvironmentVariable('PATH'));
+    Result := (Resolved <> '') and (not DirectoryExists(Resolved)) and (fpAccess(PChar(Resolved), X_OK) = 0);
+  end;
 end;
 
 const
@@ -891,6 +964,11 @@ begin
             (Low = 'primrun') or
             (Low = 'prime-run') or
             (Low = 'gamescope') or
+            (Low = 'kde-inhibit') or
+            (Low = 'systemd-inhibit') or
+            (Low = 'obs-gamecapture') or
+            (Low = 'strangle') or
+            (Low = 'game-performance') or
             (Low = 'pressure-vessel-wrap') or
             (Low = 'steam-runtime-launch-client') or
             (Low = 'steam-launch-wrapper') or
@@ -4096,6 +4174,195 @@ begin
   end;
 end;
 
+procedure RunLaunchHookCommands(const APhaseName: string; ACommands, AOrigEnv: TStrings; ATimeoutSec: Integer = 15);
+var
+  i, DevNullFd, SelRes: Integer;
+  Cmd, LineBuf, OutLine: string;
+  PipeFds: array[0..1] of cint;
+  ChildPid, WaitRes: TPid;
+  Status: cint;
+  OrigEnvArgs: array of PChar;
+  ShArgs: array[0..3] of PChar;
+  Fds: TFDSet;
+  Tv: TTimeVal;
+  StartTick, KillTick: QWord;
+  TimedOut, ChildDone: Boolean;
+  Buf: array[0..1023] of Char;
+  N, k: LongInt;
+
+  procedure FlushHookLines(const AStr: string; AForceFlush: Boolean);
+  var
+    idx: Integer;
+  begin
+    for idx := 1 to Length(AStr) do
+    begin
+      if AStr[idx] = #10 then
+      begin
+        OutLine := TrimRight(LineBuf);
+        LineBuf := '';
+        if OutLine <> '' then
+          Log('[' + APhaseName + '] ' + OutLine);
+      end
+      else if AStr[idx] <> #13 then
+        LineBuf := LineBuf + AStr[idx];
+    end;
+    if AForceFlush and (TrimRight(LineBuf) <> '') then
+    begin
+      Log('[' + APhaseName + '] ' + TrimRight(LineBuf));
+      LineBuf := '';
+    end;
+  end;
+
+begin
+  if (not Assigned(ACommands)) or (ACommands.Count = 0) then Exit;
+
+  if TryStrToInt(GetEnvironmentVariable('BGMOD_HOOK_TIMEOUT'), k) and (k > 0) then
+    ATimeoutSec := k;
+
+  SetLength(OrigEnvArgs, AOrigEnv.Count + 1);
+  for i := 0 to AOrigEnv.Count - 1 do
+    OrigEnvArgs[i] := PChar(AOrigEnv[i]);
+  OrigEnvArgs[AOrigEnv.Count] := nil;
+
+  for i := 0 to ACommands.Count - 1 do
+  begin
+    Cmd := Trim(ACommands[i]);
+    if Cmd = '' then Continue;
+    Log('[' + APhaseName + '] Running: ' + Cmd);
+
+    PipeFds[0] := -1;
+    PipeFds[1] := -1;
+    if fpPipe(PipeFds) <> 0 then
+    begin
+      Log('[' + APhaseName + '] Warning: failed to create output pipe for command: ' + Cmd);
+      Continue;
+    end;
+
+    ChildPid := fpFork;
+    if ChildPid = 0 then
+    begin
+      setpgid(0, 0);
+      fpClose(PipeFds[0]);
+      DevNullFd := fpOpen('/dev/null', O_RDONLY, 0);
+      if DevNullFd >= 0 then
+      begin
+        fpDup2(DevNullFd, 0);
+        if DevNullFd > 2 then fpClose(DevNullFd);
+      end;
+      fpDup2(PipeFds[1], 1);
+      fpDup2(PipeFds[1], 2);
+      if PipeFds[1] > 2 then fpClose(PipeFds[1]);
+
+      ShArgs[0] := '/bin/sh';
+      ShArgs[1] := '-c';
+      ShArgs[2] := PChar(Cmd);
+      ShArgs[3] := nil;
+      execvpe('/bin/sh', @ShArgs[0], @OrigEnvArgs[0]);
+      fpExit(127);
+    end
+    else if ChildPid > 0 then
+    begin
+      fpClose(PipeFds[1]);
+      PipeFds[1] := -1;
+      LineBuf := '';
+      StartTick := GetTickCount64;
+      TimedOut := False;
+      ChildDone := False;
+      Status := 0;
+
+      while not ChildDone do
+      begin
+        fpFD_ZERO(Fds);
+        fpFD_SET(PipeFds[0], Fds);
+        Tv.tv_sec := 0;
+        Tv.tv_usec := 25000;
+        SelRes := fpSelect(PipeFds[0] + 1, @Fds, nil, nil, @Tv);
+        if SelRes > 0 then
+        begin
+          N := fpRead(PipeFds[0], @Buf, SizeOf(Buf));
+          if N > 0 then
+          begin
+            OutLine := '';
+            SetString(OutLine, PChar(@Buf[0]), N);
+            FlushHookLines(OutLine, False);
+          end;
+        end;
+
+        WaitRes := fpWaitPid(ChildPid, Status, WNOHANG);
+        if WaitRes = ChildPid then
+        begin
+          ChildDone := True;
+        end
+        else if (WaitRes < 0) and (fpGetErrno <> ESysEINTR) then
+        begin
+          ChildDone := True;
+        end
+        else if (ATimeoutSec > 0) and (GetTickCount64 - StartTick >= QWord(ATimeoutSec) * 1000) then
+        begin
+          TimedOut := True;
+          Log('[' + APhaseName + '] Warning: Command timed out after ' + IntToStr(ATimeoutSec) + 's, terminating: ' + Cmd);
+          fpKill(-ChildPid, SIGTERM);
+          KillTick := GetTickCount64;
+          while GetTickCount64 - KillTick < 500 do
+          begin
+            WaitRes := fpWaitPid(ChildPid, Status, WNOHANG);
+            if WaitRes = ChildPid then
+            begin
+              ChildDone := True;
+              Break;
+            end;
+            Sleep(25);
+          end;
+          if not ChildDone then
+          begin
+            fpKill(-ChildPid, SIGKILL);
+            while fpWaitPid(ChildPid, Status, 0) < 0 do
+              if fpGetErrno <> ESysEINTR then Break;
+            ChildDone := True;
+          end;
+        end;
+      end;
+
+      // Drain any remaining buffered output from the pipe
+      while True do
+      begin
+        fpFD_ZERO(Fds);
+        fpFD_SET(PipeFds[0], Fds);
+        Tv.tv_sec := 0;
+        Tv.tv_usec := 0;
+        if fpSelect(PipeFds[0] + 1, @Fds, nil, nil, @Tv) <= 0 then Break;
+        N := fpRead(PipeFds[0], @Buf, SizeOf(Buf));
+        if N <= 0 then Break;
+        OutLine := '';
+        SetString(OutLine, PChar(@Buf[0]), N);
+        FlushHookLines(OutLine, False);
+      end;
+      FlushHookLines('', True);
+      fpClose(PipeFds[0]);
+
+      if not TimedOut then
+      begin
+        if wIfExited(Status) then
+        begin
+          k := wExitStatus(Status);
+          if k = 0 then
+            Log('[' + APhaseName + '] Completed (exit code 0): ' + Cmd)
+          else
+            Log('[' + APhaseName + '] Warning: Exited with code ' + IntToStr(k) + ': ' + Cmd);
+        end
+        else if wIfSignaled(Status) then
+          Log('[' + APhaseName + '] Warning: Terminated by signal ' + IntToStr(wTermSig(Status)) + ': ' + Cmd);
+      end;
+    end
+    else
+    begin
+      fpClose(PipeFds[0]);
+      fpClose(PipeFds[1]);
+      Log('[' + APhaseName + '] Warning: fpFork failed for command: ' + Cmd);
+    end;
+  end;
+end;
+
 var
   DllBase, CurrentOverrides, NewOverrides, TempStr, GlobalBgmodPath, OptiBaseDir: string;
   TomlPath, LsfgDllPath, LsfgFlow, LsfgPerf, LsfgHdr, LsfgLegacy, LsfgPacing, LsfgPerfStr, LsfgHdrStr, LsfgLegacyStr, InterpolationMethod, LsfgGpu: string;
@@ -4113,7 +4380,10 @@ var
   GOverlayMangoHud, GOverlayVkBasalt, GOverlayVkSumi, GOverlayVkNemu, GOverlayOptiscaler, GOverlayTweaks, GOverlayLossless, PreserveIni, UnmanagedIni: Boolean;
   InstalledUpscaler: Integer;
   Ini: TIniFile;
-  EnvList, EnvStrings, ActiveArgsList, ArgsConfigList: TStringList;
+  EnvList, EnvStrings, OrigEnvStrings, ActiveArgsList, ArgsConfigList: TStringList;
+  ActiveWrappersList, ActiveWrapperTokens, PreLaunchList, PostLaunchList, RawSecList, TempTokens: TStringList;
+  HookCmd: string;
+  HookEnabled: Boolean;
   BackupsDir: string;
   IsPerGameProfile: Boolean;
   i, j, p, StartArgIdx, EnvCount: Integer;
@@ -4176,6 +4446,14 @@ begin
   FpSignal(SIGTERM, SignalHandler(@SupervisorSigHandler));
   FpSignal(SIGINT, SignalHandler(@SupervisorSigHandler));
   FpSignal(SIGHUP, SignalHandler(@SupervisorSigHandler));
+
+  OrigEnvStrings := TStringList.Create;
+  EnvCount := 0;
+  while envp[EnvCount] <> nil do
+  begin
+    OrigEnvStrings.Add(StrPas(envp[EnvCount]));
+    Inc(EnvCount);
+  end;
 
   BgmodPath := ExtractFilePath(ParamStr(0));
   
@@ -4296,6 +4574,10 @@ begin
   EnvList := TStringList.Create;
   EnvStrings := TStringList.Create;
   ActiveArgsList := TStringList.Create;
+  ActiveWrappersList := TStringList.Create;
+  ActiveWrapperTokens := TStringList.Create;
+  PreLaunchList := TStringList.Create;
+  PostLaunchList := TStringList.Create;
   
   // Read configurations from bgmod.conf
   if FileExists(ConfigDir + 'bgmod.conf') then
@@ -4398,6 +4680,38 @@ begin
       end;
     finally
       Ini.Free;
+    end;
+
+    // Read raw ordered sections ([Wrappers], [PreLaunch], [PostLaunch]) so embedded '=' and order are preserved
+    RawSecList := TStringList.Create;
+    try
+      ReadRawConfigSection(ConfigDir + 'bgmod.conf', 'Wrappers', RawSecList);
+      for i := 0 to RawSecList.Count - 1 do
+      begin
+        ParseToggleCommandLine(RawSecList[i], HookCmd, HookEnabled);
+        if HookEnabled and (HookCmd <> '') then
+          ActiveWrappersList.Add(HookCmd);
+      end;
+
+      RawSecList.Clear;
+      ReadRawConfigSection(ConfigDir + 'bgmod.conf', 'PreLaunch', RawSecList);
+      for i := 0 to RawSecList.Count - 1 do
+      begin
+        ParseToggleCommandLine(RawSecList[i], HookCmd, HookEnabled);
+        if HookEnabled and (HookCmd <> '') then
+          PreLaunchList.Add(HookCmd);
+      end;
+
+      RawSecList.Clear;
+      ReadRawConfigSection(ConfigDir + 'bgmod.conf', 'PostLaunch', RawSecList);
+      for i := 0 to RawSecList.Count - 1 do
+      begin
+        ParseToggleCommandLine(RawSecList[i], HookCmd, HookEnabled);
+        if HookEnabled and (HookCmd <> '') then
+          PostLaunchList.Add(HookCmd);
+      end;
+    finally
+      RawSecList.Free;
     end;
   end;
   
@@ -6151,19 +6465,45 @@ begin
   begin
     Log('bgmod done (no command was specified).');
     ActiveArgsList.Free;
+    ActiveWrappersList.Free;
+    ActiveWrapperTokens.Free;
+    PreLaunchList.Free;
+    PostLaunchList.Free;
+    OrigEnvStrings.Free;
     EnvStrings.Free;
     Exit;
   end;
   
   InsertAfter := FindGameArgInsertPos(StartArgIdx);
 
-  if HasGamePerformance and GOverlayTweaks then
+  // Split and validate enabled custom/predefined wrappers in order
+  TempTokens := TStringList.Create;
+  try
+    for i := 0 to ActiveWrappersList.Count - 1 do
+    begin
+      TempTokens.Clear;
+      SplitCommandLineArgs(ActiveWrappersList[i], TempTokens);
+      if TempTokens.Count = 0 then Continue;
+      if IsWrapperExecutableValid(TempTokens[0]) then
+      begin
+        Log('Using wrapper: ' + ActiveWrappersList[i]);
+        for j := 0 to TempTokens.Count - 1 do
+          ActiveWrapperTokens.Add(TempTokens[j]);
+      end
+      else
+        Log('Warning: Skipping wrapper "' + ActiveWrappersList[i] + '" (executable not found: ' + TempTokens[0] + ')');
+    end;
+  finally
+    TempTokens.Free;
+    ActiveWrappersList.Free;
+  end;
+
+  ArgBase := ActiveWrapperTokens.Count;
+  if HasGamePerformance and GOverlayTweaks and (ActiveWrapperTokens.IndexOf('game-performance') < 0) then
   begin
     Log('Using wrapper: game-performance');
-    ArgBase := 1;
-  end
-  else
-    ArgBase := 0;
+    Inc(ArgBase);
+  end;
 
   if InsertAfter <> StartArgIdx then
     Log('Game Executable: ' + ParamStr(InsertAfter) + ' (via ' + ParamStr(StartArgIdx) + ')')
@@ -6172,10 +6512,20 @@ begin
 
   SetLength(ArgsStrings, ArgBase + ActiveArgsList.Count + (ParamCount - StartArgIdx + 1));
   SetLength(Args, Length(ArgsStrings) + 1);
-  if ArgBase = 1 then
-    ArgsStrings[0] := 'game-performance';
+  p := 0;
+  for i := 0 to ActiveWrapperTokens.Count - 1 do
+  begin
+    ArgsStrings[p] := ActiveWrapperTokens[i];
+    Log('Arg ' + IntToStr(p) + ' (wrapper): ' + ArgsStrings[p]);
+    Inc(p);
+  end;
+  if HasGamePerformance and GOverlayTweaks and (ActiveWrapperTokens.IndexOf('game-performance') < 0) then
+  begin
+    ArgsStrings[p] := 'game-performance';
+    Inc(p);
+  end;
+  ActiveWrapperTokens.Free;
 
-  p := ArgBase;
   NextArgIsSensitive := False;
   // Command up to and including the game executable
   for i := StartArgIdx to InsertAfter do
@@ -6556,6 +6906,10 @@ begin
     end;
   end;
 
+  // Execute sequential pre-launch hooks with clean original environment before forking the game
+  RunLaunchHookCommands('PreLaunch', PreLaunchList, OrigEnvStrings, 15);
+  PreLaunchList.Free;
+
   GamePid := fpFork;
   if GamePid = 0 then
   begin
@@ -6599,6 +6953,11 @@ begin
     end;
     GSupervisorGamePid := -1;
 
+    // Execute sequential post-launch hooks after game exits (including crash or signal)
+    RunLaunchHookCommands('PostLaunch', PostLaunchList, OrigEnvStrings, 15);
+    PostLaunchList.Free;
+    OrigEnvStrings.Free;
+
     // Clean up background logger process if active
     if LoggerPid > 0 then
     begin
@@ -6634,6 +6993,8 @@ begin
       fpKill(LoggerPid, SIGTERM);
       fpWaitPid(LoggerPid, LoggerStatus, 0);
     end;
+    PostLaunchList.Free;
+    OrigEnvStrings.Free;
     EnvStrings.Free;
     Halt(1);
   end;

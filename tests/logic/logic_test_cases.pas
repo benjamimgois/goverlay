@@ -143,6 +143,8 @@ type
     procedure TestBgmodFlatpakPathsAndLayerExport;
     procedure TestBgmodFlatpakLaunchSplashViaFlatpakRun;
     procedure TestBgmodDeepUnrealWebView2Launcher;
+    procedure TestBgmodWrappersOrderAndValidation;
+    procedure TestBgmodPreAndPostLaunchHooks;
   end;
 
   TReShadeLogicTests = class(TTestCase)
@@ -4889,6 +4891,196 @@ begin
       ExcludeTrailingPathDelimiter(Ini.ReadString('Config', 'GAME_DIR', '')));
   finally
     Ini.Free;
+  end;
+end;
+
+procedure TBgmodSupervisorTests.TestBgmodWrappersOrderAndValidation;
+var
+  Proc: TProcess;
+  TestGameDir, Wrap1File, Wrap2File, MockGameFile, TraceFile, LogFile, TraceContent, LogContent: string;
+  F: TextFile;
+  Lines: TStringList;
+begin
+  EnsureBgmodBinary;
+  TestGameDir := IsolatedHome + '/.local/share/goverlay/gameconfig/WrappersTestGame';
+  ForceDirectories(TestGameDir);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := FindTestHelperExecutable('cp');
+    Proc.Parameters.Add('-f');
+    Proc.Parameters.Add(GetBgmodBinaryPath);
+    Proc.Parameters.Add(TestGameDir + '/bgmod');
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    fpChmod(PChar(TestGameDir + '/bgmod'), &755);
+  finally
+    Proc.Free;
+  end;
+
+  TraceFile := TestGameDir + '/trace.txt';
+  if FileExists(TraceFile) then DeleteFile(TraceFile);
+
+  Wrap1File := TestGameDir + '/wrap1.sh';
+  AssignFile(F, Wrap1File); Rewrite(F);
+  WriteLn(F, '#!' + FindTestHelperExecutable('sh'));
+  WriteLn(F, 'echo "W1:$1|$2" >> "' + TraceFile + '"');
+  WriteLn(F, 'shift 2');
+  WriteLn(F, 'exec "$@"');
+  CloseFile(F);
+  fpChmod(PChar(Wrap1File), &755);
+
+  Wrap2File := TestGameDir + '/wrap2.sh';
+  AssignFile(F, Wrap2File); Rewrite(F);
+  WriteLn(F, '#!' + FindTestHelperExecutable('sh'));
+  WriteLn(F, 'echo "W2:$1" >> "' + TraceFile + '"');
+  WriteLn(F, 'exec "$@"');
+  CloseFile(F);
+  fpChmod(PChar(Wrap2File), &755);
+
+  MockGameFile := TestGameDir + '/mockgame.sh';
+  AssignFile(F, MockGameFile); Rewrite(F);
+  WriteLn(F, '#!' + FindTestHelperExecutable('sh'));
+  WriteLn(F, 'echo "GAME:$*" >> "' + TraceFile + '"');
+  WriteLn(F, 'exit 0');
+  CloseFile(F);
+  fpChmod(PChar(MockGameFile), &755);
+
+  AssignFile(F, TestGameDir + '/bgmod.conf'); Rewrite(F);
+  WriteLn(F, '[Config]');
+  WriteLn(F, 'SHOW_LAUNCH_SPLASH=0');
+  WriteLn(F, '[Wrappers]');
+  WriteLn(F, Wrap1File + ' --what=idle:sleep "quoted arg"=1');
+  WriteLn(F, 'nonexistent-wrapper-bin-xyz=1');
+  WriteLn(F, Wrap2File);
+  WriteLn(F, 'disabled-wrapper-xyz=0');
+  CloseFile(F);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := TestGameDir + '/bgmod';
+    Proc.Parameters.Add(MockGameFile);
+    Proc.Parameters.Add('--game-flag');
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    AssertEquals('bgmod should succeed when missing wrapper is skipped', 0, Proc.ExitStatus);
+  finally
+    Proc.Free;
+  end;
+
+  AssertTrue('trace.txt should be created', FileExists(TraceFile));
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(TraceFile);
+    TraceContent := Lines.Text;
+    AssertTrue('W1 received embedded = flag and unquoted arg', Pos('W1:--what=idle:sleep|quoted arg', TraceContent) > 0);
+    AssertTrue('W2 received mockgame path as first arg', Pos('W2:' + MockGameFile, TraceContent) > 0);
+    AssertTrue('GAME received --game-flag', Pos('GAME:--game-flag', TraceContent) > 0);
+    AssertTrue('W1 executed before W2', Pos('W1:', TraceContent) < Pos('W2:', TraceContent));
+    AssertTrue('W2 executed before GAME', Pos('W2:', TraceContent) < Pos('GAME:', TraceContent));
+  finally
+    Lines.Free;
+  end;
+
+  LogFile := IsolatedHome + '/.local/share/goverlay/logs/WrappersTestGame/bgmod.log';
+  AssertTrue('bgmod.log should exist', FileExists(LogFile));
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(LogFile);
+    LogContent := Lines.Text;
+    AssertTrue('Missing wrapper warning logged', Pos('Skipping wrapper "nonexistent-wrapper-bin-xyz"', LogContent) > 0);
+    AssertFalse('Disabled wrapper not logged as used', Pos('Using wrapper: disabled-wrapper-xyz', LogContent) > 0);
+  finally
+    Lines.Free;
+  end;
+end;
+
+procedure TBgmodSupervisorTests.TestBgmodPreAndPostLaunchHooks;
+var
+  Proc: TProcess;
+  TestGameDir, MockGameFile, TraceFile, LogFile, TraceContent, LogContent: string;
+  F: TextFile;
+  Lines: TStringList;
+  EnvIdx: Integer;
+begin
+  EnsureBgmodBinary;
+  TestGameDir := IsolatedHome + '/.local/share/goverlay/gameconfig/HooksTestGame';
+  ForceDirectories(TestGameDir);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := FindTestHelperExecutable('cp');
+    Proc.Parameters.Add('-f');
+    Proc.Parameters.Add(GetBgmodBinaryPath);
+    Proc.Parameters.Add(TestGameDir + '/bgmod');
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    fpChmod(PChar(TestGameDir + '/bgmod'), &755);
+  finally
+    Proc.Free;
+  end;
+
+  TraceFile := TestGameDir + '/hooks_trace.txt';
+  if FileExists(TraceFile) then DeleteFile(TraceFile);
+
+  MockGameFile := TestGameDir + '/mockgame.sh';
+  AssignFile(F, MockGameFile); Rewrite(F);
+  WriteLn(F, '#!' + FindTestHelperExecutable('sh'));
+  WriteLn(F, 'echo "GAME:$MANGOHUD" >> "' + TraceFile + '"');
+  WriteLn(F, 'exit 42');
+  CloseFile(F);
+  fpChmod(PChar(MockGameFile), &755);
+
+  AssignFile(F, TestGameDir + '/bgmod.conf'); Rewrite(F);
+  WriteLn(F, '[Config]');
+  WriteLn(F, 'SHOW_LAUNCH_SPLASH=0');
+  WriteLn(F, 'GOVERLAY_MANGOHUD=1');
+  WriteLn(F, '[PreLaunch]');
+  WriteLn(F, 'echo "PRE:$MANGOHUD" >> "' + TraceFile + '"=1');
+  WriteLn(F, 'false=1');
+  WriteLn(F, 'sleep 10=1');
+  WriteLn(F, '[PostLaunch]');
+  WriteLn(F, 'echo "POST:$MANGOHUD" >> "' + TraceFile + '"=1');
+  CloseFile(F);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := TestGameDir + '/bgmod';
+    Proc.Parameters.Add(MockGameFile);
+    for EnvIdx := 1 to GetEnvironmentVariableCount do
+      Proc.Environment.Add(GetEnvironmentString(EnvIdx));
+    Proc.Environment.Add('BGMOD_HOOK_TIMEOUT=1');
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    AssertEquals('bgmod must preserve game exit code 42 even with hooks', 42, Proc.ExitStatus);
+  finally
+    Proc.Free;
+  end;
+
+  AssertTrue('hooks_trace.txt should exist', FileExists(TraceFile));
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(TraceFile);
+    TraceContent := Lines.Text;
+    AssertTrue('PreLaunch ran with clean env (MANGOHUD empty)', Pos('PRE:' + LineEnding, TraceContent) > 0);
+    AssertTrue('Game ran with MANGOHUD=1', Pos('GAME:1', TraceContent) > 0);
+    AssertTrue('PostLaunch ran after non-zero exit with clean env', Pos('POST:' + LineEnding, TraceContent) > 0);
+    AssertTrue('PreLaunch ran before Game', Pos('PRE:', TraceContent) < Pos('GAME:1', TraceContent));
+    AssertTrue('Game ran before PostLaunch', Pos('GAME:1', TraceContent) < Pos('POST:', TraceContent));
+  finally
+    Lines.Free;
+  end;
+
+  LogFile := IsolatedHome + '/.local/share/goverlay/logs/HooksTestGame/bgmod.log';
+  AssertTrue('bgmod.log should exist', FileExists(LogFile));
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(LogFile);
+    LogContent := Lines.Text;
+    AssertTrue('PreLaunch failing exit code logged', Pos('[PreLaunch] Warning: Exited with code 1: false', LogContent) > 0);
+    AssertTrue('PreLaunch timeout warning logged', Pos('[PreLaunch] Warning: Command timed out after 1s', LogContent) > 0);
+  finally
+    Lines.Free;
   end;
 end;
 

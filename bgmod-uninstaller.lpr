@@ -175,6 +175,11 @@ begin
             (Low = 'primrun') or
             (Low = 'prime-run') or
             (Low = 'gamescope') or
+            (Low = 'kde-inhibit') or
+            (Low = 'systemd-inhibit') or
+            (Low = 'obs-gamecapture') or
+            (Low = 'strangle') or
+            (Low = 'game-performance') or
             (Low = 'pressure-vessel-wrap') or
             (Low = 'steam-runtime-launch-client') or
             (Low = 'steam-launch-wrapper') or

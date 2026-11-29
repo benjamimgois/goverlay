@@ -34,6 +34,9 @@ const
   // TWEAK_ROWS but share the category column of the backing grid.
   TWEAK_CAT_CUSTOM       = 6;
   TWEAK_CAT_ARGS         = 7;
+  TWEAK_CAT_PRELAUNCH    = 8;
+  TWEAK_CAT_WRAPPERS     = 9;
+  TWEAK_CAT_POSTLAUNCH   = 10;
 
   PREDEFINED_ARG_COUNT = 5;
   PREDEFINED_ARGS: array[0..PREDEFINED_ARG_COUNT - 1] of TPredefinedArg = (
@@ -44,10 +47,19 @@ const
     (Arg: '-nojoy';  Description: 'Disable joystick subsystem')
   );
 
+  PREDEFINED_WRAPPER_COUNT = 5;
+  PREDEFINED_WRAPPERS: array[0..PREDEFINED_WRAPPER_COUNT - 1] of TPredefinedArg = (
+    (Arg: 'gamemoderun';                                          Description: 'Use Feral Gamemode set of optimisations'),
+    (Arg: 'game-performance';                                     Description: '[cachyos] Sets CPU governor to performance'),
+    (Arg: 'kde-inhibit --notifications --colorCorrect --screenSaver'; Description: '[KDE] Inhibit notifications, night color and screensaver'),
+    (Arg: 'systemd-inhibit --what=idle:sleep';                      Description: '[systemd] Prevent system idle and sleep while playing'),
+    (Arg: 'prime-run';                                            Description: '[NVIDIA] Offload rendering to discrete NVIDIA GPU (PRIME)')
+  );
+
   TWEAK_ROW_COUNT = 40;
   TWEAK_ROWS: array[0..TWEAK_ROW_COUNT - 1] of TTweakRow = (
     (CheckBox: nil; Category: TWEAK_CAT_GENERAL;      VarName: 'SteamDeck=1';                                           Description: 'Simulate Steam Deck hardware';                                      Hidden: False),
-    (CheckBox: nil; Category: TWEAK_CAT_PERF;         VarName: '#gamemode';                                             Description: 'Use Feral Gamemode set of optimisations';                           Hidden: False),
+    (CheckBox: nil; Category: TWEAK_CAT_PERF;         VarName: '#gamemode';                                             Description: 'Use Feral Gamemode set of optimisations';                           Hidden: True),
     (CheckBox: nil; Category: TWEAK_CAT_GENERAL;      VarName: 'PROTON_ENABLE_HDR=1';                                   Description: 'Enable HDR';                                                        Hidden: False),
     (CheckBox: nil; Category: TWEAK_CAT_GENERAL;      VarName: 'PROTON_ENABLE_WAYLAND=1';                               Description: 'Enable Wayland';                                                    Hidden: False),
     (CheckBox: nil; Category: TWEAK_CAT_GENERAL;      VarName: 'PROTON_LOG=1';                                          Description: 'Active Proton Logs';                                                Hidden: False),
@@ -62,7 +74,7 @@ const
     (CheckBox: nil; Category: TWEAK_CAT_GRAPHICS;     VarName: 'PROTON_FSR4_UPGRADE=1';                                 Description: 'Automatically upgrade FSR to the latest version';                   Hidden: False),
     (CheckBox: nil; Category: TWEAK_CAT_GRAPHICS;     VarName: 'PROTON_DLSS_UPGRADE=1';                                 Description: 'Automatically upgrade DLSS to the latest version';                  Hidden: False),
     (CheckBox: nil; Category: TWEAK_CAT_GRAPHICS;     VarName: 'PROTON_XESS_UPGRADE=1';                                 Description: 'Automatically upgrade XeSS to the latest version';                  Hidden: False),
-    (CheckBox: nil; Category: TWEAK_CAT_PERF;         VarName: 'game-performance';                                      Description: '[cachyos] Sets CPU governor to performance';                        Hidden: False),
+    (CheckBox: nil; Category: TWEAK_CAT_PERF;         VarName: 'game-performance';                                      Description: '[cachyos] Sets CPU governor to performance';                        Hidden: True),
     (CheckBox: nil; Category: TWEAK_CAT_PERF;         VarName: 'PROTON_USE_WOW64=1';                                    Description: 'Windows 64-bit compatibility';                                      Hidden: False),
     (CheckBox: nil; Category: TWEAK_CAT_PERF;         VarName: 'PROTON_FORCE_LARGE_ADDRESS_AWARE=1';                    Description: 'Allows 32-bit games to use more than 2GB RAM';                      Hidden: False),
     (CheckBox: nil; Category: TWEAK_CAT_PERF;         VarName: 'STAGING_SHARED_MEMORY=1';                               Description: 'Memory optimization for AMD GPUs';                                  Hidden: False),
@@ -101,6 +113,7 @@ type
     procedure MouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
     procedure MouseLeave(Sender: TObject);
     procedure ScrollChange(Sender: TObject);
+    procedure PromptAddLaunchItem(ACategory: Integer);
     procedure FABClick(Sender: TObject);
     function ItemHeight: Integer;
     function HeaderHeight: Integer;
@@ -114,7 +127,11 @@ function GetTweakRowCheckBox(Form: Tgoverlayform; Index: Integer): TCheckBox;
 // the string it returns.
 function TweakCategoryName(ACategory: Integer): string;
 function FindPredefinedArg(const AArg: string; out ADesc: string): Boolean;
+function FindPredefinedWrapper(const ACmd: string; out ADesc: string): Boolean;
 function IsLaunchArgument(const AText: string): Boolean;
+procedure ParseToggleCommandLine(const ALine: string; out ACmd: string; out AEnabled: Boolean);
+procedure ReadRawConfigSection(const AFilePath, ASectionName: string; AOutLines: TStrings);
+procedure WriteRawConfigSection(const AFilePath, ASectionName: string; ALines: TStrings);
 
 implementation
 
@@ -137,6 +154,9 @@ begin
     TWEAK_CAT_EXPERIMENTAL: Result := 'Experimental';
     TWEAK_CAT_CUSTOM:       Result := 'Custom';
     TWEAK_CAT_ARGS:         Result := 'Launch Arguments';
+    TWEAK_CAT_PRELAUNCH:    Result := 'Pre-Launch Commands';
+    TWEAK_CAT_WRAPPERS:     Result := 'Wrapper Commands';
+    TWEAK_CAT_POSTLAUNCH:   Result := 'Post-Launch Commands';
   else
     Result := '';
   end;
@@ -156,6 +176,148 @@ begin
       Result := True;
       Exit;
     end;
+  end;
+end;
+
+function FindPredefinedWrapper(const ACmd: string; out ADesc: string): Boolean;
+var
+  i: Integer;
+begin
+  Result := False;
+  ADesc := '';
+  for i := 0 to PREDEFINED_WRAPPER_COUNT - 1 do
+  begin
+    if SameText(PREDEFINED_WRAPPERS[i].Arg, ACmd) then
+    begin
+      ADesc := PREDEFINED_WRAPPERS[i].Description;
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
+procedure ParseToggleCommandLine(const ALine: string; out ACmd: string; out AEnabled: Boolean);
+var
+  S: string;
+begin
+  S := Trim(ALine);
+  if (Length(S) >= 2) and (Copy(S, Length(S) - 1, 2) = '=1') then
+  begin
+    ACmd := Trim(Copy(S, 1, Length(S) - 2));
+    AEnabled := True;
+  end
+  else if (Length(S) >= 2) and (Copy(S, Length(S) - 1, 2) = '=0') then
+  begin
+    ACmd := Trim(Copy(S, 1, Length(S) - 2));
+    AEnabled := False;
+  end
+  else
+  begin
+    ACmd := S;
+    AEnabled := True;
+  end;
+end;
+
+procedure ReadRawConfigSection(const AFilePath, ASectionName: string; AOutLines: TStrings);
+var
+  Lines: TStringList;
+  i: Integer;
+  TrimLine, SecName: string;
+  InSection: Boolean;
+begin
+  if (AFilePath = '') or not FileExists(AFilePath) or not Assigned(AOutLines) then Exit;
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(AFilePath);
+    InSection := False;
+    for i := 0 to Lines.Count - 1 do
+    begin
+      TrimLine := Trim(Lines[i]);
+      if (TrimLine = '') or (TrimLine[1] = ';') or (TrimLine[1] = '#') then
+        Continue;
+      if (Length(TrimLine) >= 2) and (TrimLine[1] = '[') and (TrimLine[Length(TrimLine)] = ']') then
+      begin
+        SecName := Trim(Copy(TrimLine, 2, Length(TrimLine) - 2));
+        InSection := SameText(SecName, ASectionName);
+        Continue;
+      end;
+      if InSection then
+        AOutLines.Add(TrimLine);
+    end;
+  finally
+    Lines.Free;
+  end;
+end;
+
+procedure WriteRawConfigSection(const AFilePath, ASectionName: string; ALines: TStrings);
+var
+  FileLines: TStringList;
+  i, SecStart, SecEnd: Integer;
+  TrimLine, SecName: string;
+  HasLines: Boolean;
+begin
+  if AFilePath = '' then Exit;
+  HasLines := Assigned(ALines) and (ALines.Count > 0);
+  if (not FileExists(AFilePath)) and (not HasLines) then Exit;
+
+  FileLines := TStringList.Create;
+  try
+    if FileExists(AFilePath) then
+      FileLines.LoadFromFile(AFilePath);
+
+    SecStart := -1;
+    SecEnd := FileLines.Count;
+    for i := 0 to FileLines.Count - 1 do
+    begin
+      TrimLine := Trim(FileLines[i]);
+      if (Length(TrimLine) >= 2) and (TrimLine[1] = '[') and (TrimLine[Length(TrimLine)] = ']') then
+      begin
+        SecName := Trim(Copy(TrimLine, 2, Length(TrimLine) - 2));
+        if SecStart < 0 then
+        begin
+          if SameText(SecName, ASectionName) then
+            SecStart := i;
+        end
+        else
+        begin
+          SecEnd := i;
+          Break;
+        end;
+      end;
+    end;
+
+    if SecStart >= 0 then
+    begin
+      for i := SecEnd - 1 downto SecStart do
+        FileLines.Delete(i);
+      if HasLines then
+      begin
+        FileLines.Insert(SecStart, '[' + ASectionName + ']');
+        for i := 0 to ALines.Count - 1 do
+          FileLines.Insert(SecStart + 1 + i, ALines[i]);
+        if (SecStart + 1 + ALines.Count < FileLines.Count) and (Trim(FileLines[SecStart + 1 + ALines.Count]) <> '') then
+          FileLines.Insert(SecStart + 1 + ALines.Count, '');
+      end
+      else
+      begin
+        // Clean up extra blank line left after section removal
+        while (SecStart < FileLines.Count) and (Trim(FileLines[SecStart]) = '') do
+          FileLines.Delete(SecStart);
+      end;
+    end
+    else if HasLines then
+    begin
+      if (FileLines.Count > 0) and (Trim(FileLines[FileLines.Count - 1]) <> '') then
+        FileLines.Add('');
+      FileLines.Add('[' + ASectionName + ']');
+      for i := 0 to ALines.Count - 1 do
+        FileLines.Add(ALines[i]);
+    end;
+
+    ForceDirectories(ExtractFilePath(AFilePath));
+    FileLines.SaveToFile(AFilePath);
+  finally
+    FileLines.Free;
   end;
 end;
 
@@ -308,6 +470,42 @@ begin
       Result := (V = '1') or (V = '');
       Exit;
     end;
+  end;
+end;
+
+function FindCommandInRawList(AList: TStringList; const ACmd: string; out AEnabled: Boolean): Boolean;
+var
+  idx: Integer;
+  K: string;
+  En: Boolean;
+begin
+  Result := False;
+  AEnabled := False;
+  if not Assigned(AList) then Exit;
+  for idx := 0 to AList.Count - 1 do
+  begin
+    ParseToggleCommandLine(AList[idx], K, En);
+    if SameText(K, ACmd) then
+    begin
+      AEnabled := En;
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
+procedure SwapTweaksGridRows(AGrid: TStringGrid; RowA, RowB: Integer);
+var
+  Col: Integer;
+  Tmp: string;
+begin
+  if (not Assigned(AGrid)) or (RowA = RowB) then Exit;
+  if (RowA < 0) or (RowB < 0) or (RowA >= AGrid.RowCount) or (RowB >= AGrid.RowCount) then Exit;
+  for Col := 0 to AGrid.ColCount - 1 do
+  begin
+    Tmp := AGrid.Cells[Col, RowA];
+    AGrid.Cells[Col, RowA] := AGrid.Cells[Col, RowB];
+    AGrid.Cells[Col, RowB] := Tmp;
   end;
 end;
 
@@ -597,6 +795,81 @@ begin
   end;
 end;
 
+const
+  CARD_MARGIN_X      = 4;
+  CARD_GAP           = 10;
+  CARD_HDR_H         = 32;
+  INFO_BANNER_H      = 34;
+  CARD_PAD_BOTTOM    = 8;
+  ITEM_H             = 50;
+  CARD_CORNER_RADIUS = 6;
+
+function GetHeaderAddButtonRect(ARight, AY: Integer): TRect;
+begin
+  Result := Rect(ARight - 24, AY - 2, ARight, AY + 18);
+end;
+
+function DrawHeaderAddButton(ACanvas: TCanvas; ARight, AY: Integer): TRect;
+var
+  TX, TY: Integer;
+begin
+  Result := GetHeaderAddButtonRect(ARight, AY);
+  ACanvas.Brush.Color := RGBToColor(24, 46, 62);
+  ACanvas.Pen.Color   := RGBToColor(56, 189, 201);
+  ACanvas.Pen.Width   := 1;
+  ACanvas.RoundRect(Result.Left, Result.Top, Result.Right, Result.Bottom, 6, 6);
+
+  ACanvas.Font.Name  := 'DejaVu Sans';
+  ACanvas.Font.Size  := 10;
+  ACanvas.Font.Style := [fsBold];
+  ACanvas.Font.Color := RGBToColor(110, 225, 240);
+  ACanvas.Brush.Style := bsClear;
+  TX := Result.Left + (Result.Width - ACanvas.TextWidth('+')) div 2;
+  TY := Result.Top + (Result.Height - ACanvas.TextHeight('+')) div 2;
+  ACanvas.TextOut(TX, TY, '+');
+end;
+
+const
+  HELP_PRELAUNCH_CARD = 'Executed sequentially via /bin/sh before the game starts, using the original host environment (without game overlays). Failures are logged and will not block launch.';
+  HELP_WRAPPERS_CARD = 'Prepended in order before the game command (e.g. wrapper1 wrapper2 <game>) and stay active for the entire game session. Missing binaries are skipped safely.';
+  HELP_PREDEF_ARGS_CARD = 'Common command-line flags appended after the game executable (e.g. <game> -novid -vulkan).';
+  HELP_CUSTOM_ARGS_CARD = 'User-defined command-line flags appended after the game executable. Must start with "-", "--", or "+".';
+  HELP_POSTLAUNCH_CARD = 'Executed sequentially via /bin/sh after the game exits (including crashes or signals), using the original host environment for reliable cleanup.';
+
+function GetHeaderHelpButtonRect(ACanvas: TCanvas; ATitleX, AY: Integer; const ATitle: string): TRect;
+var
+  TitleW: Integer;
+begin
+  ACanvas.Font.Name  := 'DejaVu Sans';
+  ACanvas.Font.Size  := 10;
+  ACanvas.Font.Style := [fsBold];
+  TitleW := ACanvas.TextWidth(ATitle);
+  if TitleW <= 0 then
+    TitleW := Length(ATitle) * 8;
+  Result := Rect(ATitleX + TitleW + 6, AY, ATitleX + TitleW + 22, AY + 16);
+end;
+
+function DrawHeaderHelpButton(ACanvas: TCanvas; ATitleX, AY: Integer; const ATitle: string): TRect;
+var
+  TX, TY: Integer;
+begin
+  Result := GetHeaderHelpButtonRect(ACanvas, ATitleX, AY, ATitle);
+  ACanvas.Brush.Style := bsSolid;
+  ACanvas.Brush.Color := RGBToColor(30, 42, 62);
+  ACanvas.Pen.Color   := RGBToColor(78, 108, 148);
+  ACanvas.Pen.Width   := 1;
+  ACanvas.RoundRect(Result.Left, Result.Top, Result.Right, Result.Bottom, 16, 16);
+
+  ACanvas.Font.Name  := 'DejaVu Sans';
+  ACanvas.Font.Size  := 8;
+  ACanvas.Font.Style := [fsBold];
+  ACanvas.Font.Color := RGBToColor(165, 200, 238);
+  ACanvas.Brush.Style := bsClear;
+  TX := Result.Left + (Result.Width - ACanvas.TextWidth('?')) div 2;
+  TY := Result.Top + (Result.Height - ACanvas.TextHeight('?')) div 2;
+  ACanvas.TextOut(TX, TY, '?');
+end;
+
 procedure TTweaksMD3Helper.Paint(Sender: TObject);
 
   procedure DrawToggle(ACanvas: TCanvas; AX, AY: Integer; AOn: Boolean; AEnabled: Boolean = True);
@@ -708,13 +981,15 @@ procedure TTweaksMD3Helper.Paint(Sender: TObject);
 
   procedure DrawItem(ACanvas: TCanvas; const ARect: TRect; const AVar, ADesc: string;
                      AChecked, AHover: Boolean; AIsCustom: Boolean; AIsArg: Boolean = False;
-                     AEnabled: Boolean = True; ACategory: Integer = -1);
+                     AEnabled: Boolean = True; ACategory: Integer = -1;
+                     AShowReorder: Boolean = False; ACanMoveUp: Boolean = False;
+                     ACanMoveDown: Boolean = False);
   var
-    ToggleX, ToggleY, DelX, TextX, DescTop, VarTop, BadgeW, p: Integer;
+    ToggleX, ToggleY, DelX, TextX, DescTop, VarTop, BadgeW, p, RightLimitX: Integer;
     CleanDesc, Prefix, BadgeText, PredefinedDesc: string;
     BadgeBg, BadgeBorder, BadgeTxtColor: TColor;
-    HasBadge, IsPredefined, HasDelBtn: Boolean;
-    VarRect, DescRect: TRect;
+    HasBadge, IsPredefined, IsPredefinedArg, IsPredefinedWrap, HasDelBtn: Boolean;
+    VarRect, DescRect, UpRect, DownRect: TRect;
   const
     DEL_W = 22;
   begin
@@ -734,10 +1009,12 @@ procedure TTweaksMD3Helper.Paint(Sender: TObject);
       ACanvas.RoundRect(ARect.Left, ARect.Top + 1, ARect.Right, ARect.Bottom - 1, 6, 6);
     end;
 
-    IsPredefined := AIsArg and FindPredefinedArg(AVar, PredefinedDesc);
+    IsPredefinedArg := (AIsArg or (ACategory = TWEAK_CAT_ARGS)) and FindPredefinedArg(AVar, PredefinedDesc);
+    IsPredefinedWrap := (not IsPredefinedArg) and (ACategory = TWEAK_CAT_WRAPPERS) and FindPredefinedWrapper(AVar, PredefinedDesc);
+    IsPredefined := IsPredefinedArg or IsPredefinedWrap;
     HasDelBtn := AIsCustom and not ((FForm.FActiveGameName <> '') and (ADesc = 'Global')) and not IsPredefined;
 
-    // Delete button for custom items (hidden for Global items in game profile and predefined args)
+    // Delete button for custom items (hidden for Global items in game profile and predefined items)
     if HasDelBtn then
     begin
       DelX := ARect.Left + 8;
@@ -757,15 +1034,83 @@ procedure TTweaksMD3Helper.Paint(Sender: TObject);
     ToggleY := ARect.Top + (ARect.Height - 20) div 2;
     DrawToggle(ACanvas, ToggleX, ToggleY, AChecked, AEnabled);
 
+    if AShowReorder then
+    begin
+      DownRect := Rect(ToggleX - 24, ARect.Top + (ARect.Height - 22) div 2, ToggleX - 6, ARect.Top + (ARect.Height + 22) div 2);
+      UpRect   := Rect(ToggleX - 44, ARect.Top + (ARect.Height - 22) div 2, ToggleX - 26, ARect.Top + (ARect.Height + 22) div 2);
+
+      ACanvas.Brush.Color := RGBToColor(30, 38, 56);
+      ACanvas.Pen.Color   := RGBToColor(52, 66, 94);
+      ACanvas.Pen.Width   := 1;
+      ACanvas.RoundRect(UpRect.Left, UpRect.Top, UpRect.Right, UpRect.Bottom, 4, 4);
+      ACanvas.RoundRect(DownRect.Left, DownRect.Top, DownRect.Right, DownRect.Bottom, 4, 4);
+
+      ACanvas.Font.Name  := 'DejaVu Sans';
+      ACanvas.Font.Size  := 8;
+      ACanvas.Font.Style := [fsBold];
+      ACanvas.Brush.Style := bsClear;
+      if ACanMoveUp then ACanvas.Font.Color := RGBToColor(185, 200, 225)
+      else ACanvas.Font.Color := RGBToColor(70, 80, 96);
+      ACanvas.TextOut(UpRect.Left + (UpRect.Width - ACanvas.TextWidth('↑')) div 2,
+                      UpRect.Top + (UpRect.Height - ACanvas.TextHeight('↑')) div 2, '↑');
+      if ACanMoveDown then ACanvas.Font.Color := RGBToColor(185, 200, 225)
+      else ACanvas.Font.Color := RGBToColor(70, 80, 96);
+      ACanvas.TextOut(DownRect.Left + (DownRect.Width - ACanvas.TextWidth('↓')) div 2,
+                      DownRect.Top + (DownRect.Height - ACanvas.TextHeight('↓')) div 2, '↓');
+      RightLimitX := ToggleX - 50;
+    end
+    else
+      RightLimitX := ToggleX;
+
     if AIsCustom then
     begin
       HasBadge := False;
       CleanDesc := '';
       BadgeText := '';
 
-      if AIsArg and IsPredefined then
+      if IsPredefinedArg then
       begin
         CleanDesc := PredefinedDesc;
+      end
+      else if IsPredefinedWrap then
+      begin
+        CleanDesc := PredefinedDesc;
+        if Pos('[KDE]', CleanDesc) = 1 then
+        begin
+          HasBadge := True;
+          BadgeText := 'KDE';
+          BadgeBg := RGBToColor(22, 44, 68);
+          BadgeBorder := RGBToColor(45, 130, 195);
+          BadgeTxtColor := RGBToColor(90, 195, 255);
+          CleanDesc := Trim(Copy(CleanDesc, 6, MaxInt));
+        end
+        else if Pos('[systemd]', CleanDesc) = 1 then
+        begin
+          HasBadge := True;
+          BadgeText := 'systemd';
+          BadgeBg := RGBToColor(24, 48, 54);
+          BadgeBorder := RGBToColor(55, 145, 160);
+          BadgeTxtColor := RGBToColor(115, 215, 225);
+          CleanDesc := Trim(Copy(CleanDesc, 10, MaxInt));
+        end
+        else if Pos('[NVIDIA]', CleanDesc) = 1 then
+        begin
+          HasBadge := True;
+          BadgeText := 'NVIDIA';
+          BadgeBg := RGBToColor(18, 48, 24);
+          BadgeBorder := RGBToColor(60, 165, 75);
+          BadgeTxtColor := RGBToColor(115, 230, 125);
+          CleanDesc := Trim(Copy(CleanDesc, 9, MaxInt));
+        end
+        else if Pos('[cachyos]', CleanDesc) = 1 then
+        begin
+          HasBadge := True;
+          BadgeText := 'CachyOS';
+          BadgeBg := RGBToColor(42, 34, 66);
+          BadgeBorder := RGBToColor(110, 80, 180);
+          BadgeTxtColor := RGBToColor(180, 140, 255);
+          CleanDesc := Trim(Copy(CleanDesc, 10, MaxInt));
+        end;
       end
       else if (FForm.FActiveGameName <> '') and (ADesc = 'Global') then
       begin
@@ -774,10 +1119,16 @@ procedure TTweaksMD3Helper.Paint(Sender: TObject);
         BadgeBg := RGBToColor(18, 42, 58);
         BadgeBorder := RGBToColor(36, 110, 150);
         BadgeTxtColor := RGBToColor(80, 195, 245);
-        if AIsArg then
-          CleanDesc := 'Global catalog argument'
+        case ACategory of
+          TWEAK_CAT_PRELAUNCH:  CleanDesc := 'Global catalog pre-launch command';
+          TWEAK_CAT_WRAPPERS:   CleanDesc := 'Global catalog wrapper';
+          TWEAK_CAT_POSTLAUNCH: CleanDesc := 'Global catalog post-launch command';
         else
-          CleanDesc := 'Global catalog preset';
+          if AIsArg then
+            CleanDesc := 'Global catalog argument'
+          else
+            CleanDesc := 'Global catalog preset';
+        end;
       end
       else if (FForm.FActiveGameName <> '') and (ADesc = 'Local') then
       begin
@@ -786,17 +1137,76 @@ procedure TTweaksMD3Helper.Paint(Sender: TObject);
         BadgeBg := RGBToColor(48, 32, 58);
         BadgeBorder := RGBToColor(130, 75, 160);
         BadgeTxtColor := RGBToColor(215, 155, 255);
-        if AIsArg then
-          CleanDesc := 'Game-specific launch argument'
+        case ACategory of
+          TWEAK_CAT_PRELAUNCH:  CleanDesc := 'Game-specific pre-launch command';
+          TWEAK_CAT_WRAPPERS:   CleanDesc := 'Game-specific wrapper command';
+          TWEAK_CAT_POSTLAUNCH: CleanDesc := 'Game-specific post-launch command';
         else
-          CleanDesc := 'Game-specific custom variable';
+          if AIsArg then
+            CleanDesc := 'Game-specific launch argument'
+          else
+            CleanDesc := 'Game-specific custom variable';
+        end;
       end
       else
       begin
-        if AIsArg then
-          CleanDesc := 'Custom launch argument'
+        case ACategory of
+          TWEAK_CAT_PRELAUNCH:  CleanDesc := 'Custom pre-launch command';
+          TWEAK_CAT_WRAPPERS:   CleanDesc := 'Custom wrapper command';
+          TWEAK_CAT_POSTLAUNCH: CleanDesc := 'Custom post-launch command';
         else
-          CleanDesc := 'Custom environment variable';
+          if AIsArg then
+            CleanDesc := 'Custom launch argument'
+          else
+            CleanDesc := 'Custom environment variable';
+        end;
+      end;
+
+      if IsPredefinedWrap then
+      begin
+        // Match EnvVars & Predefined Arguments hierarchy: description + badge on line 1, command on line 2
+        DescTop := ARect.Top + 6;
+        ACanvas.Font.Name  := 'DejaVu Sans';
+        ACanvas.Font.Size  := 9;
+        ACanvas.Font.Style := [];
+        if not AEnabled then
+          ACanvas.Font.Color := RGBToColor(120, 130, 145)
+        else
+          ACanvas.Font.Color := clWhite;
+        ACanvas.Brush.Style := bsClear;
+
+        BadgeW := 0;
+        if HasBadge then
+        begin
+          ACanvas.Font.Name  := 'DejaVu Sans';
+          ACanvas.Font.Size  := 7;
+          ACanvas.Font.Style := [fsBold];
+          BadgeW := ACanvas.TextWidth(BadgeText) + 10;
+          ACanvas.Font.Name  := 'DejaVu Sans';
+          ACanvas.Font.Size  := 9;
+          ACanvas.Font.Style := [];
+          DescRect := Rect(TextX, DescTop, RightLimitX - BadgeW - 12, DescTop + 18);
+        end
+        else
+          DescRect := Rect(TextX, DescTop, RightLimitX - 10, DescTop + 18);
+
+        ACanvas.TextRect(DescRect, TextX, DescTop, CleanDesc);
+
+        if HasBadge then
+          DrawBadge(ACanvas, TextX + Min(ACanvas.TextWidth(CleanDesc) + 6, RightLimitX - TextX - BadgeW - 6), DescTop + 1, BadgeText, BadgeBg, BadgeBorder, BadgeTxtColor, BadgeW);
+
+        VarTop := ARect.Top + 27;
+        ACanvas.Font.Name  := 'DejaVu Sans Mono';
+        ACanvas.Font.Size  := 8;
+        ACanvas.Font.Style := [];
+        if not AEnabled then
+          ACanvas.Font.Color := RGBToColor(85, 95, 110)
+        else
+          ACanvas.Font.Color := RGBToColor(135, 145, 165);
+        ACanvas.Brush.Style := bsClear;
+        VarRect := Rect(TextX, VarTop, RightLimitX - 8, VarTop + 16);
+        ACanvas.TextRect(VarRect, TextX, VarTop, AVar);
+        Exit;
       end;
 
       // Title line: AVar (monospace, bold)
@@ -804,7 +1214,10 @@ procedure TTweaksMD3Helper.Paint(Sender: TObject);
       ACanvas.Font.Name  := 'DejaVu Sans Mono';
       ACanvas.Font.Size  := 9;
       ACanvas.Font.Style := [fsBold];
-      ACanvas.Font.Color := clWhite;
+      if not AEnabled then
+        ACanvas.Font.Color := RGBToColor(120, 130, 145)
+      else
+        ACanvas.Font.Color := clWhite;
       ACanvas.Brush.Style := bsClear;
 
       BadgeW := 0;
@@ -817,15 +1230,15 @@ procedure TTweaksMD3Helper.Paint(Sender: TObject);
         ACanvas.Font.Name  := 'DejaVu Sans Mono';
         ACanvas.Font.Size  := 9;
         ACanvas.Font.Style := [fsBold];
-        DescRect := Rect(TextX, DescTop, ToggleX - BadgeW - 12, DescTop + 18);
+        DescRect := Rect(TextX, DescTop, RightLimitX - BadgeW - 12, DescTop + 18);
       end
       else
-        DescRect := Rect(TextX, DescTop, ToggleX - 10, DescTop + 18);
+        DescRect := Rect(TextX, DescTop, RightLimitX - 10, DescTop + 18);
 
       ACanvas.TextRect(DescRect, TextX, DescTop, AVar);
 
       if HasBadge then
-        DrawBadge(ACanvas, TextX + Min(ACanvas.TextWidth(AVar) + 8, ToggleX - TextX - BadgeW - 6), DescTop + 1, BadgeText, BadgeBg, BadgeBorder, BadgeTxtColor, BadgeW);
+        DrawBadge(ACanvas, TextX + Min(ACanvas.TextWidth(AVar) + 8, RightLimitX - TextX - BadgeW - 6), DescTop + 1, BadgeText, BadgeBg, BadgeBorder, BadgeTxtColor, BadgeW);
 
       // Subtitle line (DejaVu Sans, muted slate)
       VarTop := ARect.Top + 27;
@@ -834,7 +1247,7 @@ procedure TTweaksMD3Helper.Paint(Sender: TObject);
       ACanvas.Font.Style := [];
       ACanvas.Font.Color := RGBToColor(135, 145, 165);
       ACanvas.Brush.Style := bsClear;
-      VarRect := Rect(TextX, VarTop, ToggleX - 8, VarTop + 16);
+      VarRect := Rect(TextX, VarTop, RightLimitX - 8, VarTop + 16);
       ACanvas.TextRect(VarRect, TextX, VarTop, CleanDesc);
       Exit;
     end;
@@ -995,20 +1408,109 @@ var
   BannerH, ItemTopY: Integer;
   CatNames: array[0..5] of string;
   HoverIdx: Integer;
-  R: TRect;
+  R, AddBtnRect: TRect;
   Chk: TCheckBox;
   Is2Col: Boolean;
   IsRowEnabled: Boolean;
   GamemodeInstalled: Boolean;
   ActiveStr, ItemVarName: string;
-const
-  CARD_MARGIN_X      = 4;
-  CARD_GAP           = 10;
-  CARD_HDR_H         = 32;
-  INFO_BANNER_H      = 34;
-  CARD_PAD_BOTTOM    = 8;
-  ITEM_H             = 50;
-  CARD_CORNER_RADIUS = 6;
+
+  procedure DrawInfoBannerAt(AY: Integer);
+  begin
+    PB.Canvas.Brush.Color := RGBToColor(20, 26, 38);
+    PB.Canvas.Pen.Color   := RGBToColor(38, 52, 78);
+    PB.Canvas.Pen.Width   := 1;
+    PB.Canvas.RoundRect(CardLeft, AY, CardRight, AY + INFO_BANNER_H, CARD_CORNER_RADIUS * 2, CARD_CORNER_RADIUS * 2);
+
+    PB.Canvas.Font.Name  := 'DejaVu Sans';
+    PB.Canvas.Font.Size  := 9;
+    PB.Canvas.Font.Style := [fsBold];
+    PB.Canvas.Font.Color := RGBToColor(56, 189, 201);
+    PB.Canvas.Brush.Style := bsClear;
+    PB.Canvas.TextOut(CardLeft + 12, AY + 9, 'ⓘ');
+
+    PB.Canvas.Font.Name  := 'DejaVu Sans';
+    PB.Canvas.Font.Size  := 8;
+    PB.Canvas.Font.Style := [];
+    PB.Canvas.Font.Color := RGBToColor(145, 160, 185);
+    PB.Canvas.Brush.Style := bsClear;
+    if FForm.FActiveGameName = '' then
+      PB.Canvas.TextOut(CardLeft + 28, AY + 10, 'Custom items added in Global mode are cataloged and can be toggled per game.')
+    else
+      PB.Canvas.TextOut(CardLeft + 28, AY + 10, 'Global catalog items are listed below. Toggling applies only to this game.');
+  end;
+
+  procedure PaintOrderedSection(ACategory: Integer; const ATitle, AEmptyHint: string);
+  var
+    k, TotalInCat, ActiveInCat, OrdIdx, CardHeight: Integer;
+    CatName: string;
+    ItemR, PlusR: TRect;
+    ItemRowEnabled: Boolean;
+  begin
+    CatName := TweakCategoryName(ACategory);
+    TotalInCat := 0;
+    ActiveInCat := 0;
+    if Assigned(FForm.FTweaksGrid) and (FForm.FTweaksGrid.RowCount > 1 + TWEAK_ROW_COUNT) then
+    begin
+      for k := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
+      begin
+        if FForm.FTweaksGrid.Cells[1, k] = CatName then
+        begin
+          Inc(TotalInCat);
+          if FForm.FTweaksGrid.Cells[0, k] = '1' then Inc(ActiveInCat);
+        end;
+      end;
+    end;
+
+    if TotalInCat > 0 then
+      CardHeight := CARD_HDR_H + (TotalInCat * ITEM_H) + CARD_PAD_BOTTOM
+    else
+      CardHeight := CARD_HDR_H + 36;
+
+    PB.Canvas.Brush.Color := DARK_CARD_BG;
+    PB.Canvas.Pen.Color   := DARK_CARD_BORDER;
+    PB.Canvas.Pen.Width   := 1;
+    PB.Canvas.RoundRect(CardLeft, Y, CardRight, Y + CardHeight, CARD_CORNER_RADIUS * 2, CARD_CORNER_RADIUS * 2);
+
+    PB.Canvas.Font.Name  := 'DejaVu Sans';
+    PB.Canvas.Font.Size  := 10;
+    PB.Canvas.Font.Style := [fsBold];
+    PB.Canvas.Font.Color := clWhite;
+    PB.Canvas.Brush.Style := bsClear;
+    PB.Canvas.TextOut(CardLeft + 12, Y + 8, ATitle);
+    DrawHeaderHelpButton(PB.Canvas, CardLeft + 12, Y + 8, ATitle);
+
+    PlusR := DrawHeaderAddButton(PB.Canvas, CardRight - 12, Y + 8);
+    if ActiveInCat > 0 then
+      DrawActivePill(PB.Canvas, PlusR.Left - 8, Y + 8, IntToStr(ActiveInCat) + ' active');
+
+    if TotalInCat > 0 then
+    begin
+      OrdIdx := 0;
+      for k := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
+      begin
+        if FForm.FTweaksGrid.Cells[1, k] <> CatName then Continue;
+        ItemR := Rect(InnerLeft, Y + CARD_HDR_H + (OrdIdx * ITEM_H), InnerRight, Y + CARD_HDR_H + ((OrdIdx + 1) * ITEM_H));
+        ItemRowEnabled := not ((ACategory = TWEAK_CAT_WRAPPERS) and SameText(FForm.FTweaksGrid.Cells[2, k], 'gamemoderun') and (not FForm.IsGamemodeInstalled));
+        DrawItem(PB.Canvas, ItemR, FForm.FTweaksGrid.Cells[2, k], FForm.FTweaksGrid.Cells[3, k],
+                 FForm.FTweaksGrid.Cells[0, k] = '1', HoverIdx = RowIdx, True, False, ItemRowEnabled, ACategory,
+                 True, OrdIdx > 0, OrdIdx < TotalInCat - 1);
+        Inc(OrdIdx);
+        Inc(RowIdx);
+      end;
+    end
+    else
+    begin
+      PB.Canvas.Font.Name  := 'DejaVu Sans';
+      PB.Canvas.Font.Size  := 8;
+      PB.Canvas.Font.Style := [];
+      PB.Canvas.Font.Color := RGBToColor(135, 145, 165);
+      PB.Canvas.Brush.Style := bsClear;
+      PB.Canvas.TextOut(InnerLeft + 6, Y + CARD_HDR_H + 9, AEmptyHint);
+    end;
+
+    Inc(Y, CardHeight + CARD_GAP);
+  end;
 begin
   PB := Sender as TPaintBox;
   PB.Canvas.Brush.Color := DARK_TAB_BG;
@@ -1034,8 +1536,21 @@ begin
     ColGap := 8;
     ColW := (InnerW - ColGap) div 2;
     Y := -FForm.FArgsScrollPos + CARD_GAP;
+    RowIdx := 0;
 
-    // Active predefined args count
+    // Contextual Info Chip Banner at top of Arguments/Launch lifecycle view
+    DrawInfoBannerAt(Y);
+    Inc(Y, INFO_BANNER_H + CARD_GAP);
+
+    // 1. Pre-Launch Commands Card
+    PaintOrderedSection(TWEAK_CAT_PRELAUNCH, 'Pre-Launch Commands',
+      '＋ No pre-launch commands added yet. Click + to add one.');
+
+    // 2. Wrapper Commands Card
+    PaintOrderedSection(TWEAK_CAT_WRAPPERS, 'Wrapper Commands',
+      '＋ No wrapper commands available.');
+
+    // 3. Predefined Arguments Card
     ActiveArgCount := 0;
     if Assigned(FForm.FTweaksGrid) and (FForm.FTweaksGrid.RowCount > 1 + TWEAK_ROW_COUNT) then
     begin
@@ -1048,7 +1563,6 @@ begin
       end;
     end;
 
-    // 1. Predefined Arguments Card
     if Is2Col then
       Rows := (PREDEFINED_ARG_COUNT + 1) div 2
     else
@@ -1066,6 +1580,7 @@ begin
     PB.Canvas.Font.Color := clWhite;
     PB.Canvas.Brush.Style := bsClear;
     PB.Canvas.TextOut(CardLeft + 12, Y + 8, 'Predefined Arguments');
+    DrawHeaderHelpButton(PB.Canvas, CardLeft + 12, Y + 8, 'Predefined Arguments');
 
     if ActiveArgCount > 0 then
     begin
@@ -1073,7 +1588,6 @@ begin
       DrawActivePill(PB.Canvas, CardRight - 12, Y + 8, ActiveStr);
     end;
 
-    RowIdx := 0;
     for i := 0 to PREDEFINED_ARG_COUNT - 1 do
     begin
       ItemTopY := Y + CARD_HDR_H;
@@ -1104,38 +1618,13 @@ begin
       end;
 
       DrawItem(PB.Canvas, R, PREDEFINED_ARGS[i].Arg, PREDEFINED_ARGS[i].Description,
-               IsRowEnabled, HoverIdx = RowIdx, False, True, True);
+               IsRowEnabled, HoverIdx = RowIdx, False, True, True, TWEAK_CAT_ARGS);
       Inc(RowIdx);
     end;
 
     Inc(Y, CardH + CARD_GAP);
 
-    // Info Chip Banner before Custom Arguments card
-    PB.Canvas.Brush.Color := RGBToColor(20, 26, 38);
-    PB.Canvas.Pen.Color   := RGBToColor(38, 52, 78);
-    PB.Canvas.Pen.Width   := 1;
-    PB.Canvas.RoundRect(CardLeft, Y, CardRight, Y + INFO_BANNER_H, CARD_CORNER_RADIUS * 2, CARD_CORNER_RADIUS * 2);
-
-    PB.Canvas.Font.Name  := 'DejaVu Sans';
-    PB.Canvas.Font.Size  := 9;
-    PB.Canvas.Font.Style := [fsBold];
-    PB.Canvas.Font.Color := RGBToColor(56, 189, 201);
-    PB.Canvas.Brush.Style := bsClear;
-    PB.Canvas.TextOut(CardLeft + 12, Y + 9, 'ⓘ');
-
-    PB.Canvas.Font.Name  := 'DejaVu Sans';
-    PB.Canvas.Font.Size  := 8;
-    PB.Canvas.Font.Style := [];
-    PB.Canvas.Font.Color := RGBToColor(145, 160, 185);
-    PB.Canvas.Brush.Style := bsClear;
-    if FForm.FActiveGameName = '' then
-      PB.Canvas.TextOut(CardLeft + 28, Y + 10, 'Custom items added in Global mode are cataloged and can be toggled per game.')
-    else
-      PB.Canvas.TextOut(CardLeft + 28, Y + 10, 'Global catalog items are listed below. Toggling applies only to this game.');
-
-    Inc(Y, INFO_BANNER_H + CARD_GAP);
-
-    // Count custom launch arguments
+    // 4. Custom Arguments Card
     LaunchArgCount := 0;
     ActiveArgCount := 0;
     if Assigned(FForm.FTweaksGrid) and (FForm.FTweaksGrid.RowCount > 1 + TWEAK_ROW_COUNT) then
@@ -1151,7 +1640,6 @@ begin
       end;
     end;
 
-    // 2. Custom Arguments Card
     if LaunchArgCount > 0 then
     begin
       if Is2Col then
@@ -1174,11 +1662,13 @@ begin
     PB.Canvas.Font.Color := clWhite;
     PB.Canvas.Brush.Style := bsClear;
     PB.Canvas.TextOut(CardLeft + 12, Y + 8, 'Custom Arguments');
+    DrawHeaderHelpButton(PB.Canvas, CardLeft + 12, Y + 8, 'Custom Arguments');
 
+    AddBtnRect := DrawHeaderAddButton(PB.Canvas, CardRight - 12, Y + 8);
     if ActiveArgCount > 0 then
     begin
       ActiveStr := IntToStr(ActiveArgCount) + ' active';
-      DrawActivePill(PB.Canvas, CardRight - 12, Y + 8, ActiveStr);
+      DrawActivePill(PB.Canvas, AddBtnRect.Left - 8, Y + 8, ActiveStr);
     end;
 
     if LaunchArgCount > 0 then
@@ -1202,7 +1692,7 @@ begin
           R := Rect(InnerLeft, Y + CARD_HDR_H + (ArgItemCount * ITEM_H), InnerRight, Y + CARD_HDR_H + ((ArgItemCount + 1) * ITEM_H));
 
         DrawItem(PB.Canvas, R, FForm.FTweaksGrid.Cells[2, i], FForm.FTweaksGrid.Cells[3, i],
-                 FForm.FTweaksGrid.Cells[0, i] = '1', HoverIdx = RowIdx, True, True);
+                 FForm.FTweaksGrid.Cells[0, i] = '1', HoverIdx = RowIdx, True, True, True, TWEAK_CAT_ARGS);
         Inc(ArgItemCount);
         Inc(RowIdx);
       end;
@@ -1214,10 +1704,14 @@ begin
       PB.Canvas.Font.Style := [];
       PB.Canvas.Font.Color := RGBToColor(135, 145, 165);
       PB.Canvas.Brush.Style := bsClear;
-      PB.Canvas.TextOut(InnerLeft + 6, Y + CARD_HDR_H + 9, '＋ No custom arguments added yet. Click the + button to create one.');
+      PB.Canvas.TextOut(InnerLeft + 6, Y + CARD_HDR_H + 9, '＋ No custom arguments added yet. Click + to add one.');
     end;
 
     Inc(Y, CardH + CARD_GAP);
+
+    // 5. Post-Launch Commands Card
+    PaintOrderedSection(TWEAK_CAT_POSTLAUNCH, 'Post-Launch Commands',
+      '＋ No post-launch commands added yet. Click + to add one.');
 
     TotalContentH := Y + FForm.FArgsScrollPos + 80;
     if Assigned(FForm.FArgsScrollBar) then
@@ -1415,7 +1909,7 @@ begin
 
   Inc(Y, INFO_BANNER_H + CARD_GAP);
 
-  // Count custom variables and launch arguments
+  // Count custom variables (only TWEAK_CAT_CUSTOM belongs on EnvVars tab)
   CustomVarCount := 0;
   ActiveCustomCount := 0;
   LaunchArgCount := 0;
@@ -1424,12 +1918,7 @@ begin
   begin
     for i := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
     begin
-      if FForm.FTweaksGrid.Cells[1, i] = TweakCategoryName(TWEAK_CAT_ARGS) then
-      begin
-        Inc(LaunchArgCount);
-        if FForm.FTweaksGrid.Cells[0, i] = '1' then Inc(ActiveArgCount);
-      end
-      else
+      if FForm.FTweaksGrid.Cells[1, i] = TweakCategoryName(TWEAK_CAT_CUSTOM) then
       begin
         Inc(CustomVarCount);
         if FForm.FTweaksGrid.Cells[0, i] = '1' then Inc(ActiveCustomCount);
@@ -1472,7 +1961,7 @@ begin
     CustomItemCount := 0;
     for i := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
     begin
-      if FForm.FTweaksGrid.Cells[1, i] = TweakCategoryName(TWEAK_CAT_ARGS) then Continue;
+      if FForm.FTweaksGrid.Cells[1, i] <> TweakCategoryName(TWEAK_CAT_CUSTOM) then Continue;
       if Is2Col then
       begin
         Col := CustomItemCount mod 2;
@@ -1525,16 +2014,70 @@ var
   CustomVarCount, LaunchArgCount, ArgItemCount: Integer;
   BannerH, ItemTopY: Integer;
   YPos, CardLeft, CardRight, InnerLeft, InnerRight, InnerW, ColGap, ColW, Col, Row, CatItemCount, CustomItemCount: Integer;
-  ItemRect: TRect;
-  TweakHint: string;
-  Is2Col: Boolean;
-const
-  CARD_MARGIN_X      = 4;
-  CARD_GAP           = 10;
-  CARD_HDR_H         = 32;
-  INFO_BANNER_H      = 34;
-  CARD_PAD_BOTTOM    = 8;
-  ITEM_H             = 50;
+  ItemRect, PlusRect, HelpRect: TRect;
+  TweakHint, DummyDesc: string;
+  Is2Col, IsOverHelp: Boolean;
+
+  procedure CheckOrderedHover(ACategory: Integer; const ATitle, AHelpText: string);
+  var
+    k, TotalInCat, OrdIdx, CardHeight: Integer;
+    CatName: string;
+    ItemR, PlusR, HelpR: TRect;
+  begin
+    CatName := TweakCategoryName(ACategory);
+    TotalInCat := 0;
+    if Assigned(FForm.FTweaksGrid) and (FForm.FTweaksGrid.RowCount > 1 + TWEAK_ROW_COUNT) then
+    begin
+      for k := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
+        if FForm.FTweaksGrid.Cells[1, k] = CatName then
+          Inc(TotalInCat);
+    end;
+
+    if TotalInCat > 0 then
+      CardHeight := CARD_HDR_H + (TotalInCat * ITEM_H) + CARD_PAD_BOTTOM
+    else
+      CardHeight := CARD_HDR_H + 36;
+
+    HelpR := GetHeaderHelpButtonRect(PB.Canvas, CardLeft + 12, YPos + 8, ATitle);
+    if (X >= HelpR.Left) and (X < HelpR.Right) and (Y >= HelpR.Top) and (Y < HelpR.Bottom) then
+    begin
+      TweakHint := AHelpText;
+      IsOverHelp := True;
+    end;
+
+    PlusR := GetHeaderAddButtonRect(CardRight - 12, YPos + 8);
+    if (X >= PlusR.Left) and (X < PlusR.Right) and (Y >= PlusR.Top) and (Y < PlusR.Bottom) then
+      TweakHint := 'Add entry to ' + ATitle;
+
+    if (FForm.FArgsHoverIdx < 0) and (TotalInCat > 0) then
+    begin
+      OrdIdx := 0;
+      for k := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
+      begin
+        if FForm.FTweaksGrid.Cells[1, k] <> CatName then Continue;
+        ItemR := Rect(InnerLeft, YPos + CARD_HDR_H + (OrdIdx * ITEM_H), InnerRight, YPos + CARD_HDR_H + ((OrdIdx + 1) * ITEM_H));
+        if (X >= ItemR.Left) and (X < ItemR.Right) and (Y >= ItemR.Top) and (Y < ItemR.Bottom) then
+        begin
+          FForm.FArgsHoverIdx := RowIdx;
+          if not ((ACategory = TWEAK_CAT_WRAPPERS) and FindPredefinedWrapper(FForm.FTweaksGrid.Cells[2, k], TweakHint)) then
+            TweakHint := FForm.FTweaksGrid.Cells[2, k];
+          if (ACategory = TWEAK_CAT_WRAPPERS) and SameText(FForm.FTweaksGrid.Cells[2, k], 'gamemoderun') and (not FForm.IsGamemodeInstalled) then
+          begin
+            TweakHint := TweakHint + ' (NOT INSTALLED)';
+            FForm.ShowTweaksMissingBanner('GameMode is not installed',
+              'System package not found. Please install ''gamemode'' using your package manager.');
+          end;
+          Break;
+        end;
+        Inc(OrdIdx);
+        Inc(RowIdx);
+      end;
+    end
+    else
+      Inc(RowIdx, TotalInCat);
+
+    Inc(YPos, CardHeight + CARD_GAP);
+  end;
 begin
   PB := Sender as TPaintBox;
 
@@ -1543,6 +2086,7 @@ begin
     OldHover := FForm.FArgsHoverIdx;
     FForm.FArgsHoverIdx := -1;
     TweakHint := '';
+    IsOverHelp := False;
 
     YPos := -FForm.FArgsScrollPos + CARD_GAP;
     RowIdx := 0;
@@ -1555,43 +2099,64 @@ begin
     ColGap := 8;
     ColW := (InnerW - ColGap) div 2;
 
-    // 1. Predefined Arguments Card hover
+    // Top Info Chip Banner offset
+    Inc(YPos, INFO_BANNER_H + CARD_GAP);
+
+    // 1. Pre-Launch Commands hover
+    CheckOrderedHover(TWEAK_CAT_PRELAUNCH, 'Pre-Launch Commands', HELP_PRELAUNCH_CARD);
+
+    // 2. Wrapper Commands hover
+    CheckOrderedHover(TWEAK_CAT_WRAPPERS, 'Wrapper Commands', HELP_WRAPPERS_CARD);
+
+    // 3. Predefined Arguments Card hover
     if Is2Col then Rows := (PREDEFINED_ARG_COUNT + 1) div 2 else Rows := PREDEFINED_ARG_COUNT;
     CardH := CARD_HDR_H + (Rows * ITEM_H) + CARD_PAD_BOTTOM;
 
-    for i := 0 to PREDEFINED_ARG_COUNT - 1 do
+    HelpRect := GetHeaderHelpButtonRect(PB.Canvas, CardLeft + 12, YPos + 8, 'Predefined Arguments');
+    if (X >= HelpRect.Left) and (X < HelpRect.Right) and (Y >= HelpRect.Top) and (Y < HelpRect.Bottom) then
     begin
-      ItemTopY := YPos + CARD_HDR_H;
-      if Is2Col then
-      begin
-        Col := i mod 2;
-        Row := i div 2;
-        if Col = 0 then
-          ItemRect := Rect(InnerLeft, ItemTopY + (Row * ITEM_H), InnerLeft + ColW, ItemTopY + ((Row + 1) * ITEM_H))
-        else
-          ItemRect := Rect(InnerLeft + ColW + ColGap, ItemTopY + (Row * ITEM_H), InnerRight, ItemTopY + ((Row + 1) * ITEM_H));
-      end
-      else
-        ItemRect := Rect(InnerLeft, ItemTopY + (i * ITEM_H), InnerRight, ItemTopY + ((i + 1) * ITEM_H));
-
-      if (X >= ItemRect.Left) and (X < ItemRect.Right) and (Y >= ItemRect.Top) and (Y < ItemRect.Bottom) then
-      begin
-        FForm.FArgsHoverIdx := RowIdx;
-        TweakHint := PREDEFINED_ARGS[i].Description;
-        Break;
-      end;
-      Inc(RowIdx);
+      TweakHint := HELP_PREDEF_ARGS_CARD;
+      IsOverHelp := True;
     end;
 
-    Inc(YPos, CardH + CARD_GAP + INFO_BANNER_H + CARD_GAP);
+    if FForm.FArgsHoverIdx < 0 then
+    begin
+      for i := 0 to PREDEFINED_ARG_COUNT - 1 do
+      begin
+        ItemTopY := YPos + CARD_HDR_H;
+        if Is2Col then
+        begin
+          Col := i mod 2;
+          Row := i div 2;
+          if Col = 0 then
+            ItemRect := Rect(InnerLeft, ItemTopY + (Row * ITEM_H), InnerLeft + ColW, ItemTopY + ((Row + 1) * ITEM_H))
+          else
+            ItemRect := Rect(InnerLeft + ColW + ColGap, ItemTopY + (Row * ITEM_H), InnerRight, ItemTopY + ((Row + 1) * ITEM_H));
+        end
+        else
+          ItemRect := Rect(InnerLeft, ItemTopY + (i * ITEM_H), InnerRight, ItemTopY + ((i + 1) * ITEM_H));
 
-    // 2. Custom Arguments Card hover
+        if (X >= ItemRect.Left) and (X < ItemRect.Right) and (Y >= ItemRect.Top) and (Y < ItemRect.Bottom) then
+        begin
+          FForm.FArgsHoverIdx := RowIdx;
+          TweakHint := PREDEFINED_ARGS[i].Description;
+          Break;
+        end;
+        Inc(RowIdx);
+      end;
+    end
+    else
+      Inc(RowIdx, PREDEFINED_ARG_COUNT);
+
+    Inc(YPos, CardH + CARD_GAP);
+
+    // 4. Custom Arguments Card hover
     LaunchArgCount := 0;
     if Assigned(FForm.FTweaksGrid) and (FForm.FTweaksGrid.RowCount > 1 + TWEAK_ROW_COUNT) then
     begin
       for i := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
         if (FForm.FTweaksGrid.Cells[1, i] = TweakCategoryName(TWEAK_CAT_ARGS)) and
-           not FindPredefinedArg(FForm.FTweaksGrid.Cells[2, i], TweakHint) then
+           not FindPredefinedArg(FForm.FTweaksGrid.Cells[2, i], DummyDesc) then
           Inc(LaunchArgCount);
     end;
 
@@ -1599,38 +2164,63 @@ begin
     begin
       if Is2Col then Rows := (LaunchArgCount + 1) div 2 else Rows := LaunchArgCount;
       CardH := CARD_HDR_H + (Rows * ITEM_H) + CARD_PAD_BOTTOM;
+    end
+    else
+      CardH := CARD_HDR_H + 36;
 
-      if FForm.FArgsHoverIdx < 0 then
-      begin
-        ArgItemCount := 0;
-        for i := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
-        begin
-          if (FForm.FTweaksGrid.Cells[1, i] <> TweakCategoryName(TWEAK_CAT_ARGS)) or
-             FindPredefinedArg(FForm.FTweaksGrid.Cells[2, i], TweakHint) then Continue;
-
-          if Is2Col then
-          begin
-            Col := ArgItemCount mod 2;
-            Row := ArgItemCount div 2;
-            if Col = 0 then
-              ItemRect := Rect(InnerLeft, YPos + CARD_HDR_H + (Row * ITEM_H), InnerLeft + ColW, YPos + CARD_HDR_H + ((Row + 1) * ITEM_H))
-            else
-              ItemRect := Rect(InnerLeft + ColW + ColGap, YPos + CARD_HDR_H + (Row * ITEM_H), InnerRight, YPos + CARD_HDR_H + ((Row + 1) * ITEM_H));
-          end
-          else
-            ItemRect := Rect(InnerLeft, YPos + CARD_HDR_H + (ArgItemCount * ITEM_H), InnerRight, YPos + CARD_HDR_H + ((ArgItemCount + 1) * ITEM_H));
-
-          if (X >= ItemRect.Left) and (X < ItemRect.Right) and (Y >= ItemRect.Top) and (Y < ItemRect.Bottom) then
-          begin
-            FForm.FArgsHoverIdx := RowIdx;
-            TweakHint := FForm.FTweaksGrid.Cells[2, i];
-            Break;
-          end;
-          Inc(ArgItemCount);
-          Inc(RowIdx);
-        end;
-      end;
+    HelpRect := GetHeaderHelpButtonRect(PB.Canvas, CardLeft + 12, YPos + 8, 'Custom Arguments');
+    if (X >= HelpRect.Left) and (X < HelpRect.Right) and (Y >= HelpRect.Top) and (Y < HelpRect.Bottom) then
+    begin
+      TweakHint := HELP_CUSTOM_ARGS_CARD;
+      IsOverHelp := True;
     end;
+
+    PlusRect := GetHeaderAddButtonRect(CardRight - 12, YPos + 8);
+    if (X >= PlusRect.Left) and (X < PlusRect.Right) and (Y >= PlusRect.Top) and (Y < PlusRect.Bottom) then
+      TweakHint := 'Add entry to Custom Arguments';
+
+    if (FForm.FArgsHoverIdx < 0) and (LaunchArgCount > 0) then
+    begin
+      ArgItemCount := 0;
+      for i := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
+      begin
+        if (FForm.FTweaksGrid.Cells[1, i] <> TweakCategoryName(TWEAK_CAT_ARGS)) or
+           FindPredefinedArg(FForm.FTweaksGrid.Cells[2, i], DummyDesc) then Continue;
+
+        if Is2Col then
+        begin
+          Col := ArgItemCount mod 2;
+          Row := ArgItemCount div 2;
+          if Col = 0 then
+            ItemRect := Rect(InnerLeft, YPos + CARD_HDR_H + (Row * ITEM_H), InnerLeft + ColW, YPos + CARD_HDR_H + ((Row + 1) * ITEM_H))
+          else
+            ItemRect := Rect(InnerLeft + ColW + ColGap, YPos + CARD_HDR_H + (Row * ITEM_H), InnerRight, YPos + CARD_HDR_H + ((Row + 1) * ITEM_H));
+        end
+        else
+          ItemRect := Rect(InnerLeft, YPos + CARD_HDR_H + (ArgItemCount * ITEM_H), InnerRight, YPos + CARD_HDR_H + ((ArgItemCount + 1) * ITEM_H));
+
+        if (X >= ItemRect.Left) and (X < ItemRect.Right) and (Y >= ItemRect.Top) and (Y < ItemRect.Bottom) then
+        begin
+          FForm.FArgsHoverIdx := RowIdx;
+          TweakHint := FForm.FTweaksGrid.Cells[2, i];
+          Break;
+        end;
+        Inc(ArgItemCount);
+        Inc(RowIdx);
+      end;
+    end
+    else
+      Inc(RowIdx, LaunchArgCount);
+
+    Inc(YPos, CardH + CARD_GAP);
+
+    // 5. Post-Launch Commands hover
+    CheckOrderedHover(TWEAK_CAT_POSTLAUNCH, 'Post-Launch Commands', HELP_POSTLAUNCH_CARD);
+
+    if IsOverHelp then
+      PB.Cursor := crHelp
+    else
+      PB.Cursor := crDefault;
 
     if TweakHint <> '' then
     begin
@@ -1638,6 +2228,8 @@ begin
       begin
         PB.Hint := TweakHint;
         PB.ShowHint := True;
+        if IsOverHelp then
+          Application.ActivateHint(PB.ClientToScreen(Point(X, Y)));
       end;
     end
     else
@@ -1646,6 +2238,7 @@ begin
       begin
         PB.Hint := '';
         PB.ShowHint := False;
+        Application.CancelHint;
       end;
     end;
 
@@ -1757,15 +2350,13 @@ begin
   // Account for Info Chip Banner offset
   Inc(YPos, INFO_BANNER_H + CARD_GAP);
 
-  // Custom Variables and Launch Arguments sections
+  // Count custom variables (only TWEAK_CAT_CUSTOM belongs on EnvVars tab)
   CustomVarCount := 0;
   LaunchArgCount := 0;
   if Assigned(FForm.FTweaksGrid) and (FForm.FTweaksGrid.RowCount > 1 + TWEAK_ROW_COUNT) then
   begin
     for i := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
-      if FForm.FTweaksGrid.Cells[1, i] = TweakCategoryName(TWEAK_CAT_ARGS) then
-        Inc(LaunchArgCount)
-      else
+      if FForm.FTweaksGrid.Cells[1, i] = TweakCategoryName(TWEAK_CAT_CUSTOM) then
         Inc(CustomVarCount);
   end;
 
@@ -1855,17 +2446,134 @@ var
   CustomVarCount, LaunchArgCount, ArgItemCount: Integer;
   BannerH, ItemTopY: Integer;
   YPos, CardLeft, CardRight, InnerLeft, InnerRight, InnerW, ColGap, ColW, Col, Row, CatItemCount, CustomItemCount: Integer;
-  ItemRect: TRect;
+  ItemRect, PlusRect: TRect;
   Chk: TCheckBox;
   Is2Col: Boolean;
   DummyDesc, PromptVal: string;
-const
-  CARD_MARGIN_X      = 4;
-  CARD_GAP           = 10;
-  CARD_HDR_H         = 32;
-  INFO_BANNER_H      = 34;
-  CARD_PAD_BOTTOM    = 8;
-  ITEM_H             = 50;
+
+  function HandleOrderedClick(ACategory: Integer): Boolean;
+  var
+    k, r, TotalInCat, OrdIdx, CardHeight, ToggleX, PrevGridRow, NextGridRow: Integer;
+    CatName: string;
+    ItemR, PlusR: TRect;
+    IsPredefWrap: Boolean;
+  begin
+    Result := False;
+    CatName := TweakCategoryName(ACategory);
+    TotalInCat := 0;
+    if Assigned(FForm.FTweaksGrid) and (FForm.FTweaksGrid.RowCount > 1 + TWEAK_ROW_COUNT) then
+    begin
+      for k := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
+        if FForm.FTweaksGrid.Cells[1, k] = CatName then
+          Inc(TotalInCat);
+    end;
+
+    if TotalInCat > 0 then
+      CardHeight := CARD_HDR_H + (TotalInCat * ITEM_H) + CARD_PAD_BOTTOM
+    else
+      CardHeight := CARD_HDR_H + 36;
+
+    PlusR := GetHeaderAddButtonRect(CardRight - 12, YPos + 8);
+    if (X >= PlusR.Left) and (X < PlusR.Right) and (Y >= PlusR.Top) and (Y < PlusR.Bottom) then
+    begin
+      PromptAddLaunchItem(ACategory);
+      Exit(True);
+    end;
+
+    if TotalInCat > 0 then
+    begin
+      OrdIdx := 0;
+      for k := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
+      begin
+        if FForm.FTweaksGrid.Cells[1, k] <> CatName then Continue;
+        ItemR := Rect(InnerLeft, YPos + CARD_HDR_H + (OrdIdx * ITEM_H), InnerRight, YPos + CARD_HDR_H + ((OrdIdx + 1) * ITEM_H));
+        if (X >= ItemR.Left) and (X < ItemR.Right) and (Y >= ItemR.Top) and (Y < ItemR.Bottom) then
+        begin
+          IsPredefWrap := (ACategory = TWEAK_CAT_WRAPPERS) and FindPredefinedWrapper(FForm.FTweaksGrid.Cells[2, k], DummyDesc);
+          ToggleX := ItemR.Right - 46;
+
+          // Up reorder button
+          if (X >= ToggleX - 44) and (X < ToggleX - 26) then
+          begin
+            PrevGridRow := -1;
+            for r := k - 1 downto 1 + TWEAK_ROW_COUNT do
+              if FForm.FTweaksGrid.Cells[1, r] = CatName then
+              begin
+                PrevGridRow := r;
+                Break;
+              end;
+            if PrevGridRow >= 0 then
+            begin
+              SwapTweaksGridRows(FForm.FTweaksGrid, PrevGridRow, k);
+              PB.Invalidate;
+              FForm.TriggerAutoSave;
+            end;
+            Exit(True);
+          end;
+
+          // Down reorder button
+          if (X >= ToggleX - 24) and (X < ToggleX - 6) then
+          begin
+            NextGridRow := -1;
+            for r := k + 1 to FForm.FTweaksGrid.RowCount - 1 do
+              if FForm.FTweaksGrid.Cells[1, r] = CatName then
+              begin
+                NextGridRow := r;
+                Break;
+              end;
+            if NextGridRow >= 0 then
+            begin
+              SwapTweaksGridRows(FForm.FTweaksGrid, k, NextGridRow);
+              PB.Invalidate;
+              FForm.TriggerAutoSave;
+            end;
+            Exit(True);
+          end;
+
+          // Delete button hit (left 28px) for custom/local entries
+          if (not IsPredefWrap) and (X < ItemR.Left + 28) then
+          begin
+            if (FForm.FActiveGameName <> '') and (FForm.FTweaksGrid.Cells[3, k] = 'Global') then
+            begin
+              if FForm.FTweaksGrid.Cells[0, k] = '1' then
+                FForm.FTweaksGrid.Cells[0, k] := '0'
+              else
+                FForm.FTweaksGrid.Cells[0, k] := '1';
+              PB.Invalidate;
+              FForm.TriggerAutoSave;
+              Exit(True);
+            end;
+            FForm.FTweaksGrid.DeleteRow(k);
+            PB.Invalidate;
+            FForm.TriggerAutoSave;
+            Exit(True);
+          end;
+
+          // Toggle item (guard missing gamemode binary)
+          if (ACategory = TWEAK_CAT_WRAPPERS) and SameText(FForm.FTweaksGrid.Cells[2, k], 'gamemoderun') and
+             (not FForm.IsGamemodeInstalled) and (FForm.FTweaksGrid.Cells[0, k] <> '1') then
+          begin
+            FForm.ShowTweaksMissingBanner('GameMode is not installed',
+              'System package not found. Please install ''gamemode'' using your package manager.',
+              True);
+            ShowMessage('gamemode is not installed. Please install the gamemode package first.');
+            Exit(True);
+          end;
+
+          if FForm.FTweaksGrid.Cells[0, k] = '1' then
+            FForm.FTweaksGrid.Cells[0, k] := '0'
+          else
+            FForm.FTweaksGrid.Cells[0, k] := '1';
+          PB.Invalidate;
+          FForm.TriggerAutoSave;
+          Exit(True);
+        end;
+        Inc(OrdIdx);
+      end;
+    end;
+
+    Inc(YPos, CardHeight + CARD_GAP);
+  end;
 begin
   if Button <> mbLeft then Exit;
   PB := Sender as TPaintBox;
@@ -1882,7 +2590,16 @@ begin
     ColGap := 8;
     ColW := (InnerW - ColGap) div 2;
 
-    // 1. Predefined Arguments Card click
+    // Top Info Chip Banner offset
+    Inc(YPos, INFO_BANNER_H + CARD_GAP);
+
+    // 1. Pre-Launch Commands Card click
+    if HandleOrderedClick(TWEAK_CAT_PRELAUNCH) then Exit;
+
+    // 2. Wrapper Commands Card click
+    if HandleOrderedClick(TWEAK_CAT_WRAPPERS) then Exit;
+
+    // 3. Predefined Arguments Card click
     if Is2Col then Rows := (PREDEFINED_ARG_COUNT + 1) div 2 else Rows := PREDEFINED_ARG_COUNT;
     CardH := CARD_HDR_H + (Rows * ITEM_H) + CARD_PAD_BOTTOM;
 
@@ -1924,9 +2641,9 @@ begin
       end;
     end;
 
-    Inc(YPos, CardH + CARD_GAP + INFO_BANNER_H + CARD_GAP);
+    Inc(YPos, CardH + CARD_GAP);
 
-    // 2. Custom Arguments Card click
+    // 4. Custom Arguments Card click
     LaunchArgCount := 0;
     if Assigned(FForm.FTweaksGrid) and (FForm.FTweaksGrid.RowCount > 1 + TWEAK_ROW_COUNT) then
     begin
@@ -1934,6 +2651,21 @@ begin
         if (FForm.FTweaksGrid.Cells[1, i] = TweakCategoryName(TWEAK_CAT_ARGS)) and
            not FindPredefinedArg(FForm.FTweaksGrid.Cells[2, i], DummyDesc) then
           Inc(LaunchArgCount);
+    end;
+
+    if LaunchArgCount > 0 then
+    begin
+      if Is2Col then Rows := (LaunchArgCount + 1) div 2 else Rows := LaunchArgCount;
+      CardH := CARD_HDR_H + (Rows * ITEM_H) + CARD_PAD_BOTTOM;
+    end
+    else
+      CardH := CARD_HDR_H + 36;
+
+    PlusRect := GetHeaderAddButtonRect(CardRight - 12, YPos + 8);
+    if (X >= PlusRect.Left) and (X < PlusRect.Right) and (Y >= PlusRect.Top) and (Y < PlusRect.Bottom) then
+    begin
+      PromptAddLaunchItem(TWEAK_CAT_ARGS);
+      Exit;
     end;
 
     if LaunchArgCount > 0 then
@@ -1991,6 +2723,11 @@ begin
         Inc(ArgItemCount);
       end;
     end;
+
+    Inc(YPos, CardH + CARD_GAP);
+
+    // 5. Post-Launch Commands Card click
+    if HandleOrderedClick(TWEAK_CAT_POSTLAUNCH) then Exit;
 
     Exit;
   end;
@@ -2108,15 +2845,13 @@ begin
   // Account for Info Chip Banner offset
   Inc(YPos, INFO_BANNER_H + CARD_GAP);
 
-  // Custom Variables and Launch Arguments sections
+  // Count custom variables (only TWEAK_CAT_CUSTOM belongs on EnvVars tab)
   CustomVarCount := 0;
   LaunchArgCount := 0;
   if Assigned(FForm.FTweaksGrid) and (FForm.FTweaksGrid.RowCount > 1 + TWEAK_ROW_COUNT) then
   begin
     for i := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
-      if FForm.FTweaksGrid.Cells[1, i] = TweakCategoryName(TWEAK_CAT_ARGS) then
-        Inc(LaunchArgCount)
-      else
+      if FForm.FTweaksGrid.Cells[1, i] = TweakCategoryName(TWEAK_CAT_CUSTOM) then
         Inc(CustomVarCount);
   end;
 
@@ -2129,7 +2864,7 @@ begin
     CustomItemCount := 0;
     for i := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
     begin
-      if FForm.FTweaksGrid.Cells[1, i] = TweakCategoryName(TWEAK_CAT_ARGS) then Continue;
+      if FForm.FTweaksGrid.Cells[1, i] <> TweakCategoryName(TWEAK_CAT_CUSTOM) then Continue;
       if Is2Col then
       begin
         Col := CustomItemCount mod 2;
@@ -2223,43 +2958,75 @@ begin
     FForm.FTweaksPaintBox.Invalidate;
 end;
 
+procedure TTweaksMD3Helper.PromptAddLaunchItem(ACategory: Integer);
+var
+  Val, TitleStr, PromptStr, ArgDesc: string;
+  Row: Integer;
+begin
+  case ACategory of
+    TWEAK_CAT_PRELAUNCH:
+      begin
+        TitleStr := 'Add Pre-Launch Command';
+        PromptStr := 'Enter command to run before the game starts (e.g. echo "Pre-launch"):';
+      end;
+    TWEAK_CAT_WRAPPERS:
+      begin
+        TitleStr := 'Add Wrapper Command';
+        PromptStr := 'Enter wrapper command (e.g. strangle 60 or kde-inhibit --screenSaver):';
+      end;
+    TWEAK_CAT_POSTLAUNCH:
+      begin
+        TitleStr := 'Add Post-Launch Command';
+        PromptStr := 'Enter command to run after the game exits (e.g. echo "Post-launch"):';
+      end;
+  else
+    begin
+      ACategory := TWEAK_CAT_ARGS;
+      TitleStr := 'Add Launch Argument';
+      PromptStr := 'Enter launch argument (-arg or +arg):';
+    end;
+  end;
+
+  Val := Trim(InputBox(TitleStr, PromptStr, ''));
+  if Val = '' then Exit;
+
+  if (ACategory = TWEAK_CAT_ARGS) and (not IsLaunchArgument(Val)) then
+  begin
+    ShowMessage('Invalid launch argument. Must start with "-", "--", or "+".');
+    Exit;
+  end;
+
+  if not Assigned(FForm.FTweaksGrid) then Exit;
+  Row := FForm.FTweaksGrid.RowCount;
+  FForm.FTweaksGrid.RowCount := Row + 1;
+  FForm.FTweaksGrid.Cells[0, Row] := '1';
+  FForm.FTweaksGrid.Cells[1, Row] := TweakCategoryName(ACategory);
+  FForm.FTweaksGrid.Cells[2, Row] := Val;
+  if (ACategory = TWEAK_CAT_ARGS) and FindPredefinedArg(Val, ArgDesc) then
+    FForm.FTweaksGrid.Cells[3, Row] := ArgDesc
+  else if (ACategory = TWEAK_CAT_WRAPPERS) and FindPredefinedWrapper(Val, ArgDesc) then
+    FForm.FTweaksGrid.Cells[3, Row] := ArgDesc
+  else if FForm.FActiveGameName = '' then
+    FForm.FTweaksGrid.Cells[3, Row] := 'Global'
+  else
+    FForm.FTweaksGrid.Cells[3, Row] := 'Local';
+
+  if Assigned(FForm.FArgsPaintBox) then
+    FForm.FArgsPaintBox.Invalidate;
+  FForm.TriggerAutoSave;
+end;
+
 procedure TTweaksMD3Helper.FABClick(Sender: TObject);
 var
   Val: string;
   Row: Integer;
   IsArgTab: Boolean;
-  ArgDesc: string;
 begin
   IsArgTab := Assigned(FForm.launchArgsTabSheet) and (FForm.goverlayPageControl.ActivePage = FForm.launchArgsTabSheet);
 
   if IsArgTab then
   begin
-    Val := Trim(InputBox('Add Launch Argument',
-                         'Enter launch argument (-arg or +arg):', ''));
-    if Val = '' then Exit;
-
-    if not IsLaunchArgument(Val) then
-    begin
-      ShowMessage('Invalid launch argument. Must start with "-", "--", or "+".');
-      Exit;
-    end;
-
-    if not Assigned(FForm.FTweaksGrid) then Exit;
-    Row := FForm.FTweaksGrid.RowCount;
-    FForm.FTweaksGrid.RowCount := Row + 1;
-    FForm.FTweaksGrid.Cells[0, Row] := '1';
-    FForm.FTweaksGrid.Cells[1, Row] := TweakCategoryName(TWEAK_CAT_ARGS);
-    FForm.FTweaksGrid.Cells[2, Row] := Val;
-    if FindPredefinedArg(Val, ArgDesc) then
-      FForm.FTweaksGrid.Cells[3, Row] := ArgDesc
-    else if FForm.FActiveGameName = '' then
-      FForm.FTweaksGrid.Cells[3, Row] := 'Global'
-    else
-      FForm.FTweaksGrid.Cells[3, Row] := 'Local';
-
-    if Assigned(FForm.FArgsPaintBox) then
-      FForm.FArgsPaintBox.Invalidate;
-    FForm.TriggerAutoSave;
+    PromptAddLaunchItem(TWEAK_CAT_ARGS);
   end
   else
   begin
@@ -2448,7 +3215,15 @@ var
   p: Integer;
   FileLines: TStringList;
   Modified: Boolean;
+  WrappersActive, WrappersCatalog, PreLaunchActive, PreLaunchCatalog, PostLaunchActive, PostLaunchCatalog: TStringList;
 begin
+  WrappersActive := TStringList.Create;
+  WrappersCatalog := TStringList.Create;
+  PreLaunchActive := TStringList.Create;
+  PreLaunchCatalog := TStringList.Create;
+  PostLaunchActive := TStringList.Create;
+  PostLaunchCatalog := TStringList.Create;
+  try
   // Check if any tweaks are active
   HasTweaks := FForm.GetGeneralCheckBox(0).Checked or FForm.GetGeneralCheckBox(1).Checked or
                FForm.GetGeneralCheckBox(2).Checked or FForm.GetGeneralCheckBox(3).Checked or
@@ -2663,7 +3438,40 @@ begin
               Ini.WriteString('CustomArguments', ArgStr, '1');
           end;
         end
-        else
+        else if FForm.FTweaksGrid.Cells[1, i] = TweakCategoryName(TWEAK_CAT_WRAPPERS) then
+        begin
+          ArgStr := Trim(FForm.FTweaksGrid.Cells[2, i]);
+          if ArgStr <> '' then
+          begin
+            if FForm.FTweaksGrid.Cells[0, i] = '1' then
+              WrappersActive.Add(ArgStr + '=1');
+            if (FForm.FActiveGameName = '') and not FindPredefinedWrapper(ArgStr, DummyDesc) then
+              WrappersCatalog.Add(ArgStr + '=1');
+          end;
+        end
+        else if FForm.FTweaksGrid.Cells[1, i] = TweakCategoryName(TWEAK_CAT_PRELAUNCH) then
+        begin
+          ArgStr := Trim(FForm.FTweaksGrid.Cells[2, i]);
+          if ArgStr <> '' then
+          begin
+            if FForm.FTweaksGrid.Cells[0, i] = '1' then
+              PreLaunchActive.Add(ArgStr + '=1');
+            if FForm.FActiveGameName = '' then
+              PreLaunchCatalog.Add(ArgStr + '=1');
+          end;
+        end
+        else if FForm.FTweaksGrid.Cells[1, i] = TweakCategoryName(TWEAK_CAT_POSTLAUNCH) then
+        begin
+          ArgStr := Trim(FForm.FTweaksGrid.Cells[2, i]);
+          if ArgStr <> '' then
+          begin
+            if FForm.FTweaksGrid.Cells[0, i] = '1' then
+              PostLaunchActive.Add(ArgStr + '=1');
+            if FForm.FActiveGameName = '' then
+              PostLaunchCatalog.Add(ArgStr + '=1');
+          end;
+        end
+        else if FForm.FTweaksGrid.Cells[1, i] = TweakCategoryName(TWEAK_CAT_CUSTOM) then
         begin
           CustomLine := Trim(FForm.FTweaksGrid.Cells[2, i]);
           if CustomLine <> '' then
@@ -2692,16 +3500,35 @@ begin
     Ini.Free;
   end;
 
-  // Post-process bgmod.conf to ensure 'game-performance' is written as a standalone wrapper line (not 'game-performance=1')
+  // Write raw ordered sections after Ini.Free so embedded '=' and exact order are preserved
+  WriteRawConfigSection(ConfigPath, 'PreLaunch', PreLaunchActive);
+  WriteRawConfigSection(ConfigPath, 'Wrappers', WrappersActive);
+  WriteRawConfigSection(ConfigPath, 'PostLaunch', PostLaunchActive);
+  if FForm.FActiveGameName = '' then
+  begin
+    WriteRawConfigSection(ConfigPath, 'CustomPreLaunch', PreLaunchCatalog);
+    WriteRawConfigSection(ConfigPath, 'CustomWrappers', WrappersCatalog);
+    WriteRawConfigSection(ConfigPath, 'CustomPostLaunch', PostLaunchCatalog);
+  end;
+
+  // Post-process bgmod.conf [Env] section only to ensure legacy 'game-performance' is standalone (keep [Wrappers] intact)
   if FileExists(ConfigPath) then
   begin
     FileLines := TStringList.Create;
     try
       FileLines.LoadFromFile(ConfigPath);
       Modified := False;
+      DummyDesc := '';
       for i := 0 to FileLines.Count - 1 do
       begin
-        if (Trim(FileLines[i]) = 'game-performance=1') or (Pos('game-performance=', Trim(FileLines[i])) = 1) then
+        ArgStr := Trim(FileLines[i]);
+        if (Length(ArgStr) >= 2) and (ArgStr[1] = '[') and (ArgStr[Length(ArgStr)] = ']') then
+        begin
+          DummyDesc := Trim(Copy(ArgStr, 2, Length(ArgStr) - 2));
+          Continue;
+        end;
+        if SameText(DummyDesc, 'Env') and
+           ((ArgStr = 'game-performance=1') or (Pos('game-performance=', ArgStr) = 1)) then
         begin
           FileLines[i] := 'game-performance';
           Modified := True;
@@ -2717,6 +3544,14 @@ begin
   FForm.notificationLabel.Visible := False;
   FForm.FLaunchCommand := FForm.GetLaunchCommand;
   FForm.commandPaintBox.Invalidate;
+  finally
+    WrappersActive.Free;
+    WrappersCatalog.Free;
+    PreLaunchActive.Free;
+    PreLaunchCatalog.Free;
+    PostLaunchActive.Free;
+    PostLaunchCatalog.Free;
+  end;
 end;
 
 procedure TTweaksMD3Helper.LoadTweaksFromFGMod;
@@ -2727,6 +3562,178 @@ var
   ArgsList, CustomArgList, GlobalCustomArgList: TStringList;
   i, Row, p: Integer;
   Key, Val, MatchVal, DummyDesc: string;
+
+  procedure LoadOrderedCommandCategory(ACategory: Integer; const AActiveSec, ACatalogSec: string;
+                                       const ATargetPath, AGlobalPath: string);
+  var
+    ActiveRaw, CatalogRaw, GlobalActiveRaw, AddedCmds: TStringList;
+    idx, GridRow: Integer;
+    Cmd, Desc: string;
+    Enabled, DummyEn: Boolean;
+
+    function AlreadyAdded(const ACmd: string): Boolean;
+    var
+      j: Integer;
+    begin
+      Result := False;
+      for j := 0 to AddedCmds.Count - 1 do
+        if SameText(AddedCmds[j], ACmd) then
+          Exit(True);
+    end;
+
+    function FindPredefForCat(const ACmd: string; out ADesc: string): Boolean;
+    begin
+      if ACategory = TWEAK_CAT_WRAPPERS then
+        Result := FindPredefinedWrapper(ACmd, ADesc)
+      else
+      begin
+        ADesc := '';
+        Result := False;
+      end;
+    end;
+
+  begin
+    ActiveRaw := TStringList.Create;
+    CatalogRaw := TStringList.Create;
+    GlobalActiveRaw := TStringList.Create;
+    AddedCmds := TStringList.Create;
+    try
+      if FileExists(ATargetPath) then
+        ReadRawConfigSection(ATargetPath, AActiveSec, ActiveRaw);
+
+      if FForm.FActiveGameName = '' then
+      begin
+        if FileExists(ATargetPath) then
+          ReadRawConfigSection(ATargetPath, ACatalogSec, CatalogRaw);
+      end
+      else if (AGlobalPath <> '') and FileExists(AGlobalPath) then
+      begin
+        ReadRawConfigSection(AGlobalPath, ACatalogSec, CatalogRaw);
+        ReadRawConfigSection(AGlobalPath, AActiveSec, GlobalActiveRaw);
+        for idx := 0 to GlobalActiveRaw.Count - 1 do
+        begin
+          ParseToggleCommandLine(GlobalActiveRaw[idx], Cmd, DummyEn);
+          if (Cmd <> '') and
+             (not FindPredefForCat(Cmd, Desc)) and
+             (not FindCommandInRawList(CatalogRaw, Cmd, DummyEn)) then
+            CatalogRaw.Add(Cmd + '=1');
+        end;
+      end;
+
+      // 1. Active entries in exact saved order
+      for idx := 0 to ActiveRaw.Count - 1 do
+      begin
+        ParseToggleCommandLine(ActiveRaw[idx], Cmd, Enabled);
+        if (Cmd = '') or AlreadyAdded(Cmd) then Continue;
+        GridRow := FForm.FTweaksGrid.RowCount;
+        FForm.FTweaksGrid.RowCount := GridRow + 1;
+        if Enabled then
+          FForm.FTweaksGrid.Cells[0, GridRow] := '1'
+        else
+          FForm.FTweaksGrid.Cells[0, GridRow] := '0';
+        FForm.FTweaksGrid.Cells[1, GridRow] := TweakCategoryName(ACategory);
+        FForm.FTweaksGrid.Cells[2, GridRow] := Cmd;
+        if FindPredefForCat(Cmd, Desc) then
+          FForm.FTweaksGrid.Cells[3, GridRow] := Desc
+        else if (FForm.FActiveGameName = '') or FindCommandInRawList(CatalogRaw, Cmd, DummyEn) then
+          FForm.FTweaksGrid.Cells[3, GridRow] := 'Global'
+        else
+          FForm.FTweaksGrid.Cells[3, GridRow] := 'Local';
+        AddedCmds.Add(Cmd);
+      end;
+
+      // 2. Remaining predefined entries (always visible)
+      if ACategory = TWEAK_CAT_WRAPPERS then
+      begin
+        for idx := 0 to PREDEFINED_WRAPPER_COUNT - 1 do
+        begin
+          Cmd := PREDEFINED_WRAPPERS[idx].Arg;
+          if AlreadyAdded(Cmd) then Continue;
+          GridRow := FForm.FTweaksGrid.RowCount;
+          FForm.FTweaksGrid.RowCount := GridRow + 1;
+          FForm.FTweaksGrid.Cells[0, GridRow] := '0';
+          FForm.FTweaksGrid.Cells[1, GridRow] := TweakCategoryName(ACategory);
+          FForm.FTweaksGrid.Cells[2, GridRow] := Cmd;
+          FForm.FTweaksGrid.Cells[3, GridRow] := PREDEFINED_WRAPPERS[idx].Description;
+          AddedCmds.Add(Cmd);
+        end;
+      end;
+
+      // 3. Remaining catalog entries (disabled by default in current profile)
+      for idx := 0 to CatalogRaw.Count - 1 do
+      begin
+        ParseToggleCommandLine(CatalogRaw[idx], Cmd, DummyEn);
+        if (Cmd = '') or AlreadyAdded(Cmd) then Continue;
+        if FindPredefForCat(Cmd, Desc) then Continue;
+        GridRow := FForm.FTweaksGrid.RowCount;
+        FForm.FTweaksGrid.RowCount := GridRow + 1;
+        FForm.FTweaksGrid.Cells[0, GridRow] := '0';
+        FForm.FTweaksGrid.Cells[1, GridRow] := TweakCategoryName(ACategory);
+        FForm.FTweaksGrid.Cells[2, GridRow] := Cmd;
+        FForm.FTweaksGrid.Cells[3, GridRow] := 'Global';
+        AddedCmds.Add(Cmd);
+      end;
+    finally
+      AddedCmds.Free;
+      GlobalActiveRaw.Free;
+      CatalogRaw.Free;
+      ActiveRaw.Free;
+    end;
+  end;
+
+  procedure MigrateLegacyPerfWrappers(const ATargetPath: string);
+  var
+    EnvRaw: TStringList;
+    idx, GridRow: Integer;
+    LegacyGamemode, LegacyGamePerf: Boolean;
+    LineTrim: string;
+
+    procedure EnableWrapperInGrid(const ACmd: string);
+    var
+      r: Integer;
+    begin
+      for r := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
+      begin
+        if (FForm.FTweaksGrid.Cells[1, r] = TweakCategoryName(TWEAK_CAT_WRAPPERS)) and
+           SameText(FForm.FTweaksGrid.Cells[2, r], ACmd) then
+        begin
+          FForm.FTweaksGrid.Cells[0, r] := '1';
+          Exit;
+        end;
+      end;
+    end;
+
+  begin
+    LegacyGamemode := FForm.GetPerformanceCheckBox(0).Checked;
+    LegacyGamePerf := FForm.GetPerformanceCheckBox(1).Checked;
+    if (not LegacyGamePerf) and FileExists(ATargetPath) then
+    begin
+      EnvRaw := TStringList.Create;
+      try
+        ReadRawConfigSection(ATargetPath, 'Env', EnvRaw);
+        for idx := 0 to EnvRaw.Count - 1 do
+        begin
+          LineTrim := Trim(EnvRaw[idx]);
+          if SameText(LineTrim, 'game-performance') or SameText(LineTrim, 'game-performance=1') then
+          begin
+            LegacyGamePerf := True;
+            Break;
+          end;
+        end;
+      finally
+        EnvRaw.Free;
+      end;
+    end;
+
+    // Clear legacy EnvVars checkboxes so subsequent saves persist cleanly in [Wrappers]
+    FForm.GetPerformanceCheckBox(0).Checked := False;
+    FForm.GetPerformanceCheckBox(1).Checked := False;
+
+    if LegacyGamemode then
+      EnableWrapperInGrid('gamemoderun');
+    if LegacyGamePerf then
+      EnableWrapperInGrid('game-performance');
+  end;
 
   procedure ProcessPredefinedEnv(AIni: TIniFile; AEnvList: TStringList);
   var
@@ -2999,6 +4006,11 @@ begin
         end;
       end;
 
+      LoadOrderedCommandCategory(TWEAK_CAT_PRELAUNCH, 'PreLaunch', 'CustomPreLaunch', ConfigPath, '');
+      LoadOrderedCommandCategory(TWEAK_CAT_WRAPPERS, 'Wrappers', 'CustomWrappers', ConfigPath, '');
+      MigrateLegacyPerfWrappers(ConfigPath);
+      LoadOrderedCommandCategory(TWEAK_CAT_POSTLAUNCH, 'PostLaunch', 'CustomPostLaunch', ConfigPath, '');
+
     finally
       CustomArgList.Free;
       ArgsList.Free;
@@ -3158,6 +4170,11 @@ begin
           end;
         end;
 
+        LoadOrderedCommandCategory(TWEAK_CAT_PRELAUNCH, 'PreLaunch', 'CustomPreLaunch', ConfigPath, GlobalConfigPath);
+        LoadOrderedCommandCategory(TWEAK_CAT_WRAPPERS, 'Wrappers', 'CustomWrappers', ConfigPath, GlobalConfigPath);
+        MigrateLegacyPerfWrappers(ConfigPath);
+        LoadOrderedCommandCategory(TWEAK_CAT_POSTLAUNCH, 'PostLaunch', 'CustomPostLaunch', ConfigPath, GlobalConfigPath);
+
       finally
         ArgsList.Free;
         EnvList.Free;
@@ -3168,26 +4185,6 @@ begin
     end;
   end;
 
-  // Also check raw lines for game-performance in case ReadSectionValues omitted non-key lines
-  ConfigPath := FForm.GetGameConfigDir(FForm.FActiveGameName) + 'bgmod.conf';
-  if not FForm.GetPerformanceCheckBox(1).Checked and FileExists(ConfigPath) then
-  begin
-    EnvList := TStringList.Create;
-    try
-      EnvList.LoadFromFile(ConfigPath);
-      for i := 0 to EnvList.Count - 1 do
-      begin
-        if SameText(Trim(EnvList[i]), 'game-performance') or
-           SameText(Trim(EnvList[i]), 'game-performance=1') then
-        begin
-          FForm.GetPerformanceCheckBox(1).Checked := True;
-          Break;
-        end;
-      end;
-    finally
-      EnvList.Free;
-    end;
-  end;
   FForm.SyncTweaksGridFromCheckBoxes;
 end;
 

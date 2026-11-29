@@ -200,6 +200,7 @@ type
     procedure TestMenuButtonSavePulse;
     procedure TestGlobalOptiScalerChannelAndReflexPersistence;
     procedure TestMangoHudProfileSwitchCancelsAutoSaveAndReloadsGlobal;
+    procedure TestWrappersAndLaunchHooksPersistenceAndInheritance;
   end;
 
 implementation
@@ -5266,40 +5267,51 @@ end;
 
 procedure TGoverlayGuiTests.TestGamePerformanceTweak;
 var
-  ConfLines: TStringList;
-  FoundLine, FoundEq: Boolean;
-  i: Integer;
+  ConfLines, RawWrappers: TStringList;
+  FoundLine: Boolean;
+  i, GamePerfRow: Integer;
 begin
   NavigateTweaksTab;
-  AssertTrue('gameperfCheckBox created', Assigned(goverlayform.gameperfCheckBox));
+  goverlayform.FActiveGameName := '';
+  goverlayform.LoadTweaksFromFGMod;
 
-  goverlayform.gameperfCheckBox.Checked := True;
+  GamePerfRow := -1;
+  for i := 1 + TWEAK_ROW_COUNT to goverlayform.FTweaksGrid.RowCount - 1 do
+  begin
+    if (goverlayform.FTweaksGrid.Cells[1, i] = TweakCategoryName(TWEAK_CAT_WRAPPERS)) and
+       SameText(goverlayform.FTweaksGrid.Cells[2, i], 'game-performance') then
+    begin
+      GamePerfRow := i;
+      Break;
+    end;
+  end;
+  AssertTrue('game-performance moved to Wrapper Commands', GamePerfRow >= 0);
+
+  goverlayform.FTweaksGrid.Cells[0, GamePerfRow] := '1';
   goverlayform.saveBitBtn.OnClick(goverlayform.saveBitBtn);
 
-  // Check that game-performance is written as a standalone line without '=1'
-  ConfLines := TStringList.Create;
+  RawWrappers := TStringList.Create;
   try
-    ConfLines.LoadFromFile(BgmodConfPath);
-    FoundLine := False;
-    FoundEq := False;
-    for i := 0 to ConfLines.Count - 1 do
-    begin
-      if Trim(ConfLines[i]) = 'game-performance' then
-        FoundLine := True;
-      if Pos('game-performance=', Trim(ConfLines[i])) = 1 then
-        FoundEq := True;
-    end;
-    AssertTrue('game-performance standalone wrapper line found in bgmod.conf', FoundLine);
-    AssertFalse('game-performance=1 must not be present in bgmod.conf', FoundEq);
+    ReadRawConfigSection(BgmodConfPath, 'Wrappers', RawWrappers);
+    AssertTrue('game-performance=1 written under [Wrappers]', RawWrappers.IndexOf('game-performance=1') >= 0);
   finally
-    ConfLines.Free;
+    RawWrappers.Free;
   end;
 
   // Reload config from bgmod.conf into UI and assert state is loaded
   goverlayform.LoadTweaksFromFGMod;
-  AssertTrue('gameperfCheckBox reloaded as true', goverlayform.gameperfCheckBox.Checked);
+  GamePerfRow := -1;
+  for i := 1 + TWEAK_ROW_COUNT to goverlayform.FTweaksGrid.RowCount - 1 do
+    if (goverlayform.FTweaksGrid.Cells[1, i] = TweakCategoryName(TWEAK_CAT_WRAPPERS)) and
+       SameText(goverlayform.FTweaksGrid.Cells[2, i], 'game-performance') then
+    begin
+      GamePerfRow := i;
+      Break;
+    end;
+  AssertTrue('game-performance present after reload', GamePerfRow >= 0);
+  AssertEquals('game-performance reloaded as 1', '1', goverlayform.FTweaksGrid.Cells[0, GamePerfRow]);
 
-  goverlayform.gameperfCheckBox.Checked := False;
+  goverlayform.FTweaksGrid.Cells[0, GamePerfRow] := '0';
   goverlayform.saveBitBtn.OnClick(goverlayform.saveBitBtn);
 
   ConfLines := TStringList.Create;
@@ -5307,14 +5319,35 @@ begin
     ConfLines.LoadFromFile(BgmodConfPath);
     FoundLine := False;
     for i := 0 to ConfLines.Count - 1 do
-    begin
       if Pos('game-performance', Trim(ConfLines[i])) > 0 then
         FoundLine := True;
-    end;
     AssertFalse('game-performance removed when unchecked', FoundLine);
   finally
     ConfLines.Free;
   end;
+
+  // Verify legacy [Env] game-performance migrates into Wrapper Commands on load
+  ConfLines := TStringList.Create;
+  try
+    ConfLines.Add('[Config]');
+    ConfLines.Add('GOVERLAY_TWEAKS=1');
+    ConfLines.Add('[Env]');
+    ConfLines.Add('game-performance');
+    ConfLines.SaveToFile(BgmodConfPath);
+  finally
+    ConfLines.Free;
+  end;
+  goverlayform.LoadTweaksFromFGMod;
+  GamePerfRow := -1;
+  for i := 1 + TWEAK_ROW_COUNT to goverlayform.FTweaksGrid.RowCount - 1 do
+    if (goverlayform.FTweaksGrid.Cells[1, i] = TweakCategoryName(TWEAK_CAT_WRAPPERS)) and
+       SameText(goverlayform.FTweaksGrid.Cells[2, i], 'game-performance') then
+    begin
+      GamePerfRow := i;
+      Break;
+    end;
+  AssertTrue('Legacy [Env] game-performance migrated to Wrapper Commands',
+             (GamePerfRow >= 0) and (goverlayform.FTweaksGrid.Cells[0, GamePerfRow] = '1'));
 end;
 
 procedure TGoverlayGuiTests.TestTweaksCardLayoutAndClick;
@@ -5753,7 +5786,7 @@ begin
   AssertEquals('Tweaks tab sheet caption is EnvVars', 'EnvVars', goverlayform.tweaksTabSheet.Caption);
   AssertTrue('tweaksTabSheet is visible', goverlayform.tweaksTabSheet.TabVisible);
   AssertNotNull('launchArgsTabSheet is assigned', goverlayform.launchArgsTabSheet);
-  AssertEquals('launchArgsTabSheet caption is Arguments', 'Arguments', goverlayform.launchArgsTabSheet.Caption);
+  AssertEquals('launchArgsTabSheet caption is Launch options', 'Launch options', goverlayform.launchArgsTabSheet.Caption);
   AssertTrue('launchArgsTabSheet is visible', goverlayform.launchArgsTabSheet.TabVisible);
   AssertTrue('Active sub-tab defaults to tweaksTabSheet (EnvVars)', goverlayform.goverlayPageControl.ActivePage = goverlayform.tweaksTabSheet);
 
@@ -9977,6 +10010,215 @@ begin
     goverlayform.autoSaveTimer.Enabled := False;
     goverlayform.FActiveGameName := '';
     goverlayform.mangohudLabel.OnClick(goverlayform.mangohudLabel);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestWrappersAndLaunchHooksPersistenceAndInheritance;
+var
+  GlobalConf, GameConf: string;
+  RawSec: TStringList;
+  i, Row, PrimeRow, CustomWrapRow, PreRow, PostRow, TitleW, HelpX, HelpY: Integer;
+
+  function FindCatItem(ACategory: Integer; const ACmd: string): Integer;
+  var
+    r: Integer;
+  begin
+    Result := -1;
+    for r := 1 + TWEAK_ROW_COUNT to goverlayform.FTweaksGrid.RowCount - 1 do
+    begin
+      if (goverlayform.FTweaksGrid.Cells[1, r] = TweakCategoryName(ACategory)) and
+         SameText(goverlayform.FTweaksGrid.Cells[2, r], ACmd) then
+        Exit(r);
+    end;
+  end;
+
+begin
+  NavigateTweaksTab;
+  goverlayform.FActiveGameName := '';
+  GlobalConf := goverlayform.GetGameConfigDir('') + 'bgmod.conf';
+  if FileExists(GlobalConf) then DeleteFile(GlobalConf);
+
+  // 1. Load Global mode and verify predefined wrappers (incl. gamemoderun, game-performance) and Digital Vibrance hooks
+  goverlayform.LoadTweaksFromFGMod;
+  AssertTrue('Predefined gamemoderun present', FindCatItem(TWEAK_CAT_WRAPPERS, 'gamemoderun') >= 0);
+  AssertTrue('Predefined game-performance present', FindCatItem(TWEAK_CAT_WRAPPERS, 'game-performance') >= 0);
+  AssertTrue('Predefined kde-inhibit present', FindCatItem(TWEAK_CAT_WRAPPERS, 'kde-inhibit --notifications --colorCorrect --screenSaver') >= 0);
+  AssertTrue('Predefined systemd-inhibit present', FindCatItem(TWEAK_CAT_WRAPPERS, 'systemd-inhibit --what=idle:sleep') >= 0);
+  PrimeRow := FindCatItem(TWEAK_CAT_WRAPPERS, 'prime-run');
+  AssertTrue('Predefined prime-run present', PrimeRow >= 0);
+  AssertEquals('obs-gamecapture removed from predefined wrappers', -1, FindCatItem(TWEAK_CAT_WRAPPERS, 'obs-gamecapture'));
+
+  PreRow := FindCatItem(TWEAK_CAT_PRELAUNCH, 'nvibrant 0 360');
+  PostRow := FindCatItem(TWEAK_CAT_POSTLAUNCH, 'nvibrant 0 0');
+  AssertEquals('Predefined nvibrant Pre-Launch removed', -1, PreRow);
+  AssertEquals('Predefined nvibrant Post-Launch removed', -1, PostRow);
+
+  // 2. Enable prime-run, add custom wrapper with '=', and move custom wrapper ABOVE prime-run
+  goverlayform.FTweaksGrid.Cells[0, PrimeRow] := '1';
+
+  CustomWrapRow := goverlayform.FTweaksGrid.RowCount;
+  goverlayform.FTweaksGrid.RowCount := CustomWrapRow + 1;
+  goverlayform.FTweaksGrid.Cells[0, CustomWrapRow] := '1';
+  goverlayform.FTweaksGrid.Cells[1, CustomWrapRow] := TweakCategoryName(TWEAK_CAT_WRAPPERS);
+  goverlayform.FTweaksGrid.Cells[2, CustomWrapRow] := 'custom-wrap --mode=fast';
+  goverlayform.FTweaksGrid.Cells[3, CustomWrapRow] := 'Global';
+
+  // Swap custom-wrap all the way above prime-run (simulating up reorder)
+  for i := CustomWrapRow - 1 downto PrimeRow do
+  begin
+    if goverlayform.FTweaksGrid.Cells[1, i] = TweakCategoryName(TWEAK_CAT_WRAPPERS) then
+    begin
+      // Move up step-by-step
+      goverlayform.FTweaksGrid.Cells[0, CustomWrapRow] := goverlayform.FTweaksGrid.Cells[0, i];
+      goverlayform.FTweaksGrid.Cells[2, CustomWrapRow] := goverlayform.FTweaksGrid.Cells[2, i];
+      goverlayform.FTweaksGrid.Cells[3, CustomWrapRow] := goverlayform.FTweaksGrid.Cells[3, i];
+      goverlayform.FTweaksGrid.Cells[0, i] := '1';
+      goverlayform.FTweaksGrid.Cells[2, i] := 'custom-wrap --mode=fast';
+      goverlayform.FTweaksGrid.Cells[3, i] := 'Global';
+      CustomWrapRow := i;
+    end;
+  end;
+
+  // Add inactive custom wrapper (should stay in [CustomWrappers] but not [Wrappers])
+  Row := goverlayform.FTweaksGrid.RowCount;
+  goverlayform.FTweaksGrid.RowCount := Row + 1;
+  goverlayform.FTweaksGrid.Cells[0, Row] := '0';
+  goverlayform.FTweaksGrid.Cells[1, Row] := TweakCategoryName(TWEAK_CAT_WRAPPERS);
+  goverlayform.FTweaksGrid.Cells[2, Row] := 'disabled-wrap --flag=1';
+  goverlayform.FTweaksGrid.Cells[3, Row] := 'Global';
+
+  // Add custom Pre-Launch and Post-Launch hooks
+  Row := goverlayform.FTweaksGrid.RowCount;
+  goverlayform.FTweaksGrid.RowCount := Row + 1;
+  goverlayform.FTweaksGrid.Cells[0, Row] := '1';
+  goverlayform.FTweaksGrid.Cells[1, Row] := TweakCategoryName(TWEAK_CAT_PRELAUNCH);
+  goverlayform.FTweaksGrid.Cells[2, Row] := 'echo custom-pre=1';
+  goverlayform.FTweaksGrid.Cells[3, Row] := 'Global';
+
+  Row := goverlayform.FTweaksGrid.RowCount;
+  goverlayform.FTweaksGrid.RowCount := Row + 1;
+  goverlayform.FTweaksGrid.Cells[0, Row] := '1';
+  goverlayform.FTweaksGrid.Cells[1, Row] := TweakCategoryName(TWEAK_CAT_POSTLAUNCH);
+  goverlayform.FTweaksGrid.Cells[2, Row] := 'echo custom-post=0';
+  goverlayform.FTweaksGrid.Cells[3, Row] := 'Global';
+
+  goverlayform.SaveTweaksConfig;
+
+  // 3. Verify raw sections in global bgmod.conf
+  RawSec := TStringList.Create;
+  try
+    ReadRawConfigSection(GlobalConf, 'Wrappers', RawSec);
+    AssertEquals('Global [Wrappers] has 2 active entries', 2, RawSec.Count);
+    AssertEquals('First wrapper in [Wrappers] is custom-wrap --mode=fast=1', 'custom-wrap --mode=fast=1', RawSec[0]);
+    AssertEquals('Second wrapper in [Wrappers] is prime-run=1', 'prime-run=1', RawSec[1]);
+
+    RawSec.Clear;
+    ReadRawConfigSection(GlobalConf, 'CustomWrappers', RawSec);
+    AssertEquals('Global [CustomWrappers] has 2 custom entries (no predefined)', 2, RawSec.Count);
+    AssertEquals('First custom wrapper preserved', 'custom-wrap --mode=fast=1', RawSec[0]);
+    AssertEquals('Inactive custom wrapper preserved', 'disabled-wrap --flag=1=1', RawSec[1]);
+
+    RawSec.Clear;
+    ReadRawConfigSection(GlobalConf, 'PreLaunch', RawSec);
+    AssertEquals('Global [PreLaunch] has 1 active entry', 1, RawSec.Count);
+    AssertEquals('Custom pre-launch saved', 'echo custom-pre=1=1', RawSec[0]);
+
+    RawSec.Clear;
+    ReadRawConfigSection(GlobalConf, 'CustomPreLaunch', RawSec);
+    AssertEquals('Custom pre-launch saved in [CustomPreLaunch]', 'echo custom-pre=1=1', Trim(RawSec.Text));
+
+    RawSec.Clear;
+    ReadRawConfigSection(GlobalConf, 'PostLaunch', RawSec);
+    AssertEquals('[PostLaunch] saved', 'echo custom-post=0=1', Trim(RawSec.Text));
+
+    RawSec.Clear;
+    ReadRawConfigSection(GlobalConf, 'CustomPostLaunch', RawSec);
+    AssertEquals('Custom post-launch saved in [CustomPostLaunch]', 'echo custom-post=0=1', Trim(RawSec.Text));
+  finally
+    RawSec.Free;
+  end;
+
+  // 4. Reload in Global mode and verify order + states preserved (and EnvVars tab does not absorb them)
+  goverlayform.LoadTweaksFromFGMod;
+  CustomWrapRow := FindCatItem(TWEAK_CAT_WRAPPERS, 'custom-wrap --mode=fast');
+  PrimeRow := FindCatItem(TWEAK_CAT_WRAPPERS, 'prime-run');
+  AssertTrue('custom-wrap reloaded', CustomWrapRow >= 0);
+  AssertTrue('prime-run reloaded', PrimeRow >= 0);
+  AssertTrue('custom-wrap remains ordered before prime-run after reload', CustomWrapRow < PrimeRow);
+  AssertEquals('disabled-wrap reloaded OFF', '0', goverlayform.FTweaksGrid.Cells[0, FindCatItem(TWEAK_CAT_WRAPPERS, 'disabled-wrap --flag=1')]);
+  AssertEquals('Custom PreLaunch reloaded ON', '1', goverlayform.FTweaksGrid.Cells[0, FindCatItem(TWEAK_CAT_PRELAUNCH, 'echo custom-pre=1')]);
+  AssertEquals('Custom PostLaunch reloaded ON', '1', goverlayform.FTweaksGrid.Cells[0, FindCatItem(TWEAK_CAT_POSTLAUNCH, 'echo custom-post=0')]);
+
+  // Render both paintboxes to ensure 4-card layout and EnvVars card paint cleanly
+  goverlayform.goverlayPageControl.ActivePage := goverlayform.launchArgsTabSheet;
+  goverlayform.ArgsMD3Paint(goverlayform.FArgsPaintBox);
+  goverlayform.TweaksMD3Paint(goverlayform.FTweaksPaintBox);
+
+  // Hovering the '?' icon next to Pre-Launch Commands must show its lifecycle hint
+  goverlayform.FArgsPaintBox.Canvas.Font.Name := 'DejaVu Sans';
+  goverlayform.FArgsPaintBox.Canvas.Font.Size := 10;
+  goverlayform.FArgsPaintBox.Canvas.Font.Style := [fsBold];
+  TitleW := goverlayform.FArgsPaintBox.Canvas.TextWidth('Pre-Launch Commands');
+  if TitleW <= 0 then TitleW := Length('Pre-Launch Commands') * 8;
+  HelpX := 4 + 12 + TitleW + 14;
+  HelpY := -goverlayform.FArgsScrollPos + 10 + 34 + 10 + 8 + 8;
+  goverlayform.ArgsMD3MouseMove(goverlayform.FArgsPaintBox, [], HelpX, HelpY);
+  AssertTrue('Hovering Pre-Launch ? icon enables ShowHint', goverlayform.FArgsPaintBox.ShowHint);
+  AssertTrue('Pre-Launch ? icon hint explains /bin/sh pre-launch behavior',
+             Pos('/bin/sh', goverlayform.FArgsPaintBox.Hint) > 0);
+  goverlayform.ArgsMD3MouseLeave(goverlayform.FArgsPaintBox);
+
+  // 5. Switch to Per-Game profile and verify inheritance + deletion guard
+  goverlayform.FActiveGameName := 'TestGameWrappersHooks';
+  try
+    goverlayform.LoadTweaksFromFGMod;
+    PrimeRow := FindCatItem(TWEAK_CAT_WRAPPERS, 'prime-run');
+    CustomWrapRow := FindCatItem(TWEAK_CAT_WRAPPERS, 'custom-wrap --mode=fast');
+    PreRow := FindCatItem(TWEAK_CAT_PRELAUNCH, 'echo custom-pre=1');
+    PostRow := FindCatItem(TWEAK_CAT_POSTLAUNCH, 'echo custom-post=0');
+
+    AssertTrue('Predefined wrapper present in game profile', PrimeRow >= 0);
+    AssertEquals('Predefined wrapper defaults OFF in game profile', '0', goverlayform.FTweaksGrid.Cells[0, PrimeRow]);
+    AssertTrue('Global custom wrapper inherited in game profile', CustomWrapRow >= 0);
+    AssertEquals('Global custom wrapper defaults OFF in game profile', '0', goverlayform.FTweaksGrid.Cells[0, CustomWrapRow]);
+    AssertEquals('Global custom wrapper origin is Global', 'Global', goverlayform.FTweaksGrid.Cells[3, CustomWrapRow]);
+    AssertTrue('Global custom PreLaunch inherited OFF', (PreRow >= 0) and (goverlayform.FTweaksGrid.Cells[0, PreRow] = '0') and (goverlayform.FTweaksGrid.Cells[3, PreRow] = 'Global'));
+    AssertTrue('Global custom PostLaunch inherited OFF', (PostRow >= 0) and (goverlayform.FTweaksGrid.Cells[0, PostRow] = '0') and (goverlayform.FTweaksGrid.Cells[3, PostRow] = 'Global'));
+
+    // Deletion guard for Global wrapper in game profile
+    goverlayform.FTweaksGrid.Row := CustomWrapRow;
+    goverlayform.CustomEnvRemoveClick(nil);
+    AssertTrue('Inherited global wrapper cannot be deleted from game profile',
+               FindCatItem(TWEAK_CAT_WRAPPERS, 'custom-wrap --mode=fast') >= 0);
+
+    // Enable PreLaunch and add game-local wrapper
+    goverlayform.FTweaksGrid.Cells[0, PreRow] := '1';
+    Row := goverlayform.FTweaksGrid.RowCount;
+    goverlayform.FTweaksGrid.RowCount := Row + 1;
+    goverlayform.FTweaksGrid.Cells[0, Row] := '1';
+    goverlayform.FTweaksGrid.Cells[1, Row] := TweakCategoryName(TWEAK_CAT_WRAPPERS);
+    goverlayform.FTweaksGrid.Cells[2, Row] := 'local-wrap --a=b';
+    goverlayform.FTweaksGrid.Cells[3, Row] := 'Local';
+    goverlayform.ArgsMD3Paint(goverlayform.FArgsPaintBox);
+
+    goverlayform.SaveTweaksConfig;
+    GameConf := goverlayform.GetGameConfigDir('TestGameWrappersHooks') + 'bgmod.conf';
+    RawSec := TStringList.Create;
+    try
+      ReadRawConfigSection(GameConf, 'Wrappers', RawSec);
+      AssertEquals('Game [Wrappers] has local-wrap', 'local-wrap --a=b=1', Trim(RawSec.Text));
+      RawSec.Clear;
+      ReadRawConfigSection(GameConf, 'CustomWrappers', RawSec);
+      AssertEquals('Game config must NOT create [CustomWrappers]', 0, RawSec.Count);
+      RawSec.Clear;
+      ReadRawConfigSection(GameConf, 'PreLaunch', RawSec);
+      AssertEquals('Game [PreLaunch] has enabled inherited hook', 'echo custom-pre=1=1', Trim(RawSec.Text));
+    finally
+      RawSec.Free;
+    end;
+  finally
+    goverlayform.FActiveGameName := '';
+    goverlayform.LoadTweaksFromFGMod;
   end;
 end;
 
