@@ -69,3 +69,62 @@ The executable detection heuristic in both Goverlay (`pe_utils`) and `bgmod` / `
 #### Scenario: WebView2 or Electron launcher without "launcher" in filename
 - **WHEN** an initial executable shares its directory with `WebView2Loader.dll` or `icudtl.dat`/`resources.pak` (without engine or upscaler signatures) and a 3D game executable exists in a subdirectory
 - **THEN** the heuristic penalizes the WebView2/Electron executable and selects the real 3D game executable directory
+
+### Requirement: Steam library root anchoring and launcher-evidence parent climb
+When inferring the game installation root for heuristic executable discovery without an explicit `STEAM_COMPAT_INSTALL_PATH` environment variable, `bgmod` and `bgmod-uninstaller` SHALL anchor Steam library paths at `/steamapps/common/<GameFolder>` and, for non-Steam paths where the initial executable exhibits launcher evidence, SHALL climb one parent directory level unless that parent is a generic game library container directory.
+
+#### Scenario: Steam game launched from custom launcher folder without STEAM_COMPAT_INSTALL_PATH
+- **WHEN** a Steam game is launched via an executable inside a custom-named subfolder (e.g. `.../steamapps/common/Neverness To Everness/NTEGlobal/NTEGlobalLauncher.exe`) and `STEAM_COMPAT_INSTALL_PATH` is unset
+- **THEN** root inference anchors the installation root at `.../steamapps/common/Neverness To Everness` and resolves `Client/WindowsNoEditor/HT/Binaries/Win64/HTGame.exe`
+
+#### Scenario: Non-Steam game launched from custom-named launcher folder climbs one level
+- **WHEN** a non-Steam game is launched via an executable with launcher evidence inside a custom-named subfolder (e.g. `/mnt/Games/SomeGame/StudioGlobal/GameLauncher.exe` accompanied by `libcef.dll`)
+- **THEN** root inference climbs one level to `/mnt/Games/SomeGame` and resolves the real 3D game executable inside that installation tree
+
+#### Scenario: Generic library container safety guard prevents over-climbing
+- **WHEN** a non-Steam game launcher sits directly inside the game root under a generic library container (e.g. `/mnt/Games/SomeGame/Launcher.exe`, or under `common`, `Heroic`, `Lutris`, `$HOME`, or `/`)
+- **THEN** root inference stops at `/mnt/Games/SomeGame` and SHALL NOT climb into `/mnt/Games` or any generic container directory
+
+### Requirement: Self-poisoning immunity for Goverlay-managed directories
+Candidate directories containing Goverlay's own deployment marker (`goverlay.vars`) SHALL NOT be awarded the native upscaler DLL bonus during heuristic scoring, preventing previously misdetected Goverlay installations from outranking the real game binary on subsequent launches.
+
+#### Scenario: Previously misdetected directory with goverlay.vars and copied upscaler DLLs
+- **WHEN** a non-game directory (such as `NTEGlobal/i18n/`) contains `goverlay.vars` alongside Goverlay-copied upscaler DLLs (`nvngx_dlss.dll`, `libxess.dll`, `amd_fidelityfx_upscaler_dx12.dll`)
+- **THEN** the candidate scorer withholds the native upscaler bonus for that directory so the real game executable (e.g. `HTGame.exe`) wins resolution
+
+### Requirement: Non-game directory/helper pruning and 3D evidence threshold
+Heuristic executable discovery SHALL prune localization, anti-cheat, and redistributable subtrees, ignore crash/web/login/anti-cheat helper executables, withhold Unreal Engine game bonuses from non-shipping binaries inside `Engine/Binaries/`, remove free positive scoring for tiny non-3D/non-engine executables, and require a minimum confidence score of 25 before redirecting away from the initial executable.
+
+#### Scenario: Localization, anti-cheat, redistributable folders and helper binaries excluded
+- **WHEN** a game installation tree contains directories named `i18n`, `l10n`, `locale`, `locales`, `localization`, `translation`, `translations`, `anticheatexpert`, `extras`, or `redist`, or executables matching `crashclientreporter`, `crashcapture`, `epicwebhelper`, `unrealcefsubprocess`, `loginhelper`, `errrep`, `webbooster`, `ace-service`, or `ace-setup`
+- **THEN** directory scanning skips those subtrees and candidate scoring ignores those helper executables
+
+#### Scenario: Unreal Engine non-shipping binary inside Engine/Binaries/ penalized
+- **WHEN** an executable without `-shipping` in its filename resides under an `Engine/Binaries/` path
+- **THEN** candidate scoring does not grant the Unreal Engine shipping bonus and applies a penalty instead
+
+#### Scenario: Tiny non-3D executable cannot win redirection without 3D or engine evidence
+- **WHEN** an executable smaller than 512 KB lacks 3D graphics API imports, engine signatures, and native upscaler DLLs
+- **THEN** candidate scoring does not award a free positive file-size bonus, and redirection occurs only when the best candidate reaches a score of at least 25
+
+### Requirement: Silent CUSTOM_GAME_DIR override in bgmod.conf
+Both `bgmod` and `bgmod-uninstaller` SHALL honor an optional `CUSTOM_GAME_DIR` key under `[Config]` in `bgmod.conf` with highest precedence over `[Launchers]` rules, heuristic detection, and Unreal Engine subfolder post-processing, without modifying or overwriting `CUSTOM_GAME_DIR`.
+
+#### Scenario: Valid CUSTOM_GAME_DIR overrides automatic resolution and is preserved
+- **WHEN** `bgmod.conf` defines `[Config] CUSTOM_GAME_DIR` pointing to an existing directory
+- **THEN** `bgmod` and `bgmod-uninstaller` set `GameDir` to that directory (skipping `[Launchers]`, heuristics, and `FindUEShippingExe`), resolve `TargetExeName` from the highest-scoring direct `.exe` in that directory (falling back to cached `TARGET_EXE` or the CLI `.exe` basename), and leave `CUSTOM_GAME_DIR` untouched when caching `GAME_DIR` and `TARGET_EXE`
+
+#### Scenario: CUSTOM_GAME_DIR expands leading tilde home path
+- **WHEN** `CUSTOM_GAME_DIR` starts with `~/`
+- **THEN** `bgmod` and `bgmod-uninstaller` expand `~/` using `$HOME` before checking directory existence
+
+#### Scenario: Non-existent CUSTOM_GAME_DIR warns and falls back gracefully
+- **WHEN** `CUSTOM_GAME_DIR` points to a directory that does not exist
+- **THEN** `bgmod` and `bgmod-uninstaller` log a warning, leave `CUSTOM_GAME_DIR` untouched in `bgmod.conf`, and fall back to standard executable resolution
+
+### Requirement: Diagnostic heuristic redirect logging
+When heuristic executable detection redirects from an initial executable to a higher-scoring candidate, `bgmod` and `bgmod-uninstaller` SHALL log the inferred installation root along with the initial and selected candidate scores.
+
+#### Scenario: Redirect log includes install root and candidate scores
+- **WHEN** `bgmod` redirects an initial launcher `.exe` via heuristic detection
+- **THEN** the `bgmod` log entry records the inferred installation root, the initial executable score, and the selected candidate score

@@ -22,6 +22,9 @@ function DetectLegacyDirect3DApi(const AExePath: string): TDetectedGraphicsApi;
 function InferGameInstallRoot(const AInitialExePath, ASteamInstallPath: string): string;
 function ScoreGameExecutableCandidate(const AExePath: string; const AInstallRoot: string = ''): Integer;
 function ResolveRealGameExecutable(const AInitialExePath: string; const ASteamInstallPath: string = ''): string;
+function ResolveRealGameExecutableEx(const AInitialExePath, ASteamInstallPath: string;
+  out AInstallRoot: string; out AInitialScore, ABestScore: Integer): string;
+function FindBestExeInSingleDir(const ADir: string): string;
 function FindMainGameExecutable(const AGameDir: string): string;
 function RecommendedProxyForApi(AApi: TDetectedGraphicsApi): string;
 function GraphicsApiDisplayName(AApi: TDetectedGraphicsApi): string;
@@ -258,7 +261,16 @@ begin
     (Pos('zfgamebrowser', Low) > 0) or
     (Pos('easyanticheat', Low) > 0) or
     (Pos('beservice', Low) > 0) or
-    (Pos('battleye', Low) > 0);
+    (Pos('battleye', Low) > 0) or
+    (Pos('crashclientreporter', Low) > 0) or
+    (Pos('crashcapture', Low) > 0) or
+    (Pos('epicwebhelper', Low) > 0) or
+    (Pos('unrealcefsubprocess', Low) > 0) or
+    (Pos('loginhelper', Low) > 0) or
+    (Pos('errrep', Low) > 0) or
+    (Pos('webbooster', Low) > 0) or
+    (Pos('ace-service', Low) > 0) or
+    (Pos('ace-setup', Low) > 0);
 end;
 
 function FileExistsInDirCaseInsensitive(const ADir, ATargetName: string): Boolean;
@@ -323,6 +335,9 @@ var
 begin
   Result := False;
   if (ADir = '') or not DirectoryExists(ADir) then Exit;
+  // Do not treat Goverlay-deployed upscaler DLLs as native game upscalers (prevents self-poisoning)
+  if FileExistsInDirCaseInsensitive(ADir, 'goverlay.vars') then
+    Exit(False);
   if FindFirst(IncludeTrailingPathDelimiter(ADir) + '*.dll', faAnyFile and not faDirectory, SR) = 0 then
   begin
     try
@@ -374,13 +389,125 @@ begin
     (Pos('launcher', Low) > 0);
 end;
 
+procedure ScanTreeForBestExe(const ADir, AInstallRoot: string; ADepth, AMaxDepth: Integer;
+  var BestPath: string; var BestScore: Integer; var BestSize: Int64); forward;
+
+function ExtractSteamCommonGameRoot(const APath: string): string;
+var
+  Norm, LowNorm, Candidate: string;
+  Idx, AfterCommon, SlashPos: Integer;
+begin
+  Result := '';
+  if APath = '' then Exit;
+  Norm := StringReplace(APath, '\', '/', [rfReplaceAll]);
+  LowNorm := LowerCase(Norm);
+  Idx := Pos('/steamapps/common/', LowNorm);
+  if Idx = 0 then Exit;
+
+  AfterCommon := Idx + Length('/steamapps/common/');
+  if AfterCommon > Length(Norm) then Exit;
+
+  SlashPos := Pos('/', Copy(Norm, AfterCommon, MaxInt));
+  if SlashPos > 0 then
+    Candidate := Copy(Norm, 1, AfterCommon + SlashPos - 2)
+  else
+    Candidate := Norm;
+
+  Candidate := ExcludeTrailingPathDelimiter(Candidate);
+  if (Length(Candidate) >= AfterCommon) and DirectoryExists(Candidate) then
+    Result := Candidate;
+end;
+
+function IsGenericLibraryContainerDir(const ADir: string): Boolean;
+var
+  Clean, HomeDir, Base: string;
+begin
+  Clean := ExcludeTrailingPathDelimiter(Trim(ADir));
+  if (Clean = '') or (Clean = '/') then
+    Exit(True);
+
+  HomeDir := ExcludeTrailingPathDelimiter(Trim(GetEnvironmentVariable('HOME')));
+  if (HomeDir <> '') and (LowerCase(Clean) = LowerCase(HomeDir)) then
+    Exit(True);
+
+  Base := LowerCase(ExtractFileName(Clean));
+  Result :=
+    (Base = 'home') or
+    (Base = 'users') or
+    (Base = 'common') or
+    (Base = 'steamapps') or
+    (Base = 'games') or
+    (Base = 'heroic') or
+    (Base = 'lutris') or
+    (Base = 'epic') or
+    (Base = 'gog') or
+    (Base = 'program files') or
+    (Base = 'program files (x86)') or
+    (Base = 'drive_c') or
+    (Base = 'applications') or
+    (Base = 'opt') or
+    (Base = 'mnt') or
+    (Base = 'media') or
+    (Base = 'run');
+end;
+
+function HasLauncherEvidence(const AExePath: string): Boolean;
+var
+  FileName, ExeDir, BaseName, LowName, ParentFolderName: string;
+  HasEngineSig: Boolean;
+begin
+  Result := False;
+  if (AExePath = '') or not FileExists(AExePath) then Exit;
+
+  FileName := ExtractFileName(AExePath);
+  ExeDir := IncludeTrailingPathDelimiter(ExtractFilePath(AExePath));
+  BaseName := ChangeFileExt(FileName, '');
+  LowName := LowerCase(BaseName);
+  ParentFolderName := LowerCase(ExtractFileName(ExcludeTrailingPathDelimiter(ExeDir)));
+
+  if (Pos('launcher', LowName) > 0) or
+     (Pos('prelauncher', LowName) > 0) or
+     (Pos('dowser', LowName) > 0) or
+     (Pos('patcher', LowName) > 0) or
+     (Pos('updater', LowName) > 0) or
+     (Pos('setup', LowName) > 0) or
+     (Pos('install', LowName) > 0) or
+     (LowName = 'boot') or
+     (Pos('ffxivboot', LowName) > 0) or
+     (Pos('webview', LowName) > 0) or
+     (Pos('launcher', ParentFolderName) > 0) or
+     (ParentFolderName = 'boot') then
+    Exit(True);
+
+  HasEngineSig :=
+    DirectoryExistsCaseInsensitive(ExeDir, BaseName + '_Data') or
+    FileExistsInDirCaseInsensitive(ExeDir, 'UnityPlayer.dll') or
+    FileExistsInDirCaseInsensitive(ExeDir, 'GameAssembly.dll') or
+    (Pos('-shipping', LowName) > 0);
+
+  if (not HasEngineSig) and (not DirHasNativeUpscalerDll(ExeDir)) and
+     (FileExistsInDirCaseInsensitive(ExeDir, 'libcef.dll') or
+      FileExistsInDirCaseInsensitive(ExeDir, 'chrome_elf.dll') or
+      FileExistsInDirCaseInsensitive(ExeDir, 'Qt5Core.dll') or
+      FileExistsInDirCaseInsensitive(ExeDir, 'Qt6Core.dll') or
+      FileExistsInDirCaseInsensitive(ExeDir, 'WebView2Loader.dll') or
+      FileExistsInDirCaseInsensitive(ExeDir, 'icudtl.dat') or
+      FileExistsInDirCaseInsensitive(ExeDir, 'resources.pak')) then
+    Result := True;
+end;
+
 function InferGameInstallRoot(const AInitialExePath, ASteamInstallPath: string): string;
 var
-  CurDir, ParentDir, FolderName: string;
-  Steps: Integer;
+  CurDir, ParentDir, FolderName, SteamRoot, ProbePath: string;
+  Steps, ProbeScore: Integer;
+  ProbeSize: Int64;
 begin
   if (ASteamInstallPath <> '') and DirectoryExists(ASteamInstallPath) then
     Exit(ExcludeTrailingPathDelimiter(ASteamInstallPath));
+
+  SteamRoot := ExtractSteamCommonGameRoot(AInitialExePath);
+  if SteamRoot <> '' then
+    Exit(SteamRoot);
 
   if (AInitialExePath <> '') and DirectoryExists(AInitialExePath) then
     CurDir := ExcludeTrailingPathDelimiter(AInitialExePath)
@@ -404,6 +531,22 @@ begin
     end
     else
       Break;
+  end;
+
+  if (Steps = 0) and (AInitialExePath <> '') and FileExists(AInitialExePath) and
+     HasLauncherEvidence(AInitialExePath) then
+  begin
+    ProbePath := '';
+    ProbeScore := -1000;
+    ProbeSize := -1;
+    ScanTreeForBestExe(CurDir, CurDir, 0, 6, ProbePath, ProbeScore, ProbeSize);
+    if ProbeScore < 25 then
+    begin
+      ParentDir := ExcludeTrailingPathDelimiter(ExtractFilePath(CurDir));
+      if (ParentDir <> '') and (ParentDir <> CurDir) and
+         DirectoryExists(ParentDir) and (not IsGenericLibraryContainerDir(ParentDir)) then
+        CurDir := ParentDir;
+    end;
   end;
 
   Result := CurDir;
@@ -478,13 +621,17 @@ begin
     Inc(Result, 60);
   end;
 
-  // Unreal Engine Shipping signature
+  // Unreal Engine Shipping signature (exclude Engine/Binaries/ tools unless explicitly -shipping)
   if (Pos('-shipping', LowName) > 0) or
-     (Pos('/binaries/win64/', NormPath) > 0) or
-     (Pos('/binaries/win32/', NormPath) > 0) then
+     (((Pos('/binaries/win64/', NormPath) > 0) or (Pos('/binaries/win32/', NormPath) > 0)) and
+      (Pos('/engine/binaries/', NormPath) = 0)) then
   begin
     HasEngineSig := True;
     Inc(Result, 90);
+  end
+  else if (Pos('/engine/binaries/', NormPath) > 0) then
+  begin
+    Dec(Result, 60);
   end
   else if DirectoryExistsCaseInsensitive(ExeDir, 'Engine') then
   begin
@@ -541,11 +688,14 @@ begin
 
   // File size bonus
   FileSize := GetSingleFileSize(AExePath);
-  if FileSize >= 20 * 1024 * 1024 then
+  if FileSize >= Int64(100) * 1024 * 1024 then
+    Inc(Result, 35)
+  else if FileSize >= Int64(20) * 1024 * 1024 then
     Inc(Result, 20)
-  else if FileSize >= 5 * 1024 * 1024 then
+  else if FileSize >= Int64(5) * 1024 * 1024 then
     Inc(Result, 10)
-  else if (FileSize > 0) and (not HasLauncherPenalty) then
+  else if (FileSize > 0) and (not HasLauncherPenalty) and
+          ((FileSize >= 512 * 1024) or HasEngineSig or HasUpscaler or (Api <> gapiUnknown)) then
     Inc(Result, 5);
 end;
 
@@ -584,6 +734,16 @@ begin
     (Low = 'webcache') or
     (Low = 'easyanticheat') or
     (Low = 'battleye') or
+    (Low = 'i18n') or
+    (Low = 'l10n') or
+    (Low = 'locale') or
+    (Low = 'locales') or
+    (Low = 'localization') or
+    (Low = 'translation') or
+    (Low = 'translations') or
+    (Low = 'anticheatexpert') or
+    (Low = 'extras') or
+    (Low = 'redist') or
     ((Length(Low) > 5) and (Copy(Low, Length(Low) - 4, 5) = '_data'));
 end;
 
@@ -638,33 +798,58 @@ begin
   end;
 end;
 
-function ResolveRealGameExecutable(const AInitialExePath: string; const ASteamInstallPath: string = ''): string;
+function ResolveRealGameExecutableEx(const AInitialExePath, ASteamInstallPath: string;
+  out AInstallRoot: string; out AInitialScore, ABestScore: Integer): string;
 var
-  InstallRoot, BestPath: string;
-  InitialScore, BestScore: Integer;
+  BestPath: string;
   BestSize: Int64;
 begin
   Result := AInitialExePath;
-  InstallRoot := InferGameInstallRoot(AInitialExePath, ASteamInstallPath);
-  if (InstallRoot = '') or not DirectoryExists(InstallRoot) then
+  AInstallRoot := '';
+  AInitialScore := -1000;
+  ABestScore := -1000;
+
+  AInstallRoot := InferGameInstallRoot(AInitialExePath, ASteamInstallPath);
+  if (AInstallRoot = '') or not DirectoryExists(AInstallRoot) then
     Exit;
 
-  InitialScore := -1000;
   if (AInitialExePath <> '') and FileExists(AInitialExePath) then
-    InitialScore := ScoreGameExecutableCandidate(AInitialExePath, InstallRoot);
+    AInitialScore := ScoreGameExecutableCandidate(AInitialExePath, AInstallRoot);
 
   BestPath := '';
-  BestScore := -1000;
   BestSize := -1;
-  ScanTreeForBestExe(InstallRoot, InstallRoot, 0, 6, BestPath, BestScore, BestSize);
+  ScanTreeForBestExe(AInstallRoot, AInstallRoot, 0, 6, BestPath, ABestScore, BestSize);
 
-  if (BestPath <> '') and (BestScore > 0) then
+  if (BestPath <> '') and (ABestScore >= 25) then
   begin
-    if (InitialScore < 0) or (AInitialExePath = '') or not FileExists(AInitialExePath) then
+    if (AInitialScore < 0) or (AInitialExePath = '') or not FileExists(AInitialExePath) then
       Result := BestPath
-    else if (BestScore >= InitialScore + 30) then
+    else if (ABestScore >= AInitialScore + 30) then
       Result := BestPath;
   end;
+end;
+
+function ResolveRealGameExecutable(const AInitialExePath: string; const ASteamInstallPath: string = ''): string;
+var
+  InstallRoot: string;
+  InitialScore, BestScore: Integer;
+begin
+  Result := ResolveRealGameExecutableEx(AInitialExePath, ASteamInstallPath,
+    InstallRoot, InitialScore, BestScore);
+end;
+
+function FindBestExeInSingleDir(const ADir: string): string;
+var
+  CleanDir: string;
+  BestScore: Integer;
+  BestSize: Int64;
+begin
+  Result := '';
+  if (ADir = '') or not DirectoryExists(ADir) then Exit;
+  CleanDir := ExcludeTrailingPathDelimiter(ADir);
+  BestScore := -1000;
+  BestSize := -1;
+  ScanTreeForBestExe(CleanDir, CleanDir, 0, 0, Result, BestScore, BestSize);
 end;
 
 function FindMainGameExecutable(const AGameDir: string): string;

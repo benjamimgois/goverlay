@@ -3617,17 +3617,95 @@ begin
   Result := Param;
 end;
 
+function NormalizeCustomGameDir(const ARawDir: string): string;
+var
+  HomeDir: string;
+begin
+  Result := Trim(ARawDir);
+  if (Length(Result) >= 2) and
+     (((Result[1] = '"') and (Result[Length(Result)] = '"')) or
+      ((Result[1] = '''') and (Result[Length(Result)] = ''''))) then
+    Result := Trim(Copy(Result, 2, Length(Result) - 2));
+
+  if (Result = '~') or (Pos('~/', Result) = 1) then
+  begin
+    HomeDir := GetEnvironmentVariable('HOME');
+    if HomeDir = '' then
+      HomeDir := GetUserDir;
+    HomeDir := ExcludeTrailingPathDelimiter(HomeDir);
+    if Result = '~' then
+      Result := HomeDir
+    else
+      Result := HomeDir + Copy(Result, 2, MaxInt);
+  end;
+end;
+
 procedure ResolveGameDirectory;
 var
   Arg, ExePath, LutrisId, Cmd, Cand, FullPath, Ext: string;
-  i, j, PosPipe, LastDoubleDash, CandidateIdx: Integer;
+  i, j, PosPipe, LastDoubleDash, CandidateIdx, InitialScore, BestScore: Integer;
   LauncherIni: TIniFile;
   LauncherList: TStringList;
   KeyLine, KeyName, EntryVal, TargetSub, Repl, CleanKey, ResolvedExe: string;
+  HeuristicRoot, CustomConfPath, CustomDir, CachedTarget: string;
   IsExecExt, MatchedLauncherRule: Boolean;
 begin
   GameDir := '';
   NativeElfExeName := '';
+
+  // 0. Check explicit CUSTOM_GAME_DIR override in bgmod.conf (highest precedence, never overwritten)
+  CustomConfPath := '';
+  if (ConfigDir <> '') and FileExists(IncludeTrailingPathDelimiter(ConfigDir) + 'bgmod.conf') then
+    CustomConfPath := IncludeTrailingPathDelimiter(ConfigDir) + 'bgmod.conf'
+  else if FileExists(ExtractFilePath(ParamStr(0)) + 'bgmod.conf') then
+    CustomConfPath := ExtractFilePath(ParamStr(0)) + 'bgmod.conf';
+
+  CustomDir := '';
+  CachedTarget := '';
+  if CustomConfPath <> '' then
+  begin
+    try
+      LauncherIni := TIniFile.Create(CustomConfPath);
+      try
+        CustomDir := NormalizeCustomGameDir(LauncherIni.ReadString('Config', 'CUSTOM_GAME_DIR', ''));
+        CachedTarget := Trim(LauncherIni.ReadString('Config', 'TARGET_EXE', ''));
+      finally
+        LauncherIni.Free;
+      end;
+    except
+    end;
+  end;
+
+  if CustomDir <> '' then
+  begin
+    if DirectoryExists(CustomDir) then
+    begin
+      GameDir := IncludeTrailingPathDelimiter(CustomDir);
+      ExePath := FindBestExeInSingleDir(CustomDir);
+      if ExePath <> '' then
+        TargetExeName := ExtractFileName(ExePath)
+      else if (CachedTarget <> '') and FileExists(GameDir + CachedTarget) then
+        TargetExeName := CachedTarget
+      else
+      begin
+        for i := 1 to ParamCount do
+        begin
+          Arg := ParamStr(i);
+          if LowerCase(ExtractFileExt(Arg)) = '.exe' then
+          begin
+            TargetExeName := ExtractFileName(Arg);
+            Break;
+          end;
+        end;
+        if (TargetExeName = '') and (CachedTarget <> '') then
+          TargetExeName := CachedTarget;
+      end;
+      Log('Resolved GameDir from CUSTOM_GAME_DIR override: ' + GameDir + ' (exe: ' + TargetExeName + ')');
+      Exit;
+    end
+    else
+      Log('Warning: CUSTOM_GAME_DIR directory does not exist: ' + CustomDir + '. Falling back to automatic detection.');
+  end;
   
   // 1. Check command line arguments for .exe
   for i := 1 to ParamCount do
@@ -3701,10 +3779,13 @@ begin
 
       if not MatchedLauncherRule then
       begin
-        ResolvedExe := ResolveRealGameExecutable(Arg, GetEnvironmentVariable('STEAM_COMPAT_INSTALL_PATH'));
+        ResolvedExe := ResolveRealGameExecutableEx(Arg, GetEnvironmentVariable('STEAM_COMPAT_INSTALL_PATH'),
+          HeuristicRoot, InitialScore, BestScore);
         if (ResolvedExe <> '') and (ResolvedExe <> Arg) then
         begin
-          Log('Heuristic executable detector redirected launcher ' + Arg + ' -> ' + ResolvedExe);
+          Log('Heuristic executable detector redirected launcher ' + Arg +
+              ' (score=' + IntToStr(InitialScore) + ') -> ' + ResolvedExe +
+              ' (score=' + IntToStr(BestScore) + ', root=' + HeuristicRoot + ')');
           Arg := ResolvedExe;
         end;
       end;

@@ -132,6 +132,7 @@ type
     procedure TestBgmodDlssNr32BitDerivedNetworks;
     procedure TestBgmodDlssNr32BitDx8FindsDxvkD3D8;
     procedure TestResolveRealGameExecutableHeuristics;
+    procedure TestResolveRealGameExecutableNteAndGuards;
     procedure TestBgmodReShadeD3D9ExportsD3DCompilerOverride;
     procedure TestBgmodDisabledOptiscalerWithLeftoversPreservesGenuineDlls;
     procedure TestBgmodLauncherRuleSpacelessGameName;
@@ -143,6 +144,7 @@ type
     procedure TestBgmodFlatpakPathsAndLayerExport;
     procedure TestBgmodFlatpakLaunchSplashViaFlatpakRun;
     procedure TestBgmodDeepUnrealWebView2Launcher;
+    procedure TestBgmodAndUninstallerCustomGameDirOverride;
     procedure TestBgmodWrappersOrderAndValidation;
     procedure TestBgmodPreAndPostLaunchHooks;
   end;
@@ -4061,6 +4063,147 @@ begin
     RealExe, ResolveRealGameExecutable(LauncherExe, ''));
 end;
 
+procedure TBgmodSupervisorTests.TestResolveRealGameExecutableNteAndGuards;
+var
+  SteamNteRoot, NteLauncher, NteGameExe, TranslExe, EpicWebHelper, EngineTool,
+  AceService, CrashReporter, CrashCapture, RealHtExe, TinyHelper,
+  NonSteamRoot, NonSteamLauncher, NonSteamRealExe,
+  SoloRoot, SoloLauncher, SiblingExe,
+  TinyRoot, TinyLauncher, TinyUtil,
+  OutRoot: string;
+  InitialScore, BestScore: Integer;
+  F: TextFile;
+
+  procedure PadFileToBytes(const APath: string; ATargetBytes: Integer);
+  var
+    Stream: TFileStream;
+    ZeroBuf: array[0..4095] of Byte;
+    Remaining, Chunk: Integer;
+  begin
+    FillChar(ZeroBuf, SizeOf(ZeroBuf), 0);
+    Stream := TFileStream.Create(APath, fmOpenReadWrite);
+    try
+      Stream.Seek(0, soEnd);
+      Remaining := ATargetBytes - Stream.Size;
+      while Remaining > 0 do
+      begin
+        Chunk := Remaining;
+        if Chunk > SizeOf(ZeroBuf) then Chunk := SizeOf(ZeroBuf);
+        Stream.WriteBuffer(ZeroBuf, Chunk);
+        Dec(Remaining, Chunk);
+      end;
+    finally
+      Stream.Free;
+    end;
+  end;
+
+begin
+  // 1. Exact Neverness to Everness Steam layout without STEAM_COMPAT_INSTALL_PATH
+  SteamNteRoot := IsolatedHome + '/.local/share/Steam/steamapps/common/Neverness To Everness';
+  ForceDirectories(SteamNteRoot + '/NTEGlobal/i18n');
+  ForceDirectories(SteamNteRoot + '/NTEGlobal/helper');
+  ForceDirectories(SteamNteRoot + '/Client/WindowsNoEditor/Engine/Binaries/Win64');
+  ForceDirectories(SteamNteRoot + '/Client/WindowsNoEditor/HT/Binaries/Win64/AntiCheatExpert');
+
+  NteLauncher := SteamNteRoot + '/NTEGlobal/NTEGlobalLauncher.exe';
+  NteGameExe := SteamNteRoot + '/NTEGlobal/NTEGlobalGame.exe';
+  TranslExe := SteamNteRoot + '/NTEGlobal/i18n/PerfectWorldTransl.exe';
+  TinyHelper := SteamNteRoot + '/NTEGlobal/helper/TinyHelper.exe';
+  EpicWebHelper := SteamNteRoot + '/Client/WindowsNoEditor/Engine/Binaries/Win64/EpicWebHelper.exe';
+  EngineTool := SteamNteRoot + '/Client/WindowsNoEditor/Engine/Binaries/Win64/SomeEngineTool.exe';
+  AceService := SteamNteRoot + '/Client/WindowsNoEditor/HT/Binaries/Win64/AntiCheatExpert/ACE-Service64.exe';
+  CrashReporter := SteamNteRoot + '/Client/WindowsNoEditor/HT/Binaries/Win64/CrashClientReporter.exe';
+  CrashCapture := SteamNteRoot + '/Client/WindowsNoEditor/HT/Binaries/Win64/CrashCapture.exe';
+  RealHtExe := SteamNteRoot + '/Client/WindowsNoEditor/HT/Binaries/Win64/HTGame.exe';
+
+  WritePEStub(NteLauncher, $8664, True);
+  WritePEStub(NteGameExe, $8664, True);
+  AssignFile(F, SteamNteRoot + '/NTEGlobal/libcef.dll'); Rewrite(F); WriteLn(F, 'CEF'); CloseFile(F);
+
+  // Self-poisoned i18n/ and non-pruned helper/ with goverlay.vars + upscaler DLLs
+  WritePEStub(TranslExe, $8664, True);
+  PadFileToBytes(TranslExe, 41 * 1024);
+  AssignFile(F, SteamNteRoot + '/NTEGlobal/i18n/goverlay.vars'); Rewrite(F); WriteLn(F, 'upscalertype=0'); CloseFile(F);
+  AssignFile(F, SteamNteRoot + '/NTEGlobal/i18n/nvngx_dlss.dll'); Rewrite(F); WriteLn(F, 'DLSS'); CloseFile(F);
+  AssignFile(F, SteamNteRoot + '/NTEGlobal/i18n/libxess.dll'); Rewrite(F); WriteLn(F, 'XESS'); CloseFile(F);
+  AssignFile(F, SteamNteRoot + '/NTEGlobal/i18n/amd_fidelityfx_upscaler_dx12.dll'); Rewrite(F); WriteLn(F, 'FSR'); CloseFile(F);
+
+  WritePEStub(TinyHelper, $8664, True);
+  PadFileToBytes(TinyHelper, 41 * 1024);
+  AssignFile(F, SteamNteRoot + '/NTEGlobal/helper/goverlay.vars'); Rewrite(F); WriteLn(F, 'upscalertype=0'); CloseFile(F);
+  AssignFile(F, SteamNteRoot + '/NTEGlobal/helper/nvngx_dlss.dll'); Rewrite(F); WriteLn(F, 'DLSS'); CloseFile(F);
+  AssignFile(F, SteamNteRoot + '/NTEGlobal/helper/amd_fidelityfx_upscaler_dx12.dll'); Rewrite(F); WriteLn(F, 'FSR'); CloseFile(F);
+
+  WritePEImportTestStub(EpicWebHelper, True, 'd3d11.dll');
+  WritePEImportTestStub(EngineTool, True, 'd3d11.dll');
+  WritePEImportTestStub(AceService, True, 'd3d11.dll');
+  WritePEImportTestStub(CrashReporter, True, 'd3d11.dll');
+  WritePEImportTestStub(CrashCapture, True, 'd3d11.dll');
+  WritePEImportTestStub(RealHtExe, True, 'd3d12.dll');
+  AssignFile(F, SteamNteRoot + '/Client/WindowsNoEditor/HT/Binaries/Win64/amd_fidelityfx_dx12.dll'); Rewrite(F); WriteLn(F, 'FFX'); CloseFile(F);
+
+  AssertEquals('Steam path anchors install root even without STEAM_COMPAT_INSTALL_PATH',
+    SteamNteRoot, InferGameInstallRoot(NteLauncher, ''));
+  AssertEquals('Steam NTE layout resolves directly to Client/WindowsNoEditor/HT/Binaries/Win64/HTGame.exe',
+    RealHtExe, ResolveRealGameExecutableEx(NteLauncher, '', OutRoot, InitialScore, BestScore));
+  AssertEquals('Diagnostic OutRoot matches SteamNteRoot', SteamNteRoot, OutRoot);
+  AssertTrue('Diagnostic InitialScore is negative for CEF launcher', InitialScore < 0);
+  AssertTrue('Diagnostic BestScore is high positive for HTGame.exe', BestScore >= 150);
+
+  AssertTrue('EpicWebHelper is ignored helper',
+    ScoreGameExecutableCandidate(EpicWebHelper, SteamNteRoot) < 0);
+  AssertTrue('Non-shipping Engine/Binaries tool is penalized rather than boosted',
+    ScoreGameExecutableCandidate(EngineTool, SteamNteRoot) < ScoreGameExecutableCandidate(RealHtExe, SteamNteRoot));
+  AssertTrue('Self-poisoned directory with goverlay.vars withholds +120 bonus for tiny non-3D exe',
+    ScoreGameExecutableCandidate(TinyHelper, SteamNteRoot) < 25);
+  AssertEquals('FindBestExeInSingleDir picks HTGame.exe inside Win64 dir',
+    RealHtExe, FindBestExeInSingleDir(SteamNteRoot + '/Client/WindowsNoEditor/HT/Binaries/Win64'));
+
+  // 2. Non-Steam NTE layout (custom launcher subdir climbs 1 level to game root)
+  NonSteamRoot := IsolatedHome + '/Games/NteStandalone';
+  ForceDirectories(NonSteamRoot + '/NTEGlobal');
+  ForceDirectories(NonSteamRoot + '/Client/WindowsNoEditor/HT/Binaries/Win64');
+  NonSteamLauncher := NonSteamRoot + '/NTEGlobal/NTEGlobalLauncher.exe';
+  NonSteamRealExe := NonSteamRoot + '/Client/WindowsNoEditor/HT/Binaries/Win64/HTGame.exe';
+  WritePEStub(NonSteamLauncher, $8664, True);
+  AssignFile(F, NonSteamRoot + '/NTEGlobal/libcef.dll'); Rewrite(F); WriteLn(F, 'CEF'); CloseFile(F);
+  WritePEImportTestStub(NonSteamRealExe, True, 'd3d12.dll');
+
+  AssertEquals('Non-Steam launcher subdir climbs 1 level to NteStandalone root',
+    NonSteamRoot, InferGameInstallRoot(NonSteamLauncher, ''));
+  AssertEquals('Non-Steam NTE layout resolves to HTGame.exe',
+    NonSteamRealExe, ResolveRealGameExecutable(NonSteamLauncher, ''));
+
+  // 3. Generic library container safety guard: never climb into Games/
+  SoloRoot := IsolatedHome + '/Games/SoloGame';
+  ForceDirectories(SoloRoot);
+  ForceDirectories(IsolatedHome + '/Games/OtherGame/bin/x64');
+  SoloLauncher := SoloRoot + '/Launcher.exe';
+  SiblingExe := IsolatedHome + '/Games/OtherGame/bin/x64/OtherGame.exe';
+  WritePEStub(SoloLauncher, $8664, True);
+  AssignFile(F, SoloRoot + '/libcef.dll'); Rewrite(F); WriteLn(F, 'CEF'); CloseFile(F);
+  WritePEImportTestStub(SiblingExe, True, 'd3d12.dll');
+  AssignFile(F, IsolatedHome + '/Games/OtherGame/bin/x64/nvngx_dlss.dll'); Rewrite(F); WriteLn(F, 'DLSS'); CloseFile(F);
+
+  AssertEquals('Container guard keeps root at SoloGame and does not climb into Games/',
+    SoloRoot, InferGameInstallRoot(SoloLauncher, ''));
+  AssertEquals('Container guard prevents redirecting into sibling OtherGame',
+    SoloLauncher, ResolveRealGameExecutable(SoloLauncher, ''));
+
+  // 4. Tiny non-3D exe cannot reach 25-point confidence threshold
+  TinyRoot := IsolatedHome + '/Games/TinyThresholdGame';
+  ForceDirectories(TinyRoot + '/tools');
+  TinyLauncher := TinyRoot + '/Play.exe';
+  TinyUtil := TinyRoot + '/tools/Util.exe';
+  WritePEStub(TinyLauncher, $8664, True);
+  AssignFile(F, TinyRoot + '/libcef.dll'); Rewrite(F); WriteLn(F, 'CEF'); CloseFile(F);
+  WritePEStub(TinyUtil, $8664, True);
+  AssertTrue('Tiny non-3D exe scores below 25 threshold',
+    ScoreGameExecutableCandidate(TinyUtil, TinyRoot) < 25);
+  AssertEquals('Tiny non-3D exe does not trigger redirect',
+    TinyLauncher, ResolveRealGameExecutable(TinyLauncher, ''));
+end;
+
 procedure TBgmodSupervisorTests.TestBgmodReShadeD3D9ExportsD3DCompilerOverride;
 var
   Proc: TProcess;
@@ -4891,6 +5034,165 @@ begin
       ExcludeTrailingPathDelimiter(Ini.ReadString('Config', 'GAME_DIR', '')));
   finally
     Ini.Free;
+  end;
+end;
+
+procedure TBgmodSupervisorTests.TestBgmodAndUninstallerCustomGameDirOverride;
+var
+  Proc: TProcess;
+  TestGameCfgDir, MockGameDir, MockLauncher, AutoBinDir, AutoExe, CustomBinDir, ManualExe,
+  UninstallerSrc, LogFile, CustomRelPath: string;
+  F: TextFile;
+  Ini: TIniFile;
+  Lines: TStringList;
+  EnvIdx: Integer;
+begin
+  EnsureBgmodBinary;
+
+  MockGameDir := IsolatedHome + '/games/CustomOverrideGame';
+  AutoBinDir := MockGameDir + '/bin/x64';
+  CustomBinDir := MockGameDir + '/CustomBin';
+  ForceDirectories(MockGameDir + '/Launcher');
+  ForceDirectories(AutoBinDir);
+  ForceDirectories(CustomBinDir + '/Engine'); // Presence of Engine/ proves Step 4 FindUEShippingExe is skipped
+  ForceDirectories(CustomBinDir + '/DummySub/Binaries/Win64');
+
+  TestGameCfgDir := IsolatedHome + '/.local/share/goverlay/gameconfig/CustomOverrideGame';
+  ForceDirectories(TestGameCfgDir);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := FindTestHelperExecutable('cp');
+    Proc.Parameters.Add('-f');
+    Proc.Parameters.Add(GetBgmodBinaryPath);
+    Proc.Parameters.Add(TestGameCfgDir + '/bgmod');
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    fpChmod(PChar(TestGameCfgDir + '/bgmod'), &755);
+  finally
+    Proc.Free;
+  end;
+
+  MockLauncher := MockGameDir + '/Launcher/Start.exe';
+  AssignFile(F, MockLauncher); Rewrite(F);
+  WriteLn(F, '#!' + FindTestHelperExecutable('sh'));
+  WriteLn(F, 'exit 0');
+  CloseFile(F);
+  fpChmod(PChar(MockLauncher), &755);
+
+  AutoExe := AutoBinDir + '/AutoGame.exe';
+  WritePEImportTestStub(AutoExe, True, 'd3d12.dll');
+  ManualExe := CustomBinDir + '/ManualGame.exe';
+  WritePEImportTestStub(ManualExe, True, 'd3d12.dll');
+  WritePEImportTestStub(CustomBinDir + '/DummySub/Binaries/Win64/WrongUe.exe', True, 'd3d12.dll');
+
+  // 1. Valid CUSTOM_GAME_DIR using ~/ expansion
+  CustomRelPath := '~/games/CustomOverrideGame/CustomBin';
+  AssignFile(F, TestGameCfgDir + '/bgmod.conf'); Rewrite(F);
+  WriteLn(F, '[Config]');
+  WriteLn(F, 'SHOW_LAUNCH_SPLASH=0');
+  WriteLn(F, 'CENTRAL_LOGS=1');
+  WriteLn(F, 'CUSTOM_GAME_DIR=' + CustomRelPath);
+  CloseFile(F);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := TestGameCfgDir + '/bgmod';
+    Proc.Parameters.Add(MockLauncher);
+    Proc.Options := [poWaitOnExit];
+    Proc.CurrentDirectory := MockGameDir;
+    Proc.Execute;
+    AssertEquals('bgmod exits cleanly with CUSTOM_GAME_DIR override', 0, Proc.ExitStatus);
+  finally
+    Proc.Free;
+  end;
+
+  Ini := TIniFile.Create(TestGameCfgDir + '/bgmod.conf');
+  try
+    AssertEquals('CUSTOM_GAME_DIR is preserved untouched in bgmod.conf',
+      CustomRelPath, Ini.ReadString('Config', 'CUSTOM_GAME_DIR', ''));
+    AssertEquals('GAME_DIR uses expanded CUSTOM_GAME_DIR instead of auto-detected bin/x64 or UE subdir',
+      CustomBinDir, ExcludeTrailingPathDelimiter(Ini.ReadString('Config', 'GAME_DIR', '')));
+    AssertEquals('TARGET_EXE resolves from CUSTOM_GAME_DIR',
+      'ManualGame.exe', Ini.ReadString('Config', 'TARGET_EXE', ''));
+  finally
+    Ini.Free;
+  end;
+
+  // 2. bgmod-uninstaller parity for CUSTOM_GAME_DIR
+  UninstallerSrc := ExpandFileName(ExtractFilePath(GetBgmodBinaryPath) + 'bgmod-uninstaller');
+  AssertTrue('bgmod-uninstaller binary must exist alongside bgmod', FileExists(UninstallerSrc));
+  AssignFile(F, CustomBinDir + '/OptiScaler.ini'); Rewrite(F); WriteLn(F, 'custom'); CloseFile(F);
+  AssignFile(F, CustomBinDir + '/goverlay.vars'); Rewrite(F); WriteLn(F, 'upscalertype=0'); CloseFile(F);
+  AssignFile(F, AutoBinDir + '/OptiScaler.ini'); Rewrite(F); WriteLn(F, 'auto'); CloseFile(F);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := UninstallerSrc;
+    Proc.Parameters.Add(MockLauncher);
+    Proc.Options := [poWaitOnExit];
+    Proc.CurrentDirectory := MockGameDir;
+    for EnvIdx := 1 to GetEnvironmentVariableCount do
+      Proc.Environment.Add(GetEnvironmentString(EnvIdx));
+    Proc.Environment.Add('BGMOD_CONFIG_DIR=' + TestGameCfgDir);
+    Proc.Execute;
+    AssertEquals('bgmod-uninstaller exits cleanly with CUSTOM_GAME_DIR override', 0, Proc.ExitStatus);
+  finally
+    Proc.Free;
+  end;
+
+  AssertFalse('bgmod-uninstaller cleaned OptiScaler.ini in CUSTOM_GAME_DIR',
+    FileExists(CustomBinDir + '/OptiScaler.ini'));
+  AssertFalse('bgmod-uninstaller cleaned goverlay.vars in CUSTOM_GAME_DIR',
+    FileExists(CustomBinDir + '/goverlay.vars'));
+  AssertTrue('bgmod-uninstaller left AutoBinDir OptiScaler.ini untouched',
+    FileExists(AutoBinDir + '/OptiScaler.ini'));
+
+  // 3. Missing CUSTOM_GAME_DIR warns, leaves key untouched, and falls back to auto detection + diagnostic log
+  // Remove WrongUe.exe so fallback heuristic resolves to AutoBinDir/AutoGame.exe
+  DeleteFile(CustomBinDir + '/DummySub/Binaries/Win64/WrongUe.exe');
+  AssignFile(F, TestGameCfgDir + '/bgmod.conf'); Rewrite(F);
+  WriteLn(F, '[Config]');
+  WriteLn(F, 'SHOW_LAUNCH_SPLASH=0');
+  WriteLn(F, 'CENTRAL_LOGS=1');
+  WriteLn(F, 'CUSTOM_GAME_DIR=/nonexistent/custom/game/dir');
+  CloseFile(F);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := TestGameCfgDir + '/bgmod';
+    Proc.Parameters.Add(MockLauncher);
+    Proc.Options := [poWaitOnExit];
+    Proc.CurrentDirectory := MockGameDir;
+    Proc.Execute;
+    AssertEquals('bgmod exits cleanly when CUSTOM_GAME_DIR falls back', 0, Proc.ExitStatus);
+  finally
+    Proc.Free;
+  end;
+
+  Ini := TIniFile.Create(TestGameCfgDir + '/bgmod.conf');
+  try
+    AssertEquals('Missing CUSTOM_GAME_DIR value stays untouched in bgmod.conf',
+      '/nonexistent/custom/game/dir', Ini.ReadString('Config', 'CUSTOM_GAME_DIR', ''));
+    AssertEquals('Fallback GAME_DIR resolves to AutoBinDir',
+      AutoBinDir, ExcludeTrailingPathDelimiter(Ini.ReadString('Config', 'GAME_DIR', '')));
+    AssertEquals('Fallback TARGET_EXE resolves to AutoGame.exe',
+      'AutoGame.exe', Ini.ReadString('Config', 'TARGET_EXE', ''));
+  finally
+    Ini.Free;
+  end;
+
+  LogFile := IsolatedHome + '/.local/share/goverlay/logs/CustomOverrideGame/bgmod.log';
+  AssertTrue('CustomOverrideGame bgmod.log should exist', FileExists(LogFile));
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(LogFile);
+    AssertTrue('Missing CUSTOM_GAME_DIR warning logged',
+      Pos('CUSTOM_GAME_DIR directory does not exist', Lines.Text) > 0);
+    AssertTrue('Diagnostic redirect log includes score= and root=',
+      (Pos('score=', Lines.Text) > 0) and (Pos('root=', Lines.Text) > 0));
+  finally
+    Lines.Free;
   end;
 end;
 
