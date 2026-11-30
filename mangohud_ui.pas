@@ -159,6 +159,7 @@ type
     procedure InitVisualTab;
     procedure ReflowVisualTab(AContentW, AContentH: Integer);
     procedure SyncVisualToggles;
+    procedure VisToggleLabelClick(Sender: TObject);
     procedure VisOrientPillBtnClick(Sender: TObject);
     procedure VisBorderPillBtnClick(Sender: TObject);
     procedure RoundRadiusTrackBarChange(Sender: TObject);
@@ -1351,6 +1352,8 @@ begin
   FVisOutlineLbl.Caption     := 'Text outline';
   FVisOutlineLbl.Font.Color  := TextColor;
   FVisOutlineLbl.Transparent := True;
+  FVisOutlineLbl.Cursor      := crHandPoint;
+  FVisOutlineLbl.OnClick     := @VisToggleLabelClick;
 
   if not Assigned(textoutlineCheckBox) then
   begin
@@ -1574,6 +1577,8 @@ begin
   FVisStretchLbl.Caption     := 'Horizontal stretch';
   FVisStretchLbl.Font.Color  := TextColor;
   FVisStretchLbl.Transparent := True;
+  FVisStretchLbl.Cursor      := crHandPoint;
+  FVisStretchLbl.OnClick     := @VisToggleLabelClick;
 
   if not Assigned(horizontalstrechCheckBox) then
   begin
@@ -1615,12 +1620,16 @@ begin
   FVisCompactLbl.Caption     := 'Compact';
   FVisCompactLbl.Font.Color  := TextColor;
   FVisCompactLbl.Transparent := True;
+  FVisCompactLbl.Cursor      := crHandPoint;
+  FVisCompactLbl.OnClick     := @VisToggleLabelClick;
 
   FVisNoMarginLbl := TLabel.Create(FVisCanvasSec);
   FVisNoMarginLbl.Parent      := FVisCanvasSec;
   FVisNoMarginLbl.Caption     := 'No outer margins';
   FVisNoMarginLbl.Font.Color  := TextColor;
   FVisNoMarginLbl.Transparent := True;
+  FVisNoMarginLbl.Cursor      := crHandPoint;
+  FVisNoMarginLbl.OnClick     := @VisToggleLabelClick;
 
   FhudcompactToggle := TToggleSwitch.Create(FForm);
   FhudcompactToggle.Parent := FVisCanvasSec;
@@ -1643,6 +1652,8 @@ begin
   FVisHideLbl.Caption     := 'Hide by default';
   FVisHideLbl.Font.Color  := TextColor;
   FVisHideLbl.Transparent := True;
+  FVisHideLbl.Cursor      := crHandPoint;
+  FVisHideLbl.OnClick     := @VisToggleLabelClick;
 
   FhidehudToggle := TToggleSwitch.Create(FForm);
   FhidehudToggle.Parent := FVisSystemSec;
@@ -1740,12 +1751,11 @@ begin
     FontcolorButton.SetBounds(10 + LblW + 6, 72, 28, 24);
 
     ToggleW := 30;
-    if Assigned(FtextoutlineToggle) then ToggleW := FtextoutlineToggle.Width;
-    RightX := Max(FontcolorButton.Left + FontcolorButton.Width + 12, ColW - 10 - ToggleW);
-    if Assigned(FtextoutlineToggle) then FtextoutlineToggle.SetBounds(RightX, 72, ToggleW, 20);
     LblW := MeasureLabelWidth(FVisOutlineLbl, 70);
+    RightX := Max(FontcolorButton.Left + FontcolorButton.Width + 12, ColW - 10 - (ToggleW + 6 + LblW));
+    if Assigned(FtextoutlineToggle) then FtextoutlineToggle.SetBounds(RightX, 72, ToggleW, 20);
     if Assigned(FVisOutlineLbl) then
-      FVisOutlineLbl.SetBounds(Max(FontcolorButton.Left + FontcolorButton.Width + 8, RightX - 6 - LblW), 74, LblW, 20);
+      FVisOutlineLbl.SetBounds(RightX + ToggleW + 6, 74, LblW, 20);
 
     LblW := MeasureLabelWidth(FVisFontSizeLbl, 44);
     if Assigned(FVisFontSizeLbl) then FVisFontSizeLbl.SetBounds(10, 118, LblW, 20);
@@ -1790,20 +1800,19 @@ begin
     transpTrackBar.SetBounds(CtrlX, 154, Max(30, RightX - 6 - CtrlX), 24);
     alphavalueLabel.SetBounds(RightX, 156, ValW, 20);
 
-    // Row 5: compact & no outer margins
-    LblW := MeasureLabelWidth(FVisCompactLbl, 54);
-    if Assigned(FVisCompactLbl) then FVisCompactLbl.SetBounds(10, 196, LblW, 20);
-    CtrlX := 10 + LblW + 6;
-    if Assigned(FhudcompactToggle) then FhudcompactToggle.SetBounds(CtrlX, 194, 30, 20);
-
+    // Row 5: compact & no outer margins (toggle + text)
     ToggleW := 30;
-    if Assigned(FhudnomarginToggle) then ToggleW := FhudnomarginToggle.Width;
-    RightX := Max(CtrlX + 38, ColW - 10 - ToggleW);
+    if Assigned(FhudcompactToggle) then FhudcompactToggle.SetBounds(10, 194, ToggleW, 20);
+    LblW := MeasureLabelWidth(FVisCompactLbl, 54);
+    if Assigned(FVisCompactLbl) then FVisCompactLbl.SetBounds(10 + ToggleW + 6, 196, LblW, 20);
+    CtrlX := 10 + ToggleW + 6 + LblW;
+
+    LblW := MeasureLabelWidth(FVisNoMarginLbl, 96);
+    RightX := Max(CtrlX + 12, ColW - 10 - (ToggleW + 6 + LblW));
     if Assigned(FhudnomarginToggle) then
       FhudnomarginToggle.SetBounds(RightX, 194, ToggleW, 20);
-    LblW := MeasureLabelWidth(FVisNoMarginLbl, 96);
     if Assigned(FVisNoMarginLbl) then
-      FVisNoMarginLbl.SetBounds(Max(CtrlX + 34, RightX - 6 - LblW), 196, LblW, 20);
+      FVisNoMarginLbl.SetBounds(RightX + ToggleW + 6, 196, LblW, 20);
   end;
 
   // ── Card 4: Flow & Grid ─────────────────────────────────────────────────
@@ -1827,9 +1836,10 @@ begin
     if Assigned(FForm.FColumnsPlusBtn) then FForm.FColumnsPlusBtn.SetBounds(CtrlX + 56, 61, 24, 24);
     if Assigned(FVisColumnsPaintBox) then FVisColumnsPaintBox.SetBounds(CtrlX + 88, 63, 50, 20);
 
+    ToggleW := 30;
+    if Assigned(FhorizontalstrechToggle) then FhorizontalstrechToggle.SetBounds(12, 62, ToggleW, 20);
     LblW := MeasureLabelWidth(FVisStretchLbl, 108);
-    if Assigned(FVisStretchLbl) then FVisStretchLbl.SetBounds(12, 64, LblW, 20);
-    if Assigned(FhorizontalstrechToggle) then FhorizontalstrechToggle.SetBounds(12 + LblW + 8, 62, 30, 20);
+    if Assigned(FVisStretchLbl) then FVisStretchLbl.SetBounds(12 + ToggleW + 6, 64, LblW, 20);
 
     SyncFlowGridVisibility;
   end;
@@ -1848,9 +1858,10 @@ begin
     if Assigned(FVisShortcutLbl) then FVisShortcutLbl.SetBounds(12, 74, LblW, 20);
     FVisualCaptureBtn.SetBounds(12 + LblW + 6, 70, 140, 28);
 
+    ToggleW := 30;
+    if Assigned(FhidehudToggle) then FhidehudToggle.SetBounds(12, 112, ToggleW, 20);
     LblW := MeasureLabelWidth(FVisHideLbl, 96);
-    if Assigned(FVisHideLbl) then FVisHideLbl.SetBounds(12, 114, LblW, 20);
-    if Assigned(FhidehudToggle) then FhidehudToggle.SetBounds(12 + LblW + 8, 112, 30, 20);
+    if Assigned(FVisHideLbl) then FVisHideLbl.SetBounds(12 + ToggleW + 6, 114, LblW, 20);
   end;
 
   // ── Card 6: Screen Placement ────────────────────────────────────────────
@@ -1879,10 +1890,33 @@ end;
 procedure TMangoHudUiHelper.SyncVisualToggles;
 var
   i: Integer;
+  Tgl: TToggleSwitch;
 begin
   if Assigned(FVisualToggles) then
     for i := 0 to FVisualToggles.Count - 1 do
-      TToggleSwitch(FVisualToggles[i]).SyncFromLinked;
+    begin
+      Tgl := TToggleSwitch(FVisualToggles[i]);
+      Tgl.SyncFromLinked;
+      if Tgl.Caption <> '' then
+      begin
+        Tgl.Caption := '';
+        Tgl.Width := Tgl.GetOptimalWidth;
+      end;
+    end;
+end;
+
+procedure TMangoHudUiHelper.VisToggleLabelClick(Sender: TObject);
+var
+  Tgl: TToggleSwitch;
+begin
+  Tgl := nil;
+  if Sender = FVisOutlineLbl then Tgl := FtextoutlineToggle
+  else if Sender = FVisCompactLbl then Tgl := FhudcompactToggle
+  else if Sender = FVisNoMarginLbl then Tgl := FhudnomarginToggle
+  else if Sender = FVisStretchLbl then Tgl := FhorizontalstrechToggle
+  else if Sender = FVisHideLbl then Tgl := FhidehudToggle;
+  if Assigned(Tgl) and Tgl.Enabled then
+    Tgl.Checked := not Tgl.Checked;
 end;
 
 procedure TMangoHudUiHelper.VisOrientPillBtnClick(Sender: TObject);
@@ -5107,6 +5141,10 @@ begin
     // ComboBoxes
     fontComboBox.ItemIndex := 0;
     hudonoffComboBox.ItemIndex := 0;
+    if hudonoffComboBox.Items.Count > 0 then
+      hudonoffComboBox.Text := hudonoffComboBox.Items[0];
+    if Assigned(FVisualCaptureBtn) then
+      FVisualCaptureBtn.Caption := '⌨ ' + hudonoffComboBox.Text;
     fpslimmetComboBox.ItemIndex := 0;
     fpslimtoggleComboBox.Text := '';
     if Assigned(FLimitCaptureBtn) then
@@ -5114,6 +5152,10 @@ begin
     vsyncComboBox.ItemIndex := 4;
     glvsyncComboBox.ItemIndex := 4;
     logtoggleComboBox.ItemIndex := 0;
+    if logtoggleComboBox.Items.Count > 0 then
+      logtoggleComboBox.Text := logtoggleComboBox.Items[0];
+    if Assigned(FLoggingCaptureBtn) then
+      FLoggingCaptureBtn.Caption := '⌨ ' + logtoggleComboBox.Text;
     networkComboBox.ItemIndex := 0;
     FTimeFormat := '%T';
     if Assigned(FTimeConfigBtn) and Assigned(timeCheckBox) then

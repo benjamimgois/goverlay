@@ -9407,6 +9407,13 @@ begin
     else if FCaptureBtn.Tag = 3 then logtoggleComboBox.Text    := FinalStr
     else if FCaptureBtn.Tag = 4 then vkbtogglekeyCombobox.Text := FinalStr
     else if FCaptureBtn.Tag = 6 then FVsToggleEdit.Text        := FinalStr;
+
+    if (FCaptureBtn.Tag in [1, 2, 3, 4, 6]) and not FLoadingConfig then
+    begin
+      if Assigned(autoSaveTimer) then
+        autoSaveTimer.Enabled := False;
+      TriggerAutoSave;
+    end;
   end;
 
   if Assigned(FCaptureForm) then

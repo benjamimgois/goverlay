@@ -76,6 +76,7 @@ type
     procedure TestOptiUpdateButtonsGuarded;
     procedure TestOptiShortcutCaptureBound;
     procedure TestOptiShortcutCapturePersistsAcrossTabSwitch;
+    procedure TestMangoKeybindCapturePersistsAcrossMenuSwitch;
     procedure TestOptiScalerToggleNvidiaReEnableState;
     procedure TestGlobalOptiScalerToggleSync;
     procedure TestCommandPanelRightMarginConsistency;
@@ -3164,6 +3165,64 @@ begin
   AssertEquals('shortcutkeyComboBox retains 0x6a after tab switch', '0x6a', LowerCase(goverlayform.shortcutkeyComboBox.Text));
   AssertTrue('Button caption retains Numpad* after tab switch',
     Pos('Numpad*', goverlayform.FOsShortcutCaptureBtn.Caption) > 0);
+end;
+
+procedure TGoverlayGuiTests.TestMangoKeybindCapturePersistsAcrossMenuSwitch;
+var
+  Key: Word;
+  Content: string;
+begin
+  NavigateMangoHud;
+  try
+    // 1. Capture FPS limit toggle key (F8 = $77) without touching any other control
+    goverlayform.goverlayPageControl.ActivePage := goverlayform.performanceTabSheet;
+    AssertTrue('FLimitCaptureBtn exists', Assigned(goverlayform.FLimitCaptureBtn));
+    goverlayform.FCaptureBtn := goverlayform.FLimitCaptureBtn;
+    Key := $77; // VK_F8
+    goverlayform.CaptureFormKeyDown(nil, Key, []);
+
+    AssertEquals('fpslimtoggleComboBox updated to F8', 'F8', goverlayform.fpslimtoggleComboBox.Text);
+    AssertTrue('FLimitCaptureBtn caption shows F8', Pos('F8', goverlayform.FLimitCaptureBtn.Caption) > 0);
+    Content := ReadFileText(MangoConfPath);
+    AssertTrue('toggle_fps_limit=F8 persisted to MangoHud.conf immediately',
+      Pos('toggle_fps_limit=F8', Content) > 0);
+
+    // 2. Capture HUD toggle key (F9 = $78) and Logging toggle key (F10 = $79)
+    goverlayform.goverlayPageControl.ActivePage := goverlayform.visualTabSheet;
+    AssertTrue('FVisualCaptureBtn exists', Assigned(goverlayform.FVisualCaptureBtn));
+    goverlayform.FCaptureBtn := goverlayform.FVisualCaptureBtn;
+    Key := $78; // VK_F9
+    goverlayform.CaptureFormKeyDown(nil, Key, []);
+    AssertEquals('hudonoffComboBox updated to F9', 'F9', goverlayform.hudonoffComboBox.Text);
+    AssertTrue('FVisualCaptureBtn caption shows F9', Pos('F9', goverlayform.FVisualCaptureBtn.Caption) > 0);
+
+    goverlayform.goverlayPageControl.ActivePage := goverlayform.extrasTabSheet;
+    AssertTrue('FLoggingCaptureBtn exists', Assigned(goverlayform.FLoggingCaptureBtn));
+    goverlayform.FCaptureBtn := goverlayform.FLoggingCaptureBtn;
+    Key := $79; // VK_F10
+    goverlayform.CaptureFormKeyDown(nil, Key, []);
+    AssertEquals('logtoggleComboBox updated to F10', 'F10', goverlayform.logtoggleComboBox.Text);
+    AssertTrue('FLoggingCaptureBtn caption shows F10', Pos('F10', goverlayform.FLoggingCaptureBtn.Caption) > 0);
+
+    Content := ReadFileText(MangoConfPath);
+    AssertTrue('toggle_hud=F9 persisted to MangoHud.conf immediately',
+      Pos('toggle_hud=F9', Content) > 0);
+    AssertTrue('toggle_logging=F10 persisted to MangoHud.conf immediately',
+      Pos('toggle_logging=F10', Content) > 0);
+
+    // 3. Switch to another sidebar menu and back to MangoHud (triggers LoadMangoHudConfig)
+    goverlayform.gamesLabelClick(nil);
+    goverlayform.mangohudLabelClick(nil);
+
+    AssertEquals('fpslimtoggleComboBox retains F8 after menu switch', 'F8', goverlayform.fpslimtoggleComboBox.Text);
+    AssertTrue('FLimitCaptureBtn caption retains F8 after menu switch', Pos('F8', goverlayform.FLimitCaptureBtn.Caption) > 0);
+    AssertEquals('hudonoffComboBox retains F9 after menu switch', 'F9', goverlayform.hudonoffComboBox.Text);
+    AssertTrue('FVisualCaptureBtn caption retains F9 after menu switch', Pos('F9', goverlayform.FVisualCaptureBtn.Caption) > 0);
+    AssertEquals('logtoggleComboBox retains F10 after menu switch', 'F10', goverlayform.logtoggleComboBox.Text);
+    AssertTrue('FLoggingCaptureBtn caption retains F10 after menu switch', Pos('F10', goverlayform.FLoggingCaptureBtn.Caption) > 0);
+  finally
+    goverlayform.FCaptureBtn := nil;
+  end;
 end;
 
 procedure TGoverlayGuiTests.TestOptiScalerToggleNvidiaReEnableState;
@@ -7229,6 +7288,32 @@ begin
   SaveMango;
   C := ReadFileText(MangoConfPath);
   AssertTrue('MangoHud.conf contains updated table_columns', Pos('table_columns=' + goverlayform.columvalueLabel.Caption, C) > 0);
+
+  // 9. Verify standard "toggle + text" layout and empty pill captions after SyncVisualToggles
+  Helper.SyncVisualToggles;
+  AssertEquals('FtextoutlineToggle keeps empty pill caption', '', Helper.FtextoutlineToggle.Caption);
+  AssertEquals('FhudcompactToggle keeps empty pill caption', '', Helper.FhudcompactToggle.Caption);
+  AssertEquals('FhudnomarginToggle keeps empty pill caption', '', Helper.FhudnomarginToggle.Caption);
+  AssertEquals('FhorizontalstrechToggle keeps empty pill caption', '', Helper.FhorizontalstrechToggle.Caption);
+  AssertEquals('FhidehudToggle keeps empty pill caption', '', Helper.FhidehudToggle.Caption);
+
+  AssertTrue('FtextoutlineToggle left of FVisOutlineLbl',
+    Helper.FtextoutlineToggle.Left + Helper.FtextoutlineToggle.Width <= Helper.FVisOutlineLbl.Left);
+  AssertTrue('FhudcompactToggle left of FVisCompactLbl',
+    Helper.FhudcompactToggle.Left + Helper.FhudcompactToggle.Width <= Helper.FVisCompactLbl.Left);
+  AssertTrue('FhudnomarginToggle left of FVisNoMarginLbl',
+    Helper.FhudnomarginToggle.Left + Helper.FhudnomarginToggle.Width <= Helper.FVisNoMarginLbl.Left);
+  AssertTrue('FhorizontalstrechToggle left of FVisStretchLbl',
+    Helper.FhorizontalstrechToggle.Left + Helper.FhorizontalstrechToggle.Width <= Helper.FVisStretchLbl.Left);
+  AssertTrue('FhidehudToggle left of FVisHideLbl',
+    Helper.FhidehudToggle.Left + Helper.FhidehudToggle.Width <= Helper.FVisHideLbl.Left);
+
+  // Clicking label toggles FhudcompactToggle
+  Helper.FhudcompactToggle.Checked := False;
+  Helper.VisToggleLabelClick(Helper.FVisCompactLbl);
+  AssertTrue('Clicking FVisCompactLbl enables FhudcompactToggle', Helper.FhudcompactToggle.Checked);
+  Helper.VisToggleLabelClick(Helper.FVisCompactLbl);
+  AssertFalse('Clicking FVisCompactLbl disables FhudcompactToggle', Helper.FhudcompactToggle.Checked);
 end;
 
 procedure TGoverlayGuiTests.TestMangoHudPerformanceCompactToggles;
