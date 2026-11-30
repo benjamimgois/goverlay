@@ -201,6 +201,7 @@ type
     procedure TestGlobalOptiScalerChannelAndReflexPersistence;
     procedure TestMangoHudProfileSwitchCancelsAutoSaveAndReloadsGlobal;
     procedure TestWrappersAndLaunchHooksPersistenceAndInheritance;
+    procedure TestGameCardActionButtonAndRightClick;
   end;
 
 implementation
@@ -10219,6 +10220,153 @@ begin
   finally
     goverlayform.FActiveGameName := '';
     goverlayform.LoadTweaksFromFGMod;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestGameCardActionButtonAndRightClick;
+var
+  SteamAppsDir, NonSteamDir, NonSteamFile, ConfDir: string;
+  SteamCacheDir, NonSteamCacheDir: string;
+  Lines, M: TStringList;
+  GamesHelper: TGamesTabHelper;
+  Bmp: TBitmap;
+  i: Integer;
+  Card, SteamCard, NonSteamCard: TPanel;
+  ActionBtn: TControl;
+
+  procedure CreateDummyCover(const APath: string);
+  begin
+    ForceDirectories(ExtractFilePath(APath));
+    Bmp := TBitmap.Create;
+    try
+      Bmp.SetSize(16, 16);
+      Bmp.Canvas.Brush.Color := clBlack;
+      Bmp.Canvas.FillRect(Rect(0, 0, 16, 16));
+      Bmp.SaveToFile(APath);
+    finally
+      Bmp.Free;
+    end;
+  end;
+
+  function FindActionBtn(ACard: TPanel): TControl;
+  var
+    k: Integer;
+  begin
+    Result := nil;
+    for k := 0 to ACard.ControlCount - 1 do
+      if ACard.Controls[k].Tag = 9990 then
+      begin
+        Result := ACard.Controls[k];
+        Exit;
+      end;
+  end;
+
+begin
+  SteamAppsDir := IsolatedHome + '/.local/share/Steam/steamapps';
+  NonSteamDir := IsolatedHome + '/MockRightClickNonSteam';
+  ConfDir := IncludeTrailingPathDelimiter(TConfigManager.GetGoverlayFolder);
+  NonSteamFile := ConfDir + 'nonsteam_folders.txt';
+  SteamCacheDir := IsolatedHome + '/.cache/goverlay/covers/';
+  NonSteamCacheDir := IsolatedHome + '/.cache/goverlay/nonsteam_covers/';
+
+  ForceDirectories(SteamAppsDir);
+  ForceDirectories(NonSteamDir + '/Ark/Content/Paks');
+  ForceDirectories(NonSteamDir + '/Ark/Game/Binaries/Win64');
+  ForceDirectories(ConfDir);
+
+  Lines := TStringList.Create;
+  try
+    Lines.Add('dummy');
+    Lines.SaveToFile(NonSteamDir + '/Ark/Ark.exe');
+    Lines.SaveToFile(NonSteamDir + '/Ark/Content/Paks/dummy.pak');
+    Lines.Clear;
+    Lines.Add(NonSteamDir);
+    Lines.SaveToFile(NonSteamFile);
+  finally
+    Lines.Free;
+  end;
+
+  M := TStringList.Create;
+  try
+    M.Add('"AppState"');
+    M.Add('{');
+    M.Add('  "appid" "620"');
+    M.Add('  "name" "Portal 2"');
+    M.Add('  "installdir" "Portal 2"');
+    M.Add('}');
+    M.SaveToFile(SteamAppsDir + '/appmanifest_620.acf');
+  finally
+    M.Free;
+  end;
+
+  CreateDummyCover(SteamCacheDir + '620.jpg');
+  CreateDummyCover(NonSteamCacheDir + SanitizeFileName('Ark') + '.jpg');
+
+  GamesHelper := TGamesTabHelper(goverlayform.FGamesHelper);
+  try
+    GamesHelper.RefreshGameCards;
+
+    SteamCard := nil;
+    NonSteamCard := nil;
+    for i := 0 to goverlayform.FCardPanels.Count - 1 do
+    begin
+      Card := TPanel(goverlayform.FCardPanels[i]);
+      if (Card.Hint <> '') and (Card.Hint[1] = '(') then
+        SteamCard := Card
+      else if (Card.Hint <> '') and (Card.Hint[1] <> '(') then
+        NonSteamCard := Card;
+    end;
+
+    AssertNotNull('Steam card was created', SteamCard);
+    AssertNotNull('Non-Steam card was created', NonSteamCard);
+
+    ActionBtn := FindActionBtn(SteamCard);
+    AssertNotNull('Steam card has three-dot action button (Tag = 9990)', ActionBtn);
+    AssertTrue('Steam action button is TImage', ActionBtn is TImage);
+    AssertTrue('Steam action button has OnClick handler', Assigned(TImage(ActionBtn).OnClick));
+    AssertTrue('Steam action button has OnMouseUp handler', Assigned(TImage(ActionBtn).OnMouseUp));
+
+    ActionBtn := FindActionBtn(NonSteamCard);
+    AssertNotNull('Non-Steam card has three-dot action button (Tag = 9990)', ActionBtn);
+    AssertTrue('Non-Steam action button is TImage', ActionBtn is TImage);
+    AssertTrue('Non-Steam action button has OnClick handler', Assigned(TImage(ActionBtn).OnClick));
+    AssertTrue('Non-Steam action button has OnMouseUp handler', Assigned(TImage(ActionBtn).OnMouseUp));
+
+    goverlayform.FRightClickedCard := nil;
+    GamesHelper.GameCardMouseUp(SteamCard, mbRight, [], 10, 10);
+    AssertSame('Right-click sets FRightClickedCard to Steam card', SteamCard, goverlayform.FRightClickedCard);
+    AssertTrue('Open Prefix menu item is visible for Steam card', goverlayform.FOpenPrefixMenuItem.Visible);
+
+    GamesHelper.GameCardMouseUp(NonSteamCard, mbRight, [], 10, 10);
+    AssertSame('Right-click sets FRightClickedCard to Non-Steam card', NonSteamCard, goverlayform.FRightClickedCard);
+    AssertFalse('Open Prefix menu item is hidden for Non-Steam card', goverlayform.FOpenPrefixMenuItem.Visible);
+    AssertFalse('Uninstall menu item is hidden for clean Non-Steam card', goverlayform.FUninstallMenuItem.Visible);
+
+    // Seed nested depth-3 mod marker, invalidate cache, and verify detection
+    Lines := TStringList.Create;
+    try
+      Lines.Add('marker');
+      Lines.SaveToFile(NonSteamDir + '/Ark/Game/Binaries/Win64/OptiScaler.dll');
+    finally
+      Lines.Free;
+    end;
+    GamesHelper.InvalidateModMarkerCache(NonSteamDir + '/Ark');
+    GamesHelper.GameCardMouseUp(NonSteamCard, mbRight, [], 10, 10);
+    AssertTrue('Uninstall menu item is visible when depth-3 mod marker exists', goverlayform.FUninstallMenuItem.Visible);
+
+    // Delete marker, invalidate cache, and verify menu updates back to hidden
+    DeleteFile(NonSteamDir + '/Ark/Game/Binaries/Win64/OptiScaler.dll');
+    GamesHelper.InvalidateModMarkerCache(NonSteamDir + '/Ark');
+    GamesHelper.GameCardMouseUp(NonSteamCard, mbRight, [], 10, 10);
+    AssertFalse('Uninstall menu item hides again after marker removal and cache invalidation', goverlayform.FUninstallMenuItem.Visible);
+  finally
+    goverlayform.FRightClickedCard := nil;
+    if FileExists(NonSteamFile) then DeleteFile(NonSteamFile);
+    if DirectoryExists(NonSteamDir) then DeleteDirectory(NonSteamDir, False);
+    if DirectoryExists(SteamAppsDir) then DeleteDirectory(SteamAppsDir, False);
+    if DirectoryExists(SteamCacheDir) then DeleteDirectory(SteamCacheDir, False);
+    if DirectoryExists(NonSteamCacheDir) then DeleteDirectory(NonSteamCacheDir, False);
+    GamesHelper.RefreshGameCards;
   end;
 end;
 

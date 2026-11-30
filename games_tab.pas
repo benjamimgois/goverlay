@@ -69,8 +69,13 @@ type
   TGamesTabHelper = class
   private
     FForm: Tgoverlayform;
+    FModMarkerCache: TStringList;
   public
     constructor Create(AForm: Tgoverlayform);
+    destructor Destroy; override;
+
+    procedure InvalidateModMarkerCache(const AGamePath: string = '');
+    function  HasInstalledModMarkers(const AGameName, AGamePath: string): Boolean;
     
     procedure InitGamesTab;
     procedure DiscoverSteamGames(var AGames: TGameDiscoveryArray);
@@ -258,7 +263,150 @@ end;
 
 constructor TGamesTabHelper.Create(AForm: Tgoverlayform);
 begin
+  inherited Create;
   FForm := AForm;
+  FModMarkerCache := TStringList.Create;
+  FModMarkerCache.NameValueSeparator := #9;
+end;
+
+destructor TGamesTabHelper.Destroy;
+begin
+  FreeAndNil(FModMarkerCache);
+  inherited Destroy;
+end;
+
+procedure TGamesTabHelper.InvalidateModMarkerCache(const AGamePath: string = '');
+var
+  Key: string;
+  Idx: Integer;
+begin
+  if not Assigned(FModMarkerCache) then Exit;
+  if AGamePath = '' then
+  begin
+    FModMarkerCache.Clear;
+    Exit;
+  end;
+  Key := ExcludeTrailingPathDelimiter(AGamePath);
+  Idx := FModMarkerCache.IndexOfName(Key);
+  if Idx >= 0 then
+    FModMarkerCache.Delete(Idx);
+end;
+
+function TGamesTabHelper.HasInstalledModMarkers(const AGameName, AGamePath: string): Boolean;
+const
+  MAX_MOD_SCAN_DEPTH = 3;
+  MOD_MARKERS: array[0..10] of string = (
+    'goverlay.vars', 'OptiScaler.dll', 'OptiScaler.ini',
+    'bgmod-uninstaller.sh', 'fgmod-uninstaller.sh',
+    'MangoHud.conf', 'vkBasalt.conf', 'vkSumi.conf',
+    'dlssnr_amd.dll', 'dlssnr-amd.ini', 'dlssnr-amd-install.txt'
+  );
+  SKIPPED_SUBDIRS: array[0..39] of string = (
+    'content', 'paks', 'data', 'assets', 'streamingassets',
+    'audio', 'sound', 'sounds', 'music', 'textures',
+    'shaders', 'localization', 'locales', 'locale', 'lang',
+    'languages', 'fonts', 'ui', 'media', 'maps',
+    'levels', 'models', 'meshes', 'animations', 'effects',
+    'particles', 'workshop', 'saved', 'savegames', 'screenshots',
+    'replays', 'backup', 'backups', 'dotnet', 'physx',
+    'openal', 'plugins', 'thirdparty', 'node_modules', '__pycache__'
+  );
+var
+  GameCfgDir, CleanRoot: string;
+  CacheIdx: Integer;
+
+  function HasModMarkerInDir(const ADir: string): Boolean;
+  var
+    CleanDir: string;
+    k: Integer;
+  begin
+    CleanDir := IncludeTrailingPathDelimiter(ADir);
+    for k := Low(MOD_MARKERS) to High(MOD_MARKERS) do
+      if FileExists(CleanDir + MOD_MARKERS[k]) then
+        Exit(True);
+    Result := False;
+  end;
+
+  function IsSkippedSubdir(const ADirName: string): Boolean;
+  var
+    Lower: string;
+    k: Integer;
+  begin
+    if (ADirName = '') or (ADirName[1] = '.') or IsIgnoredNonGameSubdir(ADirName) then
+      Exit(True);
+    Lower := LowerCase(ADirName);
+    for k := Low(SKIPPED_SUBDIRS) to High(SKIPPED_SUBDIRS) do
+      if Lower = SKIPPED_SUBDIRS[k] then
+        Exit(True);
+    Result := False;
+  end;
+
+  function ScanDir(const ADir: string; ADepth: Integer): Boolean;
+  var
+    SR: TSearchRec;
+    CleanDir: string;
+  begin
+    if HasModMarkerInDir(ADir) then
+      Exit(True);
+    if ADepth >= MAX_MOD_SCAN_DEPTH then
+      Exit(False);
+
+    Result := False;
+    CleanDir := IncludeTrailingPathDelimiter(ADir);
+    if FindFirst(CleanDir + '*', faAnyFile, SR) = 0 then
+    try
+      repeat
+        if (SR.Name = '.') or (SR.Name = '..') then
+          Continue;
+        if ((SR.Attr and faDirectory) = 0) or ((SR.Attr and faSymLink) <> 0) then
+          Continue;
+        if IsSkippedSubdir(SR.Name) then
+          Continue;
+        if ScanDir(CleanDir + SR.Name, ADepth + 1) then
+          Exit(True);
+      until FindNext(SR) <> 0;
+    finally
+      FindClose(SR);
+    end;
+  end;
+
+begin
+  // Fast path 1: per-game GOverlay config directory (O(1), always fresh)
+  if AGameName <> '' then
+  begin
+    GameCfgDir := IncludeTrailingPathDelimiter(FForm.GetGameConfigDir(AGameName));
+    if FileExists(GameCfgDir + 'bgmod.conf') or
+       FileExists(GameCfgDir + 'goverlay.vars') or
+       FileExists(GameCfgDir + 'OptiScaler.ini') or
+       FileExists(GameCfgDir + 'MangoHud.conf') or
+       FileExists(GameCfgDir + 'vkBasalt.conf') or
+       FileExists(GameCfgDir + 'vkSumi.conf') or
+       FileExists(GameCfgDir + 'dlssnr-amd.ini') or
+       FileExists(GameCfgDir + 'fakenvapi.ini') then
+      Exit(True);
+  end;
+
+  if (AGamePath = '') or not DirectoryExists(AGamePath) then
+    Exit(False);
+
+  // Fast path 2: cached install-directory scan result
+  CleanRoot := ExcludeTrailingPathDelimiter(AGamePath);
+  if Assigned(FModMarkerCache) then
+  begin
+    CacheIdx := FModMarkerCache.IndexOfName(CleanRoot);
+    if CacheIdx >= 0 then
+      Exit(FModMarkerCache.ValueFromIndex[CacheIdx] = '1');
+  end;
+
+  // Fast path 3: bounded, short-circuiting directory-only scan
+  Result := ScanDir(CleanRoot, 0);
+  if Assigned(FModMarkerCache) then
+  begin
+    if Result then
+      FModMarkerCache.Values[CleanRoot] := '1'
+    else
+      FModMarkerCache.Values[CleanRoot] := '0';
+  end;
 end;
 
 
@@ -1953,6 +2101,8 @@ begin
   if not Assigned(FGamesScrollBox) or not Assigned(FGamesPanel) then
     Exit;
 
+  InvalidateModMarkerCache;
+
   if IsRunningInFlatpak then
     HomeDir := IncludeTrailingPathDelimiter(GetUserDir)
   else
@@ -2373,8 +2523,9 @@ begin
           Inc(PendingCount);
         end;
         ApplyCardBrightness(CardPanel, 100);
-        CreateActionPanel(CardPanel);
       end;
+
+      CreateActionPanel(CardPanel);
     end;
 
     // Recalculate panel size based on loaded game cards
@@ -3260,6 +3411,8 @@ begin
   // Reset badge mask
   Panel.Tag := 0;
 
+  InvalidateModMarkerCache(GamePath);
+
   SendNotification('Goverlay', 'Changes uninstalled for ' + GameName, GetIconFile);
   end;
 end;
@@ -3386,17 +3539,13 @@ procedure TGamesTabHelper.GameCardMouseUp(Sender: TObject; Button: TMouseButton;
 var
   Panel: TPanel;
 begin
-  with FForm do
-  begin
   if Button <> mbRight then Exit;
   if not (Sender is TControl) then Exit;
 
   Panel := GetCardPanel(TControl(Sender));
   if not Assigned(Panel) then Exit;
 
-  FRightClickedCard := Panel;
-  ShowGameCardMenu(Panel, Mouse.CursorPos);
-  end;
+  ShowGameCardMenu(Panel, TControl(Sender).ClientToScreen(Point(X, Y)));
 end;
 
 
@@ -3421,8 +3570,8 @@ end;
 
 procedure TGamesTabHelper.ShowGameCardMenu(ACardPanel: TPanel; const AScreenPos: TPoint);
 var
-  GameName, GamePath, GameCfgDir: string;
-  Lines, MarkerFiles: TStringList;
+  GameName, GamePath: string;
+  Lines: TStringList;
   i: Integer;
   HasMods: Boolean;
 begin
@@ -3452,30 +3601,7 @@ begin
             else
               GameName := Lines[0];
             GamePath := Lines[1];
-
-            GameCfgDir := IncludeTrailingPathDelimiter(GetGameConfigDir(GameName));
-            if FileExists(GameCfgDir + 'bgmod.conf') or
-               FileExists(GameCfgDir + 'goverlay.vars') or
-               FileExists(GameCfgDir + 'OptiScaler.ini') or
-               FileExists(GameCfgDir + 'MangoHud.conf') or
-               FileExists(GameCfgDir + 'vkBasalt.conf') or
-               FileExists(GameCfgDir + 'vkSumi.conf') or
-               FileExists(GameCfgDir + 'dlssnr-amd.ini') or
-               FileExists(GameCfgDir + 'fakenvapi.ini') then
-            begin
-              HasMods := True;
-            end;
-
-            if not HasMods and (GamePath <> '') and DirectoryExists(GamePath) then
-            begin
-              MarkerFiles := FindAllFiles(IncludeTrailingPathDelimiter(GamePath), 'goverlay.vars;OptiScaler.dll;OptiScaler.ini;bgmod-uninstaller.sh;fgmod-uninstaller.sh;MangoHud.conf;vkBasalt.conf;vkSumi.conf;dlssnr_amd.dll;dlssnr-amd.ini;dlssnr-amd-install.txt', True);
-              try
-                if MarkerFiles.Count > 0 then
-                  HasMods := True;
-              finally
-                MarkerFiles.Free;
-              end;
-            end;
+            HasMods := HasInstalledModMarkers(GameName, GamePath);
           end;
         finally
           Lines.Free;
@@ -3486,7 +3612,8 @@ begin
         FUninstallSeparatorMenuItem.Visible := HasMods;
     end;
 
-    FGameCardMenu.PopUp(AScreenPos.X, AScreenPos.Y);
+    if GetEnvironmentVariable('GOVERLAY_TEST_SANDBOX_DIR') = '' then
+      FGameCardMenu.PopUp(AScreenPos.X, AScreenPos.Y);
   end;
 end;
 
@@ -3553,6 +3680,7 @@ begin
   end;
 
   ActionBtn.OnClick := @GameCardMenuButtonClick;
+  ActionBtn.OnMouseUp := @GameCardMouseUp;
   ActionBtn.OnMouseEnter := @GameCardMouseEnter;
   ActionBtn.OnMouseLeave := @GameCardMouseLeave;
 end;
@@ -3788,8 +3916,8 @@ end;
 procedure TGamesTabHelper.GameCardCloneGlobalClick(Sender: TObject);
 var
   CardPanel: TPanel;
-  GameName, GamePath, GameCfgDir: string;
-  Lines, MarkerFiles: TStringList;
+  GameName, GamePath: string;
+  Lines: TStringList;
   i: Integer;
   HasMods: Boolean;
 begin
@@ -3815,26 +3943,7 @@ begin
       Lines.Free;
     end;
 
-    GameCfgDir := IncludeTrailingPathDelimiter(GetGameConfigDir(GameName));
-    HasMods := FileExists(GameCfgDir + 'bgmod.conf') or
-               FileExists(GameCfgDir + 'goverlay.vars') or
-               FileExists(GameCfgDir + 'OptiScaler.ini') or
-               FileExists(GameCfgDir + 'MangoHud.conf') or
-               FileExists(GameCfgDir + 'vkBasalt.conf') or
-               FileExists(GameCfgDir + 'vkSumi.conf') or
-               FileExists(GameCfgDir + 'dlssnr-amd.ini') or
-               FileExists(GameCfgDir + 'fakenvapi.ini');
-
-    if not HasMods and (GamePath <> '') and DirectoryExists(GamePath) then
-    begin
-      MarkerFiles := FindAllFiles(IncludeTrailingPathDelimiter(GamePath), 'goverlay.vars;OptiScaler.dll;OptiScaler.ini;bgmod-uninstaller.sh;fgmod-uninstaller.sh;MangoHud.conf;vkBasalt.conf;vkSumi.conf;dlssnr_amd.dll;dlssnr-amd.ini;dlssnr-amd-install.txt', True);
-      try
-        if MarkerFiles.Count > 0 then
-          HasMods := True;
-      finally
-        MarkerFiles.Free;
-      end;
-    end;
+    HasMods := HasInstalledModMarkers(GameName, GamePath);
 
     if HasMods then
     begin
@@ -3846,6 +3955,7 @@ begin
 
     if CloneGlobalConfigToGame(GameName, GamePath) then
     begin
+      InvalidateModMarkerCache(GamePath);
       UpdateGameCardBadge(GameName);
       SendNotification('Goverlay', 'Global configurations cloned for ' + GameName, GetIconFile);
     end;
@@ -4665,6 +4775,7 @@ begin
   begin
   if not Assigned(FGamesScrollBox) or not Assigned(FGamesPanel) then
     Exit;
+
   // Skip reflow while games tab is not visible — avoids N×SetBounds on every tab switch
   if not gamesTabSheet.TabVisible then
   begin
@@ -4794,6 +4905,8 @@ var
 begin
   if (AGameName = '') or not Assigned(FForm) or not Assigned(FForm.FCardPanels) then
     Exit;
+
+  InvalidateModMarkerCache;
 
   with FForm do
   begin
