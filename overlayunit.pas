@@ -6640,6 +6640,8 @@ end;
 
 procedure Tgoverlayform.aboutMenuItemClick(Sender: TObject);
 begin
+  if not Assigned(aboutForm) then
+    Application.CreateForm(TaboutForm, aboutForm);
   aboutForm.ShowModal;
 end;
 
@@ -6824,12 +6826,16 @@ end;
 
 procedure Tgoverlayform.blacklistBitBtnClick(Sender: TObject);
 begin
+  if not Assigned(blacklistForm) then
+    Application.CreateForm(TblacklistForm, blacklistForm);
   blacklistForm.ShowModal; // Form show as modal window
 end;
 
 procedure Tgoverlayform.blacklistMenuItemClick(Sender: TObject);
 begin
-   blacklistForm.ShowModal; // Form show as modal window
+  if not Assigned(blacklistForm) then
+    Application.CreateForm(TblacklistForm, blacklistForm);
+  blacklistForm.ShowModal; // Form show as modal window
 end;
 
 procedure Tgoverlayform.casTrackBarChange(Sender: TObject);
@@ -7141,6 +7147,8 @@ end;
 
 procedure Tgoverlayform.howtoBitBtnClick(Sender: TObject);
 begin
+  if not Assigned(howtoForm) then
+    Application.CreateForm(ThowtoForm, howtoForm);
   howtoform.showmodal;
 end;
 

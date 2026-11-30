@@ -8,7 +8,7 @@ uses
   cthreads,
   {$ENDIF}
   Interfaces,
-  Forms, SysUtils, DefaultTranslator, goverlay_i18n, overlayunit, aboutunit, blacklistUnit, howto, pasplot_form;
+  Forms, SysUtils, DefaultTranslator, goverlay_i18n, overlayunit, pasplot_form;
 
 {$R *.res}
 
@@ -57,9 +57,6 @@ begin
   end;
 
   Application.CreateForm(Tgoverlayform, goverlayform);
-  Application.CreateForm(TaboutForm, aboutForm);
-  Application.CreateForm(TblacklistForm, blacklistForm);
-  Application.CreateForm(ThowtoForm, howtoForm);
   Application.Run;
 end.
 
