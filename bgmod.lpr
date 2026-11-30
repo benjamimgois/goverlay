@@ -4499,7 +4499,9 @@ var
   HelixSRCentralLogFile: string;
   AfmfCentralLogFile: string;
   HasAnyToolLogging: Boolean;
-  ShowLaunchSplash: Boolean;
+  ShowLaunchSplash, HasSplashSetting: Boolean;
+  RawSplashVal, GlobalConfPath: string;
+  GlobalSplashIni: TIniFile;
   IsNrIni: Boolean;
   SplashExe, SplashGameTitle: string;
   SplashItems: TStringList;
@@ -4647,6 +4649,7 @@ begin
   GOverlayTweaks := False;
   GOverlayLossless := False;
   ShowLaunchSplash := True;
+  HasSplashSetting := False;
   DllName := 'dxgi.dll';
   ReshadeDllName := 'dxgi.dll';
   PreserveIni := True;
@@ -4665,7 +4668,12 @@ begin
   begin
     Ini := TIniFile.Create(ConfigDir + 'bgmod.conf');
     try
-      ShowLaunchSplash := Ini.ReadString('Config', 'SHOW_LAUNCH_SPLASH', '1') = '1';
+      RawSplashVal := Trim(Ini.ReadString('Config', 'SHOW_LAUNCH_SPLASH', ''));
+      if RawSplashVal <> '' then
+      begin
+        ShowLaunchSplash := RawSplashVal = '1';
+        HasSplashSetting := True;
+      end;
       GOverlayMangoHud := Ini.ReadString('Config', 'GOVERLAY_MANGOHUD', '0') = '1';
       GOverlayVkBasalt := Ini.ReadString('Config', 'GOVERLAY_VKBASALT', '0') = '1';
       GOverlayVkSumi := Ini.ReadString('Config', 'GOVERLAY_VKSUMI', '0') = '1';
@@ -4795,7 +4803,28 @@ begin
       RawSecList.Free;
     end;
   end;
-  
+
+  // Fallback to global bgmod.conf when SHOW_LAUNCH_SPLASH is not explicitly set in a per-game config
+  if (not HasSplashSetting) and IsPerGameProfile and (ConfigDir <> '') then
+  begin
+    GlobalConfPath := IncludeTrailingPathDelimiter(ExtractFilePath(ExcludeTrailingPathDelimiter(ConfigDir))) +
+                      'global' + PathDelim + 'bgmod.conf';
+    if FileExists(GlobalConfPath) then
+    begin
+      GlobalSplashIni := TIniFile.Create(GlobalConfPath);
+      try
+        RawSplashVal := Trim(GlobalSplashIni.ReadString('Config', 'SHOW_LAUNCH_SPLASH', ''));
+        if RawSplashVal <> '' then
+        begin
+          ShowLaunchSplash := RawSplashVal = '1';
+          Log('SHOW_LAUNCH_SPLASH not set in game bgmod.conf; inherited from global bgmod.conf: ' + RawSplashVal);
+        end;
+      finally
+        GlobalSplashIni.Free;
+      end;
+    end;
+  end;
+
   // Resolve the game folder directory
   ResolveGameDirectory;
   
@@ -4832,7 +4861,8 @@ begin
       ', DLL=' + DllName +
       ', ReshadeDLL=' + ReshadeDllName +
       ', PreserveIni=' + BoolToStr(PreserveIni, 'true', 'false') +
-      ', UnmanagedIni=' + BoolToStr(UnmanagedIni, 'true', 'false'));
+      ', UnmanagedIni=' + BoolToStr(UnmanagedIni, 'true', 'false') +
+      ', Splash=' + BoolToStr(ShowLaunchSplash, '1', '0'));
       
   // DLSS-NR in a 32-bit Direct3D 8/9 game: DLSSNR-AMD's OptiScaler route is
   // 64-bit only, so these games get the ReShade route of its i686 package.

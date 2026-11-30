@@ -11234,8 +11234,12 @@ end;
 procedure Tgoverlayform.SaveLaunchSplashConfig;
 var
   IniFile: TIniFile;
-  ConfigPath, ConfigDir, BgmodPath: string;
+  ConfigPath, ConfigDir, BgmodPath, SplashVal: string;
+  BaseCfgDir, TargetConf: string;
+  SearchRec: TSearchRec;
 begin
+  SplashVal := IfThen(FShowLaunchSplash, '1', '0');
+
   // 1. Save to goverlay.conf under [General] ShowLaunchSplash
   try
     ConfigPath := GetConfigFilePath;
@@ -11251,20 +11255,49 @@ begin
   except
   end;
 
-  // 2. Save to global bgmod.conf
+  // 2. Save to global bgmod.conf and propagate to all existing per-game bgmod.conf files
   try
     BgmodPath := GetGameConfigDir('') + 'bgmod.conf';
     if DirectoryExists(ExtractFilePath(BgmodPath)) then
     begin
       IniFile := TIniFile.Create(BgmodPath);
       try
-        IniFile.WriteString('Config', 'SHOW_LAUNCH_SPLASH', IfThen(FShowLaunchSplash, '1', '0'));
+        IniFile.WriteString('Config', 'SHOW_LAUNCH_SPLASH', SplashVal);
       finally
         IniFile.Free;
       end;
     end;
 
-    // And active game's bgmod.conf if one is active
+    BaseCfgDir := IncludeTrailingPathDelimiter(TConfigManager.GetHostDataDir) + 'goverlay/gameconfig/';
+    if DirectoryExists(BaseCfgDir) and (FindFirst(BaseCfgDir + '*', faDirectory, SearchRec) = 0) then
+    begin
+      try
+        repeat
+          if (SearchRec.Name <> '.') and (SearchRec.Name <> '..') and
+             ((SearchRec.Attr and faDirectory) <> 0) and
+             (LowerCase(SearchRec.Name) <> 'global') then
+          begin
+            TargetConf := IncludeTrailingPathDelimiter(BaseCfgDir + SearchRec.Name) + 'bgmod.conf';
+            if FileExists(TargetConf) then
+            begin
+              try
+                IniFile := TIniFile.Create(TargetConf);
+                try
+                  IniFile.WriteString('Config', 'SHOW_LAUNCH_SPLASH', SplashVal);
+                finally
+                  IniFile.Free;
+                end;
+              except
+              end;
+            end;
+          end;
+        until FindNext(SearchRec) <> 0;
+      finally
+        FindClose(SearchRec);
+      end;
+    end;
+
+    // Ensure active game's bgmod.conf is written if its directory exists even when bgmod.conf did not exist yet
     if FActiveGameName <> '' then
     begin
       BgmodPath := GetGameConfigDir(FActiveGameName) + 'bgmod.conf';
@@ -11272,7 +11305,7 @@ begin
       begin
         IniFile := TIniFile.Create(BgmodPath);
         try
-          IniFile.WriteString('Config', 'SHOW_LAUNCH_SPLASH', IfThen(FShowLaunchSplash, '1', '0'));
+          IniFile.WriteString('Config', 'SHOW_LAUNCH_SPLASH', SplashVal);
         finally
           IniFile.Free;
         end;

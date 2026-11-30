@@ -116,6 +116,7 @@ type
     procedure TestSupervisorExitCodeFalse;
     procedure TestSupervisorStderrClosure;
     procedure TestBgmodLaunchSplashGameTitleAndReShade;
+    procedure TestBgmodLaunchSplashGlobalFallbackAndPerGameOverride;
     procedure TestBgmodInjectsLaunchArguments;
     procedure TestBgmodProtonArgsInjection;
     procedure TestBgmodNativeLinuxResolution;
@@ -1935,6 +1936,123 @@ begin
       Pos('--item=ReShade', Content) > 0);
   finally
     Lines.Free;
+  end;
+end;
+
+procedure TBgmodSupervisorTests.TestBgmodLaunchSplashGlobalFallbackAndPerGameOverride;
+var
+  BaseDir, TestGameDir, GlobalDir, MockSplashFile, OutFile: string;
+  F: TextFile;
+
+  procedure WriteIni(const APath, AContent: string);
+  var
+    TF: TextFile;
+  begin
+    AssignFile(TF, APath);
+    Rewrite(TF);
+    Write(TF, AContent);
+    CloseFile(TF);
+  end;
+
+  procedure RunBgmodOnce;
+  var
+    Proc: TProcess;
+    EnvIndex: Integer;
+  begin
+    Proc := TProcess.Create(nil);
+    try
+      Proc.Executable := TestGameDir + '/bgmod';
+      Proc.Parameters.Add(FindTestHelperExecutable('true'));
+      Proc.Options := [poWaitOnExit];
+      for EnvIndex := 1 to GetEnvironmentVariableCount do
+        Proc.Environment.Add(GetEnvironmentString(EnvIndex));
+      if (GetEnvironmentVariable('DISPLAY') = '') and (GetEnvironmentVariable('WAYLAND_DISPLAY') = '') then
+        Proc.Environment.Add('DISPLAY=:99');
+      Proc.Execute;
+      AssertEquals('bgmod should return 0', 0, Proc.ExitStatus);
+    finally
+      Proc.Free;
+    end;
+  end;
+
+var
+  Proc: TProcess;
+  WaitCount: Integer;
+begin
+  EnsureBgmodBinary;
+  BaseDir := IsolatedHome + '/splash_fallback_test';
+  TestGameDir := BaseDir + '/gameconfig/FallbackGame';
+  GlobalDir := BaseDir + '/gameconfig/global';
+  ForceDirectories(TestGameDir);
+  ForceDirectories(GlobalDir);
+
+  try
+    // Copy bgmod binary to TestGameDir
+    Proc := TProcess.Create(nil);
+    try
+      Proc.Executable := FindTestHelperExecutable('cp');
+      Proc.Parameters.Add('-f');
+      Proc.Parameters.Add(GetBgmodBinaryPath);
+      Proc.Parameters.Add(TestGameDir + '/bgmod');
+      Proc.Options := [poWaitOnExit];
+      Proc.Execute;
+      fpChmod(PChar(TestGameDir + '/bgmod'), &755);
+    finally
+      Proc.Free;
+    end;
+
+    // Create mock bgmod-splash in TestGameDir that writes a marker file
+    MockSplashFile := TestGameDir + '/bgmod-splash';
+    OutFile := TestGameDir + '/splash_spawned.txt';
+    AssignFile(F, MockSplashFile);
+    Rewrite(F);
+    WriteLn(F, '#!' + FindTestHelperExecutable('sh'));
+    WriteLn(F, 'echo "spawned" > "' + OutFile + '"');
+    CloseFile(F);
+    fpChmod(PChar(MockSplashFile), &755);
+
+    // Case 1: Global has SHOW_LAUNCH_SPLASH=0, per-game omits SHOW_LAUNCH_SPLASH -> fallback to 0 (no splash)
+    if FileExists(OutFile) then DeleteFile(OutFile);
+    WriteIni(GlobalDir + '/bgmod.conf',
+      '[Config]' + LineEnding +
+      'SHOW_LAUNCH_SPLASH=0' + LineEnding);
+    WriteIni(TestGameDir + '/bgmod.conf',
+      '[Config]' + LineEnding +
+      'GOVERLAY_MANGOHUD=1' + LineEnding);
+    RunBgmodOnce;
+    Sleep(500);
+    AssertFalse('Splash must not spawn when per-game omits SHOW_LAUNCH_SPLASH and global is 0', FileExists(OutFile));
+
+    // Case 2: Global has SHOW_LAUNCH_SPLASH=0, per-game explicitly sets SHOW_LAUNCH_SPLASH=1 -> override honored
+    if FileExists(OutFile) then DeleteFile(OutFile);
+    WriteIni(TestGameDir + '/bgmod.conf',
+      '[Config]' + LineEnding +
+      'GOVERLAY_MANGOHUD=1' + LineEnding +
+      'SHOW_LAUNCH_SPLASH=1' + LineEnding);
+    RunBgmodOnce;
+    WaitCount := 0;
+    while not FileExists(OutFile) and (WaitCount < 30) do
+    begin
+      Sleep(100);
+      Inc(WaitCount);
+    end;
+    AssertTrue('Splash must spawn when per-game explicitly overrides SHOW_LAUNCH_SPLASH=1', FileExists(OutFile));
+
+    // Case 3: Global has SHOW_LAUNCH_SPLASH=1, per-game explicitly sets SHOW_LAUNCH_SPLASH=0 -> override honored
+    if FileExists(OutFile) then DeleteFile(OutFile);
+    WriteIni(GlobalDir + '/bgmod.conf',
+      '[Config]' + LineEnding +
+      'SHOW_LAUNCH_SPLASH=1' + LineEnding);
+    WriteIni(TestGameDir + '/bgmod.conf',
+      '[Config]' + LineEnding +
+      'GOVERLAY_MANGOHUD=1' + LineEnding +
+      'SHOW_LAUNCH_SPLASH=0' + LineEnding);
+    RunBgmodOnce;
+    Sleep(500);
+    AssertFalse('Splash must not spawn when per-game explicitly overrides SHOW_LAUNCH_SPLASH=0', FileExists(OutFile));
+  finally
+    if DirectoryExists(BaseDir) then
+      DeleteDirectory(BaseDir, False);
   end;
 end;
 

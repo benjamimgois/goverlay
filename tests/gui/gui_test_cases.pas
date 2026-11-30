@@ -82,6 +82,7 @@ type
     procedure TestFloatingActionDockAndFinishDialog;
     procedure TestPasCubeAutoLaunchHiddenAndLowercaseUpscalers;
     procedure TestLaunchSplashSettingsMenuItem;
+    procedure TestLaunchSplashPropagatesToAllGameConfigs;
     procedure TestBootSplashFullBrandingLogo;
     procedure TestDlssEnablerTagMatchingNoFalseUpdate;
     procedure TestDlssEnablerUpdateStatusDisplay;
@@ -3402,6 +3403,83 @@ begin
     finally
       Ini.Free;
     end;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestLaunchSplashPropagatesToAllGameConfigs;
+var
+  GameDirA, GameDirB, OldActiveGame: string;
+  OldChecked: Boolean;
+  Ini: TIniFile;
+begin
+  AssertNotNull('Launch splash menu item is assigned', goverlayform.FLaunchSplashItem);
+  OldActiveGame := goverlayform.FActiveGameName;
+  OldChecked := goverlayform.FLaunchSplashItem.Checked;
+
+  GameDirA := goverlayform.GetGameConfigDir('SplashPropGameA');
+  GameDirB := goverlayform.GetGameConfigDir('SplashPropGameB');
+  try
+    ForceDirectories(GameDirA);
+    ForceDirectories(GameDirB);
+
+    Ini := TIniFile.Create(GameDirA + 'bgmod.conf');
+    try
+      Ini.WriteString('Config', 'GOVERLAY_MANGOHUD', '1');
+    finally
+      Ini.Free;
+    end;
+
+    Ini := TIniFile.Create(GameDirB + 'bgmod.conf');
+    try
+      Ini.WriteString('Config', 'SHOW_LAUNCH_SPLASH', '1');
+    finally
+      Ini.Free;
+    end;
+
+    // Ensure global profile is active so propagation must reach non-active game dirs
+    goverlayform.FActiveGameName := '';
+    goverlayform.FLaunchSplashItem.Checked := False;
+    goverlayform.LaunchSplashMenuItemClick(goverlayform.FLaunchSplashItem);
+
+    Ini := TIniFile.Create(GameDirA + 'bgmod.conf');
+    try
+      AssertEquals('GameA SHOW_LAUNCH_SPLASH updated to 0', '0', Ini.ReadString('Config', 'SHOW_LAUNCH_SPLASH', ''));
+    finally
+      Ini.Free;
+    end;
+
+    Ini := TIniFile.Create(GameDirB + 'bgmod.conf');
+    try
+      AssertEquals('GameB SHOW_LAUNCH_SPLASH updated to 0', '0', Ini.ReadString('Config', 'SHOW_LAUNCH_SPLASH', ''));
+    finally
+      Ini.Free;
+    end;
+
+    // Toggle back to True
+    goverlayform.FLaunchSplashItem.Checked := True;
+    goverlayform.LaunchSplashMenuItemClick(goverlayform.FLaunchSplashItem);
+
+    Ini := TIniFile.Create(GameDirA + 'bgmod.conf');
+    try
+      AssertEquals('GameA SHOW_LAUNCH_SPLASH restored to 1', '1', Ini.ReadString('Config', 'SHOW_LAUNCH_SPLASH', ''));
+    finally
+      Ini.Free;
+    end;
+
+    Ini := TIniFile.Create(GameDirB + 'bgmod.conf');
+    try
+      AssertEquals('GameB SHOW_LAUNCH_SPLASH restored to 1', '1', Ini.ReadString('Config', 'SHOW_LAUNCH_SPLASH', ''));
+    finally
+      Ini.Free;
+    end;
+  finally
+    if DirectoryExists(GameDirA) then
+      DeleteDirectory(GameDirA, False);
+    if DirectoryExists(GameDirB) then
+      DeleteDirectory(GameDirB, False);
+    goverlayform.FActiveGameName := OldActiveGame;
+    goverlayform.FLaunchSplashItem.Checked := OldChecked;
+    goverlayform.LaunchSplashMenuItemClick(goverlayform.FLaunchSplashItem);
   end;
 end;
 
