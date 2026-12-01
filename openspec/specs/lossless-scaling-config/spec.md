@@ -5,11 +5,19 @@ Manages the generation, persistence, and synchronization of canonical MAKO `conf
 ## Requirements
 
 ### Requirement: Lossless Scaling configuration file contains pascube and vkcube preview profiles
-The system SHALL generate a canonical MAKO `conf.toml` (version = 2) containing explicit `[[profile]]` entries for `pascube` and `vkcube` using the active multiplier, flow scale, performance mode, FP16, pacing, adaptive, and spatial scaling options whenever Lossless Scaling is configured, and SHALL include the resolved target game executable name (including native Linux binaries without `.exe` when resolved from `bgmod` or cached `TARGET_EXE` in `bgmod.conf`) in the game profile `active_in` list.
+The system SHALL generate a canonical MAKO `conf.toml` (`version = 2`) with a `[global]` table header containing `allow_fp16` (and `dll` when configured), followed by `[[profile]]` entries for `pascube`, `vkcube`, and the resolved target game executable (including native Linux binaries). Built-in `mako-fg` frame generation SHALL be permitted without `Lossless.dll`, and `bgmod` SHALL preserve all MAKO v5.5.0 fields (including `gpu_headroom_percent`) when regenerating `conf.toml`.
 
 #### Scenario: Saving Lossless Scaling configuration
-- **WHEN** user configures Lossless Scaling settings with a valid DLL path and active multiplier or spatial scaling
-- **THEN** system writes `conf.toml` containing dedicated `[[profile]]` blocks matching `active_in = ["pascube"]` and `active_in = ["vkcube"]` alongside target game executables (including cached or detected native Linux binary names) with matching MAKO frame generation and spatial scaling parameters.
+- **WHEN** user configures Lossless Scaling settings with a valid DLL path (or `mako-fg` without DLL) and active multiplier or spatial scaling
+- **THEN** system writes `conf.toml` containing `[global]` and dedicated `[[profile]]` blocks matching `active_in = ["pascube"]` and `active_in = ["vkcube"]` alongside target game executables (including cached or detected native Linux binary names) with matching MAKO frame generation and spatial scaling parameters.
+
+#### Scenario: Saving Lossless Scaling configuration without Lossless.dll using MAKO FG
+- **WHEN** user configures MAKO with `frame_generation_model = "mako-fg"`, multiplier 2x or Adaptive, and no `Lossless.dll` path
+- **THEN** system writes `conf.toml` containing `[global]` with `allow_fp16` (omitting `dll`), and `[[profile]]` blocks for `pascube`, `vkcube`, and target game executables with `frame_generation_enabled = true`.
+
+#### Scenario: Regenerating conf.toml in bgmod preserves all MAKO v5.5.0 fields
+- **WHEN** `bgmod` launches a game with MAKO active and an existing `conf.toml`
+- **THEN** `bgmod` emits `[global]` and preserves `gpu_headroom_percent`, `frame_generation_provisioned`, `frame_generation_model`, `mako_fg_mode`, `hdr_quality`, `anti_lag`, `overlay*`, `mailbox_presentation_compatibility`, and `swapchain_image_count_compatibility` alongside the target game's `active_in` list.
 
 ### Requirement: Open configuration file synchronizes active settings before launching editor
 The system SHALL ensure `conf.toml` is synchronized with the current GUI state and contains `pascube` and `vkcube` definitions before opening the file in the default desktop editor.
@@ -26,15 +34,23 @@ The system SHALL ensure any default or bundled `conf.toml` template used for ini
 - **THEN** `conf.toml` contains `pascube` as a defined entry in `active_in` alongside standard demo entries.
 
 ### Requirement: Support for Spatial Scaling and Adaptive Frame Generation
-The system SHALL serialize MAKO's spatial scaling (`scaling_enabled`, `scaling_method`, `scaling_factor`, `scaling_sharpness`, `scaling_supersampling`) and adaptive frame generation (`adaptive`, `target_fps`, `adaptive_max_multiplier`, `adaptive_auto_base_fps_cap`, `base_fps_cap`, `frame_generation_refresh_threshold`) in the generated `conf.toml` profile.
+The system SHALL default MAKO spatial scaling to `scaling_method = "mako"`, serialize spatial scaling (`scaling_enabled`, `scaling_method`, `scaling_factor`, `scaling_sharpness`, `scaling_supersampling`), adaptive frame generation (`adaptive`, `target_fps`, `adaptive_max_multiplier`, `adaptive_auto_base_fps_cap`, `base_fps_cap`, `frame_generation_refresh_threshold`), and v5.5.0 compatibility fields (`mailbox_presentation_compatibility`, `swapchain_image_count_compatibility`) in MAKO `conf.toml`, while keeping `override_present_mode` and `preserve_swapchain_image_count` strictly for `lsfg-vk` 2.0.
 
 #### Scenario: Configuring Spatial Scaling with LS1 Quality
 - **WHEN** user enables spatial scaling with method `ls1`, factor 1.5, and sharpness 0.8
 - **THEN** the profile in `conf.toml` contains `scaling_enabled = true`, `scaling_method = "ls1"`, `scaling_factor = 1.5`, and `scaling_sharpness = 0.8`.
 
+#### Scenario: Configuring Spatial Scaling with MAKO Scaler by default
+- **WHEN** user enables spatial scaling under MAKO without changing the method or initializes default MAKO config
+- **THEN** the profile in `conf.toml` defaults to `scaling_method = "mako"` with `scaling_factor = 1.5` and `scaling_sharpness = 0.8`.
+
 #### Scenario: Configuring Adaptive Frame Generation
 - **WHEN** user selects Adaptive Frame Generation with Target FPS 90 and Max Multiplier 3x
 - **THEN** the profile in `conf.toml` contains `adaptive = true`, `target_fps = 90`, and `adaptive_max_multiplier = 3`.
+
+#### Scenario: Serializing MAKO v5.5.0 swapchain compatibility flags
+- **WHEN** user toggles Mailbox Presentation Compatibility or Swapchain Image Count Compatibility under MAKO
+- **THEN** `conf.toml` serializes `mailbox_presentation_compatibility` and `swapchain_image_count_compatibility` (and does not emit legacy `override_present_mode` or `preserve_swapchain_image_count` for MAKO).
 
 ### Requirement: Multi-Engine Interpolation Method Selection
 The system SHALL provide a Method selector allowing the user to select between "None", "lsfg-vk", "MAKO", and "AFMF" engines via radio buttons and adjacent clickable rectangular banner images, persisting the selection in `bgmod.conf`. The "lsfg-vk", "MAKO", and "AFMF" methods SHALL use self-contained rectangular banner images integrating squircle rounded icons with uniform white bold typography. The active method logo SHALL display at 100% full brightness, and unselected method logos SHALL display visibly dimmed to approximately 35% RGB brightness with preserved alpha transparency without separate text labels. The containing tab and all UI references SHALL be titled "Frame Interpolation".
@@ -86,11 +102,11 @@ The system SHALL dynamically update visible controls and card states based on th
 - **THEN** system disables all controls on the Frame Interpolation tab.
 
 ### Requirement: Unified Software Status Card
-The system SHALL render a Software Status card anchored at the bottom of the Lossless Scaling tab, displaying status dots, component names, and detected versions/paths for the active Lossless Scaling library, MAKO engine, lsfg-vk layer, and AFMF layer. All runtime update indicators and action buttons across these components SHALL strictly enforce semantic version comparison (`CompareVersions > 0`), displaying update prompts only when remote is strictly newer and suppressing downgrade actions when remote <= local.
+The system SHALL render a Software Status card anchored at the bottom of the Lossless Scaling tab, displaying status dots, component names, and detected versions/paths for the active Lossless Scaling library, MAKO engine, lsfg-vk layer, and AFMF layer. When MAKO is active with built-in `mako-fg` and `mako` or `native` scaling, `Lossless.dll` SHALL be presented as optional; all runtime update indicators SHALL enforce `CompareVersions > 0`.
 
 #### Scenario: Viewing software status
 - **WHEN** user views the Lossless Scaling tab
-- **THEN** system renders green or red status dots for the active Lossless Scaling library (`lsfg-vk.dll` when lsfg-vk is selected, `Lossless.dll` when MAKO is selected), the installed MAKO engine (`libmako-render.so`), and the lsfg-vk Vulkan layer (`VkLayer_LSFGVK_frame_generation.json` with fallback to legacy layer manifests), displaying the appropriate library path with a Browse button and the installed/remote versions.
+- **THEN** system renders status dots for the active Lossless Scaling library (`lsfg-vk.dll` when lsfg-vk is selected, `Lossless.dll` when MAKO is selected), the installed MAKO engine (`libmako-render.so`), and the lsfg-vk Vulkan layer (`VkLayer_LSFGVK_frame_generation.json` with fallback to legacy layer manifests), displaying the appropriate library path with a Browse button and the installed/remote versions.
 
 #### Scenario: Viewing software status with lsfg-vk selected
 - **WHEN** user views the Lossless Scaling tab with interpolation method set to lsfg-vk
@@ -98,18 +114,26 @@ The system SHALL render a Software Status card anchored at the bottom of the Los
 
 #### Scenario: Viewing software status with MAKO selected
 - **WHEN** user views the Lossless Scaling tab with interpolation method set to MAKO
-- **THEN** the Software Status card displays the path to `Lossless.dll` with a Browse button and updates the status dot based on whether `Lossless.dll` exists.
+- **THEN** the Software Status card displays the path to `Lossless.dll` with a Browse button and updates the status dot based on whether `Lossless.dll` exists or is optional for the active model/scaler.
+
+#### Scenario: Viewing software status with MAKO FG selected and no Lossless.dll
+- **WHEN** user views the Lossless Scaling tab with MAKO selected, `frame_generation_model = "mako-fg"`, and `scaling_method` not requiring `ls1`
+- **THEN** the Software Status card indicates `Lossless.dll` is optional (needed only for LSFG models or LS1 scaling) rather than blocking frame generation.
+
+#### Scenario: Viewing software status with LSFG model or LS1 scaling selected
+- **WHEN** user selects `LSFG Quality`, `LSFG Performance`, or `ls1`/`ls1-performance` scaling under MAKO without a valid `Lossless.dll`
+- **THEN** the Software Status card highlights `Lossless.dll` as required/missing with the Browse button.
 
 #### Scenario: Update check evaluates remote version older or equal to local
 - **WHEN** an update check completes for any runtime component (MAKO, lsfg-vk, or AFMF) and remote version is less than or equal to local
 - **THEN** system SHALL NOT display an update arrow (`→`) in the status card, SHALL NOT show "Install update", and SHALL keep the status label clean.
 
 ### Requirement: MAKO Launch Environment and Layer Isolation
-The system SHALL configure the execution environment with `ENABLE_MAKO=1`, `MAKO_CONFIG`, `MAKO_DISABLE_HDR_EXPOSURE=1`, `DISABLE_GAMESCOPE_WSI=1`, and explicit suppression of legacy LSFG layers (`DISABLE_LSFG=1`, `DISABLE_LSFGVK=1`) when launching games or preview binaries with the MAKO interpolation method enabled, while configuring `LSFGVK_CONFIG` pointing to `conf.toml` for `lsfg-vk`, and omitting injection flags when "None" is selected.
+The system SHALL configure the launch environment with `ENABLE_MAKO=1`, `MAKO_CONFIG`, `DISABLE_GAMESCOPE_WSI=1`, `WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK=1` (unless set by caller), conditional HDR exposure (`MAKO_DISABLE_HDR_EXPOSURE=0` + `DXVK_HDR=1` when enabled, `MAKO_DISABLE_HDR_EXPOSURE=1` when off), Anti-Lag variables when `anti_lag` is enabled, and `DISABLE_LSFG=1`/`DISABLE_LSFGVK=1` for MAKO, while configuring `LSFGVK_CONFIG` for `lsfg-vk` and omitting flags for "None".
 
 #### Scenario: Launching a game with Lossless Scaling enabled
 - **WHEN** a game is launched with GOverlay Lossless Scaling enabled and method set to MAKO
-- **THEN** the launch command exports `ENABLE_MAKO=1`, points `MAKO_CONFIG` to the game's `conf.toml`, sets `DISABLE_GAMESCOPE_WSI=1`, and suppresses legacy LSFG environment variables.
+- **THEN** the launch command exports `ENABLE_MAKO=1`, points `MAKO_CONFIG` to the game's `conf.toml`, sets `DISABLE_GAMESCOPE_WSI=1`, `WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK=1`, and suppresses legacy LSFG environment variables.
 
 #### Scenario: Launching a game with lsfg-vk enabled
 - **WHEN** a game is launched with GOverlay Lossless Scaling enabled and method set to lsfg-vk
@@ -118,6 +142,18 @@ The system SHALL configure the execution environment with `ENABLE_MAKO=1`, `MAKO
 #### Scenario: Launching a game with None selected
 - **WHEN** a game is launched with Lossless Scaling method set to None (`GOVERLAY_LOSSLESS=0`)
 - **THEN** the launch command does not export `ENABLE_MAKO` or `LSFGVK_CONFIG`.
+
+#### Scenario: Launching a game with MAKO enabled (HDR off)
+- **WHEN** a game is launched with GOverlay Lossless Scaling enabled, method set to MAKO, and MAKO HDR disabled
+- **THEN** the launch command exports `ENABLE_MAKO=1`, `MAKO_CONFIG`, `DISABLE_GAMESCOPE_WSI=1`, `WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK=1`, `MAKO_DISABLE_HDR_EXPOSURE=1`, and suppresses legacy LSFG layers.
+
+#### Scenario: Launching a game with MAKO HDR enabled
+- **WHEN** a game is launched with MAKO enabled and MAKO HDR enabled
+- **THEN** the launch command exports `MAKO_DISABLE_HDR_EXPOSURE=0` and `DXVK_HDR=1` alongside `DISABLE_GAMESCOPE_WSI=1`.
+
+#### Scenario: Caller explicitly overrides WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK
+- **WHEN** caller environment already sets `WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK=0`
+- **THEN** the launch environment preserves the caller value instead of overwriting it with `1`.
 
 ### Requirement: Canonical lsfg-vk 2.0 configuration serialization
 The system SHALL generate a canonical `conf.toml` file adhering to schema version 2 for `lsfg-vk`, containing a `[global]` section with `dll` and `allow_fp16`, and `[[profile]]` sections containing `name`, `active_in`, `multiplier`, `flow_scale`, `performance_mode`, `pacing`, `override_present_mode`, and `preserve_swapchain_image_count`, while strictly omitting MAKO-exclusive properties, and ensuring `active_in` contains the detected target executable name for both Windows PE (`.exe`) and native Linux binaries.
@@ -142,24 +178,19 @@ The system SHALL detect installed software status without executing blocking ext
 - **THEN** the system uses the configured path directly and skips full Steam library scans.
 
 ### Requirement: MAKO Incompatibility Conflict Guard with Wayland and HDR
-The system SHALL automatically prevent conflicting execution of the MAKO renderer with Wayland native Proton mode and HDR mode. When MAKO is the active interpolation method:
-1. The system SHALL display a non-blocking floating toast notification informing the user that Wayland and HDR have been disabled due to MAKO incompatibility.
-2. The system SHALL display an informational note `(Wayland and HDR envvars are disabled with MAKO)` beside the MAKO version on the Software status card.
-3. The system SHALL deactivate and disable the "Enable Wayland" and "Enable HDR" toggles in the EnvVars tab.
-4. The system SHALL exclude `PROTON_ENABLE_WAYLAND`, `PROTON_ENABLE_HDR`, `ENABLE_HDR_WSI`, and `DXVK_HDR` from the generated launch environment command and prune them from `bgmod.conf` when saving.
-5. When switching from MAKO to `lsfg-vk` or `none`, the system SHALL re-enable the "Enable Wayland" and "Enable HDR" toggles and restore their saved values.
+The system SHALL prevent conflicting execution of the MAKO renderer with Wayland native Proton mode (`PROTON_ENABLE_WAYLAND`), while permitting HDR execution through MAKO's native HDR launch contract (`MAKO_DISABLE_HDR_EXPOSURE=0` and `DXVK_HDR=1`). When MAKO is active, the system SHALL show a toast notification, display `(Wayland envvar is disabled with MAKO)` in the status card, disable the EnvVars Wayland toggle, exclude `PROTON_ENABLE_WAYLAND` from launches/configs, and restore it when switching away from MAKO.
 
 #### Scenario: Selecting MAKO method in Lossless Scaling tab
 - **WHEN** user selects the MAKO method in the Lossless Scaling tab
-- **THEN** system displays a floating toast notification about Wayland and HDR incompatibility, shows `(Wayland and HDR envvars are disabled with MAKO)` in the Software status card, and deactivates and disables the Wayland and HDR toggles on the EnvVars tab.
+- **THEN** system displays a floating toast notification about Wayland incompatibility, shows `(Wayland envvar is disabled with MAKO)` in the Software status card, and deactivates and disables the Wayland toggle on the EnvVars tab without disabling HDR.
 
 #### Scenario: Switching from MAKO to lsfg-vk or None
 - **WHEN** user changes the interpolation method from MAKO to lsfg-vk or None
-- **THEN** the "Enable Wayland" and "Enable HDR" toggles on the EnvVars tab are re-enabled and their previous checked states are restored.
+- **THEN** the "Enable Wayland" toggle on the EnvVars tab is re-enabled and its previous checked state is restored.
 
 #### Scenario: Launching games with MAKO active
 - **WHEN** user launches a game with MAKO enabled
-- **THEN** the launch command does not include `PROTON_ENABLE_WAYLAND`, `PROTON_ENABLE_HDR`, `ENABLE_HDR_WSI`, or `DXVK_HDR` even if previously saved in custom config.
+- **THEN** the launch command does not include `PROTON_ENABLE_WAYLAND` even if previously saved in custom config.
 
 ### Requirement: Frame Interpolation and OptiScaler Conflict Guard
 The system SHALL prevent concurrent activation of AFMF frame interpolation and OptiScaler / DLSS Enabler upscalers for any game or global profile, presenting a confirmation dialog to resolve conflicts by disabling the conflicting tool.
@@ -175,3 +206,43 @@ The system SHALL prevent concurrent activation of AFMF frame interpolation and O
 - **THEN** system displays a confirmation dialog stating that activating OptiScaler will disable AFMF frame interpolation
 - **AND** upon user confirmation, sets the interpolation method to None and activates OptiScaler
 - **AND** upon user cancellation, restores OptiScaler selection to None.
+
+### Requirement: MAKO FG Built-in Model Selection and Tuning
+The system SHALL expose controls in the Frame Interpolation tab for `frame_generation_model` (`MAKO FG` → `mako-fg`, `LSFG Quality` → `lossless-scaling` with `performance_mode=false`, `LSFG Performance` → `lossless-scaling` with `performance_mode=true`), `mako_fg_mode` (`quality`, `balanced`, `performance`, `extra-performance`), and `frame_generation_provisioned`, serializing all three into MAKO `conf.toml` profiles.
+
+#### Scenario: Selecting built-in MAKO FG with Performance preset
+- **WHEN** user selects `MAKO FG (Built-in)` as FG model and `Performance` as MAKO FG Mode
+- **THEN** `conf.toml` serializes `frame_generation_model = "mako-fg"`, `mako_fg_mode = "performance"`, and `frame_generation_provisioned = true`.
+
+#### Scenario: Selecting LSFG Performance via FG model selector
+- **WHEN** user selects `LSFG Performance` as FG model
+- **THEN** `conf.toml` serializes `frame_generation_model = "lossless-scaling"` and `performance_mode = true`.
+
+#### Scenario: Disabling Frame Generation Provisioned for scaling-only usage
+- **WHEN** user disables `frame_generation_provisioned`
+- **THEN** `conf.toml` serializes `frame_generation_provisioned = false` for the active MAKO profiles.
+
+### Requirement: MAKO Native HDR Quality Configuration
+The system SHALL provide an HDR Quality selector (`quality`, `balanced`, `performance`) serialized as `hdr_quality` in MAKO `conf.toml` profiles, alongside an HDR Exposure toggle controlling MAKO's native HDR launch environment (`MAKO_DISABLE_HDR_EXPOSURE=0` and `DXVK_HDR=1`), while reading legacy `hdr_mode` keys as fallback when migrating older configs.
+
+#### Scenario: Selecting HDR Quality Balanced and enabling HDR Exposure
+- **WHEN** user sets HDR Quality to `balanced` and enables MAKO HDR Exposure
+- **THEN** `conf.toml` serializes `hdr_quality = "balanced"` and launch environment exports `MAKO_DISABLE_HDR_EXPOSURE=0` and `DXVK_HDR=1`.
+
+### Requirement: MAKO Experimental Anti-Lag Integration
+The system SHALL provide an experimental Anti-Lag toggle persisted as `anti_lag` in MAKO `conf.toml` profiles, and when `anti_lag = true`, `bgmod` SHALL export `MAKO_ANTI_LAG=1`, `VKD3D_SWAPCHAIN_LATENCY_FRAMES=1` (if unset), and prepend MAKO's DXVK low-latency directives to `DXVK_CONFIG` while preserving caller overrides at the end.
+
+#### Scenario: Enabling Anti-Lag with existing DXVK_CONFIG overrides
+- **WHEN** `anti_lag = true` in `conf.toml` and caller environment sets `DXVK_CONFIG="dxgi.maxFrameLatency = 2"`
+- **THEN** `bgmod` exports `MAKO_ANTI_LAG=1`, `VKD3D_SWAPCHAIN_LATENCY_FRAMES=1`, and `DXVK_CONFIG` with MAKO's directives followed by caller's `dxgi.maxFrameLatency = 2`.
+
+### Requirement: MAKO Overlay Configuration
+The system SHALL provide UI controls and `conf.toml` serialization for the built-in MAKO Overlay (`overlay`, `overlay_style` [`rectangle`|`bar`|`fps-only`], `overlay_position`, `overlay_bar_position` [`top`|`bottom`], `overlay_size` [`small`|`medium`|`large`], and `overlay_opacity` [10–100]), updating position selector visibility based on the chosen overlay style.
+
+#### Scenario: Configuring MAKO Overlay in Horizontal Bar style
+- **WHEN** user enables MAKO Overlay, selects `bar` style, `bottom` bar position, `small` size, and `80` opacity
+- **THEN** `conf.toml` serializes `overlay = true`, `overlay_style = "bar"`, `overlay_bar_position = "bottom"`, `overlay_size = "small"`, and `overlay_opacity = 80`.
+
+#### Scenario: Configuring MAKO Overlay in Rectangle or FPS-Only style
+- **WHEN** user selects `rectangle` or `fps-only` overlay style with position `top-right`
+- **THEN** UI presents the 7-point position selector and `conf.toml` serializes `overlay_position = "top-right"`.

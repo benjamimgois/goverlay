@@ -180,6 +180,19 @@ const
 
   MAKO_KEY_DISABLE_STEAM_OVERLAY = 'disable_steam_overlay';
   MAKO_KEY_GPU_HEADROOM_PERCENT  = 'gpu_headroom_percent';
+  MAKO_KEY_FG_PROVISIONED        = 'frame_generation_provisioned';
+  MAKO_KEY_FG_MODEL              = 'frame_generation_model';
+  MAKO_KEY_FG_MODE               = 'mako_fg_mode';
+  MAKO_KEY_HDR_QUALITY           = 'hdr_quality';
+  MAKO_KEY_ANTI_LAG              = 'anti_lag';
+  MAKO_KEY_OVERLAY               = 'overlay';
+  MAKO_KEY_OVERLAY_STYLE         = 'overlay_style';
+  MAKO_KEY_OVERLAY_POSITION      = 'overlay_position';
+  MAKO_KEY_OVERLAY_BAR_POSITION  = 'overlay_bar_position';
+  MAKO_KEY_OVERLAY_SIZE          = 'overlay_size';
+  MAKO_KEY_OVERLAY_OPACITY       = 'overlay_opacity';
+  MAKO_KEY_MAILBOX_COMPAT        = 'mailbox_presentation_compatibility';
+  MAKO_KEY_SWAPCHAIN_COMPAT      = 'swapchain_image_count_compatibility';
 
 // ============================================================================
 // VKNEMU CONFIG KEYS

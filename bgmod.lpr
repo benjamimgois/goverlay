@@ -4451,6 +4451,10 @@ var
   MakoScalingEnabled, MakoScalingMethod, MakoScalingFactor, MakoScalingSharpness, MakoScalingSs: string;
   MakoAdaptive, MakoTargetFps, MakoAdaptiveMaxMult, MakoSteady2xCap, MakoAllowFp16: string;
   MakoBaseFpsCap, MakoRefreshThreshold, MakoFgLive, MakoUltraPerf: string;
+  MakoFgProvisioned, MakoFgModel, MakoFgMode, MakoHdrQuality, MakoAntiLag: string;
+  MakoOverlay, MakoOverlayStyle, MakoOverlayPos, MakoOverlayBarPos, MakoOverlaySize, MakoOverlayOpacity: string;
+  MakoMailboxCompat, MakoSwapchainCompat, MakoGpuHeadroom, MakoHdrExposure: string;
+  DxvkExisting, DxvkAntiLag, Vkd3dExisting, WineChildHackExisting: string;
   AfmfPerfMode, AfmfSearchMode, AfmfFastMotion, AfmfPacing, AfmfGovernor, AfmfPresentMode: string;
   AfmfMinFps, AfmfHudDetect, AfmfGamescope, AfmfDirectIngest, AfmfDirectOutput, AfmfAsync: string;
   AfmfStaticSad, AfmfLog, AfmfProfile: string;
@@ -4716,6 +4720,8 @@ begin
       LsfgGpu := Ini.ReadString('Config', 'LS_GPU', Ini.ReadString('Env', 'LSFG_GPU', ''));
       LsfgOverridePresent := Ini.ReadString('Config', 'LS_OVERRIDE_PRESENT_MODE', Ini.ReadString('Env', 'LSFG_OVERRIDE_PRESENT_MODE', '1'));
       LsfgPreserveSwapchain := Ini.ReadString('Config', 'LS_PRESERVE_SWAPCHAIN_IMAGE_COUNT', Ini.ReadString('Env', 'LSFG_PRESERVE_SWAPCHAIN_IMAGE_COUNT', '0'));
+      MakoHdrExposure := Ini.ReadString('Config', 'MAKO_HDR_EXPOSURE', '0');
+      MakoGpuHeadroom := Ini.ReadString('Config', 'MAKO_GPU_HEADROOM_PERCENT', '0');
       
       AfmfPerfMode := Ini.ReadString('Config', 'AFMF_PERFORMANCE_MODE', 'auto');
       AfmfSearchMode := Ini.ReadString('Config', 'AFMF_SEARCH_MODE', 'auto');
@@ -6241,6 +6247,20 @@ begin
               else if Key = 'scaling_factor' then MakoScalingFactor := Val
               else if Key = 'scaling_sharpness' then MakoScalingSharpness := Val
               else if Key = 'scaling_supersampling' then MakoScalingSs := Val
+              else if Key = 'frame_generation_provisioned' then MakoFgProvisioned := Val
+              else if Key = 'frame_generation_model' then MakoFgModel := Val
+              else if Key = 'mako_fg_mode' then MakoFgMode := Val
+              else if Key = 'hdr_quality' then MakoHdrQuality := Val
+              else if Key = 'anti_lag' then MakoAntiLag := Val
+              else if Key = 'overlay' then MakoOverlay := Val
+              else if Key = 'overlay_style' then MakoOverlayStyle := Val
+              else if Key = 'overlay_position' then MakoOverlayPos := Val
+              else if Key = 'overlay_bar_position' then MakoOverlayBarPos := Val
+              else if Key = 'overlay_size' then MakoOverlaySize := Val
+              else if Key = 'overlay_opacity' then MakoOverlayOpacity := Val
+              else if Key = 'mailbox_presentation_compatibility' then MakoMailboxCompat := Val
+              else if Key = 'swapchain_image_count_compatibility' then MakoSwapchainCompat := Val
+              else if Key = 'gpu_headroom_percent' then MakoGpuHeadroom := Val
               else if (Key = 'pacing') or (Key = 'experimental_present_mode') then LsfgPacing := Val;
             end;
           end;
@@ -6284,15 +6304,31 @@ begin
         if MakoAdaptiveMaxMult = '' then MakoAdaptiveMaxMult := '3';
         if MakoSteady2xCap = '' then MakoSteady2xCap := 'false';
         if MakoScalingEnabled = '' then MakoScalingEnabled := 'false';
-        if MakoScalingMethod = '' then MakoScalingMethod := 'ls1';
+        if MakoScalingMethod = '' then MakoScalingMethod := 'mako';
         if MakoScalingFactor = '' then MakoScalingFactor := '1.50';
         if MakoScalingSharpness = '' then MakoScalingSharpness := '0.80';
         if MakoScalingSs = '' then MakoScalingSs := 'false';
+        if MakoFgProvisioned = '' then MakoFgProvisioned := 'true';
+        if MakoFgModel = '' then MakoFgModel := 'mako-fg';
+        if MakoFgMode = '' then MakoFgMode := 'balanced';
+        if MakoHdrQuality = '' then MakoHdrQuality := 'performance';
+        if MakoAntiLag = '' then MakoAntiLag := 'false';
+        if MakoOverlay = '' then MakoOverlay := 'false';
+        if MakoOverlayStyle = '' then MakoOverlayStyle := 'rectangle';
+        if MakoOverlayPos = '' then MakoOverlayPos := 'top-left';
+        if MakoOverlayBarPos = '' then MakoOverlayBarPos := 'top';
+        if MakoOverlaySize = '' then MakoOverlaySize := 'medium';
+        if MakoOverlayOpacity = '' then MakoOverlayOpacity := '100';
+        if MakoMailboxCompat = '' then MakoMailboxCompat := 'false';
+        if MakoSwapchainCompat = '' then MakoSwapchainCompat := 'false';
+        if MakoGpuHeadroom = '' then MakoGpuHeadroom := '0';
 
         TomlLines.Clear;
         TomlLines.Add('version = 2');
         TomlLines.Add('');
-        TomlLines.Add('dll = "' + LsfgDllPath + '"');
+        TomlLines.Add('[global]');
+        if LsfgDllPath <> '' then
+          TomlLines.Add('dll = "' + LsfgDllPath + '"');
         TomlLines.Add('allow_fp16 = ' + MakoAllowFp16);
         TomlLines.Add('');
 
@@ -6310,6 +6346,9 @@ begin
         end
         else
           TomlLines.Add('scaling_enabled = false');
+        TomlLines.Add('frame_generation_provisioned = ' + MakoFgProvisioned);
+        TomlLines.Add('frame_generation_model = "' + MakoFgModel + '"');
+        TomlLines.Add('mako_fg_mode = "' + MakoFgMode + '"');
 
         if MakoAdaptive = 'true' then
         begin
@@ -6332,8 +6371,19 @@ begin
         end;
         TomlLines.Add('frame_generation_refresh_threshold = ' + MakoRefreshThreshold);
         TomlLines.Add('base_fps_cap = ' + MakoBaseFpsCap);
+        TomlLines.Add('gpu_headroom_percent = ' + MakoGpuHeadroom);
         TomlLines.Add('performance_mode = ' + LsfgPerfStr);
         TomlLines.Add('ultra_performance = ' + MakoUltraPerf);
+        TomlLines.Add('hdr_quality = "' + MakoHdrQuality + '"');
+        TomlLines.Add('anti_lag = ' + MakoAntiLag);
+        TomlLines.Add('mailbox_presentation_compatibility = ' + MakoMailboxCompat);
+        TomlLines.Add('swapchain_image_count_compatibility = ' + MakoSwapchainCompat);
+        TomlLines.Add('overlay = ' + MakoOverlay);
+        TomlLines.Add('overlay_style = "' + MakoOverlayStyle + '"');
+        TomlLines.Add('overlay_position = "' + MakoOverlayPos + '"');
+        TomlLines.Add('overlay_bar_position = "' + MakoOverlayBarPos + '"');
+        TomlLines.Add('overlay_size = "' + MakoOverlaySize + '"');
+        TomlLines.Add('overlay_opacity = ' + MakoOverlayOpacity);
         TomlLines.Add('flow_scale = ' + LsfgFlow);
         TomlLines.Add('pacing = "none"');
         TomlLines.Add('');
@@ -6352,6 +6402,9 @@ begin
         end
         else
           TomlLines.Add('scaling_enabled = false');
+        TomlLines.Add('frame_generation_provisioned = ' + MakoFgProvisioned);
+        TomlLines.Add('frame_generation_model = "' + MakoFgModel + '"');
+        TomlLines.Add('mako_fg_mode = "' + MakoFgMode + '"');
 
         if MakoAdaptive = 'true' then
         begin
@@ -6374,8 +6427,19 @@ begin
         end;
         TomlLines.Add('frame_generation_refresh_threshold = ' + MakoRefreshThreshold);
         TomlLines.Add('base_fps_cap = ' + MakoBaseFpsCap);
+        TomlLines.Add('gpu_headroom_percent = ' + MakoGpuHeadroom);
         TomlLines.Add('performance_mode = ' + LsfgPerfStr);
         TomlLines.Add('ultra_performance = ' + MakoUltraPerf);
+        TomlLines.Add('hdr_quality = "' + MakoHdrQuality + '"');
+        TomlLines.Add('anti_lag = ' + MakoAntiLag);
+        TomlLines.Add('mailbox_presentation_compatibility = ' + MakoMailboxCompat);
+        TomlLines.Add('swapchain_image_count_compatibility = ' + MakoSwapchainCompat);
+        TomlLines.Add('overlay = ' + MakoOverlay);
+        TomlLines.Add('overlay_style = "' + MakoOverlayStyle + '"');
+        TomlLines.Add('overlay_position = "' + MakoOverlayPos + '"');
+        TomlLines.Add('overlay_bar_position = "' + MakoOverlayBarPos + '"');
+        TomlLines.Add('overlay_size = "' + MakoOverlaySize + '"');
+        TomlLines.Add('overlay_opacity = ' + MakoOverlayOpacity);
         TomlLines.Add('flow_scale = ' + LsfgFlow);
         TomlLines.Add('pacing = "none"');
 
@@ -6397,6 +6461,9 @@ begin
           end
           else
             TomlLines.Add('scaling_enabled = false');
+          TomlLines.Add('frame_generation_provisioned = ' + MakoFgProvisioned);
+          TomlLines.Add('frame_generation_model = "' + MakoFgModel + '"');
+          TomlLines.Add('mako_fg_mode = "' + MakoFgMode + '"');
 
           if MakoAdaptive = 'true' then
           begin
@@ -6419,8 +6486,19 @@ begin
           end;
           TomlLines.Add('frame_generation_refresh_threshold = ' + MakoRefreshThreshold);
           TomlLines.Add('base_fps_cap = ' + MakoBaseFpsCap);
+          TomlLines.Add('gpu_headroom_percent = ' + MakoGpuHeadroom);
           TomlLines.Add('performance_mode = ' + LsfgPerfStr);
           TomlLines.Add('ultra_performance = ' + MakoUltraPerf);
+          TomlLines.Add('hdr_quality = "' + MakoHdrQuality + '"');
+          TomlLines.Add('anti_lag = ' + MakoAntiLag);
+          TomlLines.Add('mailbox_presentation_compatibility = ' + MakoMailboxCompat);
+          TomlLines.Add('swapchain_image_count_compatibility = ' + MakoSwapchainCompat);
+          TomlLines.Add('overlay = ' + MakoOverlay);
+          TomlLines.Add('overlay_style = "' + MakoOverlayStyle + '"');
+          TomlLines.Add('overlay_position = "' + MakoOverlayPos + '"');
+          TomlLines.Add('overlay_bar_position = "' + MakoOverlayBarPos + '"');
+          TomlLines.Add('overlay_size = "' + MakoOverlaySize + '"');
+          TomlLines.Add('overlay_opacity = ' + MakoOverlayOpacity);
           TomlLines.Add('flow_scale = ' + LsfgFlow);
           TomlLines.Add('pacing = "none"');
         end;
@@ -6428,10 +6506,47 @@ begin
         TomlLines.SaveToFile(TomlPath);
         TomlLines.SaveToFile(IncludeTrailingPathDelimiter(ConfigDir) + 'lsfg.toml');
         
+        // Remove PROTON_ENABLE_WAYLAND when MAKO is active (Wayland conflict guard)
+        for i := EnvStrings.Count - 1 downto 0 do
+          if Pos('PROTON_ENABLE_WAYLAND=', EnvStrings[i]) = 1 then
+            EnvStrings.Delete(i);
+
         SetEnvVarInList(EnvStrings, 'ENABLE_MAKO', '1');
         SetEnvVarInList(EnvStrings, 'MAKO_CONFIG', TomlPath);
-        SetEnvVarInList(EnvStrings, 'MAKO_DISABLE_HDR_EXPOSURE', '1');
+        if MakoHdrExposure = '1' then
+        begin
+          SetEnvVarInList(EnvStrings, 'MAKO_DISABLE_HDR_EXPOSURE', '0');
+          SetEnvVarInList(EnvStrings, 'DXVK_HDR', '1');
+        end
+        else
+          SetEnvVarInList(EnvStrings, 'MAKO_DISABLE_HDR_EXPOSURE', '1');
         SetEnvVarInList(EnvStrings, 'DISABLE_GAMESCOPE_WSI', '1');
+
+        WineChildHackExisting := GetEnvVarFromList(EnvStrings, 'WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK');
+        if WineChildHackExisting = '' then
+          WineChildHackExisting := GetEnvironmentVariable('WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK');
+        if WineChildHackExisting = '' then
+          SetEnvVarInList(EnvStrings, 'WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK', '1');
+
+        if MakoAntiLag = 'true' then
+        begin
+          SetEnvVarInList(EnvStrings, 'MAKO_ANTI_LAG', '1');
+          Vkd3dExisting := GetEnvVarFromList(EnvStrings, 'VKD3D_SWAPCHAIN_LATENCY_FRAMES');
+          if Vkd3dExisting = '' then
+            Vkd3dExisting := GetEnvironmentVariable('VKD3D_SWAPCHAIN_LATENCY_FRAMES');
+          if Vkd3dExisting = '' then
+            SetEnvVarInList(EnvStrings, 'VKD3D_SWAPCHAIN_LATENCY_FRAMES', '1');
+
+          DxvkAntiLag := 'dxgi.maxFrameLatency = 1; d3d9.maxFrameLatency = 1; dxvk.latencySleep = True; dxvk.disableNvLowLatency2 = True; dxvk.enableNvLowLatency2 = False';
+          DxvkExisting := GetEnvVarFromList(EnvStrings, 'DXVK_CONFIG');
+          if DxvkExisting = '' then
+            DxvkExisting := GetEnvironmentVariable('DXVK_CONFIG');
+          if DxvkExisting <> '' then
+            SetEnvVarInList(EnvStrings, 'DXVK_CONFIG', DxvkAntiLag + '; ' + DxvkExisting)
+          else
+            SetEnvVarInList(EnvStrings, 'DXVK_CONFIG', DxvkAntiLag);
+        end;
+
         SetEnvVarInList(EnvStrings, 'DISABLE_LSFG', '1');
         SetEnvVarInList(EnvStrings, 'DISABLE_LSFGVK', '1');
         SetEnvVarInList(EnvStrings, 'LSFG_CONFIG', TomlPath);

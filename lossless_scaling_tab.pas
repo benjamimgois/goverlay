@@ -17,6 +17,19 @@ type
     PerformanceMode: Boolean;
     UltraPerformance: Boolean;
     HdrMode: Boolean;
+    FrameGenProvisioned: Boolean;
+    FrameGenModel: string;
+    MakoFgMode: string;
+    HdrQuality: string;
+    AntiLag: Boolean;
+    Overlay: Boolean;
+    OverlayStyle: string;
+    OverlayPosition: string;
+    OverlayBarPosition: string;
+    OverlaySize: string;
+    OverlayOpacity: Integer;
+    MailboxCompat: Boolean;
+    SwapchainCompat: Boolean;
     FrameGenEnabled: Boolean;
     FrameGenRefreshThreshold: Integer;
     BaseFpsCap: Integer;
@@ -173,6 +186,10 @@ type
     FLsFgTitleLbl: TLabel;
     FLsFgModeTitleLbl: TLabel;
     FLsFgModeComboBox: TComboBox;
+    FLsFgModelTitleLbl: TLabel;
+    FLsFgModelComboBox: TComboBox;
+    FLsMakoFgModeTitleLbl: TLabel;
+    FLsMakoFgModeComboBox: TComboBox;
     
     // Mode: Fixed Multiplier
     FLsMultiplierTitleLbl: TLabel;
@@ -233,8 +250,40 @@ type
     FLsScalingSharpnessValueLabel: TLabel;
     FLsScalingSupersamplingCheckBox: TCheckBox;
     FLsScalingSupersamplingToggle: TToggleSwitch;
+
+    // Card 2B: MAKO Options & Overlay
+    FLsMakoExtrasCard: TPanel;
+    FLsMakoExtrasTitleLbl: TLabel;
+    FLsMakoProvisionedCheckBox: TCheckBox;
+    FLsMakoProvisionedToggle: TToggleSwitch;
+    FLsMakoHdrExposureCheckBox: TCheckBox;
+    FLsMakoHdrExposureToggle: TToggleSwitch;
+    FLsMakoAntiLagCheckBox: TCheckBox;
+    FLsMakoAntiLagToggle: TToggleSwitch;
+    FLsMakoOverlayCheckBox: TCheckBox;
+    FLsMakoOverlayToggle: TToggleSwitch;
+    FLsMakoOverlayConfigBtn: TBitBtn;
+    FLsMakoMailboxCheckBox: TCheckBox;
+    FLsMakoMailboxToggle: TToggleSwitch;
+    FLsMakoSwapchainCheckBox: TCheckBox;
+    FLsMakoSwapchainToggle: TToggleSwitch;
+    FLsMakoHdrQualityTitleLbl: TLabel;
+    FLsMakoHdrQualityComboBox: TComboBox;
+    FLsMakoOverlayStyleTitleLbl: TLabel;
+    FLsMakoOverlayStyleComboBox: TComboBox;
+    FLsMakoOverlayPosTitleLbl: TLabel;
+    FLsMakoOverlayPosComboBox: TComboBox;
+    FLsMakoOverlayBarPosComboBox: TComboBox;
+    FLsMakoOverlaySizeTitleLbl: TLabel;
+    FLsMakoOverlaySizeComboBox: TComboBox;
+    FLsMakoOverlayOpacityTitleLbl: TLabel;
+    FLsMakoOverlayOpacityTrackBar: TTrackBar;
+    FLsMakoOverlayOpacityValueLabel: TLabel;
+
     FLsLsfgInstallBtn: TBitBtn;
     FLsLsfgAssistantBtn: TBitBtn;
+    FSavedWaylandChecked: Boolean;
+    FHasSavedWayland: Boolean;
     
     // Controls
     FLsPacingTitleLbl: TLabel;
@@ -281,6 +330,10 @@ type
     procedure CheckUpdatesClick(Sender: TObject);
     procedure InstallMakoClick(Sender: TObject);
     procedure FgModeChange(Sender: TObject);
+    procedure FgModelChange(Sender: TObject);
+    procedure MakoOverlayStyleChange(Sender: TObject);
+    procedure MakoOverlayOpacityChange(Sender: TObject);
+    procedure MakoOverlayConfigBtnClick(Sender: TObject);
     procedure MultiplierChange(Sender: TObject);
     procedure TargetFpsChange(Sender: TObject);
     procedure FlowScaleChange(Sender: TObject);
@@ -393,6 +446,29 @@ type
     property GpuComboBox: TComboBox read FLsGpuComboBox;
     
     property FgModeComboBox: TComboBox read FLsFgModeComboBox;
+    property FgModelComboBox: TComboBox read FLsFgModelComboBox;
+    property MakoFgModeComboBox: TComboBox read FLsMakoFgModeComboBox;
+    property MakoExtrasCard: TPanel read FLsMakoExtrasCard;
+    property MakoProvisionedCheckBox: TCheckBox read FLsMakoProvisionedCheckBox;
+    property MakoProvisionedToggle: TToggleSwitch read FLsMakoProvisionedToggle;
+    property MakoHdrExposureCheckBox: TCheckBox read FLsMakoHdrExposureCheckBox;
+    property MakoHdrExposureToggle: TToggleSwitch read FLsMakoHdrExposureToggle;
+    property MakoAntiLagCheckBox: TCheckBox read FLsMakoAntiLagCheckBox;
+    property MakoAntiLagToggle: TToggleSwitch read FLsMakoAntiLagToggle;
+    property MakoOverlayCheckBox: TCheckBox read FLsMakoOverlayCheckBox;
+    property MakoOverlayToggle: TToggleSwitch read FLsMakoOverlayToggle;
+    property MakoOverlayConfigBtn: TBitBtn read FLsMakoOverlayConfigBtn;
+    property MakoMailboxCheckBox: TCheckBox read FLsMakoMailboxCheckBox;
+    property MakoMailboxToggle: TToggleSwitch read FLsMakoMailboxToggle;
+    property MakoSwapchainCheckBox: TCheckBox read FLsMakoSwapchainCheckBox;
+    property MakoSwapchainToggle: TToggleSwitch read FLsMakoSwapchainToggle;
+    property MakoHdrQualityComboBox: TComboBox read FLsMakoHdrQualityComboBox;
+    property MakoOverlayStyleComboBox: TComboBox read FLsMakoOverlayStyleComboBox;
+    property MakoOverlayPosComboBox: TComboBox read FLsMakoOverlayPosComboBox;
+    property MakoOverlayBarPosComboBox: TComboBox read FLsMakoOverlayBarPosComboBox;
+    property MakoOverlaySizeComboBox: TComboBox read FLsMakoOverlaySizeComboBox;
+    property MakoOverlayOpacityTrackBar: TTrackBar read FLsMakoOverlayOpacityTrackBar;
+    property MakoOverlayOpacityValueLabel: TLabel read FLsMakoOverlayOpacityValueLabel;
     property TargetFpsTrackBar: TTrackBar read FLsTargetFpsTrackBar;
     property TargetFpsValueLabel: TLabel read FLsTargetFpsValueLabel;
     property AdaptiveMaxMultComboBox: TComboBox read FLsAdaptiveMaxMultComboBox;
@@ -473,6 +549,8 @@ uses
   optiscaler_update,
   lsfg_migration_dialog,
   lsfg_steam_beta_dialog,
+  mako_overlay_dialog,
+  notificationunit,
   Process;
 
 const
@@ -514,6 +592,19 @@ begin
   ACfg.PerformanceMode := False;
   ACfg.UltraPerformance := False;
   ACfg.HdrMode := False;
+  ACfg.FrameGenProvisioned := True;
+  ACfg.FrameGenModel := 'mako-fg';
+  ACfg.MakoFgMode := 'balanced';
+  ACfg.HdrQuality := 'performance';
+  ACfg.AntiLag := False;
+  ACfg.Overlay := False;
+  ACfg.OverlayStyle := 'rectangle';
+  ACfg.OverlayPosition := 'top-left';
+  ACfg.OverlayBarPosition := 'top';
+  ACfg.OverlaySize := 'medium';
+  ACfg.OverlayOpacity := 100;
+  ACfg.MailboxCompat := False;
+  ACfg.SwapchainCompat := False;
   ACfg.FrameGenEnabled := True;
   ACfg.FrameGenRefreshThreshold := 0;
   ACfg.BaseFpsCap := 0;
@@ -522,7 +613,7 @@ begin
   ACfg.AdaptiveMaxMultiplier := 3;
   ACfg.AdaptiveAutoBaseFpsCap := False;
   ACfg.ScalingEnabled := False;
-  ACfg.ScalingMethod := 'ls1';
+  ACfg.ScalingMethod := 'mako';
   ACfg.ScalingFactor := 1.50;
   ACfg.ScalingSharpness := 0.80;
   ACfg.ScalingSupersampling := False;
@@ -538,9 +629,14 @@ var
   Lines: TStringList;
   i, p: Integer;
   Line, Key, Val: string;
+  SeenHdrQuality, SeenMailboxCompat, SeenSwapchainCompat: Boolean;
 begin
   InitDefaultMakoConfig(ACfg);
   if not FileExists(AFilePath) then Exit;
+
+  SeenHdrQuality := False;
+  SeenMailboxCompat := False;
+  SeenSwapchainCompat := False;
 
   Lines := TStringList.Create;
   try
@@ -576,6 +672,45 @@ begin
           ACfg.UltraPerformance := (LowerCase(Val) = 'true') or (Val = '1')
         else if Key = 'hdr_mode' then
           ACfg.HdrMode := (LowerCase(Val) = 'true') or (Val = '1')
+        else if Key = MAKO_KEY_FG_PROVISIONED then
+          ACfg.FrameGenProvisioned := (LowerCase(Val) = 'true') or (Val = '1')
+        else if Key = MAKO_KEY_FG_MODEL then
+          ACfg.FrameGenModel := LowerCase(Val)
+        else if Key = MAKO_KEY_FG_MODE then
+          ACfg.MakoFgMode := LowerCase(Val)
+        else if Key = MAKO_KEY_HDR_QUALITY then
+        begin
+          ACfg.HdrQuality := LowerCase(Val);
+          SeenHdrQuality := True;
+        end
+        else if Key = MAKO_KEY_ANTI_LAG then
+          ACfg.AntiLag := (LowerCase(Val) = 'true') or (Val = '1')
+        else if Key = MAKO_KEY_OVERLAY then
+          ACfg.Overlay := (LowerCase(Val) = 'true') or (Val = '1')
+        else if Key = MAKO_KEY_OVERLAY_STYLE then
+          ACfg.OverlayStyle := LowerCase(Val)
+        else if Key = MAKO_KEY_OVERLAY_POSITION then
+          ACfg.OverlayPosition := LowerCase(Val)
+        else if Key = MAKO_KEY_OVERLAY_BAR_POSITION then
+          ACfg.OverlayBarPosition := LowerCase(Val)
+        else if Key = MAKO_KEY_OVERLAY_SIZE then
+          ACfg.OverlaySize := LowerCase(Val)
+        else if Key = MAKO_KEY_OVERLAY_OPACITY then
+        begin
+          ACfg.OverlayOpacity := StrToIntDef(Val, ACfg.OverlayOpacity);
+          if ACfg.OverlayOpacity < 10 then ACfg.OverlayOpacity := 10;
+          if ACfg.OverlayOpacity > 100 then ACfg.OverlayOpacity := 100;
+        end
+        else if Key = MAKO_KEY_MAILBOX_COMPAT then
+        begin
+          ACfg.MailboxCompat := (LowerCase(Val) = 'true') or (Val = '1');
+          SeenMailboxCompat := True;
+        end
+        else if Key = MAKO_KEY_SWAPCHAIN_COMPAT then
+        begin
+          ACfg.SwapchainCompat := (LowerCase(Val) = 'true') or (Val = '1');
+          SeenSwapchainCompat := True;
+        end
         else if Key = 'frame_generation_enabled' then
           ACfg.FrameGenEnabled := (LowerCase(Val) = 'true') or (Val = '1')
         else if Key = 'frame_generation_refresh_threshold' then
@@ -610,6 +745,14 @@ begin
           ACfg.PreserveSwapchainImageCount := (LowerCase(Val) = 'true') or (Val = '1');
       end;
     end;
+
+    // Legacy migration fallback when reading pre-v5.5.0 MAKO conf.toml
+    if (not SeenHdrQuality) and ACfg.HdrMode then
+      ACfg.HdrQuality := 'performance';
+    if (not SeenMailboxCompat) and (not ACfg.OverridePresentMode) then
+      ACfg.MailboxCompat := False;
+    if (not SeenSwapchainCompat) and ACfg.PreserveSwapchainImageCount then
+      ACfg.SwapchainCompat := True;
   finally
     Lines.Free;
   end;
@@ -1389,8 +1532,36 @@ end;
 procedure TLosslessScalingTabHelper.SetInterpolationMethod(AMethod: TInterpolationMethod);
 var
   CurDll: string;
+  PrevMethod: TInterpolationMethod;
+  IsLoading, IsGuiTest: Boolean;
 begin
+  PrevMethod := FInterpolationMethod;
   FInterpolationMethod := AMethod;
+  IsLoading := Assigned(FForm) and (FForm is Tgoverlayform) and Tgoverlayform(FForm).FLoadingConfig;
+  IsGuiTest := (Application.Title = 'goverlay-gui-tests');
+
+  if Assigned(FForm) and (FForm is Tgoverlayform) and Assigned(Tgoverlayform(FForm).enwaylandCheckBox) then
+  begin
+    if (AMethod = imMako) and (PrevMethod <> imMako) then
+    begin
+      FSavedWaylandChecked := Tgoverlayform(FForm).enwaylandCheckBox.Checked;
+      FHasSavedWayland := True;
+      if Tgoverlayform(FForm).enwaylandCheckBox.Checked then
+        Tgoverlayform(FForm).enwaylandCheckBox.Checked := False;
+      Tgoverlayform(FForm).enwaylandCheckBox.Enabled := False;
+      if (not IsLoading) and (not IsGuiTest) then
+        ShowToast(ntWarning, 'Wayland disabled: incompatible with MAKO renderer', 3500);
+    end
+    else if (AMethod <> imMako) and (PrevMethod = imMako) then
+    begin
+      Tgoverlayform(FForm).enwaylandCheckBox.Enabled := True;
+      if FHasSavedWayland then
+      begin
+        Tgoverlayform(FForm).enwaylandCheckBox.Checked := FSavedWaylandChecked;
+        FHasSavedWayland := False;
+      end;
+    end;
+  end;
   if Assigned(FLsNoneRadio) then FLsNoneRadio.Checked := (AMethod = imNone);
   if Assigned(FLsLsfgRadio) then FLsLsfgRadio.Checked := (AMethod = imLsfg);
   if Assigned(FLsMakoRadio) then FLsMakoRadio.Checked := (AMethod = imMako);
@@ -1632,8 +1803,20 @@ begin
 
   if (DllP <> '') and FileExists(DllP) then
     FLsStatDots[0].Brush.Color := CLR_OK
+  else if (FInterpolationMethod = imMako) and
+          ((not Assigned(FLsFgModelComboBox)) or (FLsFgModelComboBox.ItemIndex = 0)) and
+          ((not Assigned(FLsScalingMethodComboBox)) or not (FLsScalingMethodComboBox.ItemIndex in [1, 2])) then
+  begin
+    FLsStatDots[0].Brush.Color := CLR_OK;
+    if Assigned(FLsDllPathEdit) then
+      FLsDllPathEdit.TextHint := 'Optional (Lossless.dll) — only required for LSFG models or LS1 scaling';
+  end
   else
+  begin
     FLsStatDots[0].Brush.Color := CLR_NONE;
+    if Assigned(FLsDllPathEdit) and (FInterpolationMethod = imMako) then
+      FLsDllPathEdit.TextHint := 'Required for LSFG / LS1 — select Lossless.dll';
+  end;
 
   if Assigned(FLsStatNameLbls[0]) then
     FLsStatNameLbls[0].Caption := 'Lossless Scaling';
@@ -2405,6 +2588,8 @@ begin
     Tgoverlayform(FForm).UpdateGenericCardTheme(FLsFrameGenCard);
   if Assigned(FLsSpatialCard) then
     Tgoverlayform(FForm).UpdateGenericCardTheme(FLsSpatialCard);
+  if Assigned(FLsMakoExtrasCard) then
+    Tgoverlayform(FForm).UpdateGenericCardTheme(FLsMakoExtrasCard);
   if Assigned(FAfmfPerfCard) then
     Tgoverlayform(FForm).UpdateGenericCardTheme(FAfmfPerfCard);
   if Assigned(FAfmfPacingCard) then
@@ -2426,6 +2611,20 @@ begin
   SS := GetComboBoxStyleSheet(IsDark);
   if Assigned(FLsFgModeComboBox) and FLsFgModeComboBox.HandleAllocated then
     QWidget_setStyleSheet(TQtWidget(FLsFgModeComboBox.Handle).Widget, @SS);
+  if Assigned(FLsFgModelComboBox) and FLsFgModelComboBox.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FLsFgModelComboBox.Handle).Widget, @SS);
+  if Assigned(FLsMakoFgModeComboBox) and FLsMakoFgModeComboBox.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FLsMakoFgModeComboBox.Handle).Widget, @SS);
+  if Assigned(FLsMakoHdrQualityComboBox) and FLsMakoHdrQualityComboBox.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FLsMakoHdrQualityComboBox.Handle).Widget, @SS);
+  if Assigned(FLsMakoOverlayStyleComboBox) and FLsMakoOverlayStyleComboBox.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FLsMakoOverlayStyleComboBox.Handle).Widget, @SS);
+  if Assigned(FLsMakoOverlayPosComboBox) and FLsMakoOverlayPosComboBox.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FLsMakoOverlayPosComboBox.Handle).Widget, @SS);
+  if Assigned(FLsMakoOverlayBarPosComboBox) and FLsMakoOverlayBarPosComboBox.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FLsMakoOverlayBarPosComboBox.Handle).Widget, @SS);
+  if Assigned(FLsMakoOverlaySizeComboBox) and FLsMakoOverlaySizeComboBox.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FLsMakoOverlaySizeComboBox.Handle).Widget, @SS);
   if Assigned(FLsAdaptiveMaxMultComboBox) and FLsAdaptiveMaxMultComboBox.HandleAllocated then
     QWidget_setStyleSheet(TQtWidget(FLsAdaptiveMaxMultComboBox.Handle).Widget, @SS);
   if Assigned(FLsPacingComboBox) and FLsPacingComboBox.HandleAllocated then
@@ -2447,6 +2646,14 @@ begin
 
   // Labels color update
   if Assigned(FLsFgModeTitleLbl) then FLsFgModeTitleLbl.Font.Color := TextColor;
+  if Assigned(FLsFgModelTitleLbl) then FLsFgModelTitleLbl.Font.Color := TextColor;
+  if Assigned(FLsMakoFgModeTitleLbl) then FLsMakoFgModeTitleLbl.Font.Color := TextColor;
+  if Assigned(FLsMakoHdrQualityTitleLbl) then FLsMakoHdrQualityTitleLbl.Font.Color := TextColor;
+  if Assigned(FLsMakoOverlayStyleTitleLbl) then FLsMakoOverlayStyleTitleLbl.Font.Color := TextColor;
+  if Assigned(FLsMakoOverlayPosTitleLbl) then FLsMakoOverlayPosTitleLbl.Font.Color := TextColor;
+  if Assigned(FLsMakoOverlaySizeTitleLbl) then FLsMakoOverlaySizeTitleLbl.Font.Color := TextColor;
+  if Assigned(FLsMakoOverlayOpacityTitleLbl) then FLsMakoOverlayOpacityTitleLbl.Font.Color := TextColor;
+  if Assigned(FLsMakoOverlayOpacityValueLabel) then FLsMakoOverlayOpacityValueLabel.Font.Color := AccentColor;
   if Assigned(FLsMultiplierTitleLbl) then FLsMultiplierTitleLbl.Font.Color := TextColor;
   if Assigned(FLsTargetFpsTitleLbl) then FLsTargetFpsTitleLbl.Font.Color := TextColor;
   if Assigned(FLsAdaptiveMaxMultTitleLbl) then FLsAdaptiveMaxMultTitleLbl.Font.Color := TextColor;
@@ -2502,6 +2709,8 @@ begin
     QWidget_setStyleSheet(TQtWidget(FLsScalingFactorTrackBar.Handle).Widget, @SS);
   if Assigned(FLsScalingSharpnessTrackBar) and FLsScalingSharpnessTrackBar.HandleAllocated then
     QWidget_setStyleSheet(TQtWidget(FLsScalingSharpnessTrackBar.Handle).Widget, @SS);
+  if Assigned(FLsMakoOverlayOpacityTrackBar) and FLsMakoOverlayOpacityTrackBar.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FLsMakoOverlayOpacityTrackBar.Handle).Widget, @SS);
 
   // Action Buttons
   if Assigned(FLsBrowseDllBtn) and FLsBrowseDllBtn.HandleAllocated then
@@ -2512,6 +2721,8 @@ begin
     StyleBitBtnTheme(FLsInstallBtn, TextColor, BtnBg);
   if Assigned(FLsLsfgAssistantBtn) and FLsLsfgAssistantBtn.HandleAllocated then
     StyleBitBtnTheme(FLsLsfgAssistantBtn, TextColor, BtnBg);
+  if Assigned(FLsMakoOverlayConfigBtn) and FLsMakoOverlayConfigBtn.HandleAllocated then
+    StyleBitBtnTheme(FLsMakoOverlayConfigBtn, TextColor, BtnBg);
   if Assigned(FLsLsfgInstallBtn) and FLsLsfgInstallBtn.HandleAllocated then
     StyleBitBtnTheme(FLsLsfgInstallBtn, TextColor, BtnBg);
   if Assigned(FLsAfmfInstallBtn) and FLsAfmfInstallBtn.HandleAllocated then
@@ -2825,6 +3036,53 @@ begin
   StyleInputControl(FLsGpuComboBox);
   PopulateGpuList;
 
+  // FG Model (MAKO v5.5.0)
+  FLsFgModelTitleLbl := TLabel.Create(FLsFrameGenCard);
+  FLsFgModelTitleLbl.Parent := FLsFrameGenCard;
+  FLsFgModelTitleLbl.Caption := 'FG Model';
+  FLsFgModelTitleLbl.Hint := HINT_MAKO_FG_MODEL;
+  FLsFgModelTitleLbl.ShowHint := True;
+  FLsFgModelTitleLbl.ShowAccelChar := False;
+  FLsFgModelTitleLbl.Visible := False;
+  StyleLabel(FLsFgModelTitleLbl, lrControlLabel);
+
+  FLsFgModelComboBox := TComboBox.Create(FLsFrameGenCard);
+  FLsFgModelComboBox.Parent := FLsFrameGenCard;
+  FLsFgModelComboBox.Style := csDropDownList;
+  FLsFgModelComboBox.Items.Add('MAKO FG (Built-in)');
+  FLsFgModelComboBox.Items.Add('LSFG Quality (DLL)');
+  FLsFgModelComboBox.Items.Add('LSFG Performance (DLL)');
+  FLsFgModelComboBox.ItemIndex := 0;
+  FLsFgModelComboBox.Hint := HINT_MAKO_FG_MODEL;
+  FLsFgModelComboBox.ShowHint := True;
+  FLsFgModelComboBox.OnChange := @FgModelChange;
+  FLsFgModelComboBox.Visible := False;
+  StyleInputControl(FLsFgModelComboBox);
+
+  // MAKO FG Mode (MAKO v5.5.0)
+  FLsMakoFgModeTitleLbl := TLabel.Create(FLsFrameGenCard);
+  FLsMakoFgModeTitleLbl.Parent := FLsFrameGenCard;
+  FLsMakoFgModeTitleLbl.Caption := 'MAKO FG Mode';
+  FLsMakoFgModeTitleLbl.Hint := HINT_MAKO_FG_MODE;
+  FLsMakoFgModeTitleLbl.ShowHint := True;
+  FLsMakoFgModeTitleLbl.ShowAccelChar := False;
+  FLsMakoFgModeTitleLbl.Visible := False;
+  StyleLabel(FLsMakoFgModeTitleLbl, lrControlLabel);
+
+  FLsMakoFgModeComboBox := TComboBox.Create(FLsFrameGenCard);
+  FLsMakoFgModeComboBox.Parent := FLsFrameGenCard;
+  FLsMakoFgModeComboBox.Style := csDropDownList;
+  FLsMakoFgModeComboBox.Items.Add('Quality');
+  FLsMakoFgModeComboBox.Items.Add('Balanced (Default)');
+  FLsMakoFgModeComboBox.Items.Add('Performance');
+  FLsMakoFgModeComboBox.Items.Add('Extra Performance');
+  FLsMakoFgModeComboBox.ItemIndex := 1;
+  FLsMakoFgModeComboBox.Hint := HINT_MAKO_FG_MODE;
+  FLsMakoFgModeComboBox.ShowHint := True;
+  FLsMakoFgModeComboBox.OnChange := @ControlStateChange;
+  FLsMakoFgModeComboBox.Visible := False;
+  StyleInputControl(FLsMakoFgModeComboBox);
+
   FLsDisabledNoticeLbl := TLabel.Create(FLsFrameGenCard);
   FLsDisabledNoticeLbl.Parent := FLsFrameGenCard;
   FLsDisabledNoticeLbl.Caption := 'Frame generation is disabled. Select an interpolation engine above (lsfg-vk or MAKO) to enable and configure settings.';
@@ -2844,8 +3102,8 @@ begin
   FLsFgModeComboBox := TComboBox.Create(FLsFrameGenCard);
   FLsFgModeComboBox.Parent := FLsFrameGenCard;
   FLsFgModeComboBox.Style := csDropDownList;
-  FLsFgModeComboBox.Items.Add('Fixed Multiplier (Standard)');
-  FLsFgModeComboBox.Items.Add('Adaptive Frame Generation (Dynamic Multiplier)');
+  FLsFgModeComboBox.Items.Add('Fixed Multiplier');
+  FLsFgModeComboBox.Items.Add('Adaptive (Target FPS)');
   FLsFgModeComboBox.ItemIndex := 0;
   FLsFgModeComboBox.OnChange := @FgModeChange;
   FLsFgModeComboBox.Visible := False;
@@ -3239,11 +3497,11 @@ begin
   FLsScalingMethodComboBox := TComboBox.Create(FLsSpatialCard);
   FLsScalingMethodComboBox.Parent := FLsSpatialCard;
   FLsScalingMethodComboBox.Style := csDropDownList;
-  FLsScalingMethodComboBox.Items.Add('No upscaling (Disabled)');
-  FLsScalingMethodComboBox.Items.Add('ls1 (LS1 Quality - AI)');
-  FLsScalingMethodComboBox.Items.Add('ls1-performance (LS1 Performance - AI)');
-  FLsScalingMethodComboBox.Items.Add('mako (MAKO Scaler - Fast Single-Pass)');
-  FLsScalingMethodComboBox.Items.Add('native (Native Resolution Pass-through)');
+  FLsScalingMethodComboBox.Items.Add('Disabled (No Upscaling)');
+  FLsScalingMethodComboBox.Items.Add('LS1 Quality (AI)');
+  FLsScalingMethodComboBox.Items.Add('LS1 Performance (AI)');
+  FLsScalingMethodComboBox.Items.Add('MAKO Scaler (Fast)');
+  FLsScalingMethodComboBox.Items.Add('Native (Pass-through)');
   FLsScalingMethodComboBox.ItemIndex := 0;
   FLsScalingMethodComboBox.OnChange := @ControlStateChange;
   StyleInputControl(FLsScalingMethodComboBox);
@@ -3309,6 +3567,244 @@ begin
   FLsScalingSupersamplingToggle.Height := 20;
   FLsScalingSupersamplingToggle.Width := FLsScalingSupersamplingToggle.GetOptimalWidth;
   FLsScalingSupersamplingToggle.Visible := False;
+
+  // ── Card 2B: MAKO Options (v5.5.0) ───────────────────────────────────────
+  FLsMakoExtrasCard := TPanel.Create(FForm);
+  FLsMakoExtrasCard.Parent := FLsBgPanel;
+  FLsMakoExtrasCard.Caption := '';
+  FLsMakoExtrasCard.OnPaint := @Tgoverlayform(FForm).SubCardPaint;
+  FLsMakoExtrasCard.Visible := False;
+  FLsMakoExtrasTitleLbl := TLabel.Create(FLsMakoExtrasCard);
+  FLsMakoExtrasTitleLbl.Parent := FLsMakoExtrasCard;
+  FLsMakoExtrasTitleLbl.ShowAccelChar := False;
+  StyleMainCard(FLsMakoExtrasCard, FLsMakoExtrasTitleLbl, 'MAKO Options');
+
+  FLsMakoProvisionedCheckBox := TCheckBox.Create(FLsMakoExtrasCard);
+  FLsMakoProvisionedCheckBox.Parent := FLsMakoExtrasCard;
+  FLsMakoProvisionedCheckBox.ParentColor := True;
+  FLsMakoProvisionedCheckBox.Caption := 'Provision FG';
+  FLsMakoProvisionedCheckBox.Hint := HINT_MAKO_FG_PROVISIONED;
+  FLsMakoProvisionedCheckBox.ShowHint := True;
+  FLsMakoProvisionedCheckBox.Checked := True;
+  FLsMakoProvisionedCheckBox.OnChange := @ControlStateChange;
+  FLsMakoProvisionedCheckBox.Visible := False;
+  FLsMakoProvisionedToggle := TToggleSwitch.Create(FForm);
+  FLsMakoProvisionedToggle.Parent := FLsMakoExtrasCard;
+  FLsMakoProvisionedToggle.LinkToCheckBox(FLsMakoProvisionedCheckBox);
+  FLsMakoProvisionedToggle.Height := 20;
+  FLsMakoProvisionedToggle.Width := FLsMakoProvisionedToggle.GetOptimalWidth;
+
+  FLsMakoHdrExposureCheckBox := TCheckBox.Create(FLsMakoExtrasCard);
+  FLsMakoHdrExposureCheckBox.Parent := FLsMakoExtrasCard;
+  FLsMakoHdrExposureCheckBox.ParentColor := True;
+  FLsMakoHdrExposureCheckBox.Caption := 'HDR Exposure';
+  FLsMakoHdrExposureCheckBox.Hint := HINT_MAKO_HDR_EXPOSURE;
+  FLsMakoHdrExposureCheckBox.ShowHint := True;
+  FLsMakoHdrExposureCheckBox.Checked := False;
+  FLsMakoHdrExposureCheckBox.OnChange := @ControlStateChange;
+  FLsMakoHdrExposureCheckBox.Visible := False;
+  FLsMakoHdrExposureToggle := TToggleSwitch.Create(FForm);
+  FLsMakoHdrExposureToggle.Parent := FLsMakoExtrasCard;
+  FLsMakoHdrExposureToggle.LinkToCheckBox(FLsMakoHdrExposureCheckBox);
+  FLsMakoHdrExposureToggle.Height := 20;
+  FLsMakoHdrExposureToggle.Width := FLsMakoHdrExposureToggle.GetOptimalWidth;
+
+  FLsMakoAntiLagCheckBox := TCheckBox.Create(FLsMakoExtrasCard);
+  FLsMakoAntiLagCheckBox.Parent := FLsMakoExtrasCard;
+  FLsMakoAntiLagCheckBox.ParentColor := True;
+  FLsMakoAntiLagCheckBox.Caption := 'Anti-Lag';
+  FLsMakoAntiLagCheckBox.Hint := HINT_MAKO_ANTI_LAG;
+  FLsMakoAntiLagCheckBox.ShowHint := True;
+  FLsMakoAntiLagCheckBox.Checked := False;
+  FLsMakoAntiLagCheckBox.OnChange := @ControlStateChange;
+  FLsMakoAntiLagCheckBox.Visible := False;
+  FLsMakoAntiLagToggle := TToggleSwitch.Create(FForm);
+  FLsMakoAntiLagToggle.Parent := FLsMakoExtrasCard;
+  FLsMakoAntiLagToggle.LinkToCheckBox(FLsMakoAntiLagCheckBox);
+  FLsMakoAntiLagToggle.Height := 20;
+  FLsMakoAntiLagToggle.Width := FLsMakoAntiLagToggle.GetOptimalWidth;
+
+  FLsMakoOverlayCheckBox := TCheckBox.Create(FLsMakoExtrasCard);
+  FLsMakoOverlayCheckBox.Parent := FLsMakoExtrasCard;
+  FLsMakoOverlayCheckBox.ParentColor := True;
+  FLsMakoOverlayCheckBox.Caption := 'MAKO Overlay';
+  FLsMakoOverlayCheckBox.Hint := HINT_MAKO_OVERLAY;
+  FLsMakoOverlayCheckBox.ShowHint := True;
+  FLsMakoOverlayCheckBox.Checked := False;
+  FLsMakoOverlayCheckBox.OnChange := @MakoOverlayStyleChange;
+  FLsMakoOverlayCheckBox.Visible := False;
+  FLsMakoOverlayToggle := TToggleSwitch.Create(FForm);
+  FLsMakoOverlayToggle.Parent := FLsMakoExtrasCard;
+  FLsMakoOverlayToggle.LinkToCheckBox(FLsMakoOverlayCheckBox);
+  FLsMakoOverlayToggle.Height := 20;
+  FLsMakoOverlayToggle.Width := FLsMakoOverlayToggle.GetOptimalWidth;
+
+  FLsMakoOverlayConfigBtn := TBitBtn.Create(FLsMakoExtrasCard);
+  FLsMakoOverlayConfigBtn.Parent := FLsMakoExtrasCard;
+  FLsMakoOverlayConfigBtn.Caption := '⚙';
+  FLsMakoOverlayConfigBtn.Hint := 'Configure MAKO Overlay (style, position, size, opacity)';
+  FLsMakoOverlayConfigBtn.ShowHint := True;
+  FLsMakoOverlayConfigBtn.Cursor := crHandPoint;
+  FLsMakoOverlayConfigBtn.OnClick := @MakoOverlayConfigBtnClick;
+  FLsMakoOverlayConfigBtn.Enabled := False;
+  StyleActionButton(FLsMakoOverlayConfigBtn);
+
+  FLsMakoMailboxCheckBox := TCheckBox.Create(FLsMakoExtrasCard);
+  FLsMakoMailboxCheckBox.Parent := FLsMakoExtrasCard;
+  FLsMakoMailboxCheckBox.ParentColor := True;
+  FLsMakoMailboxCheckBox.Caption := 'Mailbox Compat';
+  FLsMakoMailboxCheckBox.Hint := HINT_MAKO_MAILBOX_COMPAT;
+  FLsMakoMailboxCheckBox.ShowHint := True;
+  FLsMakoMailboxCheckBox.Checked := False;
+  FLsMakoMailboxCheckBox.OnChange := @ControlStateChange;
+  FLsMakoMailboxCheckBox.Visible := False;
+  FLsMakoMailboxToggle := TToggleSwitch.Create(FForm);
+  FLsMakoMailboxToggle.Parent := FLsMakoExtrasCard;
+  FLsMakoMailboxToggle.LinkToCheckBox(FLsMakoMailboxCheckBox);
+  FLsMakoMailboxToggle.Height := 20;
+  FLsMakoMailboxToggle.Width := FLsMakoMailboxToggle.GetOptimalWidth;
+
+  FLsMakoSwapchainCheckBox := TCheckBox.Create(FLsMakoExtrasCard);
+  FLsMakoSwapchainCheckBox.Parent := FLsMakoExtrasCard;
+  FLsMakoSwapchainCheckBox.ParentColor := True;
+  FLsMakoSwapchainCheckBox.Caption := 'Swapchain Compat';
+  FLsMakoSwapchainCheckBox.Hint := HINT_MAKO_SWAPCHAIN_COMPAT;
+  FLsMakoSwapchainCheckBox.ShowHint := True;
+  FLsMakoSwapchainCheckBox.Checked := False;
+  FLsMakoSwapchainCheckBox.OnChange := @ControlStateChange;
+  FLsMakoSwapchainCheckBox.Visible := False;
+  FLsMakoSwapchainToggle := TToggleSwitch.Create(FForm);
+  FLsMakoSwapchainToggle.Parent := FLsMakoExtrasCard;
+  FLsMakoSwapchainToggle.LinkToCheckBox(FLsMakoSwapchainCheckBox);
+  FLsMakoSwapchainToggle.Height := 20;
+  FLsMakoSwapchainToggle.Width := FLsMakoSwapchainToggle.GetOptimalWidth;
+
+  FLsMakoHdrQualityTitleLbl := TLabel.Create(FLsMakoExtrasCard);
+  FLsMakoHdrQualityTitleLbl.Parent := FLsMakoExtrasCard;
+  FLsMakoHdrQualityTitleLbl.Caption := 'HDR Quality';
+  FLsMakoHdrQualityTitleLbl.Hint := HINT_MAKO_HDR_QUALITY;
+  FLsMakoHdrQualityTitleLbl.ShowHint := True;
+  StyleLabel(FLsMakoHdrQualityTitleLbl, lrControlLabel);
+
+  FLsMakoHdrQualityComboBox := TComboBox.Create(FLsMakoExtrasCard);
+  FLsMakoHdrQualityComboBox.Parent := FLsMakoExtrasCard;
+  FLsMakoHdrQualityComboBox.Style := csDropDownList;
+  FLsMakoHdrQualityComboBox.Items.Add('Performance');
+  FLsMakoHdrQualityComboBox.Items.Add('Balanced');
+  FLsMakoHdrQualityComboBox.Items.Add('Quality');
+  FLsMakoHdrQualityComboBox.ItemIndex := 0;
+  FLsMakoHdrQualityComboBox.Hint := HINT_MAKO_HDR_QUALITY;
+  FLsMakoHdrQualityComboBox.ShowHint := True;
+  FLsMakoHdrQualityComboBox.OnChange := @ControlStateChange;
+  StyleInputControl(FLsMakoHdrQualityComboBox);
+
+  FLsMakoOverlayStyleTitleLbl := TLabel.Create(FLsMakoExtrasCard);
+  FLsMakoOverlayStyleTitleLbl.Parent := FLsMakoExtrasCard;
+  FLsMakoOverlayStyleTitleLbl.Caption := 'Style';
+  FLsMakoOverlayStyleTitleLbl.Hint := HINT_MAKO_OVERLAY_STYLE;
+  FLsMakoOverlayStyleTitleLbl.ShowHint := True;
+  StyleLabel(FLsMakoOverlayStyleTitleLbl, lrControlLabel);
+
+  FLsMakoOverlayStyleComboBox := TComboBox.Create(FLsMakoExtrasCard);
+  FLsMakoOverlayStyleComboBox.Parent := FLsMakoExtrasCard;
+  FLsMakoOverlayStyleComboBox.Style := csDropDownList;
+  FLsMakoOverlayStyleComboBox.Items.Add('Rectangle');
+  FLsMakoOverlayStyleComboBox.Items.Add('Horizontal Bar');
+  FLsMakoOverlayStyleComboBox.Items.Add('FPS Only');
+  FLsMakoOverlayStyleComboBox.ItemIndex := 0;
+  FLsMakoOverlayStyleComboBox.Hint := HINT_MAKO_OVERLAY_STYLE;
+  FLsMakoOverlayStyleComboBox.ShowHint := True;
+  FLsMakoOverlayStyleComboBox.OnChange := @MakoOverlayStyleChange;
+  StyleInputControl(FLsMakoOverlayStyleComboBox);
+
+  FLsMakoOverlayPosTitleLbl := TLabel.Create(FLsMakoExtrasCard);
+  FLsMakoOverlayPosTitleLbl.Parent := FLsMakoExtrasCard;
+  FLsMakoOverlayPosTitleLbl.Caption := 'Position';
+  FLsMakoOverlayPosTitleLbl.Hint := HINT_MAKO_OVERLAY_POS;
+  FLsMakoOverlayPosTitleLbl.ShowHint := True;
+  StyleLabel(FLsMakoOverlayPosTitleLbl, lrControlLabel);
+
+  FLsMakoOverlayPosComboBox := TComboBox.Create(FLsMakoExtrasCard);
+  FLsMakoOverlayPosComboBox.Parent := FLsMakoExtrasCard;
+  FLsMakoOverlayPosComboBox.Style := csDropDownList;
+  FLsMakoOverlayPosComboBox.Items.Add('top-left');
+  FLsMakoOverlayPosComboBox.Items.Add('top-center');
+  FLsMakoOverlayPosComboBox.Items.Add('top-right');
+  FLsMakoOverlayPosComboBox.Items.Add('center');
+  FLsMakoOverlayPosComboBox.Items.Add('bottom-left');
+  FLsMakoOverlayPosComboBox.Items.Add('bottom-center');
+  FLsMakoOverlayPosComboBox.Items.Add('bottom-right');
+  FLsMakoOverlayPosComboBox.ItemIndex := 0;
+  FLsMakoOverlayPosComboBox.Hint := HINT_MAKO_OVERLAY_POS;
+  FLsMakoOverlayPosComboBox.ShowHint := True;
+  FLsMakoOverlayPosComboBox.OnChange := @ControlStateChange;
+  StyleInputControl(FLsMakoOverlayPosComboBox);
+
+  FLsMakoOverlayBarPosComboBox := TComboBox.Create(FLsMakoExtrasCard);
+  FLsMakoOverlayBarPosComboBox.Parent := FLsMakoExtrasCard;
+  FLsMakoOverlayBarPosComboBox.Style := csDropDownList;
+  FLsMakoOverlayBarPosComboBox.Items.Add('top');
+  FLsMakoOverlayBarPosComboBox.Items.Add('bottom');
+  FLsMakoOverlayBarPosComboBox.ItemIndex := 0;
+  FLsMakoOverlayBarPosComboBox.Hint := HINT_MAKO_OVERLAY_POS;
+  FLsMakoOverlayBarPosComboBox.ShowHint := True;
+  FLsMakoOverlayBarPosComboBox.OnChange := @ControlStateChange;
+  FLsMakoOverlayBarPosComboBox.Visible := False;
+  StyleInputControl(FLsMakoOverlayBarPosComboBox);
+
+  FLsMakoOverlaySizeTitleLbl := TLabel.Create(FLsMakoExtrasCard);
+  FLsMakoOverlaySizeTitleLbl.Parent := FLsMakoExtrasCard;
+  FLsMakoOverlaySizeTitleLbl.Caption := 'Size';
+  FLsMakoOverlaySizeTitleLbl.Hint := HINT_MAKO_OVERLAY_SIZE;
+  FLsMakoOverlaySizeTitleLbl.ShowHint := True;
+  StyleLabel(FLsMakoOverlaySizeTitleLbl, lrControlLabel);
+
+  FLsMakoOverlaySizeComboBox := TComboBox.Create(FLsMakoExtrasCard);
+  FLsMakoOverlaySizeComboBox.Parent := FLsMakoExtrasCard;
+  FLsMakoOverlaySizeComboBox.Style := csDropDownList;
+  FLsMakoOverlaySizeComboBox.Items.Add('Small');
+  FLsMakoOverlaySizeComboBox.Items.Add('Medium');
+  FLsMakoOverlaySizeComboBox.Items.Add('Large');
+  FLsMakoOverlaySizeComboBox.ItemIndex := 1;
+  FLsMakoOverlaySizeComboBox.Hint := HINT_MAKO_OVERLAY_SIZE;
+  FLsMakoOverlaySizeComboBox.ShowHint := True;
+  FLsMakoOverlaySizeComboBox.OnChange := @ControlStateChange;
+  StyleInputControl(FLsMakoOverlaySizeComboBox);
+
+  FLsMakoOverlayOpacityTitleLbl := TLabel.Create(FLsMakoExtrasCard);
+  FLsMakoOverlayOpacityTitleLbl.Parent := FLsMakoExtrasCard;
+  FLsMakoOverlayOpacityTitleLbl.Caption := 'Opacity';
+  FLsMakoOverlayOpacityTitleLbl.Hint := HINT_MAKO_OVERLAY_OPACITY;
+  FLsMakoOverlayOpacityTitleLbl.ShowHint := True;
+  StyleLabel(FLsMakoOverlayOpacityTitleLbl, lrControlLabel);
+
+  FLsMakoOverlayOpacityTrackBar := TTrackBar.Create(FLsMakoExtrasCard);
+  FLsMakoOverlayOpacityTrackBar.Parent := FLsMakoExtrasCard;
+  FLsMakoOverlayOpacityTrackBar.Min := 10;
+  FLsMakoOverlayOpacityTrackBar.Max := 100;
+  FLsMakoOverlayOpacityTrackBar.Position := 100;
+  FLsMakoOverlayOpacityTrackBar.TickStyle := tsNone;
+  FLsMakoOverlayOpacityTrackBar.Hint := HINT_MAKO_OVERLAY_OPACITY;
+  FLsMakoOverlayOpacityTrackBar.ShowHint := True;
+  FLsMakoOverlayOpacityTrackBar.OnChange := @MakoOverlayOpacityChange;
+
+  FLsMakoOverlayOpacityValueLabel := TLabel.Create(FLsMakoExtrasCard);
+  FLsMakoOverlayOpacityValueLabel.Parent := FLsMakoExtrasCard;
+  FLsMakoOverlayOpacityValueLabel.Caption := '100%';
+  FLsMakoOverlayOpacityValueLabel.Font.Color := CLR_TEXT_ACCENT;
+  FLsMakoOverlayOpacityValueLabel.Font.Style := [fsBold];
+
+  // Overlay controls moved to TMakoOverlayDialog; keep hidden as backing state
+  FLsMakoOverlayStyleTitleLbl.Visible := False;
+  FLsMakoOverlayStyleComboBox.Visible := False;
+  FLsMakoOverlayPosTitleLbl.Visible := False;
+  FLsMakoOverlayPosComboBox.Visible := False;
+  FLsMakoOverlayBarPosComboBox.Visible := False;
+  FLsMakoOverlaySizeTitleLbl.Visible := False;
+  FLsMakoOverlaySizeComboBox.Visible := False;
+  FLsMakoOverlayOpacityTitleLbl.Visible := False;
+  FLsMakoOverlayOpacityTrackBar.Visible := False;
+  FLsMakoOverlayOpacityValueLabel.Visible := False;
 
   // ── AFMF Card 1: Performance & Search Mode ────────────────────────────────
   FAfmfPerfCard := TPanel.Create(FForm);
@@ -3731,7 +4227,7 @@ begin
 
   FLsMakoNoteLabel := TLabel.Create(FLsStatusCard);
   FLsMakoNoteLabel.Parent := FLsStatusCard;
-  FLsMakoNoteLabel.Caption := '(Incompatible with Wayland and HDR)';
+  FLsMakoNoteLabel.Caption := '(Wayland envvar is disabled with MAKO)';
   FLsMakoNoteLabel.Font.Name := UI_FONT_FAMILY;
   FLsMakoNoteLabel.Font.Style := [];
   FLsMakoNoteLabel.Font.Size := 9;
@@ -3837,8 +4333,11 @@ var
   TotalH, CardTop, TopCardsBottom, AvailMiddleH: Integer;
   MinFgH, FgH, MinSpatialH, SpatialH, MinMiddleH: Integer;
   ExtraH, ExtraFg, ExtraSpatial, SpatialTop: Integer;
+  HalfW, SpatialColW, SpatialRightX, Col5W, ExtrasCol3W, ExtrasCol4W, ExtrasTop: Integer;
+  CardInnerW, MethodW, SliderW, ExtrasH: Integer;
+  OverlayToggleW, OverlayCol3X: Integer;
   AfmfRow1H, AfmfRow2H, AfmfGridW, AfmfColW, AfmfCol2X: Integer;
-  IsAdaptive: Boolean;
+  IsAdaptive, IsBarStyle: Boolean;
 begin
   if not Assigned(FLsScrollBox) or not Assigned(FLsMethodCard) then Exit;
   
@@ -3970,12 +4469,17 @@ begin
   begin
     FLsFrameGenCard.Visible := True;
     FLsSpatialCard.Visible := False;
+    if Assigned(FLsMakoExtrasCard) then FLsMakoExtrasCard.Visible := False;
 
     // Hide other Frame Gen controls
     if Assigned(FLsGpuTitleLbl) then FLsGpuTitleLbl.Visible := False;
     if Assigned(FLsGpuComboBox) then FLsGpuComboBox.Visible := False;
     FLsFgModeTitleLbl.Visible := False;
     FLsFgModeComboBox.Visible := False;
+    if Assigned(FLsFgModelTitleLbl) then FLsFgModelTitleLbl.Visible := False;
+    if Assigned(FLsFgModelComboBox) then FLsFgModelComboBox.Visible := False;
+    if Assigned(FLsMakoFgModeTitleLbl) then FLsMakoFgModeTitleLbl.Visible := False;
+    if Assigned(FLsMakoFgModeComboBox) then FLsMakoFgModeComboBox.Visible := False;
     FLsMultiplierTitleLbl.Visible := False;
     FLsMultiplierTrackBar.Visible := False;
     FLsMultiplierValueLabel.Visible := False;
@@ -4031,11 +4535,16 @@ begin
   begin
     FLsDisabledNoticeLbl.Visible := False;
     FLsSpatialCard.Visible := False;
+    if Assigned(FLsMakoExtrasCard) then FLsMakoExtrasCard.Visible := False;
     FLsFrameGenCard.Visible := True;
 
     // Hide MAKO-only controls
     FLsFgModeTitleLbl.Visible := False;
     FLsFgModeComboBox.Visible := False;
+    if Assigned(FLsFgModelTitleLbl) then FLsFgModelTitleLbl.Visible := False;
+    if Assigned(FLsFgModelComboBox) then FLsFgModelComboBox.Visible := False;
+    if Assigned(FLsMakoFgModeTitleLbl) then FLsMakoFgModeTitleLbl.Visible := False;
+    if Assigned(FLsMakoFgModeComboBox) then FLsMakoFgModeComboBox.Visible := False;
     FLsTargetFpsTitleLbl.Visible := False;
     FLsTargetFpsTrackBar.Visible := False;
     FLsTargetFpsValueLabel.Visible := False;
@@ -4129,126 +4638,153 @@ begin
   begin
     FLsDisabledNoticeLbl.Visible := False;
     FLsSpatialCard.Visible := True;
+    if Assigned(FLsMakoExtrasCard) then FLsMakoExtrasCard.Visible := True;
     FLsFrameGenCard.Visible := True;
 
     IsAdaptive := Assigned(FLsFgModeComboBox) and (FLsFgModeComboBox.ItemIndex = 1);
+    IsBarStyle := Assigned(FLsMakoOverlayStyleComboBox) and (FLsMakoOverlayStyleComboBox.ItemIndex = 1);
+    CardInnerW := CW - (PAD * 2);
 
-    // Row 1: Mode dropdown (col 1), GPU Headroom (col 2), Target GPU Device (col 3)
+    // ── Card 1: Frame Generation (Full Width) ───────────────────────────────
+    // Row 1: 3 Dropdowns (FG Mode, FG Model, MAKO FG Mode)
     FLsFgModeTitleLbl.Visible := True;
-    FLsFgModeTitleLbl.SetBounds(PAD, 36, Col3W, 18);
+    FLsFgModeTitleLbl.SetBounds(PAD, 38, Col3W, 18);
     FLsFgModeComboBox.Visible := True;
-    FLsFgModeComboBox.SetBounds(PAD, 56, Col3W, ROW_H);
+    FLsFgModeComboBox.SetBounds(PAD, 58, Col3W, ROW_H);
 
+    if Assigned(FLsFgModelTitleLbl) then
+    begin
+      FLsFgModelTitleLbl.Visible := True;
+      FLsFgModelTitleLbl.SetBounds(PAD + Col3W + 12, 38, Col3W, 18);
+    end;
+    if Assigned(FLsFgModelComboBox) then
+    begin
+      FLsFgModelComboBox.Visible := True;
+      FLsFgModelComboBox.SetBounds(PAD + Col3W + 12, 58, Col3W, ROW_H);
+    end;
+
+    if Assigned(FLsMakoFgModeTitleLbl) then
+    begin
+      FLsMakoFgModeTitleLbl.Visible := True;
+      FLsMakoFgModeTitleLbl.SetBounds(PAD + (Col3W + 12) * 2, 38, Col3W, 18);
+    end;
+    if Assigned(FLsMakoFgModeComboBox) then
+    begin
+      FLsMakoFgModeComboBox.Visible := True;
+      FLsMakoFgModeComboBox.SetBounds(PAD + (Col3W + 12) * 2, 58, Col3W, ROW_H);
+    end;
+
+    // Row 2: 2 Dropdowns (1/3 GPU Headroom + 2/3 Target GPU Device)
     if Assigned(FLsGpuHeadroomTitleLbl) then
     begin
       FLsGpuHeadroomTitleLbl.Visible := True;
-      FLsGpuHeadroomTitleLbl.SetBounds(PAD + Col3W + 12, 36, Col3W, 18);
+      FLsGpuHeadroomTitleLbl.SetBounds(PAD, 96, Col3W, 18);
     end;
     if Assigned(FLsGpuHeadroomComboBox) then
     begin
       FLsGpuHeadroomComboBox.Visible := True;
-      FLsGpuHeadroomComboBox.SetBounds(PAD + Col3W + 12, 56, Col3W, ROW_H);
+      FLsGpuHeadroomComboBox.SetBounds(PAD, 116, Col3W, ROW_H);
     end;
 
     if Assigned(FLsGpuTitleLbl) then
     begin
       FLsGpuTitleLbl.Visible := True;
-      FLsGpuTitleLbl.SetBounds(PAD + (Col3W + 12) * 2, 36, Col3W, 18);
+      FLsGpuTitleLbl.SetBounds(PAD + Col3W + 12, 96, CardInnerW - Col3W - 12, 18);
     end;
     if Assigned(FLsGpuComboBox) then
     begin
       FLsGpuComboBox.Visible := True;
-      FLsGpuComboBox.SetBounds(PAD + (Col3W + 12) * 2, 56, Col3W, ROW_H);
+      FLsGpuComboBox.SetBounds(PAD + Col3W + 12, 116, CardInnerW - Col3W - 12, ROW_H);
     end;
 
-    // Row 2: Multiplier (if fixed) or Target FPS (if adaptive) on left, Flow Scale on right
+    // Row 3: Multiplier (if fixed) or Target FPS (if adaptive) on left, Flow Scale on right
     FLsMultiplierTitleLbl.Visible := not IsAdaptive;
     FLsMultiplierTrackBar.Visible := not IsAdaptive;
     FLsMultiplierValueLabel.Visible := not IsAdaptive;
-    FLsMultiplierTitleLbl.SetBounds(PAD, 92, Col2W, 18);
-    FLsMultiplierTrackBar.SetBounds(PAD, 112, Col2W - 85, ROW_H);
-    FLsMultiplierValueLabel.SetBounds(PAD + Col2W - 80, 116, 80, 20);
+    FLsMultiplierTitleLbl.SetBounds(PAD, 154, Col2W, 18);
+    FLsMultiplierTrackBar.SetBounds(PAD, 174, Col2W - 88, ROW_H);
+    FLsMultiplierValueLabel.SetBounds(PAD + Col2W - 82, 178, 82, 20);
     if not IsAdaptive then FLsMultiplierTrackBar.BringToFront;
 
     FLsTargetFpsTitleLbl.Visible := IsAdaptive;
     FLsTargetFpsTrackBar.Visible := IsAdaptive;
     FLsTargetFpsValueLabel.Visible := IsAdaptive;
-    FLsTargetFpsTitleLbl.SetBounds(PAD, 92, Col2W, 18);
-    FLsTargetFpsTrackBar.SetBounds(PAD, 112, Col2W - 85, ROW_H);
-    FLsTargetFpsValueLabel.SetBounds(PAD + Col2W - 80, 116, 80, 20);
+    FLsTargetFpsTitleLbl.SetBounds(PAD, 154, Col2W, 18);
+    FLsTargetFpsTrackBar.SetBounds(PAD, 174, Col2W - 88, ROW_H);
+    FLsTargetFpsValueLabel.SetBounds(PAD + Col2W - 82, 178, 82, 20);
     if IsAdaptive then FLsTargetFpsTrackBar.BringToFront;
 
     FLsFlowScaleTitleLbl.Visible := True;
-    FLsFlowScaleTitleLbl.SetBounds(RightColX, 92, Col2W, 18);
+    FLsFlowScaleTitleLbl.SetBounds(RightColX, 154, Col2W, 18);
     FLsFlowScaleTrackBar.Visible := True;
-    FLsFlowScaleTrackBar.SetBounds(RightColX, 112, Col2W - 85, ROW_H);
+    FLsFlowScaleTrackBar.SetBounds(RightColX, 174, Col2W - 60, ROW_H);
     FLsFlowScaleValueLabel.Visible := True;
-    FLsFlowScaleValueLabel.SetBounds(RightColX + Col2W - 80, 116, 80, 20);
+    FLsFlowScaleValueLabel.SetBounds(RightColX + Col2W - 54, 178, 54, 20);
 
-    // Row 3: Base FPS Cap (left) and Refresh Threshold (right)
+    // Row 4: Base FPS Cap (left) and Refresh Threshold (right)
     FLsBaseFpsCapTitleLbl.Visible := True;
-    FLsBaseFpsCapTitleLbl.SetBounds(PAD, 148, Col2W, 18);
+    FLsBaseFpsCapTitleLbl.SetBounds(PAD, 212, Col2W, 18);
     FLsBaseFpsCapTrackBar.Visible := True;
-    FLsBaseFpsCapTrackBar.SetBounds(PAD, 168, Col2W - 85, ROW_H);
+    FLsBaseFpsCapTrackBar.SetBounds(PAD, 232, Col2W - 88, ROW_H);
     FLsBaseFpsCapValueLabel.Visible := True;
-    FLsBaseFpsCapValueLabel.SetBounds(PAD + Col2W - 80, 172, 80, 20);
+    FLsBaseFpsCapValueLabel.SetBounds(PAD + Col2W - 82, 236, 82, 20);
 
     FLsRefreshThresholdTitleLbl.Visible := True;
-    FLsRefreshThresholdTitleLbl.SetBounds(RightColX, 148, Col2W, 18);
+    FLsRefreshThresholdTitleLbl.SetBounds(RightColX, 212, Col2W, 18);
     FLsRefreshThresholdTrackBar.Visible := True;
-    FLsRefreshThresholdTrackBar.SetBounds(RightColX, 168, Col2W - 85, ROW_H);
+    FLsRefreshThresholdTrackBar.SetBounds(RightColX, 232, Col2W - 88, ROW_H);
     FLsRefreshThresholdValueLabel.Visible := True;
-    FLsRefreshThresholdValueLabel.SetBounds(RightColX + Col2W - 80, 172, 80, 20);
+    FLsRefreshThresholdValueLabel.SetBounds(RightColX + Col2W - 82, 236, 82, 20);
 
-    // Row 4: 4 toggles across the width
+    // Row 5: 4 toggles across the width
     if Assigned(FLsPerfModeToggle) then
     begin
       FLsPerfModeToggle.Visible := True;
-      FLsPerfModeToggle.SetBounds(PAD, 202, Col4W, 24);
+      FLsPerfModeToggle.SetBounds(PAD, 272, Col4W, 24);
     end;
     if Assigned(FLsUltraPerfToggle) then
     begin
       FLsUltraPerfToggle.Visible := True;
-      FLsUltraPerfToggle.SetBounds(PAD + Col4W + 12, 202, Col4W, 24);
+      FLsUltraPerfToggle.SetBounds(PAD + Col4W + 12, 272, Col4W, 24);
     end;
     if Assigned(FLsAllowFp16Toggle) then
     begin
       FLsAllowFp16Toggle.Visible := True;
-      FLsAllowFp16Toggle.SetBounds(PAD + (Col4W + 12) * 2, 202, Col4W, 24);
+      FLsAllowFp16Toggle.SetBounds(PAD + (Col4W + 12) * 2, 272, Col4W, 24);
     end;
     if Assigned(FLsFgLiveToggle) then
     begin
       FLsFgLiveToggle.Visible := True;
-      FLsFgLiveToggle.SetBounds(PAD + (Col4W + 12) * 3, 202, Col4W, 24);
+      FLsFgLiveToggle.SetBounds(PAD + (Col4W + 12) * 3, 272, Col4W, 24);
     end;
 
     // Keep hidden compatibility toggles valid for test assertion compatibility
     if Assigned(FLsHdrModeToggle) then
     begin
-      FLsHdrModeToggle.SetBounds(PAD + Col4W + 12, 202, Col4W, 24);
+      FLsHdrModeToggle.SetBounds(PAD + Col4W + 12, 272, Col4W, 24);
       FLsHdrModeToggle.Visible := False;
     end;
     if Assigned(FLsNoFp16Toggle) then
     begin
-      FLsNoFp16Toggle.SetBounds(PAD + (Col4W + 12) * 2, 202, Col4W, 24);
+      FLsNoFp16Toggle.SetBounds(PAD + (Col4W + 12) * 2, 272, Col4W, 24);
       FLsNoFp16Toggle.Visible := False;
     end;
 
-    // Row 5 (Adaptive only): Max Multiplier on left, Steady 2x Cap & Smooth Cadence on right
+    // Row 6 (Adaptive only): Max Multiplier on left, Steady 2x Cap & Smooth Cadence on right
     FLsAdaptiveMaxMultTitleLbl.Visible := IsAdaptive;
     FLsAdaptiveMaxMultComboBox.Visible := IsAdaptive;
     if IsAdaptive then
     begin
-      FLsAdaptiveMaxMultTitleLbl.SetBounds(PAD, 236, Col2W, 18);
-      FLsAdaptiveMaxMultComboBox.SetBounds(PAD, 256, Col2W, ROW_H);
+      FLsAdaptiveMaxMultTitleLbl.SetBounds(PAD, 308, Col2W, 18);
+      FLsAdaptiveMaxMultComboBox.SetBounds(PAD, 328, Col2W, ROW_H);
     end;
 
     FLsSteady2xCapToggle.Visible := IsAdaptive;
     if IsAdaptive then
-      FLsSteady2xCapToggle.SetBounds(RightColX, 238, Col2W, 24);
+      FLsSteady2xCapToggle.SetBounds(RightColX, 308, Col2W, 24);
     FLsSmoothCadenceToggle.Visible := IsAdaptive;
     if IsAdaptive then
-      FLsSmoothCadenceToggle.SetBounds(RightColX, 266, Col2W, 24);
+      FLsSmoothCadenceToggle.SetBounds(RightColX, 338, Col2W, 24);
 
     if Assigned(FLsOverridePresentModeToggle) then FLsOverridePresentModeToggle.Visible := False;
     if Assigned(FLsPreserveSwapchainToggle) then FLsPreserveSwapchainToggle.Visible := False;
@@ -4256,55 +4792,95 @@ begin
     if Assigned(FLsPacingComboBox) then FLsPacingComboBox.Visible := False;
 
     if IsAdaptive then
-      MinFgH := 304
+      FgH := 374
     else
-      MinFgH := 236;
-
-
-    MinSpatialH := 144;
-    MinMiddleH := MinFgH + GAP + MinSpatialH;
-
-    if AvailMiddleH < MinMiddleH then
-    begin
-      FgH := MinFgH;
-      SpatialH := MinSpatialH;
-      SpatialTop := TopCardsBottom + FgH + GAP;
-      CardTop := SpatialTop + SpatialH + GAP;
-      TotalH := CardTop + StatusCardH + MARGIN;
-    end
-    else
-    begin
-      ExtraH := AvailMiddleH - MinMiddleH;
-      ExtraFg := (ExtraH * 6) div 10;
-      ExtraSpatial := ExtraH - ExtraFg;
-      FgH := MinFgH + ExtraFg;
-      SpatialH := MinSpatialH + ExtraSpatial;
-      SpatialTop := TopCardsBottom + FgH + GAP;
-    end;
+      FgH := 312;
 
     FLsFrameGenCard.SetBounds(MARGIN, TopCardsBottom, CW, FgH);
 
-    // Spatial Scaling Card
+    // ── Card 2: Spatial Scaling (Full Width, Single Clean 3-Col Row) ────────
+    SpatialH := 102;
+    SpatialTop := TopCardsBottom + FgH + 8;
     FLsSpatialCard.SetBounds(MARGIN, SpatialTop, CW, SpatialH);
     if Assigned(FLsScalingEnableToggle) then FLsScalingEnableToggle.Visible := False;
-    FLsScalingMethodTitleLbl.SetBounds(PAD, 36, Col2W, 18);
-    FLsScalingMethodComboBox.SetBounds(PAD, 56, Col2W, ROW_H);
-    if Assigned(FLsScalingSupersamplingToggle) then
-      FLsScalingSupersamplingToggle.SetBounds(RightColX, 58, Col2W, 24);
+    if Assigned(FLsScalingSupersamplingToggle) then FLsScalingSupersamplingToggle.Visible := False;
 
-    FLsScalingFactorTitleLbl.SetBounds(PAD, 88, Col2W, 18);
-    FLsScalingFactorTrackBar.SetBounds(PAD, 108, Col2W - 65, ROW_H);
-    FLsScalingFactorValueLabel.SetBounds(PAD + Col2W - 60, 112, 60, 20);
+    MethodW := (CardInnerW - 32) * 40 div 100;
+    SliderW := (CardInnerW - 32 - MethodW) div 2;
+    X2 := PAD + MethodW + 16;
+    X3 := X2 + SliderW + 16;
 
-    FLsScalingSharpnessTitleLbl.SetBounds(RightColX, 88, Col2W, 18);
-    FLsScalingSharpnessTrackBar.SetBounds(RightColX, 108, Col2W - 65, ROW_H);
-    FLsScalingSharpnessValueLabel.SetBounds(RightColX + Col2W - 60, 112, 60, 20);
+    FLsScalingMethodTitleLbl.SetBounds(PAD, 38, MethodW, 18);
+    FLsScalingMethodComboBox.SetBounds(PAD, 58, MethodW, ROW_H);
+
+    FLsScalingFactorTitleLbl.SetBounds(X2, 38, SliderW, 18);
+    FLsScalingFactorTrackBar.SetBounds(X2, 58, SliderW - 54, ROW_H);
+    FLsScalingFactorValueLabel.SetBounds(X2 + SliderW - 48, 62, 48, 20);
+
+    FLsScalingSharpnessTitleLbl.SetBounds(X3, 38, SliderW, 18);
+    FLsScalingSharpnessTrackBar.SetBounds(X3, 58, SliderW - 50, ROW_H);
+    FLsScalingSharpnessValueLabel.SetBounds(X3 + SliderW - 44, 62, 44, 20);
+
+    // ── Card 3: MAKO Options (Full Width) ──────────────────────────────────
+    ExtrasH := 134;
+    ExtrasTop := SpatialTop + SpatialH + 8;
+    if Assigned(FLsMakoExtrasCard) then
+    begin
+      FLsMakoExtrasCard.SetBounds(MARGIN, ExtrasTop, CW, ExtrasH);
+
+      // Row 1: 4 Pipeline & Compatibility Toggles
+      if Assigned(FLsMakoProvisionedToggle) then
+        FLsMakoProvisionedToggle.SetBounds(PAD, 38, Col4W, 24);
+      if Assigned(FLsMakoAntiLagToggle) then
+        FLsMakoAntiLagToggle.SetBounds(PAD + Col4W + 12, 38, Col4W, 24);
+      if Assigned(FLsMakoMailboxToggle) then
+        FLsMakoMailboxToggle.SetBounds(PAD + (Col4W + 12) * 2, 38, Col4W, 24);
+      if Assigned(FLsMakoSwapchainToggle) then
+        FLsMakoSwapchainToggle.SetBounds(PAD + (Col4W + 12) * 3, 38, Col4W, 24);
+
+      // Row 2: HDR & Overlay Activation + Config Button (3 Columns)
+      if Assigned(FLsMakoHdrExposureToggle) then
+        FLsMakoHdrExposureToggle.SetBounds(PAD, 96, Col3W, 24);
+      if Assigned(FLsMakoHdrQualityTitleLbl) then
+        FLsMakoHdrQualityTitleLbl.SetBounds(PAD + Col3W + 12, 74, Col3W, 18);
+      if Assigned(FLsMakoHdrQualityComboBox) then
+        FLsMakoHdrQualityComboBox.SetBounds(PAD + Col3W + 12, 94, Col3W, ROW_H);
+
+      OverlayCol3X := PAD + (Col3W + 12) * 2;
+      if Assigned(FLsMakoOverlayToggle) then
+      begin
+        OverlayToggleW := FLsMakoOverlayToggle.GetOptimalWidth;
+        if OverlayToggleW > Col3W - 40 then
+          OverlayToggleW := Col3W - 40;
+        FLsMakoOverlayToggle.SetBounds(OverlayCol3X, 96, OverlayToggleW, 24);
+        if Assigned(FLsMakoOverlayConfigBtn) then
+          FLsMakoOverlayConfigBtn.SetBounds(OverlayCol3X + OverlayToggleW + 8, 94, 32, 26);
+      end
+      else if Assigned(FLsMakoOverlayConfigBtn) then
+        FLsMakoOverlayConfigBtn.SetBounds(OverlayCol3X, 94, 32, 26);
+
+      // Backing overlay controls remain hidden (edited via TMakoOverlayDialog)
+      if Assigned(FLsMakoOverlayStyleTitleLbl) then FLsMakoOverlayStyleTitleLbl.Visible := False;
+      if Assigned(FLsMakoOverlayStyleComboBox) then FLsMakoOverlayStyleComboBox.Visible := False;
+      if Assigned(FLsMakoOverlayPosTitleLbl) then FLsMakoOverlayPosTitleLbl.Visible := False;
+      if Assigned(FLsMakoOverlayPosComboBox) then FLsMakoOverlayPosComboBox.Visible := False;
+      if Assigned(FLsMakoOverlayBarPosComboBox) then FLsMakoOverlayBarPosComboBox.Visible := False;
+      if Assigned(FLsMakoOverlaySizeTitleLbl) then FLsMakoOverlaySizeTitleLbl.Visible := False;
+      if Assigned(FLsMakoOverlaySizeComboBox) then FLsMakoOverlaySizeComboBox.Visible := False;
+      if Assigned(FLsMakoOverlayOpacityTitleLbl) then FLsMakoOverlayOpacityTitleLbl.Visible := False;
+      if Assigned(FLsMakoOverlayOpacityTrackBar) then FLsMakoOverlayOpacityTrackBar.Visible := False;
+      if Assigned(FLsMakoOverlayOpacityValueLabel) then FLsMakoOverlayOpacityValueLabel.Visible := False;
+    end;
+
+    CardTop := ExtrasTop + ExtrasH + 8;
+    TotalH := CardTop + StatusCardH + 52 + MARGIN;
   end
   else if FInterpolationMethod = imAfmf then
   begin
     FLsDisabledNoticeLbl.Visible := False;
     FLsFrameGenCard.Visible := False;
     FLsSpatialCard.Visible := False;
+    if Assigned(FLsMakoExtrasCard) then FLsMakoExtrasCard.Visible := False;
 
     if Assigned(FLsGpuTitleLbl) then FLsGpuTitleLbl.Visible := False;
     if Assigned(FLsGpuComboBox) then FLsGpuComboBox.Visible := False;
@@ -4394,7 +4970,7 @@ begin
   // ── Card 3: Software Status (Anchored to Bottom, 4 Vertical Rows) ─────────
   EditLeft := PAD + 10 + 6 + 160;
   BrowseW := 32;
-  EditW := Min(CW - EditLeft - PAD - BrowseW - 6, 280);
+  EditW := Min(CW - EditLeft - PAD - BrowseW - 6, 460);
   if EditW < 100 then EditW := 100;
 
   // Row 0: Lossless Scaling
@@ -4761,6 +5337,92 @@ begin
   ControlStateChange(Sender);
 end;
 
+procedure TLosslessScalingTabHelper.FgModelChange(Sender: TObject);
+begin
+  if Assigned(FLsFgModelComboBox) and Assigned(FLsPerfModeCheckBox) then
+  begin
+    if FLsFgModelComboBox.ItemIndex = 1 then
+      FLsPerfModeCheckBox.Checked := False
+    else if FLsFgModelComboBox.ItemIndex = 2 then
+      FLsPerfModeCheckBox.Checked := True;
+  end;
+  UpdateControlsEnabled;
+  UpdateStatusCard;
+  ControlStateChange(Sender);
+end;
+
+procedure TLosslessScalingTabHelper.MakoOverlayStyleChange(Sender: TObject);
+begin
+  UpdateControlsEnabled;
+  if Assigned(FLsScrollBox) then
+    ReflowLosslessScalingTab(FLsScrollBox.ClientWidth);
+  ControlStateChange(Sender);
+end;
+
+procedure TLosslessScalingTabHelper.MakoOverlayOpacityChange(Sender: TObject);
+begin
+  if Assigned(FLsMakoOverlayOpacityValueLabel) and Assigned(FLsMakoOverlayOpacityTrackBar) then
+    FLsMakoOverlayOpacityValueLabel.Caption := IntToStr(FLsMakoOverlayOpacityTrackBar.Position) + '%';
+  ControlStateChange(Sender);
+end;
+
+procedure TLosslessScalingTabHelper.MakoOverlayConfigBtnClick(Sender: TObject);
+var
+  Settings: TMakoOverlaySettings;
+begin
+  if Assigned(FLsMakoOverlayStyleComboBox) then
+    Settings.StyleIndex := FLsMakoOverlayStyleComboBox.ItemIndex
+  else
+    Settings.StyleIndex := 0;
+
+  if Assigned(FLsMakoOverlayPosComboBox) then
+    Settings.PosIndex := FLsMakoOverlayPosComboBox.ItemIndex
+  else
+    Settings.PosIndex := 0;
+
+  if Assigned(FLsMakoOverlayBarPosComboBox) then
+    Settings.BarPosIndex := FLsMakoOverlayBarPosComboBox.ItemIndex
+  else
+    Settings.BarPosIndex := 0;
+
+  if Assigned(FLsMakoOverlaySizeComboBox) then
+    Settings.SizeIndex := FLsMakoOverlaySizeComboBox.ItemIndex
+  else
+    Settings.SizeIndex := 1;
+
+  if Assigned(FLsMakoOverlayOpacityTrackBar) then
+    Settings.Opacity := FLsMakoOverlayOpacityTrackBar.Position
+  else
+    Settings.Opacity := 100;
+
+  if ShowMakoOverlayDialog(FForm, Settings) then
+  begin
+    if Assigned(FLsMakoOverlayStyleComboBox) and
+       (Settings.StyleIndex >= 0) and (Settings.StyleIndex < FLsMakoOverlayStyleComboBox.Items.Count) then
+      FLsMakoOverlayStyleComboBox.ItemIndex := Settings.StyleIndex;
+
+    if Assigned(FLsMakoOverlayPosComboBox) and
+       (Settings.PosIndex >= 0) and (Settings.PosIndex < FLsMakoOverlayPosComboBox.Items.Count) then
+      FLsMakoOverlayPosComboBox.ItemIndex := Settings.PosIndex;
+
+    if Assigned(FLsMakoOverlayBarPosComboBox) and
+       (Settings.BarPosIndex >= 0) and (Settings.BarPosIndex < FLsMakoOverlayBarPosComboBox.Items.Count) then
+      FLsMakoOverlayBarPosComboBox.ItemIndex := Settings.BarPosIndex;
+
+    if Assigned(FLsMakoOverlaySizeComboBox) and
+       (Settings.SizeIndex >= 0) and (Settings.SizeIndex < FLsMakoOverlaySizeComboBox.Items.Count) then
+      FLsMakoOverlaySizeComboBox.ItemIndex := Settings.SizeIndex;
+
+    if Assigned(FLsMakoOverlayOpacityTrackBar) then
+      FLsMakoOverlayOpacityTrackBar.Position := Settings.Opacity;
+    if Assigned(FLsMakoOverlayOpacityValueLabel) then
+      FLsMakoOverlayOpacityValueLabel.Caption := IntToStr(Settings.Opacity) + '%';
+
+    UpdateControlsEnabled;
+    ControlStateChange(Sender);
+  end;
+end;
+
 procedure TLosslessScalingTabHelper.TargetFpsChange(Sender: TObject);
 begin
   if Assigned(FLsTargetFpsValueLabel) and Assigned(FLsTargetFpsTrackBar) then
@@ -4808,10 +5470,13 @@ end;
 
 procedure TLosslessScalingTabHelper.UpdateControlsEnabled;
 var
-  FgActive, ScalingActive, AdaptiveActive: Boolean;
+  FgActive, ScalingActive, AdaptiveActive, MakoFgSelected, OverlayOn, IsBarStyle: Boolean;
 begin
   AdaptiveActive := (FInterpolationMethod = imMako) and Assigned(FLsFgModeComboBox) and (FLsFgModeComboBox.ItemIndex = 1);
   FgActive := (FInterpolationMethod in [imLsfg, imMako]);
+  MakoFgSelected := (FInterpolationMethod = imMako) and ((not Assigned(FLsFgModelComboBox)) or (FLsFgModelComboBox.ItemIndex = 0));
+  OverlayOn := (FInterpolationMethod = imMako) and Assigned(FLsMakoOverlayCheckBox) and FLsMakoOverlayCheckBox.Checked;
+  IsBarStyle := Assigned(FLsMakoOverlayStyleComboBox) and (FLsMakoOverlayStyleComboBox.ItemIndex = 1);
   ScalingActive := Assigned(FLsScalingMethodComboBox) and (FLsScalingMethodComboBox.ItemIndex > 0);
   if Assigned(FLsScalingEnableCheckBox) then
     FLsScalingEnableCheckBox.Checked := ScalingActive;
@@ -4829,6 +5494,78 @@ begin
     FLsFgModeComboBox.Enabled := FgActive;
     FLsFgModeComboBox.Visible := (FInterpolationMethod = imMako);
   end;
+
+  if Assigned(FLsFgModelTitleLbl) then
+  begin
+    FLsFgModelTitleLbl.Enabled := FgActive;
+    FLsFgModelTitleLbl.Visible := (FInterpolationMethod = imMako);
+  end;
+  if Assigned(FLsFgModelComboBox) then
+  begin
+    FLsFgModelComboBox.Enabled := FgActive;
+    FLsFgModelComboBox.Visible := (FInterpolationMethod = imMako);
+  end;
+  if Assigned(FLsMakoFgModeTitleLbl) then
+  begin
+    FLsMakoFgModeTitleLbl.Enabled := MakoFgSelected;
+    FLsMakoFgModeTitleLbl.Visible := (FInterpolationMethod = imMako);
+  end;
+  if Assigned(FLsMakoFgModeComboBox) then
+  begin
+    FLsMakoFgModeComboBox.Enabled := MakoFgSelected;
+    FLsMakoFgModeComboBox.Visible := (FInterpolationMethod = imMako);
+  end;
+
+  if Assigned(FLsMakoExtrasCard) then
+    FLsMakoExtrasCard.Visible := (FInterpolationMethod = imMako);
+  if Assigned(FLsMakoProvisionedToggle) then
+  begin
+    FLsMakoProvisionedToggle.Enabled := (FInterpolationMethod = imMako);
+    FLsMakoProvisionedToggle.SyncFromLinked;
+  end;
+  if Assigned(FLsMakoHdrExposureToggle) then
+  begin
+    FLsMakoHdrExposureToggle.Enabled := (FInterpolationMethod = imMako);
+    FLsMakoHdrExposureToggle.SyncFromLinked;
+  end;
+  if Assigned(FLsMakoAntiLagToggle) then
+  begin
+    FLsMakoAntiLagToggle.Enabled := (FInterpolationMethod = imMako);
+    FLsMakoAntiLagToggle.SyncFromLinked;
+  end;
+  if Assigned(FLsMakoOverlayToggle) then
+  begin
+    FLsMakoOverlayToggle.Enabled := (FInterpolationMethod = imMako);
+    FLsMakoOverlayToggle.SyncFromLinked;
+  end;
+  if Assigned(FLsMakoOverlayConfigBtn) then
+  begin
+    FLsMakoOverlayConfigBtn.Visible := (FInterpolationMethod = imMako);
+    FLsMakoOverlayConfigBtn.Enabled := OverlayOn;
+  end;
+  if Assigned(FLsMakoMailboxToggle) then
+  begin
+    FLsMakoMailboxToggle.Enabled := (FInterpolationMethod = imMako);
+    FLsMakoMailboxToggle.SyncFromLinked;
+  end;
+  if Assigned(FLsMakoSwapchainToggle) then
+  begin
+    FLsMakoSwapchainToggle.Enabled := (FInterpolationMethod = imMako);
+    FLsMakoSwapchainToggle.SyncFromLinked;
+  end;
+  if Assigned(FLsMakoHdrQualityTitleLbl) then FLsMakoHdrQualityTitleLbl.Enabled := (FInterpolationMethod = imMako);
+  if Assigned(FLsMakoHdrQualityComboBox) then FLsMakoHdrQualityComboBox.Enabled := (FInterpolationMethod = imMako);
+  // Backing overlay controls stay hidden (configured via TMakoOverlayDialog)
+  if Assigned(FLsMakoOverlayStyleTitleLbl) then FLsMakoOverlayStyleTitleLbl.Visible := False;
+  if Assigned(FLsMakoOverlayStyleComboBox) then FLsMakoOverlayStyleComboBox.Visible := False;
+  if Assigned(FLsMakoOverlayPosTitleLbl) then FLsMakoOverlayPosTitleLbl.Visible := False;
+  if Assigned(FLsMakoOverlayPosComboBox) then FLsMakoOverlayPosComboBox.Visible := False;
+  if Assigned(FLsMakoOverlayBarPosComboBox) then FLsMakoOverlayBarPosComboBox.Visible := False;
+  if Assigned(FLsMakoOverlaySizeTitleLbl) then FLsMakoOverlaySizeTitleLbl.Visible := False;
+  if Assigned(FLsMakoOverlaySizeComboBox) then FLsMakoOverlaySizeComboBox.Visible := False;
+  if Assigned(FLsMakoOverlayOpacityTitleLbl) then FLsMakoOverlayOpacityTitleLbl.Visible := False;
+  if Assigned(FLsMakoOverlayOpacityTrackBar) then FLsMakoOverlayOpacityTrackBar.Visible := False;
+  if Assigned(FLsMakoOverlayOpacityValueLabel) then FLsMakoOverlayOpacityValueLabel.Visible := False;
 
   // Multiplier vs Target FPS
   if Assigned(FLsMultiplierTitleLbl) then
@@ -5139,6 +5876,18 @@ end;
 
 procedure TLosslessScalingTabHelper.ControlStateChange(Sender: TObject);
 begin
+  if (FInterpolationMethod = imMako) and
+     ((Sender = FLsPerfModeCheckBox) or (Sender = FLsPerfModeToggle)) and
+     Assigned(FLsFgModelComboBox) and (FLsFgModelComboBox.ItemIndex in [1, 2]) then
+  begin
+    if FLsPerfModeCheckBox.Checked then
+      FLsFgModelComboBox.ItemIndex := 2
+    else
+      FLsFgModelComboBox.ItemIndex := 1;
+  end;
+  if (Sender = FLsScalingMethodComboBox) then
+    UpdateStatusCard;
+
   // Sync NoFp16 and AllowFp16 compatibility
   if (Sender = FLsNoFp16CheckBox) or (Sender = FLsNoFp16Toggle) then
   begin
@@ -5181,15 +5930,79 @@ var
   Lines, LegacyLines: TStringList;
   OutDir, OutPath, LegacyOutPath, PacingStr, DllP, ExeName, ProfileName: string;
   ScalingMethodStr, FactorStr, SharpnessStr, FlowStr, ConfFile, CachedTargetExe: string;
-  MultVal, TargetFpsVal, MaxMultVal, RefreshVal, BaseCapVal, HeadroomVal: Integer;
+  FgModelStr, MakoFgModeStr, HdrQualityStr: string;
+  OverlayStyleStr, OverlayPosStr, OverlayBarPosStr, OverlaySizeStr: string;
+  MultVal, TargetFpsVal, MaxMultVal, RefreshVal, BaseCapVal, HeadroomVal, OverlayOpacityVal: Integer;
   IsAdaptive, ScalingEn, ScalingSs, AllowFp16Val, PerfVal, UltraPerfVal, FgLiveVal, HdrVal: Boolean;
-  HasLosslessDll, AutoBaseCapVal: Boolean;
+  HasLosslessDll, CanRunFg, AutoBaseCapVal, FgProvisionedVal, AntiLagVal, OverlayVal: Boolean;
+  MailboxCompatVal, SwapchainCompatVal: Boolean;
   ConfIni: TIniFile;
+
+  function BoolStr(B: Boolean): string;
+  begin
+    if B then Result := 'true' else Result := 'false';
+  end;
+
+  procedure AppendMakoProfileFields;
+  begin
+    if ScalingEn then
+    begin
+      Lines.Add('scaling_enabled = true');
+      Lines.Add('scaling_method = "' + ScalingMethodStr + '"');
+      Lines.Add('scaling_factor = ' + FactorStr);
+      Lines.Add('scaling_supersampling = ' + BoolStr(ScalingSs));
+      Lines.Add('scaling_sharpness = ' + SharpnessStr);
+    end
+    else
+      Lines.Add('scaling_enabled = false');
+
+    Lines.Add(MAKO_KEY_FG_PROVISIONED + ' = ' + BoolStr(FgProvisionedVal));
+    Lines.Add(MAKO_KEY_FG_MODEL + ' = "' + FgModelStr + '"');
+    Lines.Add(MAKO_KEY_FG_MODE + ' = "' + MakoFgModeStr + '"');
+
+    if IsAdaptive then
+    begin
+      Lines.Add('frame_generation_enabled = ' + BoolStr(CanRunFg));
+      Lines.Add('adaptive = true');
+      Lines.Add('target_fps = ' + IntToStr(TargetFpsVal));
+      Lines.Add('adaptive_max_multiplier = ' + IntToStr(MaxMultVal));
+      Lines.Add('adaptive_auto_base_fps_cap = ' + BoolStr(AutoBaseCapVal));
+    end
+    else if MultVal >= 2 then
+    begin
+      Lines.Add('multiplier = ' + IntToStr(MultVal));
+      Lines.Add('frame_generation_enabled = ' + BoolStr(CanRunFg and FgLiveVal));
+      Lines.Add('adaptive = false');
+    end
+    else
+    begin
+      Lines.Add('frame_generation_enabled = false');
+      Lines.Add('adaptive = false');
+    end;
+
+    Lines.Add('frame_generation_refresh_threshold = ' + IntToStr(RefreshVal));
+    Lines.Add('base_fps_cap = ' + IntToStr(BaseCapVal));
+    Lines.Add(MAKO_KEY_GPU_HEADROOM_PERCENT + ' = ' + IntToStr(HeadroomVal));
+    Lines.Add('performance_mode = ' + BoolStr(PerfVal));
+    Lines.Add('ultra_performance = ' + BoolStr(UltraPerfVal));
+    Lines.Add(MAKO_KEY_HDR_QUALITY + ' = "' + HdrQualityStr + '"');
+    Lines.Add(MAKO_KEY_ANTI_LAG + ' = ' + BoolStr(AntiLagVal));
+    Lines.Add(MAKO_KEY_MAILBOX_COMPAT + ' = ' + BoolStr(MailboxCompatVal));
+    Lines.Add(MAKO_KEY_SWAPCHAIN_COMPAT + ' = ' + BoolStr(SwapchainCompatVal));
+    Lines.Add(MAKO_KEY_OVERLAY + ' = ' + BoolStr(OverlayVal));
+    Lines.Add(MAKO_KEY_OVERLAY_STYLE + ' = "' + OverlayStyleStr + '"');
+    Lines.Add(MAKO_KEY_OVERLAY_POSITION + ' = "' + OverlayPosStr + '"');
+    Lines.Add(MAKO_KEY_OVERLAY_BAR_POSITION + ' = "' + OverlayBarPosStr + '"');
+    Lines.Add(MAKO_KEY_OVERLAY_SIZE + ' = "' + OverlaySizeStr + '"');
+    Lines.Add(MAKO_KEY_OVERLAY_OPACITY + ' = ' + IntToStr(OverlayOpacityVal));
+    Lines.Add('flow_scale = ' + FlowStr);
+    Lines.Add('pacing = "none"');
+  end;
 begin
   Result := '';
 
-  // Determine scaling settings before validating the DLL: MAKO v4.5.0 decoupled
-  // native/mako scaling (and vkBasalt shaders) from Lossless.dll.
+  // Determine scaling and FG model settings before validating Lossless.dll:
+  // MAKO v5.5.0 built-in MAKO FG and mako/native scaling do not require Lossless.dll.
   ScalingEn := Assigned(FLsScalingMethodComboBox) and (FLsScalingMethodComboBox.ItemIndex > 0);
   case FLsScalingMethodComboBox.ItemIndex of
     1: ScalingMethodStr := 'ls1';
@@ -5200,11 +6013,18 @@ begin
     ScalingMethodStr := 'none';
   end;
 
+  if Assigned(FLsFgModelComboBox) and (FLsFgModelComboBox.ItemIndex in [1, 2]) then
+    FgModelStr := 'lossless-scaling'
+  else
+    FgModelStr := 'mako-fg';
+
   DllP := Trim(FLsDllPathEdit.Text);
   if SameText(ExtractFileName(DllP), 'lsfg-vk.dll') then
     DllP := ExtractFilePath(DllP) + 'Lossless.dll';
   HasLosslessDll := (DllP <> '') and FileExists(DllP);
-  if not HasLosslessDll and not (ScalingEn and ((ScalingMethodStr = 'mako') or (ScalingMethodStr = 'native'))) then Exit;
+  CanRunFg := (FgModelStr = 'mako-fg') or HasLosslessDll;
+
+  if (not CanRunFg) and not (ScalingEn and ((ScalingMethodStr = 'mako') or (ScalingMethodStr = 'native'))) then Exit;
 
   if ATargetDir <> '' then
     OutDir := ATargetDir
@@ -5252,9 +6072,81 @@ begin
     AllowFp16Val := True;
 
   HdrVal := Assigned(FLsHdrModeCheckBox) and FLsHdrModeCheckBox.Checked;
-  PerfVal := Assigned(FLsPerfModeCheckBox) and FLsPerfModeCheckBox.Checked;
+  PerfVal := (Assigned(FLsPerfModeCheckBox) and FLsPerfModeCheckBox.Checked) or
+             (Assigned(FLsFgModelComboBox) and (FLsFgModelComboBox.ItemIndex = 2));
   UltraPerfVal := Assigned(FLsUltraPerfCheckBox) and FLsUltraPerfCheckBox.Checked;
   FgLiveVal := Assigned(FLsFgLiveCheckBox) and FLsFgLiveCheckBox.Checked;
+  FgProvisionedVal := (not Assigned(FLsMakoProvisionedCheckBox)) or FLsMakoProvisionedCheckBox.Checked;
+  AntiLagVal := Assigned(FLsMakoAntiLagCheckBox) and FLsMakoAntiLagCheckBox.Checked;
+  MailboxCompatVal := Assigned(FLsMakoMailboxCheckBox) and FLsMakoMailboxCheckBox.Checked;
+  SwapchainCompatVal := Assigned(FLsMakoSwapchainCheckBox) and FLsMakoSwapchainCheckBox.Checked;
+  OverlayVal := Assigned(FLsMakoOverlayCheckBox) and FLsMakoOverlayCheckBox.Checked;
+
+  if Assigned(FLsMakoFgModeComboBox) then
+  begin
+    case FLsMakoFgModeComboBox.ItemIndex of
+      0: MakoFgModeStr := 'quality';
+      2: MakoFgModeStr := 'performance';
+      3: MakoFgModeStr := 'extra-performance';
+    else
+      MakoFgModeStr := 'balanced';
+    end;
+  end
+  else
+    MakoFgModeStr := 'balanced';
+
+  if Assigned(FLsMakoHdrQualityComboBox) then
+  begin
+    case FLsMakoHdrQualityComboBox.ItemIndex of
+      1: HdrQualityStr := 'balanced';
+      2: HdrQualityStr := 'quality';
+    else
+      HdrQualityStr := 'performance';
+    end;
+  end
+  else
+    HdrQualityStr := 'performance';
+
+  if Assigned(FLsMakoOverlayStyleComboBox) then
+  begin
+    case FLsMakoOverlayStyleComboBox.ItemIndex of
+      1: OverlayStyleStr := 'bar';
+      2: OverlayStyleStr := 'fps-only';
+    else
+      OverlayStyleStr := 'rectangle';
+    end;
+  end
+  else
+    OverlayStyleStr := 'rectangle';
+
+  if Assigned(FLsMakoOverlayPosComboBox) and (FLsMakoOverlayPosComboBox.ItemIndex >= 0) then
+    OverlayPosStr := FLsMakoOverlayPosComboBox.Items[FLsMakoOverlayPosComboBox.ItemIndex]
+  else
+    OverlayPosStr := 'top-left';
+
+  if Assigned(FLsMakoOverlayBarPosComboBox) and (FLsMakoOverlayBarPosComboBox.ItemIndex = 1) then
+    OverlayBarPosStr := 'bottom'
+  else
+    OverlayBarPosStr := 'top';
+
+  if Assigned(FLsMakoOverlaySizeComboBox) then
+  begin
+    case FLsMakoOverlaySizeComboBox.ItemIndex of
+      0: OverlaySizeStr := 'small';
+      2: OverlaySizeStr := 'large';
+    else
+      OverlaySizeStr := 'medium';
+    end;
+  end
+  else
+    OverlaySizeStr := 'medium';
+
+  if Assigned(FLsMakoOverlayOpacityTrackBar) then
+    OverlayOpacityVal := FLsMakoOverlayOpacityTrackBar.Position
+  else
+    OverlayOpacityVal := 100;
+  if OverlayOpacityVal < 10 then OverlayOpacityVal := 10;
+  if OverlayOpacityVal > 100 then OverlayOpacityVal := 100;
 
   case FLsPacingComboBox.ItemIndex of
     1: PacingStr := 'none';
@@ -5266,102 +6158,24 @@ begin
   try
     Lines.Add('version = 2');
     Lines.Add('');
+    Lines.Add('[global]');
     if HasLosslessDll then
       Lines.Add('dll = "' + DllP + '"');
-    if AllowFp16Val then
-      Lines.Add('allow_fp16 = true')
-    else
-      Lines.Add('allow_fp16 = false');
+    Lines.Add('allow_fp16 = ' + BoolStr(AllowFp16Val));
     Lines.Add('');
 
     // Profile: pascube
     Lines.Add('[[profile]]');
     Lines.Add('name = "pascube"');
     Lines.Add('active_in = ["pascube"]');
-    if ScalingEn then
-    begin
-      Lines.Add('scaling_enabled = true');
-      Lines.Add('scaling_method = "' + ScalingMethodStr + '"');
-      Lines.Add('scaling_factor = ' + FactorStr);
-      if ScalingSs then Lines.Add('scaling_supersampling = true') else Lines.Add('scaling_supersampling = false');
-      Lines.Add('scaling_sharpness = ' + SharpnessStr);
-    end
-    else
-      Lines.Add('scaling_enabled = false');
-
-    if IsAdaptive then
-    begin
-      if HasLosslessDll then Lines.Add('frame_generation_enabled = true') else Lines.Add('frame_generation_enabled = false');
-      Lines.Add('adaptive = true');
-      Lines.Add('target_fps = ' + IntToStr(TargetFpsVal));
-      Lines.Add('adaptive_max_multiplier = ' + IntToStr(MaxMultVal));
-      if AutoBaseCapVal then Lines.Add('adaptive_auto_base_fps_cap = true') else Lines.Add('adaptive_auto_base_fps_cap = false');
-    end
-    else if MultVal >= 2 then
-    begin
-      Lines.Add('multiplier = ' + IntToStr(MultVal));
-      if HasLosslessDll and FgLiveVal then Lines.Add('frame_generation_enabled = true') else Lines.Add('frame_generation_enabled = false');
-      Lines.Add('adaptive = false');
-    end
-    else
-    begin
-      Lines.Add('frame_generation_enabled = false');
-      Lines.Add('adaptive = false');
-    end;
-
-    Lines.Add('frame_generation_refresh_threshold = ' + IntToStr(RefreshVal));
-    Lines.Add('base_fps_cap = ' + IntToStr(BaseCapVal));
-    Lines.Add('gpu_headroom_percent = ' + IntToStr(HeadroomVal));
-    if PerfVal then Lines.Add('performance_mode = true') else Lines.Add('performance_mode = false');
-    if UltraPerfVal then Lines.Add('ultra_performance = true') else Lines.Add('ultra_performance = false');
-    if HdrVal then Lines.Add('hdr_mode = true') else Lines.Add('hdr_mode = false');
-    Lines.Add('flow_scale = ' + FlowStr);
-    Lines.Add('pacing = "none"');
+    AppendMakoProfileFields;
     Lines.Add('');
 
     // Profile: vkcube
     Lines.Add('[[profile]]');
     Lines.Add('name = "vkcube"');
     Lines.Add('active_in = ["vkcube"]');
-    if ScalingEn then
-    begin
-      Lines.Add('scaling_enabled = true');
-      Lines.Add('scaling_method = "' + ScalingMethodStr + '"');
-      Lines.Add('scaling_factor = ' + FactorStr);
-      if ScalingSs then Lines.Add('scaling_supersampling = true') else Lines.Add('scaling_supersampling = false');
-      Lines.Add('scaling_sharpness = ' + SharpnessStr);
-    end
-    else
-      Lines.Add('scaling_enabled = false');
-
-    if IsAdaptive then
-    begin
-      if HasLosslessDll then Lines.Add('frame_generation_enabled = true') else Lines.Add('frame_generation_enabled = false');
-      Lines.Add('adaptive = true');
-      Lines.Add('target_fps = ' + IntToStr(TargetFpsVal));
-      Lines.Add('adaptive_max_multiplier = ' + IntToStr(MaxMultVal));
-      if AutoBaseCapVal then Lines.Add('adaptive_auto_base_fps_cap = true') else Lines.Add('adaptive_auto_base_fps_cap = false');
-    end
-    else if MultVal >= 2 then
-    begin
-      Lines.Add('multiplier = ' + IntToStr(MultVal));
-      if HasLosslessDll and FgLiveVal then Lines.Add('frame_generation_enabled = true') else Lines.Add('frame_generation_enabled = false');
-      Lines.Add('adaptive = false');
-    end
-    else
-    begin
-      Lines.Add('frame_generation_enabled = false');
-      Lines.Add('adaptive = false');
-    end;
-
-    Lines.Add('frame_generation_refresh_threshold = ' + IntToStr(RefreshVal));
-    Lines.Add('base_fps_cap = ' + IntToStr(BaseCapVal));
-    Lines.Add('gpu_headroom_percent = ' + IntToStr(HeadroomVal));
-    if PerfVal then Lines.Add('performance_mode = true') else Lines.Add('performance_mode = false');
-    if UltraPerfVal then Lines.Add('ultra_performance = true') else Lines.Add('ultra_performance = false');
-    if HdrVal then Lines.Add('hdr_mode = true') else Lines.Add('hdr_mode = false');
-    Lines.Add('flow_scale = ' + FlowStr);
-    Lines.Add('pacing = "none"');
+    AppendMakoProfileFields;
 
     if Assigned(FForm) and (FForm is Tgoverlayform) and (Tgoverlayform(FForm).FActiveGameName <> '') then
     begin
@@ -5396,45 +6210,7 @@ begin
       end
       else
         Lines.Add('active_in = ["' + ExeName + '", "' + ProfileName + '", "' + ProfileName + '.exe", "' + ProfileName + '_dx12.exe", "' + ProfileName + '_dx11.exe", "' + LowerCase(ProfileName) + '_dx12.exe", "' + LowerCase(ProfileName) + '_dx11.exe", "wine64-preloader", "wine-preloader"]');
-      if ScalingEn then
-      begin
-        Lines.Add('scaling_enabled = true');
-        Lines.Add('scaling_method = "' + ScalingMethodStr + '"');
-        Lines.Add('scaling_factor = ' + FactorStr);
-        if ScalingSs then Lines.Add('scaling_supersampling = true') else Lines.Add('scaling_supersampling = false');
-        Lines.Add('scaling_sharpness = ' + SharpnessStr);
-      end
-      else
-        Lines.Add('scaling_enabled = false');
-
-      if IsAdaptive then
-      begin
-        if HasLosslessDll then Lines.Add('frame_generation_enabled = true') else Lines.Add('frame_generation_enabled = false');
-        Lines.Add('adaptive = true');
-        Lines.Add('target_fps = ' + IntToStr(TargetFpsVal));
-        Lines.Add('adaptive_max_multiplier = ' + IntToStr(MaxMultVal));
-        if AutoBaseCapVal then Lines.Add('adaptive_auto_base_fps_cap = true') else Lines.Add('adaptive_auto_base_fps_cap = false');
-      end
-      else if MultVal >= 2 then
-      begin
-        Lines.Add('multiplier = ' + IntToStr(MultVal));
-        if HasLosslessDll and FgLiveVal then Lines.Add('frame_generation_enabled = true') else Lines.Add('frame_generation_enabled = false');
-        Lines.Add('adaptive = false');
-      end
-      else
-      begin
-        Lines.Add('frame_generation_enabled = false');
-        Lines.Add('adaptive = false');
-      end;
-
-      Lines.Add('frame_generation_refresh_threshold = ' + IntToStr(RefreshVal));
-      Lines.Add('base_fps_cap = ' + IntToStr(BaseCapVal));
-      Lines.Add('gpu_headroom_percent = ' + IntToStr(HeadroomVal));
-      if PerfVal then Lines.Add('performance_mode = true') else Lines.Add('performance_mode = false');
-      if UltraPerfVal then Lines.Add('ultra_performance = true') else Lines.Add('ultra_performance = false');
-      if HdrVal then Lines.Add('hdr_mode = true') else Lines.Add('hdr_mode = false');
-      Lines.Add('flow_scale = ' + FlowStr);
-      Lines.Add('pacing = "none"');
+      AppendMakoProfileFields;
     end;
 
     Lines.SaveToFile(OutPath);
@@ -5899,14 +6675,18 @@ begin
   begin
     if SameText(ExtractFileName(DllP), 'Lossless.dll') then
       DllP := ExtractFilePath(DllP) + 'lsfg-vk.dll';
+    if (DllP = '') or not FileExists(DllP) then
+      Exit('');
   end
   else if EffectiveMethod = imMako then
   begin
     if SameText(ExtractFileName(DllP), 'lsfg-vk.dll') then
       DllP := ExtractFilePath(DllP) + 'Lossless.dll';
+    if ((Assigned(FLsFgModelComboBox) and (FLsFgModelComboBox.ItemIndex in [1, 2])) or
+        (Assigned(FLsScalingMethodComboBox) and (FLsScalingMethodComboBox.ItemIndex in [1, 2]))) and
+       ((DllP = '') or not FileExists(DllP)) then
+      Exit('');
   end;
-  if (DllP = '') or not FileExists(DllP) then
-    Exit('');
 
   if EffectiveMethod = imLsfg then
   begin
@@ -5928,13 +6708,20 @@ begin
     TomlP := WriteMakoTomlConfig;
     if (TomlP <> '') and FileExists(TomlP) then
     begin
-      Result := 'ENABLE_MAKO=1 MAKO_CONFIG="' + TomlP + '" MAKO_DISABLE_HDR_EXPOSURE=1 DISABLE_GAMESCOPE_WSI=1 DISABLE_LSFG=1 DISABLE_LSFGVK=1 LSFG_CONFIG="' + TomlP + '"';
+      Result := 'ENABLE_MAKO=1 MAKO_CONFIG="' + TomlP + '"';
+      if Assigned(FLsMakoHdrExposureCheckBox) and FLsMakoHdrExposureCheckBox.Checked then
+        Result := Result + ' MAKO_DISABLE_HDR_EXPOSURE=0 DXVK_HDR=1'
+      else
+        Result := Result + ' MAKO_DISABLE_HDR_EXPOSURE=1';
+      Result := Result + ' DISABLE_GAMESCOPE_WSI=1 WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK=1 DISABLE_LSFG=1 DISABLE_LSFGVK=1 LSFG_CONFIG="' + TomlP + '"';
       if Assigned(FForm) and (FForm is Tgoverlayform) and (Tgoverlayform(FForm).FActiveGameName <> '') then
         Result := Result + ' MAKO_PROFILE="' + ChangeFileExt(ExtractFileName(Tgoverlayform(FForm).FActiveGameName), '') + '"';
       if Assigned(FLsScalingMethodComboBox) and (FLsScalingMethodComboBox.ItemIndex > 0) then
         Result := Result + ' ENABLE_MAKO_SPATIAL_SCALING=1';
       if Assigned(FLsGpuHeadroomComboBox) and (FLsGpuHeadroomComboBox.ItemIndex > 0) then
         Result := Result + ' MAKO_GPU_HEADROOM_PERCENT=' + IntToStr(IndexToGpuHeadroomPercent(FLsGpuHeadroomComboBox.ItemIndex));
+      if Assigned(FLsMakoAntiLagCheckBox) and FLsMakoAntiLagCheckBox.Checked then
+        Result := Result + ' MAKO_ANTI_LAG=1 VKD3D_SWAPCHAIN_LATENCY_FRAMES=1 DXVK_CONFIG="dxgi.maxFrameLatency = 1; d3d9.maxFrameLatency = 1; dxvk.latencySleep = True; dxvk.disableNvLowLatency2 = True; dxvk.enableNvLowLatency2 = False"';
     end;
   end;
 end;
@@ -6105,6 +6892,8 @@ begin
         else FAfmfLogComboBox.ItemIndex := 0;
 
         FAfmfProfileCheckBox.Checked := (Ini.ReadString('Config', 'AFMF_PROFILE', '0') = '1');
+        if Assigned(FLsMakoHdrExposureCheckBox) then
+          FLsMakoHdrExposureCheckBox.Checked := (Ini.ReadString('Config', 'MAKO_HDR_EXPOSURE', '0') = '1');
       finally
         Ini.Free;
       end;
@@ -6185,6 +6974,71 @@ begin
       FLsPerfModeCheckBox.Checked := MakoCfg.PerformanceMode;
       FLsUltraPerfCheckBox.Checked := MakoCfg.UltraPerformance;
       FLsHdrModeCheckBox.Checked := MakoCfg.HdrMode;
+      if Assigned(FLsMakoProvisionedCheckBox) then
+        FLsMakoProvisionedCheckBox.Checked := MakoCfg.FrameGenProvisioned;
+      if Assigned(FLsFgModelComboBox) then
+      begin
+        if MakoCfg.FrameGenModel = 'lossless-scaling' then
+        begin
+          if MakoCfg.PerformanceMode then
+            FLsFgModelComboBox.ItemIndex := 2
+          else
+            FLsFgModelComboBox.ItemIndex := 1;
+        end
+        else
+          FLsFgModelComboBox.ItemIndex := 0;
+      end;
+      if Assigned(FLsMakoFgModeComboBox) then
+      begin
+        if MakoCfg.MakoFgMode = 'quality' then FLsMakoFgModeComboBox.ItemIndex := 0
+        else if MakoCfg.MakoFgMode = 'performance' then FLsMakoFgModeComboBox.ItemIndex := 2
+        else if MakoCfg.MakoFgMode = 'extra-performance' then FLsMakoFgModeComboBox.ItemIndex := 3
+        else FLsMakoFgModeComboBox.ItemIndex := 1;
+      end;
+      if Assigned(FLsMakoHdrQualityComboBox) then
+      begin
+        if MakoCfg.HdrQuality = 'balanced' then FLsMakoHdrQualityComboBox.ItemIndex := 1
+        else if MakoCfg.HdrQuality = 'quality' then FLsMakoHdrQualityComboBox.ItemIndex := 2
+        else FLsMakoHdrQualityComboBox.ItemIndex := 0;
+      end;
+      if Assigned(FLsMakoAntiLagCheckBox) then
+        FLsMakoAntiLagCheckBox.Checked := MakoCfg.AntiLag;
+      if Assigned(FLsMakoMailboxCheckBox) then
+        FLsMakoMailboxCheckBox.Checked := MakoCfg.MailboxCompat;
+      if Assigned(FLsMakoSwapchainCheckBox) then
+        FLsMakoSwapchainCheckBox.Checked := MakoCfg.SwapchainCompat;
+      if Assigned(FLsMakoOverlayCheckBox) then
+        FLsMakoOverlayCheckBox.Checked := MakoCfg.Overlay;
+      if Assigned(FLsMakoOverlayStyleComboBox) then
+      begin
+        if MakoCfg.OverlayStyle = 'bar' then FLsMakoOverlayStyleComboBox.ItemIndex := 1
+        else if MakoCfg.OverlayStyle = 'fps-only' then FLsMakoOverlayStyleComboBox.ItemIndex := 2
+        else FLsMakoOverlayStyleComboBox.ItemIndex := 0;
+      end;
+      if Assigned(FLsMakoOverlayPosComboBox) then
+      begin
+        if FLsMakoOverlayPosComboBox.Items.IndexOf(MakoCfg.OverlayPosition) >= 0 then
+          FLsMakoOverlayPosComboBox.ItemIndex := FLsMakoOverlayPosComboBox.Items.IndexOf(MakoCfg.OverlayPosition)
+        else
+          FLsMakoOverlayPosComboBox.ItemIndex := 0;
+      end;
+      if Assigned(FLsMakoOverlayBarPosComboBox) then
+      begin
+        if MakoCfg.OverlayBarPosition = 'bottom' then FLsMakoOverlayBarPosComboBox.ItemIndex := 1
+        else FLsMakoOverlayBarPosComboBox.ItemIndex := 0;
+      end;
+      if Assigned(FLsMakoOverlaySizeComboBox) then
+      begin
+        if MakoCfg.OverlaySize = 'small' then FLsMakoOverlaySizeComboBox.ItemIndex := 0
+        else if MakoCfg.OverlaySize = 'large' then FLsMakoOverlaySizeComboBox.ItemIndex := 2
+        else FLsMakoOverlaySizeComboBox.ItemIndex := 1;
+      end;
+      if Assigned(FLsMakoOverlayOpacityTrackBar) then
+      begin
+        FLsMakoOverlayOpacityTrackBar.Position := MakoCfg.OverlayOpacity;
+        if Assigned(FLsMakoOverlayOpacityValueLabel) then
+          FLsMakoOverlayOpacityValueLabel.Caption := IntToStr(FLsMakoOverlayOpacityTrackBar.Position) + '%';
+      end;
       if Assigned(FLsOverridePresentModeCheckBox) then
         FLsOverridePresentModeCheckBox.Checked := MakoCfg.OverridePresentMode;
       if Assigned(FLsPreserveSwapchainCheckBox) then
@@ -6320,6 +7174,13 @@ begin
   DllPath := Trim(FLsDllPathEdit.Text);
   if FInterpolationMethod = imAfmf then
     IsEnabled := True
+  else if FInterpolationMethod = imMako then
+    IsEnabled := ((not ((Assigned(FLsFgModelComboBox) and (FLsFgModelComboBox.ItemIndex in [1, 2])) or
+                        (Assigned(FLsScalingMethodComboBox) and (FLsScalingMethodComboBox.ItemIndex in [1, 2])))) or
+                  ((DllPath <> '') and FileExists(DllPath))) and
+                 ((FLsMultiplierTrackBar.Position > 1) or
+                  (Assigned(FLsFgModeComboBox) and (FLsFgModeComboBox.ItemIndex = 1)) or
+                  (Assigned(FLsScalingMethodComboBox) and (FLsScalingMethodComboBox.ItemIndex > 0)))
   else
     IsEnabled := (FInterpolationMethod <> imNone) and (DllPath <> '') and FileExists(DllPath) and
                  ((FLsMultiplierTrackBar.Position > 1) or
@@ -6495,6 +7356,11 @@ begin
       end
       else if FInterpolationMethod = imMako then
       begin
+        if Assigned(FLsMakoHdrExposureCheckBox) and FLsMakoHdrExposureCheckBox.Checked then
+          Ini.WriteString('Config', 'MAKO_HDR_EXPOSURE', '1')
+        else
+          Ini.WriteString('Config', 'MAKO_HDR_EXPOSURE', '0');
+        Ini.DeleteKey('Env', 'PROTON_ENABLE_WAYLAND');
         WriteMakoTomlConfig(CfgDir);
       end;
     end

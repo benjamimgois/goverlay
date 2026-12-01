@@ -99,6 +99,8 @@ type
     procedure TestMakoInstalledCheck;
     procedure TestMakoVersionParsing;
     procedure TestMakoLibraryPathDetection;
+    procedure TestMakoV5LayoutAndSanitizerPreservation;
+    procedure TestMakoV55DefaultsAndTomlRoundTrip;
     procedure TestMakoRemoteVersionUrlResolution;
   end;
 
@@ -120,6 +122,7 @@ type
     procedure TestBgmodInjectsLaunchArguments;
     procedure TestBgmodProtonArgsInjection;
     procedure TestBgmodNativeLinuxResolution;
+    procedure TestBgmodMakoV55RoundTripAndLaunchEnv;
     procedure TestBgmodCentralToolLoggingSync;
     procedure TestBgmodDlssNrDeployment;
     procedure TestBgmodDlssNrResolvedArchDeployment;
@@ -250,7 +253,7 @@ type
 implementation
 
 uses
-  themeunit, configfile, configkeys, test_isolation, overlay_config, overlay_utils, configmanager, IniFiles, optiscaler_update, apputils, bgmod_resources, Process, BaseUnix, systemdetector, mangohud_ui, Graphics, FileUtil, constants, game_discovery;
+  themeunit, configfile, configkeys, test_isolation, overlay_config, overlay_utils, configmanager, IniFiles, optiscaler_update, apputils, bgmod_resources, Process, BaseUnix, systemdetector, mangohud_ui, lossless_scaling_tab, Graphics, FileUtil, constants, game_discovery;
 
 procedure TDriverPreferenceTests.TestRoundTrip;
 begin
@@ -1664,6 +1667,90 @@ begin
   DeleteFile(LibFile);
 end;
 
+procedure TMakoLogicTests.TestMakoV5LayoutAndSanitizerPreservation;
+var
+  V5LibDir, V5LibFile, LayerDir, LayerFile: string;
+begin
+  V5LibDir := IsolatedHome + '/.local/share/mako-render/lib';
+  LayerDir := IsolatedHome + '/.local/share/vulkan/implicit_layer.d';
+  ForceDirectories(V5LibDir);
+  ForceDirectories(LayerDir);
+
+  V5LibFile := V5LibDir + '/libmako-render.so';
+  LayerFile := LayerDir + '/VkLayer_MAKO_render.json';
+  FileClose(FileCreate(V5LibFile));
+  FileClose(FileCreate(LayerFile));
+  try
+    AssertTrue('IsMakoInstalled detects v5 layout', IsMakoInstalled);
+    AssertEquals('GetMakoLibraryPath detects ~/.local/share/mako-render/lib/libmako-render.so',
+      V5LibFile, GetMakoLibraryPath);
+    SanitizeImplicitVulkanLayers;
+    AssertTrue('SanitizeImplicitVulkanLayers preserves VkLayer_MAKO_render.json for v5 layout',
+      FileExists(LayerFile));
+  finally
+    if FileExists(LayerFile) then DeleteFile(LayerFile);
+    if FileExists(V5LibFile) then DeleteFile(V5LibFile);
+  end;
+end;
+
+procedure TMakoLogicTests.TestMakoV55DefaultsAndTomlRoundTrip;
+var
+  Cfg: TMakoConfig;
+  TomlFile: string;
+  SL: TStringList;
+begin
+  InitDefaultMakoConfig(Cfg);
+  AssertEquals('Default scaling_method is mako', 'mako', Cfg.ScalingMethod);
+  AssertEquals('Default frame_generation_model is mako-fg', 'mako-fg', Cfg.FrameGenModel);
+  AssertEquals('Default mako_fg_mode is balanced', 'balanced', Cfg.MakoFgMode);
+  AssertTrue('Default frame_generation_provisioned is True', Cfg.FrameGenProvisioned);
+  AssertEquals('Default hdr_quality is performance', 'performance', Cfg.HdrQuality);
+  AssertFalse('Default anti_lag is False', Cfg.AntiLag);
+  AssertFalse('Default overlay is False', Cfg.Overlay);
+  AssertEquals('Default overlay_opacity is 100', 100, Cfg.OverlayOpacity);
+
+  TomlFile := IsolatedHome + '/mako_v55_roundtrip.toml';
+  SL := TStringList.Create;
+  try
+    SL.Add('version = 2');
+    SL.Add('[global]');
+    SL.Add('allow_fp16 = false');
+    SL.Add('[[profile]]');
+    SL.Add('name = "Test"');
+    SL.Add('frame_generation_provisioned = false');
+    SL.Add('frame_generation_model = "lossless-scaling"');
+    SL.Add('mako_fg_mode = "extra-performance"');
+    SL.Add('hdr_quality = "quality"');
+    SL.Add('anti_lag = true');
+    SL.Add('mailbox_presentation_compatibility = true');
+    SL.Add('swapchain_image_count_compatibility = true');
+    SL.Add('overlay = true');
+    SL.Add('overlay_style = "fps-only"');
+    SL.Add('overlay_position = "bottom-right"');
+    SL.Add('overlay_size = "large"');
+    SL.Add('overlay_opacity = 5'); // should clamp to 10
+    SL.SaveToFile(TomlFile);
+
+    ParseMakoToml(TomlFile, Cfg);
+    AssertFalse('allow_fp16 parsed from [global]', Cfg.AllowFp16);
+    AssertFalse('frame_generation_provisioned parsed', Cfg.FrameGenProvisioned);
+    AssertEquals('frame_generation_model parsed', 'lossless-scaling', Cfg.FrameGenModel);
+    AssertEquals('mako_fg_mode parsed', 'extra-performance', Cfg.MakoFgMode);
+    AssertEquals('hdr_quality parsed', 'quality', Cfg.HdrQuality);
+    AssertTrue('anti_lag parsed', Cfg.AntiLag);
+    AssertTrue('mailbox_presentation_compatibility parsed', Cfg.MailboxCompat);
+    AssertTrue('swapchain_image_count_compatibility parsed', Cfg.SwapchainCompat);
+    AssertTrue('overlay parsed', Cfg.Overlay);
+    AssertEquals('overlay_style parsed', 'fps-only', Cfg.OverlayStyle);
+    AssertEquals('overlay_position parsed', 'bottom-right', Cfg.OverlayPosition);
+    AssertEquals('overlay_size parsed', 'large', Cfg.OverlaySize);
+    AssertEquals('overlay_opacity clamped to 10', 10, Cfg.OverlayOpacity);
+  finally
+    SL.Free;
+    if FileExists(TomlFile) then DeleteFile(TomlFile);
+  end;
+end;
+
 procedure TMakoLogicTests.TestMakoRemoteVersionUrlResolution;
 var
   Url, Ver: string;
@@ -2369,6 +2456,132 @@ begin
   AssertFalse('dxgi.dll should NOT be copied to native game dir', FileExists(MockBinDir + '/dxgi.dll'));
   AssertFalse('OptiScaler.dll should NOT be copied to native game dir', FileExists(MockBinDir + '/OptiScaler.dll'));
   AssertFalse('ReShade64.dll should NOT be copied to native game dir', FileExists(MockBinDir + '/ReShade64.dll'));
+end;
+
+procedure TBgmodSupervisorTests.TestBgmodMakoV55RoundTripAndLaunchEnv;
+var
+  Proc: TProcess;
+  TestGameDir, ConfFile, TomlFile, EnvDumpFile, RunnerScript, Content: string;
+  F: TextFile;
+  Lines: TStringList;
+  Cfg: TMakoConfig;
+begin
+  EnsureBgmodBinary;
+  TestGameDir := IsolatedHome + '/.local/share/goverlay/gameconfig/MakoV55TestGame';
+  ForceDirectories(TestGameDir);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := FindTestHelperExecutable('cp');
+    Proc.Parameters.Add('-f');
+    Proc.Parameters.Add(GetBgmodBinaryPath);
+    Proc.Parameters.Add(TestGameDir + '/bgmod');
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    fpChmod(PChar(TestGameDir + '/bgmod'), &755);
+  finally
+    Proc.Free;
+  end;
+
+  EnvDumpFile := IsolatedHome + '/mako_v55_env.txt';
+  RunnerScript := IsolatedHome + '/mako_v55_runner.sh';
+  AssignFile(F, RunnerScript);
+  Rewrite(F);
+  WriteLn(F, '#!/bin/sh');
+  WriteLn(F, 'env > "' + EnvDumpFile + '"');
+  WriteLn(F, 'exit 0');
+  CloseFile(F);
+  fpChmod(PChar(RunnerScript), &755);
+
+  ConfFile := TestGameDir + '/bgmod.conf';
+  AssignFile(F, ConfFile);
+  Rewrite(F);
+  WriteLn(F, '[Config]');
+  WriteLn(F, 'GOVERLAY_LOSSLESS=1');
+  WriteLn(F, 'INTERPOLATION_METHOD=mako');
+  WriteLn(F, 'MAKO_HDR_EXPOSURE=1');
+  WriteLn(F, 'GOVERLAY_SPLASH=0');
+  WriteLn(F, '[Env]');
+  WriteLn(F, 'PROTON_ENABLE_WAYLAND=1');
+  CloseFile(F);
+
+  TomlFile := TestGameDir + '/conf.toml';
+  AssignFile(F, TomlFile);
+  Rewrite(F);
+  WriteLn(F, 'version = 2');
+  WriteLn(F, '[global]');
+  WriteLn(F, 'allow_fp16 = true');
+  WriteLn(F, '[[profile]]');
+  WriteLn(F, 'name = "Test"');
+  WriteLn(F, 'frame_generation_provisioned = true');
+  WriteLn(F, 'frame_generation_model = "mako-fg"');
+  WriteLn(F, 'mako_fg_mode = "performance"');
+  WriteLn(F, 'gpu_headroom_percent = 10');
+  WriteLn(F, 'hdr_quality = "balanced"');
+  WriteLn(F, 'anti_lag = true');
+  WriteLn(F, 'overlay = true');
+  WriteLn(F, 'overlay_style = "bar"');
+  WriteLn(F, 'overlay_bar_position = "bottom"');
+  WriteLn(F, 'overlay_size = "small"');
+  WriteLn(F, 'overlay_opacity = 85');
+  WriteLn(F, 'mailbox_presentation_compatibility = true');
+  WriteLn(F, 'swapchain_image_count_compatibility = true');
+  CloseFile(F);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := TestGameDir + '/bgmod';
+    Proc.Parameters.Add(RunnerScript);
+    Proc.Environment.Add('HOME=' + IsolatedHome);
+    Proc.Environment.Add('PATH=' + GetEnvironmentVariable('PATH'));
+    Proc.Environment.Add('DXVK_CONFIG=dxgi.maxFrameLatency = 2');
+    Proc.Environment.Add('WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK=0');
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    AssertEquals('bgmod exits 0 for MAKO v5.5.0 test', 0, Proc.ExitStatus);
+  finally
+    Proc.Free;
+  end;
+
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(TomlFile);
+    Content := Lines.Text;
+    AssertTrue('Regenerated conf.toml has [global]', Pos('[global]', Content) > 0);
+  finally
+    Lines.Free;
+  end;
+
+  ParseMakoToml(TomlFile, Cfg);
+  AssertEquals('gpu_headroom_percent preserved across bgmod', 10, Cfg.GpuHeadroomPercent);
+  AssertEquals('frame_generation_model preserved', 'mako-fg', Cfg.FrameGenModel);
+  AssertEquals('mako_fg_mode preserved', 'performance', Cfg.MakoFgMode);
+  AssertEquals('hdr_quality preserved', 'balanced', Cfg.HdrQuality);
+  AssertTrue('anti_lag preserved', Cfg.AntiLag);
+  AssertTrue('overlay preserved', Cfg.Overlay);
+  AssertEquals('overlay_style preserved', 'bar', Cfg.OverlayStyle);
+  AssertEquals('overlay_bar_position preserved', 'bottom', Cfg.OverlayBarPosition);
+  AssertEquals('overlay_size preserved', 'small', Cfg.OverlaySize);
+  AssertEquals('overlay_opacity preserved', 85, Cfg.OverlayOpacity);
+  AssertTrue('mailbox_presentation_compatibility preserved', Cfg.MailboxCompat);
+  AssertTrue('swapchain_image_count_compatibility preserved', Cfg.SwapchainCompat);
+
+  AssertTrue('Env dump created', FileExists(EnvDumpFile));
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(EnvDumpFile);
+    Content := Lines.Text;
+    AssertTrue('MAKO_DISABLE_HDR_EXPOSURE=0 exported', Pos('MAKO_DISABLE_HDR_EXPOSURE=0', Content) > 0);
+    AssertTrue('DXVK_HDR=1 exported', Pos('DXVK_HDR=1', Content) > 0);
+    AssertTrue('MAKO_ANTI_LAG=1 exported', Pos('MAKO_ANTI_LAG=1', Content) > 0);
+    AssertTrue('VKD3D_SWAPCHAIN_LATENCY_FRAMES=1 exported', Pos('VKD3D_SWAPCHAIN_LATENCY_FRAMES=1', Content) > 0);
+    AssertTrue('DXVK_CONFIG preserves caller override at end', Pos('dxgi.maxFrameLatency = 2', Content) > Pos('dxvk.latencySleep = True', Content));
+    AssertTrue('WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK=0 caller override preserved',
+      Pos('WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK=0', Content) > 0);
+    AssertEquals('PROTON_ENABLE_WAYLAND excluded', 0, Pos('PROTON_ENABLE_WAYLAND=', Content));
+  finally
+    Lines.Free;
+  end;
 end;
 
 procedure TBgmodSupervisorTests.TestBgmodCentralToolLoggingSync;

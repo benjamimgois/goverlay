@@ -150,6 +150,7 @@ type
     procedure TestLosslessScalingCompactToggles;
     procedure TestLosslessScalingMakoTogglesLayoutAndNoScroll;
     procedure TestLosslessScalingMethodSwitching;
+    procedure TestMakoV55FeaturesAndWaylandGuard;
     procedure TestMakoUpdateNotificationPersistenceAndHomeSync;
     procedure TestUniversalRuntimeUpdateDowngradesSuppressed;
     procedure TestLsfgVkUpdateNotificationPersistenceAndHomeSync;
@@ -209,7 +210,7 @@ type
 implementation
 
 uses
-  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog;
+  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog;
 
 const
   // State the MangoHud toggle buttons already carry: the click handlers switch
@@ -7565,27 +7566,42 @@ begin
   AssertTrue('FgLiveToggle is right of AllowFp16',
     Helper.FgLiveToggle.Left > Helper.AllowFp16Toggle.Left);
 
-  // FrameGenCard height should be at least minimum compact height (>= 236px)
-  AssertTrue('FrameGenCard height is at least compact minimum (>= 236) in non-adaptive MAKO',
-    Helper.FrameGenCard.Height >= 236);
+  // FrameGenCard height should be at least 312px for spacious 2-row dropdown + 2-row slider + toggle row
+  AssertTrue('FrameGenCard height >= 312 in non-adaptive MAKO',
+    Helper.FrameGenCard.Height >= 312);
 
-  // Total tab content height should fit within standard client height without vertical scroll
-  AssertTrue('StatusCard bottom fits within ScrollBox ClientHeight',
-    Helper.StatusCard.Top + Helper.StatusCard.Height <= Helper.ScrollBox.ClientHeight);
-  AssertTrue('BgPanel height matches ScrollBox ClientHeight (no scroll required)',
-    Helper.BgPanel.Height <= Helper.ScrollBox.ClientHeight);
+  // Full-width stacked cards without horizontal crushing or overlap
+  AssertEquals('SpatialCard shares full width with FrameGenCard',
+    Helper.FrameGenCard.Width, Helper.SpatialCard.Width);
+  AssertEquals('MakoExtrasCard shares full width with FrameGenCard',
+    Helper.FrameGenCard.Width, Helper.MakoExtrasCard.Width);
+  AssertEquals('StatusCard shares full width with FrameGenCard',
+    Helper.FrameGenCard.Width, Helper.StatusCard.Width);
 
-  // Test dynamic height adaptation on interface resize
-  PrevFgH := Helper.FrameGenCard.Height;
-  PrevSpatialH := Helper.SpatialCard.Height;
-  goverlayform.ClientHeight := 840;
-  Helper.ReflowLosslessScalingTab(Helper.ScrollBox.ClientWidth);
-  AssertTrue('FrameGenCard expands when window is taller', Helper.FrameGenCard.Height > PrevFgH);
-  AssertTrue('SpatialCard expands when window is taller', Helper.SpatialCard.Height > PrevSpatialH);
-  AssertTrue('StatusCard stays anchored to bottom on resize',
-    Helper.StatusCard.Top + Helper.StatusCard.Height <= Helper.ScrollBox.ClientHeight);
-  AssertTrue('BgPanel height matches ScrollBox ClientHeight after resize',
-    Helper.BgPanel.Height <= Helper.ScrollBox.ClientHeight);
+  AssertTrue('SpatialCard stacked below FrameGenCard',
+    Helper.SpatialCard.Top >= Helper.FrameGenCard.Top + Helper.FrameGenCard.Height);
+  AssertTrue('MakoExtrasCard stacked below SpatialCard',
+    Helper.MakoExtrasCard.Top >= Helper.SpatialCard.Top + Helper.SpatialCard.Height);
+  AssertTrue('StatusCard stacked below MakoExtrasCard',
+    Helper.StatusCard.Top >= Helper.MakoExtrasCard.Top + Helper.MakoExtrasCard.Height);
+
+  // Zero vertical collision inside MakoExtrasCard
+  AssertTrue('HDR Quality below Row 1 toggles',
+    Helper.MakoHdrQualityComboBox.Top > Helper.MakoProvisionedToggle.Top + Helper.MakoProvisionedToggle.Height);
+  AssertTrue('MakoExtrasCard compact height <= 140', Helper.MakoExtrasCard.Height <= 140);
+  AssertTrue('MakoOverlayConfigBtn visible in MAKO', Helper.MakoOverlayConfigBtn.Visible);
+  AssertTrue('MakoOverlayConfigBtn placed right of MakoOverlayToggle',
+    Helper.MakoOverlayConfigBtn.Left >= Helper.MakoOverlayToggle.Left + Helper.MakoOverlayToggle.Width);
+  AssertFalse('Inline MakoOverlayStyleComboBox hidden (moved to modal)', Helper.MakoOverlayStyleComboBox.Visible);
+
+  // Generous column widths (zero truncation)
+  AssertTrue('FgModelComboBox width >= 200', Helper.FgModelComboBox.Width >= 200);
+  AssertTrue('GpuComboBox width >= 380', Helper.GpuComboBox.Width >= 380);
+  AssertTrue('ScalingMethodComboBox width >= 220', Helper.ScalingMethodComboBox.Width >= 220);
+
+  // Bottom clearance for floating action pill
+  AssertTrue('BgPanel reserves >= 52px bottom clearance below StatusCard',
+    Helper.BgPanel.Height >= Helper.StatusCard.Top + Helper.StatusCard.Height + 52);
 
   // Restore standard window height
   goverlayform.ClientHeight := 680;
@@ -7737,8 +7753,8 @@ begin
     end;
 
     AssertTrue('MakoNoteLabel is assigned', Assigned(Helper.MakoNoteLabel));
-    AssertEquals('MakoNoteLabel caption is (Incompatible with Wayland and HDR)',
-      '(Incompatible with Wayland and HDR)', Helper.MakoNoteLabel.Caption);
+    AssertEquals('MakoNoteLabel caption is (Wayland envvar is disabled with MAKO)',
+      '(Wayland envvar is disabled with MAKO)', Helper.MakoNoteLabel.Caption);
     AssertTrue('MakoNoteLabel is visible', Helper.MakoNoteLabel.Visible);
     AssertTrue('MakoNoteLabel is to the right of EngineStatusLabel',
       Helper.MakoNoteLabel.Left > Helper.EngineStatusLabel.Left);
@@ -7758,6 +7774,106 @@ begin
     if FileExists(DummyDll) then
       DeleteFile(DummyDll);
   end;
+end;
+
+procedure TGoverlayGuiTests.TestMakoV55FeaturesAndWaylandGuard;
+var
+  Helper: TLosslessScalingTabHelper;
+  TomlPath, EnvStr: string;
+  TomlSL: TStringList;
+  Cfg: TMakoConfig;
+  Dlg: TMakoOverlayDialog;
+begin
+  goverlayform.optiscalerLabelClick(nil);
+  goverlayform.goverlayPageControl.ActivePage := goverlayform.losslessScalingTabSheet;
+  goverlayform.losslessScalingTabSheetShow(nil);
+
+  Helper := TLosslessScalingTabHelper(goverlayform.FLosslessScalingHelper);
+  AssertTrue('Helper assigned', Assigned(Helper));
+
+  // Wayland guard: enable Wayland first, switch to MAKO, verify Wayland disabled while HDR remains enabled
+  goverlayform.enwaylandCheckBox.Enabled := True;
+  goverlayform.enwaylandCheckBox.Checked := True;
+  goverlayform.enhdrCheckBox.Enabled := True;
+  goverlayform.enhdrCheckBox.Checked := True;
+
+  Helper.SetInterpolationMethod(imMako);
+  AssertFalse('Wayland checkbox disabled under MAKO', goverlayform.enwaylandCheckBox.Enabled);
+  AssertFalse('Wayland checkbox unchecked under MAKO', goverlayform.enwaylandCheckBox.Checked);
+  AssertTrue('HDR checkbox remains enabled under MAKO', goverlayform.enhdrCheckBox.Enabled);
+  AssertTrue('HDR checkbox remains checked under MAKO', goverlayform.enhdrCheckBox.Checked);
+
+  // MAKO FG without Lossless.dll
+  Helper.DllPathEdit.Text := '';
+  Helper.FgModelComboBox.ItemIndex := 0; // MAKO FG (Built-in)
+  Helper.MakoFgModeComboBox.ItemIndex := 2; // performance
+  Helper.MultiplierTrackBar.Position := 2;
+  Helper.MakoHdrExposureCheckBox.Checked := True;
+  Helper.MakoHdrQualityComboBox.ItemIndex := 1; // balanced
+  Helper.MakoAntiLagCheckBox.Checked := True;
+  Helper.MakoMailboxCheckBox.Checked := True;
+  Helper.MakoSwapchainCheckBox.Checked := True;
+  Helper.MakoOverlayCheckBox.Checked := False;
+  Helper.ControlStateChange(nil);
+  AssertFalse('Overlay config button disabled when overlay OFF', Helper.MakoOverlayConfigBtn.Enabled);
+
+  Helper.MakoOverlayCheckBox.Checked := True;
+  Helper.MakoOverlayStyleComboBox.ItemIndex := 1; // bar
+  Helper.MakoOverlayStyleComboBox.OnChange(Helper.MakoOverlayStyleComboBox);
+  Helper.MakoOverlayBarPosComboBox.ItemIndex := 1; // bottom
+  Helper.MakoOverlaySizeComboBox.ItemIndex := 0; // small
+  Helper.MakoOverlayOpacityTrackBar.Position := 80;
+  Helper.ControlStateChange(nil);
+  AssertTrue('Overlay config button enabled when overlay ON', Helper.MakoOverlayConfigBtn.Enabled);
+
+  Dlg := TMakoOverlayDialog.CreateNew(nil);
+  try
+    Dlg.StyleComboBox.ItemIndex := 1; // bar
+    Dlg.UpdatePositionVisibility;
+    AssertTrue('Bar position visible in modal when style=bar', Dlg.BarPosComboBox.Visible);
+    AssertFalse('7-point position hidden in modal when style=bar', Dlg.PosComboBox.Visible);
+  finally
+    Dlg.Free;
+  end;
+
+  EnvStr := Helper.GetActiveEnvVars;
+  AssertTrue('MAKO FG works without Lossless.dll (ENABLE_MAKO=1)', Pos('ENABLE_MAKO=1', EnvStr) > 0);
+  AssertTrue('HDR exposure exports MAKO_DISABLE_HDR_EXPOSURE=0', Pos('MAKO_DISABLE_HDR_EXPOSURE=0', EnvStr) > 0);
+  AssertTrue('HDR exposure exports DXVK_HDR=1', Pos('DXVK_HDR=1', EnvStr) > 0);
+  AssertTrue('Anti-Lag exports MAKO_ANTI_LAG=1', Pos('MAKO_ANTI_LAG=1', EnvStr) > 0);
+  AssertTrue('Wine child window hack exported', Pos('WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK=1', EnvStr) > 0);
+
+  Helper.SaveLosslessConfig;
+  TomlPath := goverlayform.GetGameConfigDir(goverlayform.FActiveGameName) + 'conf.toml';
+  AssertTrue('conf.toml written without Lossless.dll', FileExists(TomlPath));
+
+  TomlSL := TStringList.Create;
+  try
+    TomlSL.LoadFromFile(TomlPath);
+    AssertTrue('conf.toml contains [global] header', Pos('[global]', TomlSL.Text) > 0);
+    AssertFalse('conf.toml does not emit legacy hdr_mode', Pos('hdr_mode =', TomlSL.Text) > 0);
+  finally
+    TomlSL.Free;
+  end;
+
+  ParseMakoToml(TomlPath, Cfg);
+  AssertTrue('FG enabled without Lossless.dll', Cfg.FrameGenEnabled);
+  AssertEquals('FG model is mako-fg', 'mako-fg', Cfg.FrameGenModel);
+  AssertEquals('MAKO FG mode is performance', 'performance', Cfg.MakoFgMode);
+  AssertEquals('HDR quality is balanced', 'balanced', Cfg.HdrQuality);
+  AssertTrue('Anti-Lag persisted', Cfg.AntiLag);
+  AssertTrue('Mailbox compat persisted', Cfg.MailboxCompat);
+  AssertTrue('Swapchain compat persisted', Cfg.SwapchainCompat);
+  AssertTrue('Overlay persisted', Cfg.Overlay);
+  AssertEquals('Overlay style is bar', 'bar', Cfg.OverlayStyle);
+  AssertEquals('Overlay bar pos is bottom', 'bottom', Cfg.OverlayBarPosition);
+  AssertEquals('Overlay size is small', 'small', Cfg.OverlaySize);
+  AssertEquals('Overlay opacity is 80', 80, Cfg.OverlayOpacity);
+
+  // Switch away from MAKO -> Wayland restored
+  Helper.SetInterpolationMethod(imNone);
+  AssertTrue('Wayland checkbox re-enabled after leaving MAKO', goverlayform.enwaylandCheckBox.Enabled);
+  AssertTrue('Wayland checkbox restored to checked', goverlayform.enwaylandCheckBox.Checked);
 end;
 
 procedure TGoverlayGuiTests.TestMakoUpdateNotificationPersistenceAndHomeSync;

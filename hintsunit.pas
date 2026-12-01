@@ -7,6 +7,21 @@ interface
 uses
   Classes, SysUtils, Controls;
 
+const
+  HINT_MAKO_FG_MODEL       = 'Select Frame Generation backend: built-in MAKO FG V1.30 (no Lossless.dll needed) or Lossless Scaling LSFG.';
+  HINT_MAKO_FG_MODE        = 'Motion estimation preset for built-in MAKO FG (Quality, Balanced, Performance, Extra Performance).';
+  HINT_MAKO_FG_PROVISIONED = 'Prepare Frame Generation at process startup. Disable only for Scaling-only usage (requires restart).';
+  HINT_MAKO_HDR_EXPOSURE   = 'Enable MAKO HDR launch contract (MAKO_DISABLE_HDR_EXPOSURE=0 + DXVK_HDR=1).';
+  HINT_MAKO_HDR_QUALITY    = 'Live HDR buffer precision: Quality (full), Balanced (compact), or Performance.';
+  HINT_MAKO_ANTI_LAG       = 'Experimental: applies DXVK/VKD3D-Proton launch frame queue limits to reduce input latency (requires restart).';
+  HINT_MAKO_MAILBOX_COMPAT = 'Present ordered frames via MAILBOX instead of FIFO. Use only if a game hangs under FIFO (requires restart).';
+  HINT_MAKO_SWAPCHAIN_COMPAT = 'Preserve the game''s requested minimum swapchain image count for compatibility (requires restart).';
+  HINT_MAKO_OVERLAY        = 'Show MAKO''s built-in live performance overlay.';
+  HINT_MAKO_OVERLAY_STYLE  = 'Overlay layout: full Rectangle panel, Horizontal Bar, or FPS Only counter.';
+  HINT_MAKO_OVERLAY_POS    = 'Screen placement for the MAKO Overlay.';
+  HINT_MAKO_OVERLAY_SIZE   = 'MAKO Overlay text and panel scale (Small, Medium, Large).';
+  HINT_MAKO_OVERLAY_OPACITY = 'MAKO Overlay panel opacity (10% to 100%).';
+
 // Procedure to apply all hints to form components
 procedure ApplyAllHints(AForm: TComponent);
 

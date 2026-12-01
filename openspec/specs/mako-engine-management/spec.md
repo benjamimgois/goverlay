@@ -5,7 +5,7 @@ Manages the dynamic discovery, download, user-space installation, version tracki
 ## Requirements
 
 ### Requirement: Dynamic Download and Headless Installation of MAKO Renderer
-The system SHALL support querying GitHub releases for the MAKO repository, downloading the latest native Linux `MAKO-Renderer-*-linux.tar.xz` archive matching the `render-v*` release tags (strictly excluding `-flatpaks.tar.xz` packages), and performing a non-interactive user-space installation.
+The system SHALL support querying GitHub releases for the MAKO repository, downloading the latest native Linux `MAKO-Renderer-*-linux.tar.xz` archive matching the `render-v*` release tags (strictly excluding `-flatpaks.tar.xz` packages), and performing a non-interactive user-space installation, using `render-v5.5.0` as the fallback baseline when remote discovery is unavailable during initial installation and deploying `lib/mako-fg/*`, `bin/mako-cli`, and `bin/mako-shader-tool` alongside `~/.local/share/mako-render/lib/libmako-render.so` in the direct extraction fallback.
 
 #### Scenario: Installing MAKO Renderer when not present
 - **WHEN** user clicks the "Install MAKO" button or triggers dynamic installation on the Lossless Scaling tab
@@ -14,6 +14,14 @@ The system SHALL support querying GitHub releases for the MAKO repository, downl
 #### Scenario: Upgrading MAKO Renderer when update is available
 - **WHEN** user clicks the "Install update" button
 - **THEN** system downloads the latest native Linux release archive, extracts it, runs the installer, and updates the installed version status to the new release without manual intervention.
+
+#### Scenario: Direct extraction fallback deploys MAKO v5.x runtime assets
+- **WHEN** the headless MAKO installer fails or does not register the layer during installation
+- **THEN** the direct extraction fallback deploys `libmako-render.so`, `lib/mako-fg/*`, `bin/mako-cli`, and `bin/mako-shader-tool` under `~/.local/share/mako-render/` and registers the Vulkan implicit layer manifests.
+
+#### Scenario: Fallback baseline version when remote discovery fails on fresh install
+- **WHEN** MAKO is not yet installed and remote release discovery fails
+- **THEN** the installer falls back to the `render-v5.5.0` release archive rather than a legacy v4.x release without built-in MAKO FG.
 
 ### Requirement: Startup Splash Screen Auto-Provisioning
 The system SHALL verify the presence of the MAKO Vulkan layer during application startup boot in native environments and automatically download and install it in the background if missing, reporting progress on the splash screen alongside OptiScaler, DLSS-Enabler, and vkSumi. When running inside Flatpak, MAKO auto-provisioning SHALL be skipped to protect host layer stability.
@@ -46,18 +54,26 @@ The system SHALL detect whether MAKO is currently installed, read the local vers
 - **THEN** system returns an empty version string rather than a hardcoded legacy version, preserving current local status without triggering a false downgrade notification.
 
 ### Requirement: Lossless DLL Compatibility Inspection
-The system SHALL inspect the selected `Lossless.dll` file using `mako-cli inspect-dll` to verify the presence and compatibility of required LSFG FP32/FP16 models and LS1 spatial scaling shader resources.
+The system SHALL inspect the selected `Lossless.dll` file using `mako-cli inspect-dll` to verify the presence and compatibility of required LSFG FP32/FP16 models and LS1 spatial scaling shader resources when a `Lossless.dll` path is configured, while treating `Lossless.dll` as optional when built-in `mako-fg` and `mako` or `native` scaling are used.
 
 #### Scenario: User selects or auto-detects Lossless.dll
 - **WHEN** a path to `Lossless.dll` is configured in the UI and MAKO is installed
 - **THEN** system executes `mako-cli inspect-dll` and displays detailed status badges indicating compatibility for FP16, FP32, and LS1 upscaling.
 
+#### Scenario: MAKO runs with built-in MAKO FG and no Lossless.dll
+- **WHEN** MAKO is installed and no `Lossless.dll` path is configured
+- **THEN** system reports `Lossless.dll` as optional for built-in MAKO FG and `mako`/`native` scaling without blocking frame generation or scaling inspection.
+
 ### Requirement: Dependency Detection and Home Tab Integration
-The system dependency checker and Home tab module indicators SHALL recognize MAKO as satisfied when either system or user-space `VkLayer_MAKO_render.json` implicit layer manifests are detected, and SHALL dynamically reflect available MAKO update versions (`InstalledVer → RemoteVer`) in the Home tab Frame Generation module status label when an update is detected.
+The system dependency checker, implicit-layer sanitizer, library path resolver, and Home tab module indicators SHALL recognize MAKO as satisfied when either system or user-space `VkLayer_MAKO_render.json` implicit layer manifests and `libmako-render.so` (including `~/.local/share/mako-render/lib/libmako-render.so`) are detected, SHALL never delete valid MAKO v5.x implicit-layer manifests during sanitization, and SHALL dynamically reflect available MAKO update versions (`InstalledVer → RemoteVer`) in the Home tab Frame Generation module status label when an update is detected.
 
 #### Scenario: Verifying MAKO dependency on Home tab
-- **WHEN** MAKO layer manifest exists in `~/.local/share/vulkan/implicit_layer.d/VkLayer_MAKO_render.json` or system paths
+- **WHEN** MAKO layer manifest exists in `~/.local/share/vulkan/implicit_layer.d/VkLayer_MAKO_render.json` or system paths and `~/.local/share/mako-render/lib/libmako-render.so` (or legacy paths) is present
 - **THEN** the Home tab module status for Frame Generation displays a green status indicator and shows the installed MAKO version.
+
+#### Scenario: Implicit layer sanitization preserves MAKO v5.x installation
+- **WHEN** Goverlay runs implicit-layer sanitization and `libmako-render.so` exists at `~/.local/share/mako-render/lib/libmako-render.so`
+- **THEN** the sanitizer recognizes the v5.x library path and preserves `VkLayer_MAKO_render.json` and `VkLayer_MAKO_spatial_scaling.json`.
 
 #### Scenario: Displaying available MAKO update on Home tab
 - **WHEN** background update check discovers a newer MAKO version than currently installed

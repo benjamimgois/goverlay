@@ -3855,7 +3855,8 @@ begin
     // 3. Sanitize MAKO implicit layers: check if library is missing
     if FileExists(CandidateDir + 'VkLayer_MAKO_render.json') then
     begin
-      if ((not FileExists(IncludeTrailingPathDelimiter(GetUserDir) + '.local/lib/libmako-render.so')) and
+      if ((not FileExists(IncludeTrailingPathDelimiter(GetUserDir) + '.local/share/mako-render/lib/libmako-render.so')) and
+          (not FileExists(IncludeTrailingPathDelimiter(GetUserDir) + '.local/lib/libmako-render.so')) and
           (not FileExists(IncludeTrailingPathDelimiter(GetGOverlayDataPath) + 'layers/mako/libmako-render.so')) and
           (not FileExists('/usr/lib/libmako-render.so')) and
           (not FileExists('/usr/lib/x86_64-linux-gnu/libmako-render.so')) and
@@ -7322,6 +7323,7 @@ begin
             FileExists('/usr/share/vulkan/implicit_layer.d/VkLayer_MAKO_render.json') or
             FileExists('/etc/vulkan/implicit_layer.d/VkLayer_MAKO_render.json') or
             FileExists('/usr/local/share/vulkan/implicit_layer.d/VkLayer_MAKO_render.json') or
+            FileExists(IncludeTrailingPathDelimiter(GetUserDir) + '.local/share/mako-render/lib/libmako-render.so') or
             (FileExists(IncludeTrailingPathDelimiter(GetUserDir) + '.local/bin/mako-launch') and
              FileExists(IncludeTrailingPathDelimiter(GetUserDir) + '.local/lib/libmako-render.so')) or
             FileExists(IncludeTrailingPathDelimiter(GetGOverlayDataPath) + 'layers/mako/libmako-render.so');
@@ -7333,6 +7335,9 @@ var
 begin
   Result := '';
   Candidate := IncludeTrailingPathDelimiter(GetGOverlayDataPath) + 'layers/mako/libmako-render.so';
+  if FileExists(Candidate) then Exit(Candidate);
+
+  Candidate := IncludeTrailingPathDelimiter(GetUserDir) + '.local/share/mako-render/lib/libmako-render.so';
   if FileExists(Candidate) then Exit(Candidate);
 
   Candidate := IncludeTrailingPathDelimiter(GetUserDir) + '.local/lib/libmako-render.so';
@@ -7563,13 +7568,13 @@ begin
     if DownloadUrl = '' then
     begin
       // Never downgrade an existing install: if the MAKO layer is already
-      // present, keep it instead of forcing the baseline render-v4.5.0.
+      // present, keep it instead of forcing the baseline render-v5.5.0.
       if IsMakoInstalled then
       begin
         WriteLn('[AUTO-INSTALL] MAKO remote discovery failed; keeping installed runtime');
         Exit(False);
       end;
-      DownloadUrl := 'https://github.com/eugeniosegala/MAKO/releases/download/render-v4.5.0/MAKO-Renderer-v4.5.0-linux.tar.xz';
+      DownloadUrl := 'https://github.com/eugeniosegala/MAKO/releases/download/render-v5.5.0/MAKO-Renderer-v5.5.0-linux.tar.xz';
     end;
 
     WriteLn('[AUTO-INSTALL] MAKO Download URL: ', DownloadUrl);
@@ -7634,12 +7639,16 @@ begin
           Process.Executable := '/bin/sh';
           Process.Parameters.Add('-c');
           Process.Parameters.Add(
-            'mkdir -p "$HOME/.local/bin" "$HOME/.local/lib" "$HOME/.local/lib32" "$HOME/.local/share/vulkan/implicit_layer.d" "$HOME/.local/share/mako-render" "' + IncludeTrailingPathDelimiter(GetGOverlayDataPath) + 'layers/mako" "' + GetUserVulkanImplicitDir + '"; ' +
+            'mkdir -p "$HOME/.local/bin" "$HOME/.local/lib" "$HOME/.local/lib32" "$HOME/.local/share/vulkan/implicit_layer.d" "$HOME/.local/share/mako-render/lib" "$HOME/.local/share/mako-render/lib32" "$HOME/.local/share/mako-render/bin" "' + IncludeTrailingPathDelimiter(GetGOverlayDataPath) + 'layers/mako" "' + GetUserVulkanImplicitDir + '"; ' +
             'cp -rf "' + TempExtractDir + '"bin/* "$HOME/.local/bin/" 2>/dev/null; ' +
-            'chmod +x "$HOME/.local/bin/mako"* 2>/dev/null; ' +
+            'cp -rf "' + TempExtractDir + '"bin/* "$HOME/.local/share/mako-render/bin/" 2>/dev/null; ' +
+            'chmod +x "$HOME/.local/bin/mako"* "$HOME/.local/share/mako-render/bin/mako"* 2>/dev/null; ' +
+            'cp -rf "' + TempExtractDir + '"lib/* "$HOME/.local/share/mako-render/lib/" 2>/dev/null; ' +
             'cp -rf "' + TempExtractDir + '"lib/* "$HOME/.local/lib/" 2>/dev/null; ' +
             'cp -rf "' + TempExtractDir + '"lib/* "' + IncludeTrailingPathDelimiter(GetGOverlayDataPath) + 'layers/mako/" 2>/dev/null; ' +
+            'cp -rf "' + TempExtractDir + '"lib32/* "$HOME/.local/share/mako-render/lib32/" 2>/dev/null; ' +
             'cp -rf "' + TempExtractDir + '"lib32/* "$HOME/.local/lib32/" 2>/dev/null; ' +
+            'cp -rf "' + TempExtractDir + '"share/mako-render/* "$HOME/.local/share/mako-render/" 2>/dev/null; ' +
             'cp -rf "' + TempExtractDir + '"share/vulkan/implicit_layer.d/* "$HOME/.local/share/vulkan/implicit_layer.d/" 2>/dev/null; ' +
             'cp -rf "' + TempExtractDir + '"share/vulkan/implicit_layer.d/* "' + GetUserVulkanImplicitDir + '" 2>/dev/null; ' +
             'cp -rf "' + TempExtractDir + '"*.txt "' + TempExtractDir + '"*.json "$HOME/.local/share/mako-render/" 2>/dev/null; ' +
