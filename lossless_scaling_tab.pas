@@ -263,6 +263,7 @@ type
     FLsMakoOverlayCheckBox: TCheckBox;
     FLsMakoOverlayToggle: TToggleSwitch;
     FLsMakoOverlayConfigBtn: TBitBtn;
+    FLsMakoSpatialConfigBtn: TBitBtn;
     FLsMakoMailboxCheckBox: TCheckBox;
     FLsMakoMailboxToggle: TToggleSwitch;
     FLsMakoSwapchainCheckBox: TCheckBox;
@@ -334,6 +335,8 @@ type
     procedure MakoOverlayStyleChange(Sender: TObject);
     procedure MakoOverlayOpacityChange(Sender: TObject);
     procedure MakoOverlayConfigBtnClick(Sender: TObject);
+    procedure MakoSpatialConfigBtnClick(Sender: TObject);
+    procedure UpdateMakoSpatialButtonState;
     procedure MultiplierChange(Sender: TObject);
     procedure TargetFpsChange(Sender: TObject);
     procedure FlowScaleChange(Sender: TObject);
@@ -458,6 +461,7 @@ type
     property MakoOverlayCheckBox: TCheckBox read FLsMakoOverlayCheckBox;
     property MakoOverlayToggle: TToggleSwitch read FLsMakoOverlayToggle;
     property MakoOverlayConfigBtn: TBitBtn read FLsMakoOverlayConfigBtn;
+    property MakoSpatialConfigBtn: TBitBtn read FLsMakoSpatialConfigBtn;
     property MakoMailboxCheckBox: TCheckBox read FLsMakoMailboxCheckBox;
     property MakoMailboxToggle: TToggleSwitch read FLsMakoMailboxToggle;
     property MakoSwapchainCheckBox: TCheckBox read FLsMakoSwapchainCheckBox;
@@ -550,6 +554,7 @@ uses
   lsfg_migration_dialog,
   lsfg_steam_beta_dialog,
   mako_overlay_dialog,
+  mako_spatial_dialog,
   notificationunit,
   Process;
 
@@ -2723,6 +2728,8 @@ begin
     StyleBitBtnTheme(FLsLsfgAssistantBtn, TextColor, BtnBg);
   if Assigned(FLsMakoOverlayConfigBtn) and FLsMakoOverlayConfigBtn.HandleAllocated then
     StyleBitBtnTheme(FLsMakoOverlayConfigBtn, TextColor, BtnBg);
+  if Assigned(FLsMakoSpatialConfigBtn) and FLsMakoSpatialConfigBtn.HandleAllocated then
+    StyleBitBtnTheme(FLsMakoSpatialConfigBtn, TextColor, BtnBg);
   if Assigned(FLsLsfgInstallBtn) and FLsLsfgInstallBtn.HandleAllocated then
     StyleBitBtnTheme(FLsLsfgInstallBtn, TextColor, BtnBg);
   if Assigned(FLsAfmfInstallBtn) and FLsAfmfInstallBtn.HandleAllocated then
@@ -3577,7 +3584,7 @@ begin
   FLsMakoExtrasTitleLbl := TLabel.Create(FLsMakoExtrasCard);
   FLsMakoExtrasTitleLbl.Parent := FLsMakoExtrasCard;
   FLsMakoExtrasTitleLbl.ShowAccelChar := False;
-  StyleMainCard(FLsMakoExtrasCard, FLsMakoExtrasTitleLbl, 'MAKO Options');
+  StyleMainCard(FLsMakoExtrasCard, FLsMakoExtrasTitleLbl, 'Options');
 
   FLsMakoProvisionedCheckBox := TCheckBox.Create(FLsMakoExtrasCard);
   FLsMakoProvisionedCheckBox.Parent := FLsMakoExtrasCard;
@@ -3627,7 +3634,7 @@ begin
   FLsMakoOverlayCheckBox := TCheckBox.Create(FLsMakoExtrasCard);
   FLsMakoOverlayCheckBox.Parent := FLsMakoExtrasCard;
   FLsMakoOverlayCheckBox.ParentColor := True;
-  FLsMakoOverlayCheckBox.Caption := 'MAKO Overlay';
+  FLsMakoOverlayCheckBox.Caption := 'Overlay';
   FLsMakoOverlayCheckBox.Hint := HINT_MAKO_OVERLAY;
   FLsMakoOverlayCheckBox.ShowHint := True;
   FLsMakoOverlayCheckBox.Checked := False;
@@ -3648,6 +3655,15 @@ begin
   FLsMakoOverlayConfigBtn.OnClick := @MakoOverlayConfigBtnClick;
   FLsMakoOverlayConfigBtn.Enabled := False;
   StyleActionButton(FLsMakoOverlayConfigBtn);
+
+  FLsMakoSpatialConfigBtn := TBitBtn.Create(FLsMakoExtrasCard);
+  FLsMakoSpatialConfigBtn.Parent := FLsMakoExtrasCard;
+  FLsMakoSpatialConfigBtn.Caption := '⚙ Spatial: Off';
+  FLsMakoSpatialConfigBtn.Hint := 'Spatial Upscaling: Disabled — click to configure';
+  FLsMakoSpatialConfigBtn.ShowHint := True;
+  FLsMakoSpatialConfigBtn.Cursor := crHandPoint;
+  FLsMakoSpatialConfigBtn.OnClick := @MakoSpatialConfigBtnClick;
+  StyleActionButton(FLsMakoSpatialConfigBtn);
 
   FLsMakoMailboxCheckBox := TCheckBox.Create(FLsMakoExtrasCard);
   FLsMakoMailboxCheckBox.Parent := FLsMakoExtrasCard;
@@ -4335,7 +4351,7 @@ var
   ExtraH, ExtraFg, ExtraSpatial, SpatialTop: Integer;
   HalfW, SpatialColW, SpatialRightX, Col5W, ExtrasCol3W, ExtrasCol4W, ExtrasTop: Integer;
   CardInnerW, MethodW, SliderW, ExtrasH: Integer;
-  OverlayToggleW, OverlayCol3X: Integer;
+  OverlayToggleW, OverlayCol3X, SpatialCol4X: Integer;
   AfmfRow1H, AfmfRow2H, AfmfGridW, AfmfColW, AfmfCol2X: Integer;
   IsAdaptive, IsBarStyle: Boolean;
 begin
@@ -4637,7 +4653,7 @@ begin
   else if FInterpolationMethod = imMako then
   begin
     FLsDisabledNoticeLbl.Visible := False;
-    FLsSpatialCard.Visible := True;
+    FLsSpatialCard.Visible := False;
     if Assigned(FLsMakoExtrasCard) then FLsMakoExtrasCard.Visible := True;
     FLsFrameGenCard.Visible := True;
 
@@ -4798,32 +4814,13 @@ begin
 
     FLsFrameGenCard.SetBounds(MARGIN, TopCardsBottom, CW, FgH);
 
-    // ── Card 2: Spatial Scaling (Full Width, Single Clean 3-Col Row) ────────
-    SpatialH := 102;
-    SpatialTop := TopCardsBottom + FgH + 8;
-    FLsSpatialCard.SetBounds(MARGIN, SpatialTop, CW, SpatialH);
+    // Backing spatial scaling controls remain hidden (edited via TMakoSpatialDialog)
     if Assigned(FLsScalingEnableToggle) then FLsScalingEnableToggle.Visible := False;
     if Assigned(FLsScalingSupersamplingToggle) then FLsScalingSupersamplingToggle.Visible := False;
 
-    MethodW := (CardInnerW - 32) * 40 div 100;
-    SliderW := (CardInnerW - 32 - MethodW) div 2;
-    X2 := PAD + MethodW + 16;
-    X3 := X2 + SliderW + 16;
-
-    FLsScalingMethodTitleLbl.SetBounds(PAD, 38, MethodW, 18);
-    FLsScalingMethodComboBox.SetBounds(PAD, 58, MethodW, ROW_H);
-
-    FLsScalingFactorTitleLbl.SetBounds(X2, 38, SliderW, 18);
-    FLsScalingFactorTrackBar.SetBounds(X2, 58, SliderW - 54, ROW_H);
-    FLsScalingFactorValueLabel.SetBounds(X2 + SliderW - 48, 62, 48, 20);
-
-    FLsScalingSharpnessTitleLbl.SetBounds(X3, 38, SliderW, 18);
-    FLsScalingSharpnessTrackBar.SetBounds(X3, 58, SliderW - 50, ROW_H);
-    FLsScalingSharpnessValueLabel.SetBounds(X3 + SliderW - 44, 62, 44, 20);
-
-    // ── Card 3: MAKO Options (Full Width) ──────────────────────────────────
+    // ── Card 2: Options (Full Width, 2 Rows x 4 Columns) ────────────────────
     ExtrasH := 134;
-    ExtrasTop := SpatialTop + SpatialH + 8;
+    ExtrasTop := TopCardsBottom + FgH + 8;
     if Assigned(FLsMakoExtrasCard) then
     begin
       FLsMakoExtrasCard.SetBounds(MARGIN, ExtrasTop, CW, ExtrasH);
@@ -4838,26 +4835,30 @@ begin
       if Assigned(FLsMakoSwapchainToggle) then
         FLsMakoSwapchainToggle.SetBounds(PAD + (Col4W + 12) * 3, 38, Col4W, 24);
 
-      // Row 2: HDR & Overlay Activation + Config Button (3 Columns)
+      // Row 2: HDR Exposure | HDR Quality | Overlay + Config | Spatial Upscaling Button
       if Assigned(FLsMakoHdrExposureToggle) then
-        FLsMakoHdrExposureToggle.SetBounds(PAD, 96, Col3W, 24);
+        FLsMakoHdrExposureToggle.SetBounds(PAD, 96, Col4W, 24);
       if Assigned(FLsMakoHdrQualityTitleLbl) then
-        FLsMakoHdrQualityTitleLbl.SetBounds(PAD + Col3W + 12, 74, Col3W, 18);
+        FLsMakoHdrQualityTitleLbl.SetBounds(PAD + Col4W + 12, 74, Col4W, 18);
       if Assigned(FLsMakoHdrQualityComboBox) then
-        FLsMakoHdrQualityComboBox.SetBounds(PAD + Col3W + 12, 94, Col3W, ROW_H);
+        FLsMakoHdrQualityComboBox.SetBounds(PAD + Col4W + 12, 94, Col4W, ROW_H);
 
-      OverlayCol3X := PAD + (Col3W + 12) * 2;
+      OverlayCol3X := PAD + (Col4W + 12) * 2;
       if Assigned(FLsMakoOverlayToggle) then
       begin
         OverlayToggleW := FLsMakoOverlayToggle.GetOptimalWidth;
-        if OverlayToggleW > Col3W - 40 then
-          OverlayToggleW := Col3W - 40;
+        if OverlayToggleW > Col4W - 40 then
+          OverlayToggleW := Col4W - 40;
         FLsMakoOverlayToggle.SetBounds(OverlayCol3X, 96, OverlayToggleW, 24);
         if Assigned(FLsMakoOverlayConfigBtn) then
           FLsMakoOverlayConfigBtn.SetBounds(OverlayCol3X + OverlayToggleW + 8, 94, 32, 26);
       end
       else if Assigned(FLsMakoOverlayConfigBtn) then
         FLsMakoOverlayConfigBtn.SetBounds(OverlayCol3X, 94, 32, 26);
+
+      SpatialCol4X := PAD + (Col4W + 12) * 3;
+      if Assigned(FLsMakoSpatialConfigBtn) then
+        FLsMakoSpatialConfigBtn.SetBounds(SpatialCol4X, 94, Col4W, ROW_H);
 
       // Backing overlay controls remain hidden (edited via TMakoOverlayDialog)
       if Assigned(FLsMakoOverlayStyleTitleLbl) then FLsMakoOverlayStyleTitleLbl.Visible := False;
@@ -5423,6 +5424,120 @@ begin
   end;
 end;
 
+procedure TLosslessScalingTabHelper.UpdateMakoSpatialButtonState;
+var
+  Idx: Integer;
+  ScalingName, FactorStr, SharpStr, SsStr: string;
+begin
+  if not Assigned(FLsMakoSpatialConfigBtn) then Exit;
+
+  if Assigned(FLsScalingMethodComboBox) then
+    Idx := FLsScalingMethodComboBox.ItemIndex
+  else
+    Idx := 0;
+
+  case Idx of
+    1: begin
+         FLsMakoSpatialConfigBtn.Caption := '⚙ Spatial: LS1 Q';
+         ScalingName := 'LS1 Quality (AI)';
+       end;
+    2: begin
+         FLsMakoSpatialConfigBtn.Caption := '⚙ Spatial: LS1 P';
+         ScalingName := 'LS1 Performance (AI)';
+       end;
+    3: begin
+         FLsMakoSpatialConfigBtn.Caption := '⚙ Spatial: MAKO';
+         ScalingName := 'MAKO Scaler (Fast)';
+       end;
+    4: begin
+         FLsMakoSpatialConfigBtn.Caption := '⚙ Spatial: Native';
+         ScalingName := 'Native (Pass-through)';
+       end;
+  else
+    begin
+      FLsMakoSpatialConfigBtn.Caption := '⚙ Spatial: Off';
+      ScalingName := '';
+    end;
+  end;
+
+  if Idx <= 0 then
+    FLsMakoSpatialConfigBtn.Hint := 'Spatial Upscaling: Disabled — click to configure'
+  else
+  begin
+    if Assigned(FLsScalingFactorTrackBar) then
+      FactorStr := StringReplace(FormatFloat('0.00', FLsScalingFactorTrackBar.Position / 100.0), ',', '.', [rfReplaceAll]) + 'x'
+    else
+      FactorStr := '1.50x';
+    if Assigned(FLsScalingSharpnessTrackBar) then
+      SharpStr := StringReplace(FormatFloat('0.00', FLsScalingSharpnessTrackBar.Position / 100.0), ',', '.', [rfReplaceAll])
+    else
+      SharpStr := '0.80';
+    if Assigned(FLsScalingSupersamplingCheckBox) and FLsScalingSupersamplingCheckBox.Checked then
+      SsStr := 'On'
+    else
+      SsStr := 'Off';
+    FLsMakoSpatialConfigBtn.Hint := Format('Spatial Upscaling: %s | Factor: %s | Sharpness: %s | Quality Supersampling: %s',
+      [ScalingName, FactorStr, SharpStr, SsStr]);
+  end;
+end;
+
+procedure TLosslessScalingTabHelper.MakoSpatialConfigBtnClick(Sender: TObject);
+var
+  Settings: TMakoSpatialSettings;
+begin
+  if Assigned(FLsScalingMethodComboBox) then
+    Settings.MethodIndex := FLsScalingMethodComboBox.ItemIndex
+  else
+    Settings.MethodIndex := 0;
+
+  if Assigned(FLsScalingFactorTrackBar) then
+    Settings.FactorPos := FLsScalingFactorTrackBar.Position
+  else
+    Settings.FactorPos := 150;
+
+  if Assigned(FLsScalingSharpnessTrackBar) then
+    Settings.SharpnessPos := FLsScalingSharpnessTrackBar.Position
+  else
+    Settings.SharpnessPos := 80;
+
+  if Assigned(FLsScalingSupersamplingCheckBox) then
+    Settings.Supersampling := FLsScalingSupersamplingCheckBox.Checked
+  else
+    Settings.Supersampling := False;
+
+  if ShowMakoSpatialDialog(FForm, Settings) then
+  begin
+    if Assigned(FLsScalingMethodComboBox) and
+       (Settings.MethodIndex >= 0) and (Settings.MethodIndex < FLsScalingMethodComboBox.Items.Count) then
+      FLsScalingMethodComboBox.ItemIndex := Settings.MethodIndex;
+
+    if Assigned(FLsScalingEnableCheckBox) then
+      FLsScalingEnableCheckBox.Checked := (Settings.MethodIndex > 0);
+    if Assigned(FLsScalingEnableToggle) then
+      FLsScalingEnableToggle.Checked := (Settings.MethodIndex > 0);
+
+    if Assigned(FLsScalingFactorTrackBar) then
+      FLsScalingFactorTrackBar.Position := Settings.FactorPos;
+    if Assigned(FLsScalingFactorValueLabel) then
+      FLsScalingFactorValueLabel.Caption := StringReplace(FormatFloat('0.00', Settings.FactorPos / 100.0), ',', '.', [rfReplaceAll]) + 'x';
+
+    if Assigned(FLsScalingSharpnessTrackBar) then
+      FLsScalingSharpnessTrackBar.Position := Settings.SharpnessPos;
+    if Assigned(FLsScalingSharpnessValueLabel) then
+      FLsScalingSharpnessValueLabel.Caption := StringReplace(FormatFloat('0.00', Settings.SharpnessPos / 100.0), ',', '.', [rfReplaceAll]);
+
+    if Assigned(FLsScalingSupersamplingCheckBox) then
+      FLsScalingSupersamplingCheckBox.Checked := Settings.Supersampling;
+    if Assigned(FLsScalingSupersamplingToggle) then
+      FLsScalingSupersamplingToggle.SyncFromLinked;
+
+    UpdateMakoSpatialButtonState;
+    UpdateStatusCard;
+    UpdateControlsEnabled;
+    ControlStateChange(FLsScalingMethodComboBox);
+  end;
+end;
+
 procedure TLosslessScalingTabHelper.TargetFpsChange(Sender: TObject);
 begin
   if Assigned(FLsTargetFpsValueLabel) and Assigned(FLsTargetFpsTrackBar) then
@@ -5542,6 +5657,11 @@ begin
   begin
     FLsMakoOverlayConfigBtn.Visible := (FInterpolationMethod = imMako);
     FLsMakoOverlayConfigBtn.Enabled := OverlayOn;
+  end;
+  if Assigned(FLsMakoSpatialConfigBtn) then
+  begin
+    FLsMakoSpatialConfigBtn.Visible := (FInterpolationMethod = imMako);
+    FLsMakoSpatialConfigBtn.Enabled := (FInterpolationMethod = imMako);
   end;
   if Assigned(FLsMakoMailboxToggle) then
   begin
@@ -5772,9 +5892,10 @@ begin
   if Assigned(FLsDisabledNoticeLbl) then
     FLsDisabledNoticeLbl.Visible := (FInterpolationMethod = imNone);
 
-  // Spatial Scaling Controls (MAKO only)
+  // Spatial Scaling Controls (MAKO only — hidden backing controls for TMakoSpatialDialog)
   if Assigned(FLsSpatialCard) then
-    FLsSpatialCard.Visible := (FInterpolationMethod = imMako);
+    FLsSpatialCard.Visible := False;
+  UpdateMakoSpatialButtonState;
   if Assigned(FLsScalingEnableCheckBox) then FLsScalingEnableCheckBox.Enabled := (FInterpolationMethod = imMako);
   if Assigned(FLsScalingMethodTitleLbl) then FLsScalingMethodTitleLbl.Enabled := (FInterpolationMethod = imMako);
   if Assigned(FLsScalingMethodComboBox) then FLsScalingMethodComboBox.Enabled := (FInterpolationMethod = imMako);

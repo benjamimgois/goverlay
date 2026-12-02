@@ -72,7 +72,7 @@ The system SHALL provide a Method selector allowing the user to select between "
 - **THEN** system sets `GOVERLAY_LOSSLESS=1`, sets `INTERPOLATION_METHOD=afmf` in `bgmod.conf`, displays the "AFMF" banner at 100% full brightness while dimming the None, lsfg-vk, and MAKO images to approximately 35% brightness, and switches the configuration cards to the AFMF parameter suite.
 
 ### Requirement: Dynamic Configuration Card Adaptability
-The system SHALL dynamically update visible controls and card states based on the selected method and ensure tuning controls remain enabled at all multiplier values, only disabling controls when "None" is selected or when the Upscalers tool is toggled off. When "MAKO" is active in standard mode, the frame generation toggles (Performance Mode, Ultra Performance, Allow FP16, and Live FG Switch) SHALL be aligned on a single horizontal row across 4 columns, the Software Status card SHALL be anchored to the bottom of the viewport, and middle configuration cards SHALL dynamically adjust their heights to consume available vertical space when the window is resized. When "AFMF" is active, Steam DLL and Mako engine cards SHALL be hidden, and AFMF-specific tuning cards (Performance/Search Mode, Cadence/Pacing, Optimizations/Gamescope, and Diagnostics) SHALL be displayed.
+The system SHALL dynamically update visible controls and card states based on the selected method and ensure tuning controls remain enabled at all multiplier values, only disabling controls when "None" is selected or when the Upscalers tool is toggled off. When "MAKO" is active in standard mode, the frame generation toggles (Performance Mode, Ultra Performance, Allow FP16, and Live FG Switch) SHALL be aligned on a single horizontal row across 4 columns, the dedicated `Spatial Scaling` card SHALL remain hidden from the main tab layout, the options card SHALL be titled `Options` with a compact 2-row layout, the Software Status card SHALL be anchored to the bottom of the viewport, and middle configuration cards SHALL dynamically adjust their heights to consume available vertical space when the window is resized. When "AFMF" is active, Steam DLL and Mako engine cards SHALL be hidden, and AFMF-specific tuning cards (Performance/Search Mode, Cadence/Pacing, Optimizations/Gamescope, and Diagnostics) SHALL be displayed.
 
 #### Scenario: Adapting UI for lsfg-vk
 - **WHEN** "lsfg-vk" is active
@@ -82,6 +82,7 @@ The system SHALL dynamically update visible controls and card states based on th
 - **WHEN** "MAKO" is active
 - **THEN** system presents the Frame Generation card with Fixed/Adaptive modes, Target FPS slider, Max Multiplier, and live toggles as fully enabled and interactive regardless of the active multiplier value
 - **AND** aligns `FLsPerfModeToggle`, `FLsUltraPerfToggle`, `FLsAllowFp16Toggle`, and `FLsFgLiveToggle` horizontally on a single row in 4-column layout when in standard mode
+- **AND** keeps `FLsSpatialCard` hidden while stacking the `Options` card directly below the Frame Generation card
 - **AND** anchors the Software Status card to the bottom of the viewport and dynamically scales card heights on window resize to avoid empty voids.
 
 #### Scenario: Adapting UI for AFMF
@@ -246,3 +247,18 @@ The system SHALL provide UI controls and `conf.toml` serialization for the built
 #### Scenario: Configuring MAKO Overlay in Rectangle or FPS-Only style
 - **WHEN** user selects `rectangle` or `fps-only` overlay style with position `top-right`
 - **THEN** UI presents the 7-point position selector and `conf.toml` serializes `overlay_position = "top-right"`.
+
+### Requirement: MAKO Spatial Upscaling Modal Dialog
+When MAKO is active, the `Options` card SHALL display `Overlay` (with its configuration button) alongside a dynamic-state Spatial Upscaling button in Row 2, Column 4 reflecting the active scaling method (`Off`, `MAKO`, `LS1 Q`, `LS1 P`, or `Native`). Clicking this button SHALL open a modal dialog exposing Scaling Method, Scaling Factor, Sharpness, and Quality Supersampling, disabling tuning controls when Scaling Method is Disabled.
+
+#### Scenario: Opening and saving Spatial Upscaling settings in modal
+- **WHEN** user clicks the Spatial Upscaling button in the `Options` card, selects `LS1 Quality (AI)`, adjusts Scaling Factor and Sharpness, enables `Quality Supersampling`, and clicks Save
+- **THEN** the modal closes, `conf.toml` serialization reflects the updated `scaling_method`, `scaling_factor`, `scaling_sharpness`, and `scaling_supersampling` values, the button caption updates to `⚙ Spatial: LS1 Q`, and the Software Status card updates `Lossless.dll` validation.
+
+#### Scenario: Disabling tuning controls when Scaling Method is Disabled
+- **WHEN** user opens the Spatial Upscaling modal and selects `Disabled (No Upscaling)`
+- **THEN** Scaling Factor, Sharpness, and Quality Supersampling controls inside the modal become disabled.
+
+#### Scenario: Canceling Spatial Upscaling modal preserves prior state
+- **WHEN** user modifies controls in the Spatial Upscaling modal and clicks Cancel or presses Escape
+- **THEN** prior spatial upscaling settings and the `Options` button caption remain unchanged.

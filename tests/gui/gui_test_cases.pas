@@ -210,7 +210,7 @@ type
 implementation
 
 uses
-  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog;
+  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog;
 
 const
   // State the MangoHud toggle buttons already carry: the click handlers switch
@@ -7571,17 +7571,14 @@ begin
     Helper.FrameGenCard.Height >= 312);
 
   // Full-width stacked cards without horizontal crushing or overlap
-  AssertEquals('SpatialCard shares full width with FrameGenCard',
-    Helper.FrameGenCard.Width, Helper.SpatialCard.Width);
+  AssertFalse('SpatialCard hidden in MAKO (moved to modal)', Helper.SpatialCard.Visible);
   AssertEquals('MakoExtrasCard shares full width with FrameGenCard',
     Helper.FrameGenCard.Width, Helper.MakoExtrasCard.Width);
   AssertEquals('StatusCard shares full width with FrameGenCard',
     Helper.FrameGenCard.Width, Helper.StatusCard.Width);
 
-  AssertTrue('SpatialCard stacked below FrameGenCard',
-    Helper.SpatialCard.Top >= Helper.FrameGenCard.Top + Helper.FrameGenCard.Height);
-  AssertTrue('MakoExtrasCard stacked below SpatialCard',
-    Helper.MakoExtrasCard.Top >= Helper.SpatialCard.Top + Helper.SpatialCard.Height);
+  AssertTrue('MakoExtrasCard stacked directly below FrameGenCard',
+    Helper.MakoExtrasCard.Top >= Helper.FrameGenCard.Top + Helper.FrameGenCard.Height);
   AssertTrue('StatusCard stacked below MakoExtrasCard',
     Helper.StatusCard.Top >= Helper.MakoExtrasCard.Top + Helper.MakoExtrasCard.Height);
 
@@ -7589,15 +7586,20 @@ begin
   AssertTrue('HDR Quality below Row 1 toggles',
     Helper.MakoHdrQualityComboBox.Top > Helper.MakoProvisionedToggle.Top + Helper.MakoProvisionedToggle.Height);
   AssertTrue('MakoExtrasCard compact height <= 140', Helper.MakoExtrasCard.Height <= 140);
+  AssertEquals('Overlay toggle caption simplified to Overlay', 'Overlay', Helper.MakoOverlayCheckBox.Caption);
   AssertTrue('MakoOverlayConfigBtn visible in MAKO', Helper.MakoOverlayConfigBtn.Visible);
   AssertTrue('MakoOverlayConfigBtn placed right of MakoOverlayToggle',
     Helper.MakoOverlayConfigBtn.Left >= Helper.MakoOverlayToggle.Left + Helper.MakoOverlayToggle.Width);
   AssertFalse('Inline MakoOverlayStyleComboBox hidden (moved to modal)', Helper.MakoOverlayStyleComboBox.Visible);
+  AssertTrue('MakoSpatialConfigBtn visible in MAKO', Helper.MakoSpatialConfigBtn.Visible);
+  AssertTrue('MakoSpatialConfigBtn placed right of MakoOverlayConfigBtn without overlap',
+    Helper.MakoSpatialConfigBtn.Left >= Helper.MakoOverlayConfigBtn.Left + Helper.MakoOverlayConfigBtn.Width);
+  AssertTrue('MakoSpatialConfigBtn fits inside MakoExtrasCard',
+    Helper.MakoSpatialConfigBtn.Left + Helper.MakoSpatialConfigBtn.Width <= Helper.MakoExtrasCard.Width);
 
   // Generous column widths (zero truncation)
   AssertTrue('FgModelComboBox width >= 200', Helper.FgModelComboBox.Width >= 200);
   AssertTrue('GpuComboBox width >= 380', Helper.GpuComboBox.Width >= 380);
-  AssertTrue('ScalingMethodComboBox width >= 220', Helper.ScalingMethodComboBox.Width >= 220);
 
   // Bottom clearance for floating action pill
   AssertTrue('BgPanel reserves >= 52px bottom clearance below StatusCard',
@@ -7688,7 +7690,8 @@ begin
     Helper.SetInterpolationMethod(imMako);
     AssertEquals('Method is imMako', Ord(imMako), Ord(Helper.InterpolationMethod));
     AssertFalse('DisabledNoticeLbl is hidden for imMako', Helper.DisabledNoticeLbl.Visible);
-    AssertTrue('SpatialCard is visible for imMako', Helper.SpatialCard.Visible);
+    AssertFalse('SpatialCard remains hidden for imMako (modal-driven)', Helper.SpatialCard.Visible);
+    AssertTrue('MakoSpatialConfigBtn visible for imMako', Helper.MakoSpatialConfigBtn.Visible);
     AssertTrue('GpuComboBox is visible for imMako', Helper.GpuComboBox.Visible);
     AssertTrue('Active env vars contain ENABLE_MAKO for imMako', Pos('ENABLE_MAKO=1', Helper.GetActiveEnvVars) > 0);
 
@@ -7707,7 +7710,8 @@ begin
     AssertEquals('Method set to imNone before load', Ord(imNone), Ord(Helper.InterpolationMethod));
     Helper.LoadLosslessConfig;
     AssertEquals('LoadLosslessConfig restored imMako', Ord(imMako), Ord(Helper.InterpolationMethod));
-    AssertTrue('SpatialCard restored visible after loading imMako', Helper.SpatialCard.Visible);
+    AssertFalse('SpatialCard remains hidden after loading imMako', Helper.SpatialCard.Visible);
+    AssertTrue('MakoSpatialConfigBtn restored visible after loading imMako', Helper.MakoSpatialConfigBtn.Visible);
 
     // 4b. Test AFMF method saving and loading
     Helper.SetInterpolationMethod(imAfmf);
@@ -7783,6 +7787,7 @@ var
   TomlSL: TStringList;
   Cfg: TMakoConfig;
   Dlg: TMakoOverlayDialog;
+  SpatialDlg: TMakoSpatialDialog;
 begin
   goverlayform.optiscalerLabelClick(nil);
   goverlayform.goverlayPageControl.ActivePage := goverlayform.losslessScalingTabSheet;
@@ -7835,6 +7840,47 @@ begin
   finally
     Dlg.Free;
   end;
+
+  // Spatial Upscaling modal & dynamic button state
+  SpatialDlg := TMakoSpatialDialog.CreateNew(nil);
+  try
+    SpatialDlg.MethodComboBox.ItemIndex := 0; // Disabled
+    SpatialDlg.UpdateControlsState;
+    AssertFalse('Spatial FactorTrackBar disabled when method=Disabled', SpatialDlg.FactorTrackBar.Enabled);
+    AssertFalse('Spatial SharpnessTrackBar disabled when method=Disabled', SpatialDlg.SharpnessTrackBar.Enabled);
+    AssertFalse('Spatial SupersamplingToggle disabled when method=Disabled', SpatialDlg.SupersamplingToggle.Enabled);
+
+    SpatialDlg.MethodComboBox.ItemIndex := 1; // LS1 Quality
+    SpatialDlg.UpdateControlsState;
+    AssertTrue('Spatial FactorTrackBar enabled when method=LS1 Quality', SpatialDlg.FactorTrackBar.Enabled);
+    AssertTrue('Spatial SharpnessTrackBar enabled when method=LS1 Quality', SpatialDlg.SharpnessTrackBar.Enabled);
+    AssertTrue('Spatial SupersamplingToggle enabled when method=LS1 Quality', SpatialDlg.SupersamplingToggle.Enabled);
+
+    SpatialDlg.SupersamplingCheckBox.Checked := True;
+    SpatialDlg.SupersamplingToggle.SyncFromLinked;
+    AssertTrue('Quality Supersampling toggle reflects Checked=True', SpatialDlg.SupersamplingToggle.Checked);
+  finally
+    SpatialDlg.Free;
+  end;
+
+  Helper.ScalingMethodComboBox.ItemIndex := 0;
+  Helper.ControlStateChange(Helper.ScalingMethodComboBox);
+  AssertEquals('Spatial button caption Off', '⚙ Spatial: Off', Helper.MakoSpatialConfigBtn.Caption);
+  Helper.ScalingMethodComboBox.ItemIndex := 1;
+  Helper.ControlStateChange(Helper.ScalingMethodComboBox);
+  AssertEquals('Spatial button caption LS1 Q', '⚙ Spatial: LS1 Q', Helper.MakoSpatialConfigBtn.Caption);
+  Helper.ScalingMethodComboBox.ItemIndex := 2;
+  Helper.ControlStateChange(Helper.ScalingMethodComboBox);
+  AssertEquals('Spatial button caption LS1 P', '⚙ Spatial: LS1 P', Helper.MakoSpatialConfigBtn.Caption);
+  Helper.ScalingMethodComboBox.ItemIndex := 3;
+  Helper.ControlStateChange(Helper.ScalingMethodComboBox);
+  AssertEquals('Spatial button caption MAKO', '⚙ Spatial: MAKO', Helper.MakoSpatialConfigBtn.Caption);
+  Helper.ScalingMethodComboBox.ItemIndex := 4;
+  Helper.ControlStateChange(Helper.ScalingMethodComboBox);
+  AssertEquals('Spatial button caption Native', '⚙ Spatial: Native', Helper.MakoSpatialConfigBtn.Caption);
+  // Restore non-LS1 scaling so Lossless.dll remains optional below
+  Helper.ScalingMethodComboBox.ItemIndex := 0;
+  Helper.ControlStateChange(Helper.ScalingMethodComboBox);
 
   EnvStr := Helper.GetActiveEnvVars;
   AssertTrue('MAKO FG works without Lossless.dll (ENABLE_MAKO=1)', Pos('ENABLE_MAKO=1', EnvStr) > 0);
