@@ -278,7 +278,7 @@ type
     function GetLatestReleaseTag(ASilent: Boolean = False): string;
     function GetOptiScalerStableTag(ASilent: Boolean = False): string;
     function GetOptiScalerPreReleaseTag(ASilent: Boolean = False; AForceRefresh: Boolean = False): string;
-    function GetDlssEnablerLatestTag(AIsStable: Boolean = True; ASilent: Boolean = False): string;
+    function GetDlssEnablerLatestTag(AIsStable: Boolean = True; ASilent: Boolean = False; AForceRefresh: Boolean = False): string;
     function FormatDlssEnablerDisplayTag(const ATag: string): string;
     function DownloadFile(const AURL, ADestFile: string): Boolean;
     function ExtractZip(const AZipFile, ADestPath: string): Boolean;
@@ -592,7 +592,7 @@ begin
   if IsDlssEnablerActive then
   begin
     WriteLn('[DEBUG] TOptiUpdateThread.Execute: Checking DLSS Enabler channel (OptiScaler-builds)...');
-    FLatestOptiTag := FOptiTab.GetDlssEnablerLatestTag(FIsStableChannel, True);
+    FLatestOptiTag := FOptiTab.GetDlssEnablerLatestTag(FIsStableChannel, True, True);
   end
   else if FIsStableChannel then
   begin
@@ -1294,6 +1294,8 @@ begin
       Process.Executable := 'curl';
       Process.Parameters.Add('-s');
       Process.Parameters.Add('-L');
+      Process.Parameters.Add('-H');
+      Process.Parameters.Add('Cache-Control: no-cache');
       Process.Parameters.Add(URL_OPTISCALER_MANIFEST);
       Process.Options := [poWaitOnExit, poUsePipes];
       Process.Execute;
@@ -1487,7 +1489,7 @@ begin
   end;
 end;
 
-function TOptiscalerTab.GetDlssEnablerLatestTag(AIsStable: Boolean = True; ASilent: Boolean = False): string;
+function TOptiscalerTab.GetDlssEnablerLatestTag(AIsStable: Boolean = True; ASilent: Boolean = False; AForceRefresh: Boolean = False): string;
 var
   Process: TProcess;
   OutputList: TStringList;
@@ -1498,10 +1500,13 @@ begin
   Result := '';
 
   // 1. Check if DLSS Enabler version tag is available from versions.json manifest
-  if AIsStable and (FDlssStableVersion <> '') then
-    Exit(FDlssStableVersion)
-  else if (not AIsStable) and (FDlssEdgeVersion <> '') then
-    Exit(FDlssEdgeVersion);
+  if not AForceRefresh then
+  begin
+    if AIsStable and (FDlssStableVersion <> '') then
+      Exit(FDlssStableVersion)
+    else if (not AIsStable) and (FDlssEdgeVersion <> '') then
+      Exit(FDlssEdgeVersion);
+  end;
 
   if FetchManifest(True, DummyStableVer, DummyStableURL, DummyEdgeVer, DummyEdgeURL) then
   begin
@@ -4188,8 +4193,8 @@ begin
   TagName := '';
   DownloadUrl := '';
 
-  // 1. Try manifest first (versions.json from CDN)
-  if Assigned(goverlayform) and Assigned(goverlayform.FOptiscalerUpdate) then
+  // 1. Try manifest first (versions.json from CDN; bypass in-memory cache on AForce)
+  if (not AForce) and Assigned(goverlayform) and Assigned(goverlayform.FOptiscalerUpdate) then
   begin
     if AIsStable and (goverlayform.FOptiscalerUpdate.FDlssStableURL <> '') then
     begin
