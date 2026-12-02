@@ -244,6 +244,9 @@ function CheckAndInstallVkBasalt(AForce: Boolean = False; AOnProgress: TDownload
 function CheckAndInstallVkBasaltShaders(AForce: Boolean = False; AOnProgress: TDownloadProgressProc = nil; AFailedFiles: TStrings = nil): Boolean;
 procedure UninstallUserModule(const AModuleName: string);
 procedure UninstallAllUserModules;
+function ParseOptiScalerManifestJson(const AJsonText: string;
+  out AStableVer, AStableURL, AEdgeVer, AEdgeURL,
+      ADlssStableVer, ADlssStableURL, ADlssEdgeVer, ADlssEdgeURL: string): Boolean;
 
 type
   TOptiscalerTab = class
@@ -1208,13 +1211,71 @@ begin
   end;
 end;
 
+function ParseOptiScalerManifestJson(const AJsonText: string;
+  out AStableVer, AStableURL, AEdgeVer, AEdgeURL,
+      ADlssStableVer, ADlssStableURL, ADlssEdgeVer, ADlssEdgeURL: string): Boolean;
+var
+  JSONData: TJSONData;
+  JSONObject, StableObj, EdgeObj, DlssStableObj, DlssEdgeObj: TJSONObject;
+  Trimmed: string;
+begin
+  Result := False;
+  AStableVer := '';
+  AStableURL := '';
+  AEdgeVer := '';
+  AEdgeURL := '';
+  ADlssStableVer := '';
+  ADlssStableURL := '';
+  ADlssEdgeVer := '';
+  ADlssEdgeURL := '';
+
+  Trimmed := Trim(AJsonText);
+  if (Trimmed = '') or (Trimmed[1] <> '{') then Exit;
+
+  JSONData := GetJSON(Trimmed);
+  try
+    if Assigned(JSONData) and (JSONData is TJSONObject) then
+    begin
+      JSONObject := TJSONObject(JSONData);
+      StableObj := TJSONObject(JSONObject.Find('stable'));
+      if Assigned(StableObj) then
+      begin
+        AStableVer := StableObj.Get('version', '');
+        AStableURL := StableObj.Get('url', '');
+      end;
+      EdgeObj := TJSONObject(JSONObject.Find('edge'));
+      if Assigned(EdgeObj) then
+      begin
+        AEdgeVer := EdgeObj.Get('version', '');
+        AEdgeURL := EdgeObj.Get('url', '');
+      end;
+
+      // Parse DLSS Enabler entries from versions.json
+      DlssStableObj := TJSONObject(JSONObject.Find('dlssenabler_stable'));
+      if Assigned(DlssStableObj) then
+      begin
+        ADlssStableVer := DlssStableObj.Get('version', '');
+        ADlssStableURL := DlssStableObj.Get('url', '');
+      end;
+      DlssEdgeObj := TJSONObject(JSONObject.Find('dlssenabler_edge'));
+      if Assigned(DlssEdgeObj) then
+      begin
+        ADlssEdgeVer := DlssEdgeObj.Get('version', '');
+        ADlssEdgeURL := DlssEdgeObj.Get('url', '');
+      end;
+
+      Result := (AStableVer <> '') and (AEdgeVer <> '');
+    end;
+  finally
+    JSONData.Free;
+  end;
+end;
+
 function TOptiscalerTab.FetchManifest(ASilent: Boolean; out AStableVer, AStableURL, AEdgeVer, AEdgeURL: string): Boolean;
 var
   Process: TProcess;
   OutputList: TStringList;
   Response: string;
-  JSONData: TJSONData;
-  JSONObject, StableObj, EdgeObj, DlssStableObj, DlssEdgeObj: TJSONObject;
 begin
   Result := False;
   AStableVer := '';
@@ -1240,46 +1301,11 @@ begin
       Response := OutputList.Text;
       if (Process.ExitStatus = 0) and (Response <> '') then
       begin
-        if (Length(Response) > 0) and (Response[1] = '{') then
-        begin
-          JSONData := GetJSON(Response);
-          try
-            if Assigned(JSONData) and (JSONData is TJSONObject) then
-            begin
-              JSONObject := TJSONObject(JSONData);
-              StableObj := TJSONObject(JSONObject.Find('stable'));
-              if Assigned(StableObj) then
-              begin
-                AStableVer := StableObj.Get('version', '');
-                AStableURL := StableObj.Get('url', '');
-              end;
-              EdgeObj := TJSONObject(JSONObject.Find('edge'));
-              if Assigned(EdgeObj) then
-              begin
-                AEdgeVer := EdgeObj.Get('version', '');
-                AEdgeURL := EdgeObj.Get('url', '');
-              end;
-
-              // Parse DLSS Enabler entries from versions.json
-              DlssStableObj := TJSONObject(JSONObject.Find('dlssenabler_stable'));
-              if Assigned(DlssStableObj) then
-              begin
-                FDlssStableVersion := DlssStableObj.Get('version', '');
-                FDlssStableURL     := DlssStableObj.Get('url', '');
-              end;
-              DlssEdgeObj := TJSONObject(JSONObject.Find('dlssenabler_edge'));
-              if Assigned(DlssEdgeObj) then
-              begin
-                FDlssEdgeVersion := DlssEdgeObj.Get('version', '');
-                FDlssEdgeURL     := DlssEdgeObj.Get('url', '');
-              end;
-
-              Result := (AStableVer <> '') and (AEdgeVer <> '');
-            end;
-          finally
-            JSONData.Free;
-          end;
-        end;
+        Result := ParseOptiScalerManifestJson(
+          Response,
+          AStableVer, AStableURL, AEdgeVer, AEdgeURL,
+          FDlssStableVersion, FDlssStableURL, FDlssEdgeVersion, FDlssEdgeURL
+        );
       end;
     except
       on E: Exception do
@@ -4267,15 +4293,15 @@ begin
 
   if TagName = '' then
   begin
-    if AIsStable then TagName := '4.8.12' else TagName := '4.8.13.6';
+    if AIsStable then TagName := '4.9.0' else TagName := '4.10.0';
   end;
 
   if DownloadUrl = '' then
   begin
     if AIsStable then
-      DownloadUrl := 'https://raw.githubusercontent.com/benjamimgois/OptiScaler-builds/nightly-action/de/DLSS%20Enabler%204.8.12%20STABLE%20757%204.8.12%202026-07-26T18-01Z%20K8HToGjQv.zip'
+      DownloadUrl := 'https://github.com/benjamimgois/OptiScaler-builds/releases/download/dlssenabler-stable-4.9.0/DLSS-Enabler-4.9.0-STABLE.zip'
     else
-      DownloadUrl := 'https://raw.githubusercontent.com/benjamimgois/OptiScaler-builds/nightly-action/de/DLSS%20Enabler%204.8.13.6%20RC2%20TRUNK.zip';
+      DownloadUrl := 'https://github.com/benjamimgois/OptiScaler-builds/releases/download/dlssenabler-edge-4.10.0/DLSS-Enabler-4.10.0-EDGE.zip';
   end;
 
   ZipFile := DestDir + 'dlssenabler.zip';

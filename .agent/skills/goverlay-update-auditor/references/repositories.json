@@ -33,6 +33,22 @@
       "description": "DLSS2/DLSS3/FSR2/FSR3/XeSS replacement middleware for DirectX and Vulkan games."
     },
     {
+      "id": "dlss-enabler",
+      "name": "DLSS Enabler",
+      "repo": "benjamimgois/OptiScaler-builds",
+      "category": "upscaling",
+      "audit_mode": "discord_manifest",
+      "manifest_url": "https://raw.githubusercontent.com/benjamimgois/OptiScaler-builds/nightly-action/versions.json",
+      "config_file": null,
+      "upstream_sample_config": null,
+      "goverlay_files": [
+        "optiscaler_update.pas",
+        "optiscaler_tab.pas",
+        "constants.pas"
+      ],
+      "description": "DLSS 2/3/FG enabler distributed via Discord forum attachments and mirrored as GitHub Releases in benjamimgois/OptiScaler-builds."
+    },
+    {
       "id": "fakenvapi",
       "name": "FakeNvapi",
       "repo": "optiscaler/fakenvapi",

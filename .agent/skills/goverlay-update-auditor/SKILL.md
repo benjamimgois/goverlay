@@ -31,6 +31,7 @@ The repository catalog is defined in [`references/repositories.json`](./referenc
 | :--- | :--- | :--- | :--- |
 | `mangohud` | MangoHud | `flightlessmango/MangoHud` | `mangohud_ui.pas`, `configkeys.pas`, `overlay_config.pas` |
 | `optiscaler` | OptiScaler | `optiscaler/OptiScaler` | `optiscaler_tab.pas`, `optiscaler_update.pas`, `configkeys.pas` |
+| `dlss-enabler` | DLSS Enabler | `benjamimgois/OptiScaler-builds` (`discord_manifest`) | `optiscaler_update.pas`, `optiscaler_tab.pas`, `constants.pas` |
 | `fakenvapi` | FakeNvapi | `optiscaler/fakenvapi` | `optiscaler_tab.pas`, `configkeys.pas` |
 | `optipatcher` | OptiPatcher | `optiscaler/OptiPatcher` | `optiscaler_tab.pas`, `optiscaler_update.pas` |
 | `mako` | MAKO | `eugeniosegala/MAKO` | `lossless_scaling_tab.pas`, `constants.pas` |
@@ -75,6 +76,18 @@ For any tool reporting `ATTENTION_REQUIRED` or `NEW_OPTIONS_AVAILABLE`:
 1. Use `gh api repos/<owner>/<repo>/releases/latest` to read the full markdown release notes.
 2. Inspect the upstream sample config file or documentation to understand each new option's data type, valid range/enum values, and default behavior.
 3. Cross-reference with Goverlay's current implementation in `configkeys.pas` and the respective UI tab unit.
+
+### Step 2b: Interactive DLSS Enabler Update (Discord → GitHub Releases)
+
+Whenever running an update audit (`--all` or `--tool dlss-enabler`), `dlss-enabler` reports `MANUAL_DISCORD_CHECK_REQUIRED` along with the currently published `dlssenabler_stable` and `dlssenabler_edge` versions in `versions.json`.
+
+1. **Prompt the user** in chat with the current `stable` and `edge` versions and ask whether a new DLSS Enabler `.zip` attachment link is available on Discord (or if they want to skip).
+2. **When the user pastes a Discord attachment URL** (or provides a local `.zip` path), run:
+   ```bash
+   python3 .agent/skills/goverlay-update-auditor/scripts/publish_dlss_enabler.py "<discord_url_or_path>"
+   ```
+   (Use `--channel stable|edge` or `--version X.Y.Z` only if auto-detection needs an override, and `--force` to replace an existing tag's asset.)
+3. **Review the output**: the script downloads and validates the ZIP (`>10KB`, `testzip`, `version.dll` present), normalizes the asset name (`DLSS-Enabler-<ver>-STABLE.zip` or `DLSS-Enabler-<ver>-EDGE.zip`), publishes the GitHub Release on `benjamimgois/OptiScaler-builds`, atomically updates `versions.json` on `nightly-action`, and prints the archive file inventory so you can check for any new DLLs, `.ini` files, or packaging changes.
 
 ### Step 3: Triage & Classify Findings
 

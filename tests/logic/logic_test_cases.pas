@@ -31,6 +31,7 @@ type
     procedure TestMakeDlssNrDerivedNetworks010Hotfix;
     procedure TestHelixSrConfigRoundTrip;
     procedure TestHelixSrIniGeneration;
+    procedure TestParseOptiScalerManifestDlssEnabler;
   end;
 
   TSandboxIsolationTests = class(TTestCase)
@@ -906,6 +907,43 @@ begin
   finally
     Lines.Free;
   end;
+end;
+
+procedure TOptiScalerIniTests.TestParseOptiScalerManifestDlssEnabler;
+const
+  SampleJson =
+    '{' +
+    '  "stable": {"version": "stable-0.9.5", "url": "https://example.com/opti-stable.7z"},' +
+    '  "edge": {"version": "edge-2026.11.30-3323e847", "url": "https://example.com/opti-edge.7z"},' +
+    '  "dlssenabler_stable": {"version": "4.9.0", "url": "https://github.com/benjamimgois/OptiScaler-builds/releases/download/dlssenabler-stable-4.9.0/DLSS-Enabler-4.9.0-STABLE.zip"},' +
+    '  "dlssenabler_edge": {"version": "4.10.0", "url": "https://github.com/benjamimgois/OptiScaler-builds/releases/download/dlssenabler-edge-4.10.0/DLSS-Enabler-4.10.0-EDGE.zip"}' +
+    '}';
+var
+  StableVer, StableUrl, EdgeVer, EdgeUrl: string;
+  DlssStableVer, DlssStableUrl, DlssEdgeVer, DlssEdgeUrl: string;
+begin
+  AssertTrue('ParseOptiScalerManifestJson succeeds',
+    ParseOptiScalerManifestJson(
+      SampleJson,
+      StableVer, StableUrl, EdgeVer, EdgeUrl,
+      DlssStableVer, DlssStableUrl, DlssEdgeVer, DlssEdgeUrl
+    ));
+  AssertEquals('OptiScaler stable preserved', 'stable-0.9.5', StableVer);
+  AssertEquals('OptiScaler edge preserved', 'edge-2026.11.30-3323e847', EdgeVer);
+  AssertEquals('dlssenabler_stable version', '4.9.0', DlssStableVer);
+  AssertEquals('dlssenabler_stable URL',
+    'https://github.com/benjamimgois/OptiScaler-builds/releases/download/dlssenabler-stable-4.9.0/DLSS-Enabler-4.9.0-STABLE.zip',
+    DlssStableUrl);
+  AssertEquals('dlssenabler_edge version', '4.10.0', DlssEdgeVer);
+  AssertEquals('dlssenabler_edge URL',
+    'https://github.com/benjamimgois/OptiScaler-builds/releases/download/dlssenabler-edge-4.10.0/DLSS-Enabler-4.10.0-EDGE.zip',
+    DlssEdgeUrl);
+
+  // Verify CompareVersions ordering for normalized DLSS Enabler versions
+  AssertTrue('4.10.0 > 4.9.0', CompareVersions('4.10.0', '4.9.0') > 0);
+  AssertTrue('4.10.0.2 > 4.10.0.1', CompareVersions('4.10.0.2', '4.10.0.1') > 0);
+  AssertTrue('4.10.0.1 > 4.10.0', CompareVersions('4.10.0.1', '4.10.0') > 0);
+  AssertEquals('4.9.0 = 4.9.0', 0, CompareVersions('4.9.0', '4.9.0'));
 end;
 
 procedure TSandboxIsolationTests.TestIsSafeSandboxDirValid;

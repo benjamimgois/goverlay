@@ -13,6 +13,7 @@ import os
 import re
 import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Any
 
@@ -282,8 +283,44 @@ def audit_tool(tool: Dict[str, Any], check_keys: bool = True, releases_limit: in
     missing_keys: List[Dict[str, str]] = []
     missing_env_vars: List[Dict[str, str]] = []
     scanned_releases: List[str] = []
+    manifest_versions: Optional[Dict[str, Dict[str, str]]] = None
 
-    if audit_mode == "release_notes_env":
+    if audit_mode == "discord_manifest":
+        manifest_url = tool.get(
+            "manifest_url",
+            f"https://raw.githubusercontent.com/{repo}/nightly-action/versions.json",
+        )
+        manifest_data: Dict[str, Any] = {}
+        try:
+            req = urllib.request.Request(
+                manifest_url,
+                headers={"User-Agent": "goverlay-update-auditor"},
+            )
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                manifest_data = json.loads(resp.read().decode("utf-8"))
+        except Exception:
+            manifest_data = {}
+
+        de_stable = manifest_data.get("dlssenabler_stable", {}) if isinstance(manifest_data, dict) else {}
+        de_edge = manifest_data.get("dlssenabler_edge", {}) if isinstance(manifest_data, dict) else {}
+        stable_ver = de_stable.get("version") or "none"
+        edge_ver = de_edge.get("version") or "none"
+
+        manifest_versions = {
+            "stable": {"version": stable_ver, "url": de_stable.get("url", "")},
+            "edge": {"version": edge_ver, "url": de_edge.get("url", "")},
+        }
+        rel_info = {
+            "tag": f"stable:{stable_ver} / edge:{edge_ver}",
+            "type": "discord_manifest",
+            "html_url": f"https://github.com/{repo}/releases",
+            "published_at": "",
+            "body": "",
+        }
+        flags = [
+            "💬 Distributed via Discord forum — ask user for new attachment link(s) to publish via scripts/publish_dlss_enabler.py"
+        ]
+    elif audit_mode == "release_notes_env":
         releases = get_recent_releases(repo, limit=releases_limit)
         rel_info = releases[0]
         scanned_releases = [r.get("tag", "unknown") for r in releases]
@@ -320,7 +357,9 @@ def audit_tool(tool: Dict[str, Any], check_keys: bool = True, releases_limit: in
                         missing_keys.append({"key": key, "desc": desc})
 
     status = "UP_TO_DATE"
-    if any("Breaking" in f or "Deprecation" in f or "rename" in f for f in flags):
+    if audit_mode == "discord_manifest":
+        status = "MANUAL_DISCORD_CHECK_REQUIRED"
+    elif any("Breaking" in f or "Deprecation" in f or "rename" in f for f in flags):
         status = "ATTENTION_REQUIRED"
     elif missing_keys:
         status = "NEW_OPTIONS_AVAILABLE"
@@ -338,6 +377,8 @@ def audit_tool(tool: Dict[str, Any], check_keys: bool = True, releases_limit: in
         "status": status,
         "goverlay_files": goverlay_files
     }
+    if manifest_versions is not None:
+        result["manifest_versions"] = manifest_versions
     if audit_mode == "release_notes_env":
         result["scanned_releases"] = scanned_releases
         result["missing_env_vars"] = missing_env_vars
@@ -400,6 +441,8 @@ def render_compact(results: List[Dict[str, Any]]) -> str:
             status_symbol = "🟡"
         elif r["status"] == "UPSTREAM_RELEASE_FOUND":
             status_symbol = "🚀"
+        elif r["status"] == "MANUAL_DISCORD_CHECK_REQUIRED":
+            status_symbol = "💬"
 
         rel_tag = r["release"].get("tag", "N/A")
         date = r["release"].get("published_at", "")[:10] if r["release"].get("published_at") else "tag"
@@ -422,6 +465,8 @@ def render_markdown(results: List[Dict[str, Any]]) -> str:
             badge = "🟡 New Options"
         elif r["status"] == "UPSTREAM_RELEASE_FOUND":
             badge = "🚀 Upstream Release"
+        elif r["status"] == "MANUAL_DISCORD_CHECK_REQUIRED":
+            badge = "💬 Discord Link Needed"
 
         rel_tag = r["release"].get("tag", "N/A")
         date = r["release"].get("published_at", "")[:10] if r["release"].get("published_at") else "N/A"
@@ -441,6 +486,12 @@ def render_markdown(results: List[Dict[str, Any]]) -> str:
         md.append(f"- **Latest Release/Tag**: [{rel.get('tag')}]({rel.get('html_url')})")
         if rel.get("published_at"):
             md.append(f"- **Published Date**: {rel.get('published_at')}")
+
+        if r.get("audit_mode") == "discord_manifest" and r.get("manifest_versions"):
+            mv = r["manifest_versions"]
+            md.append(f"- **Published Stable (`dlssenabler_stable`)**: `{mv['stable'].get('version', 'none')}` ({mv['stable'].get('url') or 'missing'})")
+            md.append(f"- **Published Edge (`dlssenabler_edge`)**: `{mv['edge'].get('version', 'none')}` ({mv['edge'].get('url') or 'missing'})")
+            md.append("- **Publish Action**: Ask the user for any new Discord `.zip` attachment link(s) and run `python3 .agent/skills/goverlay-update-auditor/scripts/publish_dlss_enabler.py \"<discord_url>\"`")
 
         if r.get("audit_mode") == "release_notes_env":
             scanned = ", ".join(f"`{t}`" for t in r.get("scanned_releases", []))
