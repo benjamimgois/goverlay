@@ -1814,18 +1814,44 @@ end;
 procedure TGoverlayGuiTests.TestOptiForceFsr4Int8Save;
 var
   Content: string;
+  Helper: TOptiScalerTabHelper;
 begin
   SeedOptiScalerFiles;
   NavigateOptiScalerTab;
+  Helper := TOptiScalerTabHelper(goverlayform.FOptiScalerHelper);
+
+  // Stable (v0.9.5): integer Fsr4ForceEnableInt8=1 / 0
+  goverlayform.optversionComboBox.ItemIndex := 0;
   goverlayform.forceFsr4Int8CheckBox.Checked := True;
   SaveOpti;
   Content := ReadFileText(OptiIniPath);
-  AssertTrue('Fsr4ForceEnableInt8=true persisted', Pos('Fsr4ForceEnableInt8=true', Content) > 0);
+  AssertTrue('Fsr4ForceEnableInt8=1 persisted on Stable', Pos('Fsr4ForceEnableInt8=1', Content) > 0);
 
   goverlayform.forceFsr4Int8CheckBox.Checked := False;
   SaveOpti;
   Content := ReadFileText(OptiIniPath);
-  AssertTrue('Fsr4ForceEnableInt8=false persisted', Pos('Fsr4ForceEnableInt8=false', Content) > 0);
+  AssertTrue('Fsr4ForceEnableInt8=0 persisted on Stable', Pos('Fsr4ForceEnableInt8=0', Content) > 0);
+
+  // Edge (v10): Fsr4GpuSupport=2 / auto + DisableHUDFix + ForceXeLL + xefg + flipmeter
+  goverlayform.optversionComboBox.ItemIndex := 1;
+  goverlayform.forceFsr4Int8CheckBox.Checked := True;
+  Helper.DisableHudFixCheckBox.Checked := True;
+  Helper.ForceXeLLCheckBox.Checked := True;
+  goverlayform.fgInputComboBox.ItemIndex := goverlayform.fgInputComboBox.Items.IndexOf('xefg');
+  goverlayform.fgOutputComboBox.ItemIndex := goverlayform.fgOutputComboBox.Items.IndexOf('flipmeter');
+  SaveOpti;
+  Content := ReadFileText(OptiIniPath);
+  AssertTrue('Fsr4GpuSupport=2 persisted on Edge', Pos('Fsr4GpuSupport=2', Content) > 0);
+  AssertTrue('DisableHUDFix=true persisted', Pos('DisableHUDFix=true', Content) > 0);
+  AssertTrue('ForceXeLL=true persisted', Pos('ForceXeLL=true', Content) > 0);
+  AssertTrue('FGInput=xefg persisted', Pos('FGInput=xefg', Content) > 0);
+  AssertTrue('FGOutput=flipmeter persisted', Pos('FGOutput=flipmeter', Content) > 0);
+  AssertTrue('FOsOptionsCard remains compact (< 410px)', goverlayform.FOsOptionsCard.Height < 410);
+
+  goverlayform.forceFsr4Int8CheckBox.Checked := False;
+  SaveOpti;
+  Content := ReadFileText(OptiIniPath);
+  AssertTrue('Fsr4GpuSupport=auto persisted on Edge', Pos('Fsr4GpuSupport=auto', Content) > 0);
 end;
 
 procedure TGoverlayGuiTests.TestOptiFilenameDllSave;
@@ -4184,34 +4210,51 @@ begin
 end;
 
 procedure TGoverlayGuiTests.TestOptiScalerOptionsCardHeightAndNoScroll;
+var
+  VarsPath: string;
+  F: TextFile;
 begin
   SeedOptiScalerFiles;
-  NavigateOptiScalerTab;
+  VarsPath := IsolatedHome + '/.local/share/goverlay/optiscaler-stable/goverlay.vars';
+  ForceDirectories(ExtractFilePath(VarsPath));
+  AssignFile(F, VarsPath);
+  Rewrite(F);
+  WriteLn(F, 'OPTISCALER_VERSION=0.9.5');
+  CloseFile(F);
+  TConfigManager.SetModuleEnabled(MODULE_OPTISCALER, True);
+  try
+    NavigateOptiScalerTab;
 
-  // Ensure the OptiScaler method is active so the full options layout is reflowed
-  goverlayform.optiscalerRadioButton.Checked := True;
-  goverlayform.optiscalerRadioButtonClick(goverlayform.optiscalerRadioButton);
+    // Ensure the OptiScaler method is active so the full options layout is reflowed
+    goverlayform.optiscalerRadioButton.Checked := True;
+    goverlayform.optiscalerRadioButtonClick(goverlayform.optiscalerRadioButton);
+    goverlayform.UpdateToolMissingDependencyBanners;
 
-  // Exercise reflow with current scroll box width
-  goverlayform.ReflowOptiScalerTabNew(goverlayform.FOsScrollBox.ClientWidth);
+    // Exercise reflow with current scroll box width
+    goverlayform.ReflowOptiScalerTabNew(goverlayform.FOsScrollBox.ClientWidth);
 
-  // Method card should span full content width (matching FOsOptionsCard width)
-  AssertEquals('FOsUpscalerCard width matches FOsOptionsCard width',
-    goverlayform.FOsOptionsCard.Width, goverlayform.FOsUpscalerCard.Width);
-  AssertFalse('FOsGpuCard is hidden', goverlayform.FOsGpuCard.Visible);
-  AssertTrue('gpudriverComboBox is visible in Options', goverlayform.gpudriverComboBox.Visible);
+    // Method card should span full content width (matching FOsOptionsCard width)
+    AssertEquals('FOsUpscalerCard width matches FOsOptionsCard width',
+      goverlayform.FOsOptionsCard.Width, goverlayform.FOsUpscalerCard.Width);
+    AssertFalse('FOsGpuCard is hidden', goverlayform.FOsGpuCard.Visible);
+    AssertTrue('gpudriverComboBox is visible in Options', goverlayform.gpudriverComboBox.Visible);
 
-  // Options card height should be reduced from previous 410px and fit comfortably
-  AssertTrue('FOsOptionsCard height is reduced (< 410)', goverlayform.FOsOptionsCard.Height < 410);
-  AssertTrue('FOsOptionsCard height accommodates controls (>= 290)', goverlayform.FOsOptionsCard.Height >= 290);
+    // Options card height should be reduced from previous 410px and fit comfortably
+    AssertTrue('FOsOptionsCard height is reduced (< 410)', goverlayform.FOsOptionsCard.Height < 410);
+    AssertTrue('FOsOptionsCard height accommodates controls (>= 290)', goverlayform.FOsOptionsCard.Height >= 290);
 
-  // Total background height should not exceed scroll box client height at standard size
-  AssertTrue('FOsBgPanel height does not exceed FOsScrollBox client height',
-    goverlayform.FOsBgPanel.Height <= goverlayform.FOsScrollBox.ClientHeight);
+    // Total background height should not exceed scroll box client height at standard size
+    AssertTrue('FOsBgPanel height does not exceed FOsScrollBox client height',
+      goverlayform.FOsBgPanel.Height <= goverlayform.FOsScrollBox.ClientHeight);
 
-  // Software status card bottom must be fully within client height (no vertical scroll needed)
-  AssertTrue('FOsStatusCard fits within FOsScrollBox client height without vertical scrolling',
-    goverlayform.FOsStatusCard.Top + goverlayform.FOsStatusCard.Height <= goverlayform.FOsScrollBox.ClientHeight);
+    // Software status card bottom must be fully within client height (no vertical scroll needed)
+    AssertTrue('FOsStatusCard fits within FOsScrollBox client height without vertical scrolling',
+      goverlayform.FOsStatusCard.Top + goverlayform.FOsStatusCard.Height <= goverlayform.FOsScrollBox.ClientHeight);
+  finally
+    if FileExists(VarsPath) then
+      DeleteFile(VarsPath);
+    goverlayform.UpdateToolMissingDependencyBanners;
+  end;
 end;
 
 procedure TGoverlayGuiTests.TestOptiNoneUpscalerHidesOptionsSections;
@@ -4327,6 +4370,12 @@ begin
   TOptiScalerTabHelper(goverlayform.FOptiScalerHelper).HelixsrNetworkResolutionComboBox.ItemIndex := 1;
   TOptiScalerTabHelper(goverlayform.FOptiScalerHelper).HelixsrInt8ComboBox.ItemIndex := 1;
   TOptiScalerTabHelper(goverlayform.FOptiScalerHelper).HelixsrFgPresetComboBox.ItemIndex := 1;
+  AssertTrue('HelixsrDeepReuseComboBox visible in HelixSR mode',
+    TOptiScalerTabHelper(goverlayform.FOptiScalerHelper).HelixsrDeepReuseComboBox.Visible);
+  AssertTrue('HelixsrPauseFgToggle visible in HelixSR mode',
+    TOptiScalerTabHelper(goverlayform.FOptiScalerHelper).HelixsrPauseFgToggle.Visible);
+  TOptiScalerTabHelper(goverlayform.FOptiScalerHelper).HelixsrDeepReuseComboBox.ItemIndex := 2; // 1:2
+  TOptiScalerTabHelper(goverlayform.FOptiScalerHelper).HelixsrPauseFgCheckBox.Checked := True;
 
   goverlayform.helixsrNativeDlssCheckBox.Checked := True;
   goverlayform.helixsrNativeDlssCheckBoxChange(goverlayform.helixsrNativeDlssCheckBox);
@@ -4338,12 +4387,18 @@ begin
   goverlayform.SaveOptiScalerConfig(True);
   AssertEquals('UPSCALER_TYPE in bgmod.conf is 3 for HelixSR', '3', ReadBgmodConf('Config', 'UPSCALER_TYPE'));
   AssertEquals('HELIXSR_NATIVE_DLSS in bgmod.conf is 1', '1', ReadBgmodConf('Config', 'HELIXSR_NATIVE_DLSS'));
+  AssertTrue('DeepReuse=1:2 persisted in OptiScaler.ini', Pos('DeepReuse=1:2', ReadFileText(OptiIniPath)) > 0);
+  AssertTrue('PauseFGInMenu=true persisted in OptiScaler.ini', Pos('PauseFGInMenu=true', ReadFileText(OptiIniPath)) > 0);
 
-  // Test reload of HelixSR 2.0 settings
+  // Test reload of HelixSR 2.0 / 3.4.1 settings
+  TOptiScalerTabHelper(goverlayform.FOptiScalerHelper).HelixsrDeepReuseComboBox.ItemIndex := 0;
+  TOptiScalerTabHelper(goverlayform.FOptiScalerHelper).HelixsrPauseFgCheckBox.Checked := False;
   goverlayform.LoadOptiScalerConfig;
   AssertEquals('HelixsrNetworkResolutionComboBox item index persisted', 1, TOptiScalerTabHelper(goverlayform.FOptiScalerHelper).HelixsrNetworkResolutionComboBox.ItemIndex);
   AssertEquals('HelixsrInt8ComboBox item index persisted', 1, TOptiScalerTabHelper(goverlayform.FOptiScalerHelper).HelixsrInt8ComboBox.ItemIndex);
   AssertEquals('HelixsrFgPresetComboBox item index persisted', 1, TOptiScalerTabHelper(goverlayform.FOptiScalerHelper).HelixsrFgPresetComboBox.ItemIndex);
+  AssertEquals('HelixsrDeepReuseComboBox item index persisted', 2, TOptiScalerTabHelper(goverlayform.FOptiScalerHelper).HelixsrDeepReuseComboBox.ItemIndex);
+  AssertTrue('HelixsrPauseFgCheckBox persisted', TOptiScalerTabHelper(goverlayform.FOptiScalerHelper).HelixsrPauseFgCheckBox.Checked);
 
   // Test toggling Native DLSS off
   goverlayform.helixsrNativeDlssCheckBox.Checked := False;
@@ -4402,13 +4457,24 @@ begin
     AssertTrue('DlssNrArchComboBox is visible', Helper.DlssNrArchComboBox.Visible);
     AssertNotNull('DlssNrModelVerComboBox exists', Helper.DlssNrModelVerComboBox);
     AssertTrue('DlssNrModelVerComboBox is visible', Helper.DlssNrModelVerComboBox.Visible);
+    AssertEquals('DlssNrModelVerComboBox item 1 is CC_SMALL_FP8_OPTIMIZED', 'CC_SMALL_FP8_OPTIMIZED',
+      Helper.DlssNrModelVerComboBox.Items[1]);
     AssertNotNull('DlssNrScaleComboBox exists', Helper.DlssNrScaleComboBox);
     AssertTrue('DlssNrScaleComboBox is visible', Helper.DlssNrScaleComboBox.Visible);
     AssertNotNull('DlssNrPassesComboBox exists', Helper.DlssNrPassesComboBox);
     AssertTrue('DlssNrPassesComboBox is visible', Helper.DlssNrPassesComboBox.Visible);
+    AssertNotNull('DlssNrFrameReuseToggle exists', Helper.DlssNrFrameReuseToggle);
+    AssertTrue('DlssNrFrameReuseToggle is visible', Helper.DlssNrFrameReuseToggle.Visible);
     AssertNotNull('MainDlssNrToggleBtn exists', Helper.MainDlssNrToggleBtn);
     AssertTrue('MainDlssNrToggleBtn is visible in DLSS-NR', Helper.MainDlssNrToggleBtn.Visible);
     AssertFalse('MainDlssNrToggleBtn is disabled by default in DLSS-NR', Helper.MainDlssNrToggleBtn.Enabled);
+
+    Helper.DlssNrFrameReuseCheckBox.Checked := True;
+    goverlayform.SaveOptiScalerConfig(True);
+    AssertEquals('DLSSNR_FRAME_REUSE=1 persisted in bgmod.conf', '1', ReadBgmodConf('Config', 'DLSSNR_FRAME_REUSE'));
+    Helper.DlssNrFrameReuseCheckBox.Checked := False;
+    goverlayform.LoadOptiScalerConfig;
+    AssertTrue('DlssNrFrameReuseCheckBox persisted across LoadOptiScalerConfig', Helper.DlssNrFrameReuseCheckBox.Checked);
 
     // Hidden controls in DLSS-NR method (per UX spec)
     if Assigned(Helper.DlssNrInt4Toggle) then

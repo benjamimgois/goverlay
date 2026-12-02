@@ -10110,7 +10110,57 @@ begin
       end;
     RecordChanged := False;
 
-    // CC_SMALL_FP8_EXPERIMENTAL: needs CC_SMALL_FP8 (the 310.9.16 DLL's model)
+    // Small FP8 derived network:
+    //   0.1.0-hotfix -> CC_SMALL_FP8_OPTIMIZED (+ INT4 + INT4_SINK)
+    //   0.0.9 (RDNA3) -> CC_SMALL_FP8_EXPERIMENTAL
+    Rt := RuntimeWith(['CC_SMALL_FP8_OPTIMIZED/delta_weights.py',
+                       'CC_SMALL_FP8_OPTIMIZED/CC_SMALL_FP8_OPTIMIZED.delta',
+                       'CC_SMALL_FP8_OPTIMIZED/CC_SMALL_FP8_OPTIMIZED.bin.sha256']);
+    if (Rt <> '') and FileExists(ModelsPath + 'CC_SMALL_FP8.bin') then
+    begin
+      if not Make('CC_SMALL_FP8_OPTIMIZED',
+                  ReadDlssNrExpectedSha256(Rt + 'CC_SMALL_FP8_OPTIMIZED/CC_SMALL_FP8_OPTIMIZED.bin.sha256'), 'python3',
+                  [Rt + 'CC_SMALL_FP8_OPTIMIZED/delta_weights.py', 'apply', ModelsPath + 'CC_SMALL_FP8.bin',
+                   Rt + 'CC_SMALL_FP8_OPTIMIZED/CC_SMALL_FP8_OPTIMIZED.delta', ModelsPath + 'CC_SMALL_FP8_OPTIMIZED.bin.part'],
+                  96) then
+      begin
+        Result := False;
+        Forget('CC_SMALL_FP8_OPTIMIZED_INT4');
+        Forget('CC_SMALL_FP8_OPTIMIZED_INT4_SINK');
+      end
+      else
+      begin
+        Rt := RuntimeWith(['int4/dlssnr-int4-weights', 'int4/dlssnr-amd/CC_SMALL_FP8_OPTIMIZED-ultra',
+                           'int4/CC_SMALL_FP8_OPTIMIZED_INT4.bin.sha256']);
+        if Rt <> '' then
+        begin
+          if fpAccess(PChar(Rt + 'int4/dlssnr-int4-weights'), X_OK) <> 0 then
+            fpChmod(PChar(Rt + 'int4/dlssnr-int4-weights'), &755);
+          if not Make('CC_SMALL_FP8_OPTIMIZED_INT4',
+                      ReadDlssNrExpectedSha256(Rt + 'int4/CC_SMALL_FP8_OPTIMIZED_INT4.bin.sha256'),
+                      Rt + 'int4/dlssnr-int4-weights',
+                      ['--network', 'CC_SMALL_FP8_OPTIMIZED', ModelsPath + 'CC_SMALL_FP8_OPTIMIZED.bin',
+                       Rt + 'int4/dlssnr-amd/CC_SMALL_FP8_OPTIMIZED-ultra', ModelsPath + 'CC_SMALL_FP8_OPTIMIZED_INT4.bin.part'],
+                      97) then
+          begin
+            Result := False;
+            Forget('CC_SMALL_FP8_OPTIMIZED_INT4_SINK');
+          end
+          else if FileExists(Rt + 'int4/CC_SMALL_FP8_OPTIMIZED_INT4_SINK.bin.sha256') then
+          begin
+            if not Make('CC_SMALL_FP8_OPTIMIZED_INT4_SINK',
+                        ReadDlssNrExpectedSha256(Rt + 'int4/CC_SMALL_FP8_OPTIMIZED_INT4_SINK.bin.sha256'),
+                        Rt + 'int4/dlssnr-int4-weights',
+                        ['--network', 'CC_SMALL_FP8_OPTIMIZED', '--sink', ModelsPath + 'CC_SMALL_FP8_OPTIMIZED.bin',
+                         Rt + 'int4/dlssnr-amd/CC_SMALL_FP8_OPTIMIZED-ultra', ModelsPath + 'CC_SMALL_FP8_OPTIMIZED_INT4_SINK.bin.part'],
+                        97) then
+              Result := False;
+          end;
+        end;
+      end;
+    end;
+
+    // 0.0.9 legacy fallback (RDNA3): CC_SMALL_FP8_EXPERIMENTAL
     Rt := RuntimeWith(['experimental/experimental_weights.py', 'experimental/dlssnr-small-experimental.delta',
                        'experimental/CC_SMALL_FP8_EXPERIMENTAL.bin.sha256']);
     if (Rt <> '') and FileExists(ModelsPath + 'CC_SMALL_FP8.bin') then
@@ -10122,24 +10172,24 @@ begin
         Result := False;
 
     // CC_SILVER_AARDWOLD_OPTIMIZED, then its int4 layers' weights from it
-    Rt := RuntimeWith(['optimized/experimental_weights.py', 'optimized/dlssnr-optimized.delta',
-                       'optimized/CC_SILVER_AARDWOLD_OPTIMIZED.bin.sha256']);
+    //   0.1.0-hotfix first, 0.0.9 legacy fallback
+    Rt := RuntimeWith(['CC_SILVER_AARDWOLD_OPTIMIZED/delta_weights.py',
+                       'CC_SILVER_AARDWOLD_OPTIMIZED/CC_SILVER_AARDWOLD_OPTIMIZED.delta',
+                       'CC_SILVER_AARDWOLD_OPTIMIZED/CC_SILVER_AARDWOLD_OPTIMIZED.bin.sha256']);
     if (Rt <> '') and FileExists(ModelsPath + 'CC_SILVER_AARDWOLD.bin') then
     begin
       if not Make('CC_SILVER_AARDWOLD_OPTIMIZED',
-                  ReadDlssNrExpectedSha256(Rt + 'optimized/CC_SILVER_AARDWOLD_OPTIMIZED.bin.sha256'), 'python3',
-                  [Rt + 'optimized/experimental_weights.py', 'apply', ModelsPath + 'CC_SILVER_AARDWOLD.bin',
-                   Rt + 'optimized/dlssnr-optimized.delta', ModelsPath + 'CC_SILVER_AARDWOLD_OPTIMIZED.bin.part'],
-                  97) then
+                  ReadDlssNrExpectedSha256(Rt + 'CC_SILVER_AARDWOLD_OPTIMIZED/CC_SILVER_AARDWOLD_OPTIMIZED.bin.sha256'), 'python3',
+                  [Rt + 'CC_SILVER_AARDWOLD_OPTIMIZED/delta_weights.py', 'apply', ModelsPath + 'CC_SILVER_AARDWOLD.bin',
+                   Rt + 'CC_SILVER_AARDWOLD_OPTIMIZED/CC_SILVER_AARDWOLD_OPTIMIZED.delta', ModelsPath + 'CC_SILVER_AARDWOLD_OPTIMIZED.bin.part'],
+                  98) then
       begin
         Result := False;
-        Forget('CC_SILVER_AARDWOLD_OPTIMIZED_INT4');   // made from it
+        Forget('CC_SILVER_AARDWOLD_OPTIMIZED_INT4');
       end
       else
       begin
-        // One file for the three int4 levels, made with Ultra Performance's
-        // tables, which cover the others'
-        Rt := RuntimeWith(['int4/dlssnr-int4-weights', 'int4/dlssnr-amd/int4-ultra',
+        Rt := RuntimeWith(['int4/dlssnr-int4-weights', 'int4/dlssnr-amd/CC_SILVER_AARDWOLD_OPTIMIZED-ultra',
                            'int4/CC_SILVER_AARDWOLD_OPTIMIZED_INT4.bin.sha256']);
         if Rt <> '' then
         begin
@@ -10148,10 +10198,46 @@ begin
           if not Make('CC_SILVER_AARDWOLD_OPTIMIZED_INT4',
                       ReadDlssNrExpectedSha256(Rt + 'int4/CC_SILVER_AARDWOLD_OPTIMIZED_INT4.bin.sha256'),
                       Rt + 'int4/dlssnr-int4-weights',
-                      [ModelsPath + 'CC_SILVER_AARDWOLD_OPTIMIZED.bin', Rt + 'int4/dlssnr-amd/int4-ultra',
-                       ModelsPath + 'CC_SILVER_AARDWOLD_OPTIMIZED_INT4.bin.part'],
-                      98) then
+                      ['--network', 'CC_SILVER_AARDWOLD_OPTIMIZED', ModelsPath + 'CC_SILVER_AARDWOLD_OPTIMIZED.bin',
+                       Rt + 'int4/dlssnr-amd/CC_SILVER_AARDWOLD_OPTIMIZED-ultra', ModelsPath + 'CC_SILVER_AARDWOLD_OPTIMIZED_INT4.bin.part'],
+                      99) then
             Result := False;
+        end;
+      end;
+    end
+    else
+    begin
+      Rt := RuntimeWith(['optimized/experimental_weights.py', 'optimized/dlssnr-optimized.delta',
+                         'optimized/CC_SILVER_AARDWOLD_OPTIMIZED.bin.sha256']);
+      if (Rt <> '') and FileExists(ModelsPath + 'CC_SILVER_AARDWOLD.bin') then
+      begin
+        if not Make('CC_SILVER_AARDWOLD_OPTIMIZED',
+                    ReadDlssNrExpectedSha256(Rt + 'optimized/CC_SILVER_AARDWOLD_OPTIMIZED.bin.sha256'), 'python3',
+                    [Rt + 'optimized/experimental_weights.py', 'apply', ModelsPath + 'CC_SILVER_AARDWOLD.bin',
+                     Rt + 'optimized/dlssnr-optimized.delta', ModelsPath + 'CC_SILVER_AARDWOLD_OPTIMIZED.bin.part'],
+                    97) then
+        begin
+          Result := False;
+          Forget('CC_SILVER_AARDWOLD_OPTIMIZED_INT4');   // made from it
+        end
+        else
+        begin
+          // One file for the three int4 levels, made with Ultra Performance's
+          // tables, which cover the others'
+          Rt := RuntimeWith(['int4/dlssnr-int4-weights', 'int4/dlssnr-amd/int4-ultra',
+                             'int4/CC_SILVER_AARDWOLD_OPTIMIZED_INT4.bin.sha256']);
+          if Rt <> '' then
+          begin
+            if fpAccess(PChar(Rt + 'int4/dlssnr-int4-weights'), X_OK) <> 0 then
+              fpChmod(PChar(Rt + 'int4/dlssnr-int4-weights'), &755);
+            if not Make('CC_SILVER_AARDWOLD_OPTIMIZED_INT4',
+                        ReadDlssNrExpectedSha256(Rt + 'int4/CC_SILVER_AARDWOLD_OPTIMIZED_INT4.bin.sha256'),
+                        Rt + 'int4/dlssnr-int4-weights',
+                        [ModelsPath + 'CC_SILVER_AARDWOLD_OPTIMIZED.bin', Rt + 'int4/dlssnr-amd/int4-ultra',
+                         ModelsPath + 'CC_SILVER_AARDWOLD_OPTIMIZED_INT4.bin.part'],
+                        98) then
+              Result := False;
+          end;
         end;
       end;
     end;

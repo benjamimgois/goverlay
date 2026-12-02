@@ -44,6 +44,16 @@ type
     FHelixsrNetworkResolutionComboBox: TComboBox;
     FHelixsrFgPresetLabel: TLabel;
     FHelixsrFgPresetComboBox: TComboBox;
+    FDisableHudFixCheckBox: TCheckBox;
+    FDisableHudFixToggle: TToggleSwitch;
+    FForceXeLLCheckBox: TCheckBox;
+    FForceXeLLToggle: TToggleSwitch;
+    FHelixsrDeepReuseLabel: TLabel;
+    FHelixsrDeepReuseComboBox: TComboBox;
+    FHelixsrPauseFgCheckBox: TCheckBox;
+    FHelixsrPauseFgToggle: TToggleSwitch;
+    FDlssNrFrameReuseCheckBox: TCheckBox;
+    FDlssNrFrameReuseToggle: TToggleSwitch;
     FDlssNrArchLabel: TLabel;
     FDlssNrArchComboBox: TComboBox;
     FDlssNrModelDllLabel: TLabel;
@@ -123,6 +133,15 @@ type
     property HelixsrInt8ComboBox: TComboBox read FHelixsrInt8ComboBox;
     property HelixsrNetworkResolutionComboBox: TComboBox read FHelixsrNetworkResolutionComboBox;
     property HelixsrFgPresetComboBox: TComboBox read FHelixsrFgPresetComboBox;
+    property DisableHudFixToggle: TToggleSwitch read FDisableHudFixToggle;
+    property DisableHudFixCheckBox: TCheckBox read FDisableHudFixCheckBox;
+    property ForceXeLLToggle: TToggleSwitch read FForceXeLLToggle;
+    property ForceXeLLCheckBox: TCheckBox read FForceXeLLCheckBox;
+    property HelixsrDeepReuseComboBox: TComboBox read FHelixsrDeepReuseComboBox;
+    property HelixsrPauseFgToggle: TToggleSwitch read FHelixsrPauseFgToggle;
+    property HelixsrPauseFgCheckBox: TCheckBox read FHelixsrPauseFgCheckBox;
+    property DlssNrFrameReuseToggle: TToggleSwitch read FDlssNrFrameReuseToggle;
+    property DlssNrFrameReuseCheckBox: TCheckBox read FDlssNrFrameReuseCheckBox;
     property DlssNrArchComboBox: TComboBox read FDlssNrArchComboBox;
     property DlssNrRouteComboBox: TComboBox read FDlssNrRouteComboBox;
     property DlssNrModelVerComboBox: TComboBox read FDlssNrModelVerComboBox;
@@ -1516,6 +1535,48 @@ begin
       FHelixsrFgPresetComboBox.ShowHint := True;
     end;
 
+    if FHelixsrDeepReuseLabel = nil then
+    begin
+      FHelixsrDeepReuseLabel := TLabel.Create(FForm);
+      FHelixsrDeepReuseLabel.Name := 'helixsrDeepReuseLabel';
+      FHelixsrDeepReuseLabel.Caption := 'DeepReuse';
+      FHelixsrDeepReuseLabel.Parent := FOsSpatialSec;
+      FHelixsrDeepReuseLabel.Visible := False;
+      FHelixsrDeepReuseLabel.Hint := HINT_HELIXSR_DEEP_REUSE;
+      FHelixsrDeepReuseLabel.ShowHint := True;
+    end;
+
+    if FHelixsrDeepReuseComboBox = nil then
+    begin
+      FHelixsrDeepReuseComboBox := TComboBox.Create(FForm);
+      FHelixsrDeepReuseComboBox.Name := 'helixsrDeepReuseComboBox';
+      FHelixsrDeepReuseComboBox.Style := csDropDownList;
+      FHelixsrDeepReuseComboBox.Items.Add('Auto');
+      FHelixsrDeepReuseComboBox.Items.Add('Exact (Default)');
+      FHelixsrDeepReuseComboBox.Items.Add('1:2 (Faster)');
+      FHelixsrDeepReuseComboBox.Items.Add('1:4 (Fastest)');
+      FHelixsrDeepReuseComboBox.ItemIndex := 0;
+      FHelixsrDeepReuseComboBox.Parent := FOsSpatialSec;
+      FHelixsrDeepReuseComboBox.Visible := False;
+      FHelixsrDeepReuseComboBox.OnChange := @HelixSrControlChange;
+      FHelixsrDeepReuseComboBox.Hint := HINT_HELIXSR_DEEP_REUSE;
+      FHelixsrDeepReuseComboBox.ShowHint := True;
+    end;
+
+    if FHelixsrPauseFgCheckBox = nil then
+    begin
+      FHelixsrPauseFgCheckBox := TCheckBox.Create(FForm);
+      FHelixsrPauseFgCheckBox.Name := 'helixsrPauseFgCheckBox';
+      FHelixsrPauseFgCheckBox.Caption := 'Pause FG in Menu';
+      FHelixsrPauseFgCheckBox.Hint := HINT_HELIXSR_PAUSE_FG_MENU;
+      FHelixsrPauseFgCheckBox.ShowHint := True;
+      FHelixsrPauseFgCheckBox.Parent := FOsTemporalSec;
+      FHelixsrPauseFgCheckBox.Visible := False;
+      FHelixsrPauseFgCheckBox.OnChange := @HelixSrControlChange;
+    end;
+    if FHelixsrPauseFgToggle = nil then
+      FHelixsrPauseFgToggle := PlaceOsToggle(FHelixsrPauseFgCheckBox, FOsTemporalSec);
+
     // DLSS-NR spatial controls
     if FDlssNrArchLabel = nil then
     begin
@@ -1588,7 +1649,7 @@ begin
       FDlssNrModelVerComboBox.Name := 'FDlssNrModelVerComboBox';
       FDlssNrModelVerComboBox.Style := csDropDownList;
       FDlssNrModelVerComboBox.Items.Add('CC_SMALL_FP8 (v310.9)');
-      FDlssNrModelVerComboBox.Items.Add('CC_SMALL_FP8_EXPERIMENTAL');
+      FDlssNrModelVerComboBox.Items.Add('CC_SMALL_FP8_OPTIMIZED');
       FDlssNrModelVerComboBox.Items.Add('CC_SILVER_AARDWOLD (v310.8)');
       FDlssNrModelVerComboBox.Items.Add('CC_SILVER_AARDWOLD_OPTIMIZED');
       FDlssNrModelVerComboBox.ItemIndex := 0;
@@ -1708,6 +1769,48 @@ begin
     emufp8CheckBox.Anchors := [akLeft, akTop]; emufp8CheckBox.Parent  := FOsTemporalSec;
     if FForceMlfgToggle = nil then
       FForceMlfgToggle := PlaceOsToggle(emufp8CheckBox, FOsTemporalSec);
+
+    if FDisableHudFixCheckBox = nil then
+    begin
+      FDisableHudFixCheckBox := TCheckBox.Create(FForm);
+      FDisableHudFixCheckBox.Name := 'disableHudFixCheckBox';
+      FDisableHudFixCheckBox.Caption := 'Disable HUDFix';
+      FDisableHudFixCheckBox.Hint := HINT_OPTISCALER_DISABLE_HUDFIX;
+      FDisableHudFixCheckBox.ShowHint := True;
+      FDisableHudFixCheckBox.Parent := FOsTemporalSec;
+      FDisableHudFixCheckBox.Visible := False;
+      FDisableHudFixCheckBox.OnChange := @HelixSrControlChange;
+    end;
+    if FDisableHudFixToggle = nil then
+      FDisableHudFixToggle := PlaceOsToggle(FDisableHudFixCheckBox, FOsTemporalSec);
+
+    if FForceXeLLCheckBox = nil then
+    begin
+      FForceXeLLCheckBox := TCheckBox.Create(FForm);
+      FForceXeLLCheckBox.Name := 'forceXeLLCheckBox';
+      FForceXeLLCheckBox.Caption := 'Force XeLL';
+      FForceXeLLCheckBox.Hint := HINT_OPTISCALER_FORCE_XELL;
+      FForceXeLLCheckBox.ShowHint := True;
+      FForceXeLLCheckBox.Parent := FOsFakeSec;
+      FForceXeLLCheckBox.Visible := False;
+      FForceXeLLCheckBox.OnChange := @HelixSrControlChange;
+    end;
+    if FForceXeLLToggle = nil then
+      FForceXeLLToggle := PlaceOsToggle(FForceXeLLCheckBox, FOsFakeSec);
+
+    if FDlssNrFrameReuseCheckBox = nil then
+    begin
+      FDlssNrFrameReuseCheckBox := TCheckBox.Create(FForm);
+      FDlssNrFrameReuseCheckBox.Name := 'dlssNrFrameReuseCheckBox';
+      FDlssNrFrameReuseCheckBox.Caption := 'Frame Reuse';
+      FDlssNrFrameReuseCheckBox.Hint := HINT_DLSSNR_FRAME_REUSE;
+      FDlssNrFrameReuseCheckBox.ShowHint := True;
+      FDlssNrFrameReuseCheckBox.Parent := FOsFakeSec;
+      FDlssNrFrameReuseCheckBox.Visible := False;
+      FDlssNrFrameReuseCheckBox.OnChange := @DlssNrControlChange;
+    end;
+    if FDlssNrFrameReuseToggle = nil then
+      FDlssNrFrameReuseToggle := PlaceOsToggle(FDlssNrFrameReuseCheckBox, FOsFakeSec);
 
     // DLSS-NR temporal/options controls
     if FDlssNrModelDllLabel = nil then
@@ -1881,6 +1984,8 @@ begin
     if Assigned(FHelixsrInt8ComboBox) then DarkCombo(FHelixsrInt8ComboBox);
     if Assigned(FHelixsrFgPresetLabel) then StdLbl(FHelixsrFgPresetLabel);
     if Assigned(FHelixsrFgPresetComboBox) then DarkCombo(FHelixsrFgPresetComboBox);
+    if Assigned(FHelixsrDeepReuseLabel) then StdLbl(FHelixsrDeepReuseLabel);
+    if Assigned(FHelixsrDeepReuseComboBox) then DarkCombo(FHelixsrDeepReuseComboBox);
     if Assigned(fgInputLabel) then
     begin
       StdLbl(fgInputLabel);
@@ -2813,6 +2918,25 @@ begin
         forceFsr4Int8CheckBox.Visible := True;
         forceFsr4Int8CheckBox.SetBounds(10, Y0 + 146, ColW - 20, 20);
       end;
+
+      if IsHelixSrActive then
+      begin
+        if Assigned(FHelixsrDeepReuseLabel) then
+        begin
+          FHelixsrDeepReuseLabel.Visible := True;
+          FHelixsrDeepReuseLabel.SetBounds(10, Y0 + 174, ColW - 20, 16);
+        end;
+        if Assigned(FHelixsrDeepReuseComboBox) then
+        begin
+          FHelixsrDeepReuseComboBox.Visible := True;
+          FHelixsrDeepReuseComboBox.SetBounds(10, Y0 + 194, ComboW, 26);
+        end;
+      end
+      else
+      begin
+        if Assigned(FHelixsrDeepReuseLabel) then FHelixsrDeepReuseLabel.Visible := False;
+        if Assigned(FHelixsrDeepReuseComboBox) then FHelixsrDeepReuseComboBox.Visible := False;
+      end;
     end;
 
     // Reflow Sub-card 3: Temporal Upscaler
@@ -2855,6 +2979,22 @@ begin
         emufp8CheckBox.Enabled := True;
         emufp8CheckBox.SetBounds(10, Y0 + 116, ColW - 20, 20);
       end;
+
+      if Assigned(FDisableHudFixToggle) then
+      begin
+        FDisableHudFixToggle.Visible := True;
+        FDisableHudFixToggle.Enabled := True;
+        FDisableHudFixToggle.SetBounds(10, Y0 + 146, ColW - 20, 20);
+      end;
+
+      if IsHelixSrActive and Assigned(FHelixsrPauseFgToggle) then
+      begin
+        FHelixsrPauseFgToggle.Visible := True;
+        FHelixsrPauseFgToggle.Enabled := True;
+        FHelixsrPauseFgToggle.SetBounds(10, Y0 + 174, ColW - 20, 20);
+      end
+      else if Assigned(FHelixsrPauseFgToggle) then
+        FHelixsrPauseFgToggle.Visible := False;
     end;
 
     // Reflow Sub-card 4: Reflex / Antilag or DLSS-NR
@@ -2874,6 +3014,7 @@ begin
         if Assigned(FForceLatencyFlexToggle) then FForceLatencyFlexToggle.Visible := False
         else forcelatencyflexCheckBox.Visible := False;
         latencyflexComboBox.Visible := False;
+        if Assigned(FForceXeLLToggle) then FForceXeLLToggle.Visible := False;
         overrideCheckBox.Visible := False;
         tracelogCheckBox.Visible := False;
 
@@ -2962,6 +3103,11 @@ begin
         if Assigned(FDlssNrRunBeforeSrToggle) then FDlssNrRunBeforeSrToggle.Visible := False;
         if Assigned(FDlssNrRunBeforeSrCheckBox) then FDlssNrRunBeforeSrCheckBox.Visible := False;
         if Assigned(FDlssNrAdvancedBtn) then FDlssNrAdvancedBtn.Visible := False;
+        if Assigned(FDlssNrFrameReuseToggle) then
+        begin
+          FDlssNrFrameReuseToggle.Visible := True;
+          FDlssNrFrameReuseToggle.SetBounds(10, Y0 + 224, FakeW, 20);
+        end;
       end
       else if IsHelixSrActive then
       begin
@@ -2974,6 +3120,7 @@ begin
         if Assigned(FForceLatencyFlexToggle) then FForceLatencyFlexToggle.Visible := False
         else forcelatencyflexCheckBox.Visible := False;
         latencyflexComboBox.Visible := False;
+        if Assigned(FForceXeLLToggle) then FForceXeLLToggle.Visible := False;
         overrideCheckBox.Visible := False;
         tracelogCheckBox.Visible := False;
 
@@ -2992,6 +3139,8 @@ begin
         if Assigned(FDlssNrRunBeforeSrToggle) then FDlssNrRunBeforeSrToggle.Visible := False;
         if Assigned(FDlssNrRenoDxToggle) then FDlssNrRenoDxToggle.Visible := False;
         if Assigned(FDlssNrPreprocessToggle) then FDlssNrPreprocessToggle.Visible := False;
+        if Assigned(FDlssNrFrameReuseToggle) then FDlssNrFrameReuseToggle.Visible := False;
+        if Assigned(FForceXeLLToggle) then FForceXeLLToggle.Visible := False;
         if Assigned(FDlssNrAdvancedBtn) then FDlssNrAdvancedBtn.Visible := False;
         if Assigned(FDlssNrModelDllLabel) then FDlssNrModelDllLabel.Visible := False;
         if Assigned(FDlssNrModelDllBrowseBtn) then FDlssNrModelDllBrowseBtn.Visible := False;
@@ -3097,6 +3246,8 @@ begin
         if Assigned(FDlssNrRunBeforeSrToggle) then FDlssNrRunBeforeSrToggle.Visible := False;
         if Assigned(FDlssNrRenoDxToggle) then FDlssNrRenoDxToggle.Visible := False;
         if Assigned(FDlssNrPreprocessToggle) then FDlssNrPreprocessToggle.Visible := False;
+        if Assigned(FDlssNrFrameReuseToggle) then FDlssNrFrameReuseToggle.Visible := False;
+        if Assigned(FForceXeLLToggle) then FForceXeLLToggle.Visible := False;
         if Assigned(FDlssNrAdvancedBtn) then FDlssNrAdvancedBtn.Visible := False;
         if Assigned(FDlssNrModelDllLabel) then FDlssNrModelDllLabel.Visible := False;
         if Assigned(FDlssNrModelDllBrowseBtn) then FDlssNrModelDllBrowseBtn.Visible := False;
@@ -3146,6 +3297,13 @@ begin
         end;
         latencyflexComboBox.Visible := True;
         latencyflexComboBox.SetBounds(10, Y0 + 78, FakeW, 26);
+
+        if Assigned(FForceXeLLToggle) then
+        begin
+          FForceXeLLToggle.Visible := True;
+          FForceXeLLToggle.SetBounds(10, Y0 + 116, FakeW, 20);
+        end;
+        if Assigned(FDlssNrFrameReuseToggle) then FDlssNrFrameReuseToggle.Visible := False;
 
         overrideCheckBox.Visible := False;
         tracelogCheckBox.Visible := False;
@@ -3394,7 +3552,30 @@ begin
       if Assigned(fgInputComboBox) then
         fgInputComboBox.ItemIndex := Settings.FGInputItemIndex;
       if Assigned(fgOutputComboBox) then
-        fgOutputComboBox.ItemIndex := Settings.FGOutputItemIndex;
+      begin
+        if Settings.FGOutputItemIndex = 7 then
+        begin
+          Idx := fgOutputComboBox.Items.IndexOf('flipmeter');
+          if Idx >= 0 then fgOutputComboBox.ItemIndex := Idx else fgOutputComboBox.ItemIndex := 0;
+        end
+        else if (Settings.FGOutputItemIndex >= 0) and (Settings.FGOutputItemIndex < fgOutputComboBox.Items.Count) then
+          fgOutputComboBox.ItemIndex := Settings.FGOutputItemIndex
+        else
+          fgOutputComboBox.ItemIndex := 0;
+      end;
+
+      if Assigned(FDisableHudFixCheckBox) then
+      begin
+        FDisableHudFixCheckBox.Checked := Settings.DisableHudFixChecked;
+        if Assigned(FDisableHudFixToggle) then
+          FDisableHudFixToggle.Checked := Settings.DisableHudFixChecked;
+      end;
+      if Assigned(FForceXeLLCheckBox) then
+      begin
+        FForceXeLLCheckBox.Checked := Settings.ForceXeLLChecked;
+        if Assigned(FForceXeLLToggle) then
+          FForceXeLLToggle.Checked := Settings.ForceXeLLChecked;
+      end;
 
       if Assigned(unmanagedIniCheckBox) then
         unmanagedIniCheckBox.Checked := Settings.UnmanagedIniChecked;
@@ -3515,6 +3696,20 @@ begin
         else
           FHelixsrFgPresetComboBox.ItemIndex := 0;
       end;
+      if Assigned(FHelixsrDeepReuseComboBox) then
+      begin
+        if (Settings.HelixSrDeepReuseIndex >= 0) and
+           (Settings.HelixSrDeepReuseIndex < FHelixsrDeepReuseComboBox.Items.Count) then
+          FHelixsrDeepReuseComboBox.ItemIndex := Settings.HelixSrDeepReuseIndex
+        else
+          FHelixsrDeepReuseComboBox.ItemIndex := 0;
+      end;
+      if Assigned(FHelixsrPauseFgCheckBox) then
+      begin
+        FHelixsrPauseFgCheckBox.Checked := Settings.HelixSrPauseFgInMenuChecked;
+        if Assigned(FHelixsrPauseFgToggle) then
+          FHelixsrPauseFgToggle.Checked := Settings.HelixSrPauseFgInMenuChecked;
+      end;
       if Assigned(FDlssNrArchComboBox) then
       begin
         if (Settings.DlssNrArchIndex >= 0) and (Settings.DlssNrArchIndex < FDlssNrArchComboBox.Items.Count) then
@@ -3562,6 +3757,12 @@ begin
         FDlssNrPreprocessCheckBox.Checked := Settings.DlssNrPreprocessChecked;
         if Assigned(FDlssNrPreprocessToggle) then
           FDlssNrPreprocessToggle.Checked := Settings.DlssNrPreprocessChecked;
+      end;
+      if Assigned(FDlssNrFrameReuseCheckBox) then
+      begin
+        FDlssNrFrameReuseCheckBox.Checked := Settings.DlssNrFrameReuseChecked;
+        if Assigned(FDlssNrFrameReuseToggle) then
+          FDlssNrFrameReuseToggle.Checked := Settings.DlssNrFrameReuseChecked;
       end;
       if Assigned(FDlssNrPassesComboBox) then
       begin
@@ -3667,9 +3868,22 @@ begin
     else
       Settings.FGInputItemIndex := 0;
     if Assigned(fgOutputComboBox) then
-      Settings.FGOutputItemIndex := fgOutputComboBox.ItemIndex
+    begin
+      if SameText(fgOutputComboBox.Text, 'flipmeter') then
+        Settings.FGOutputItemIndex := 7
+      else
+        Settings.FGOutputItemIndex := fgOutputComboBox.ItemIndex;
+    end
     else
       Settings.FGOutputItemIndex := 0;
+    if Assigned(FDisableHudFixCheckBox) then
+      Settings.DisableHudFixChecked := FDisableHudFixCheckBox.Checked
+    else
+      Settings.DisableHudFixChecked := False;
+    if Assigned(FForceXeLLCheckBox) then
+      Settings.ForceXeLLChecked := FForceXeLLCheckBox.Checked
+    else
+      Settings.ForceXeLLChecked := False;
     Settings.Fsr4PresetItemIndex := 0;
     Settings.FgNvngxItemIndex := 0;
     if Assigned(noneUpscalerRadioButton) and noneUpscalerRadioButton.Checked then
@@ -3715,6 +3929,14 @@ begin
       Settings.HelixSrFgPresetIndex := FHelixsrFgPresetComboBox.ItemIndex
     else
       Settings.HelixSrFgPresetIndex := 0;
+    if Assigned(FHelixsrDeepReuseComboBox) then
+      Settings.HelixSrDeepReuseIndex := FHelixsrDeepReuseComboBox.ItemIndex
+    else
+      Settings.HelixSrDeepReuseIndex := 0;
+    if Assigned(FHelixsrPauseFgCheckBox) then
+      Settings.HelixSrPauseFgInMenuChecked := FHelixsrPauseFgCheckBox.Checked
+    else
+      Settings.HelixSrPauseFgInMenuChecked := False;
 
     if Assigned(FDlssNrArchComboBox) then
       Settings.DlssNrArchIndex := FDlssNrArchComboBox.ItemIndex
@@ -3769,6 +3991,10 @@ begin
     Settings.DlssNrRenoDxChecked := FDlssNrRenoDxChecked;
     Settings.DlssNrPreprocessChecked := FDlssNrPreprocessChecked;
     Settings.DlssNrSkinProtectionChecked := FDlssNrSkinProtectionChecked;
+    if Assigned(FDlssNrFrameReuseCheckBox) then
+      Settings.DlssNrFrameReuseChecked := FDlssNrFrameReuseCheckBox.Checked
+    else
+      Settings.DlssNrFrameReuseChecked := False;
     Settings.DlssNrModelDllPath := FDlssNrModelDllPath;
 
     try
@@ -3855,6 +4081,7 @@ begin
     FForm.fgInputComboBox.Items.Add('fsrfg');
     FForm.fgInputComboBox.Items.Add('upscaler');
     FForm.fgInputComboBox.Items.Add('fsrfg30');
+    FForm.fgInputComboBox.Items.Add('xefg');
   finally
     FForm.fgInputComboBox.Items.EndUpdate;
   end;
@@ -3903,6 +4130,7 @@ begin
     begin
       FForm.fgOutputComboBox.Items.Add('nukems');
     end;
+    FForm.fgOutputComboBox.Items.Add('flipmeter');
   finally
     FForm.fgOutputComboBox.Items.EndUpdate;
   end;

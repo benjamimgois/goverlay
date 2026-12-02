@@ -6,7 +6,7 @@ Provides automated lifecycle management, verification, on-demand compilation, an
 ## Requirements
 
 ### Requirement: Startup Verification and Download of HelixSR
-The system SHALL verify the presence of the HelixSR runtime package in the central data directory during application initialization. If missing or lacking `amd_fidelityfx_dx12.dll` (either directly at the cache root or in the `HelixSR-fsrfg/` subdirectory) and `helixsr-setup.sh`, the system SHALL discover the latest release using GitHub REST API and unthrottled Atom feed fallbacks, unpacking the archive without executing shader compilation at startup. When remote release discovery fails, the system SHALL fall back to a modern release asset (v3.1.0 series) defined in constants. The system SHALL mirror `HelixSR-fsrfg/amd_fidelityfx_dx12.dll` and `HelixSR-fsrfg/helixsr.ini` to the cache root for backwards compatibility. Companion OptiScaler files SHALL be synchronized from `optiscaler-stable` or the bundled `helixsr-scaler/` payload. If compiled shaders are present, the system SHALL preserve the runtime and prevent re-download overwrites.
+The system SHALL verify the presence of the HelixSR runtime package in the central data directory during application initialization. If missing or lacking `amd_fidelityfx_dx12.dll` (either directly at the cache root or in the `HelixSR-fsrfg/` subdirectory) and `helixsr-setup.sh`, the system SHALL discover the latest release using GitHub REST API and unthrottled Atom feed fallbacks, unpacking the archive without executing shader compilation at startup. When remote release discovery fails, the system SHALL fall back to the modern release asset (`v3.4.1` series) defined in constants. The system SHALL mirror `HelixSR-fsrfg/amd_fidelityfx_dx12.dll` and `HelixSR-fsrfg/helixsr.ini` to the cache root for backwards compatibility. Companion OptiScaler files SHALL be synchronized from `optiscaler-stable` or the bundled `helixsr-scaler/` payload. If compiled shaders are present, the system SHALL preserve the runtime and prevent re-download overwrites.
 
 #### Scenario: Missing HelixSR assets at startup
 - **WHEN** GOverlay launches and checks mandatory runtime libraries
@@ -15,7 +15,7 @@ The system SHALL verify the presence of the HelixSR runtime package in the centr
 
 #### Scenario: Startup fallback when discovery fails
 - **WHEN** GitHub API and Atom feed discovery both fail during runtime resolution
-- **THEN** the system SHALL use `FALLBACK_HELIXSR_VERSION` (v3.1.0) and its corresponding release URL rather than legacy v1.x fallback URLs.
+- **THEN** the system SHALL use `FALLBACK_HELIXSR_VERSION` (`3.4.1`) and its corresponding release URL rather than legacy release URLs.
 
 #### Scenario: HelixSR assets already present at startup
 - **WHEN** GOverlay launches and verifies mandatory runtime libraries
@@ -92,3 +92,12 @@ The system SHALL support configuring and persisting HelixSR v2 options in `helix
 - **THEN** the system SHALL hide the legacy Sharpener and Sharpness controls
 - **AND** arrange the active controls vertically as Wave size, Network resolution, INT8 acceleration, Frame generation, and Native DLSS toggle
 - **AND** maintain compact card dimensions fitting cleanly within the options container.
+
+### Requirement: HelixSR v3.4.1 DeepReuse and Menu Frame Generation Controls
+The system SHALL provide UI controls for `DeepReuse` (`auto`, `exact`, `1:2`, `1:4`) and `Pause FG in Menu` (`true`, `false`) when HelixSR is active, persisting `[HelixSR] DeepReuse` and `[HelixSR] PauseFGInMenu` into `OptiScaler.ini` and `[Upscaling] DeepReuse` into `helixsr.ini`.
+
+#### Scenario: Saving and loading DeepReuse and PauseFGInMenu
+- **WHEN** the user selects `1:2` for DeepReuse and enables Pause FG in Menu under HelixSR
+- **THEN** `OptiScaler.ini` contains `DeepReuse=1:2` and `PauseFGInMenu=true` under `[HelixSR]`
+- **AND** `helixsr.ini` contains `DeepReuse=1:2` under `[Upscaling]`
+- **AND** both values are restored when reloading the profile.

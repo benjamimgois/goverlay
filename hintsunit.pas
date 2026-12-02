@@ -22,6 +22,12 @@ const
   HINT_MAKO_OVERLAY_SIZE   = 'MAKO Overlay text and panel scale (Small, Medium, Large).';
   HINT_MAKO_OVERLAY_OPACITY = 'MAKO Overlay panel opacity (10% to 100%).';
 
+  HINT_OPTISCALER_DISABLE_HUDFIX = 'Disables HUDFix resource tracking to reduce CPU overhead when using ML Frame Generators that handle HUD elements natively (OptiScaler 0.9.5+/v10).';
+  HINT_OPTISCALER_FORCE_XELL = 'Enables Intel XeLL low-latency mode without XeFG on non-Intel GPUs (OptiScaler v10). Requires updated libxell + libxess_fg.';
+  HINT_HELIXSR_DEEP_REUSE = 'Controls HelixSR DeepReuse cadence (exact = default/safest, 1:2 or 1:4 = faster with slight motion softening).';
+  HINT_HELIXSR_PAUSE_FG_MENU = 'Automatically pauses HelixSR Frame Generation while the HelixSR Scaler menu is open.';
+  HINT_DLSSNR_FRAME_REUSE = 'Runs DLSS-NR neural network every second frame and reconstructs intermediate frames using motion vectors (DLSS-NR 0.1.0+). Reduces GPU cost at the expense of added latency.';
+
 // Procedure to apply all hints to form components
 procedure ApplyAllHints(AForm: TComponent);
 

@@ -74,6 +74,8 @@ type
     LatencyFlexItemIndex: Integer;
     TraceLogChecked: Boolean;
     ForceFsr4Int8Checked: Boolean;
+    DisableHudFixChecked: Boolean;
+    ForceXeLLChecked: Boolean;
     PreferredUpscalerItemIndex: Integer;
     UpscalerTypeItemIndex: Integer;
     FGInputItemIndex: Integer;
@@ -89,6 +91,8 @@ type
     HelixSrInt8Index: Integer;               // 0: Auto, 1: On, 2: Off
     HelixSrNetworkResolutionIndex: Integer; // 0: Fast, 1: Full
     HelixSrFgPresetIndex: Integer;          // 0: Light (c), 1: Full
+    HelixSrDeepReuseIndex: Integer;         // 0: Auto, 1: Exact, 2: 1:2, 3: 1:4
+    HelixSrPauseFgInMenuChecked: Boolean;
 
     // DLSS-NR options
     DlssNrArchIndex: Integer;          // 0: Auto, 1: RDNA4, 2: RDNA3
@@ -105,6 +109,7 @@ type
     DlssNrRunBeforeSrChecked: Boolean;
     DlssNrFinishedPictureChecked: Boolean;
     DlssNrSkinProtectionChecked: Boolean;
+    DlssNrFrameReuseChecked: Boolean;
     DlssNrModelDllPath: string;
   end;
 
@@ -1021,6 +1026,7 @@ begin
     Ini.WriteBool('Config', DLSSNR_KEY_RUN_BEFORE_SR, Settings.DlssNrRunBeforeSrChecked);
     Ini.WriteBool('Config', DLSSNR_KEY_FINISHED_PICTURE, Settings.DlssNrFinishedPictureChecked);
     Ini.WriteBool('Config', DLSSNR_KEY_SKIN_PROTECTION, Settings.DlssNrSkinProtectionChecked);
+    Ini.WriteBool('Config', DLSSNR_KEY_FRAME_REUSE, Settings.DlssNrFrameReuseChecked);
     Ini.WriteString('Config', DLSSNR_KEY_MODEL_DLL, Settings.DlssNrModelDllPath);
 
     if Settings.EmuFp8Checked then
@@ -1136,10 +1142,24 @@ begin
           OptiCfg.SetValue('FsrAgilitySDKUpgrade=', 'true')
         else
           OptiCfg.SetValue('FsrAgilitySDKUpgrade=', 'auto');
-        if Settings.ForceFsr4Int8Checked then
-          OptiCfg.SetValue('Fsr4ForceEnableInt8=', 'true')
+
+        // Channel-aware FSR4 INT8: v10 (optiscaler-edge) uses Fsr4GpuSupport=2/auto; v0.9.5 uses integer 1/0
+        if (Settings.OptVersionItemIndex = 1) or
+           SameText(Settings.Channel, 'optiscaler-edge') or
+           SameText(Settings.Channel, 'edge') then
+        begin
+          if Settings.ForceFsr4Int8Checked then
+            OptiCfg.SetValue(OPTI_KEY_FSR4_GPU_SUPPORT, '2', OPTI_INI_SECTION_FSR)
+          else
+            OptiCfg.SetValue(OPTI_KEY_FSR4_GPU_SUPPORT, 'auto', OPTI_INI_SECTION_FSR);
+        end
         else
-          OptiCfg.SetValue('Fsr4ForceEnableInt8=', 'false');
+        begin
+          if Settings.ForceFsr4Int8Checked then
+            OptiCfg.SetValue(OPTI_KEY_FSR4_FORCE_INT8, '1', OPTI_INI_SECTION_FSR)
+          else
+            OptiCfg.SetValue(OPTI_KEY_FSR4_FORCE_INT8, '0', OPTI_INI_SECTION_FSR);
+        end;
 
         case Settings.Fsr4PresetItemIndex of
           1: OptiCfg.SetValue(OPTI_KEY_FSR4_PRESET, '0');
@@ -1174,6 +1194,7 @@ begin
           4: FGInputValue := 'fsrfg';
           5: FGInputValue := 'upscaler';
           6: FGInputValue := 'fsrfg30';
+          7: FGInputValue := 'xefg';
         else
           FGInputValue := 'auto';
         end;
@@ -1190,12 +1211,37 @@ begin
              end;
           5: FGOutputValue := 'dlssg';
           6: FGOutputValue := 'dlssgwithnvngx';
+          7: FGOutputValue := 'flipmeter';
         else
           FGOutputValue := 'auto';
         end;
 
         OptiCfg.SetValue('FGInput=', FGInputValue, OPTI_INI_SECTION_FRAMEGEN);
         OptiCfg.SetValue('FGOutput=', FGOutputValue, OPTI_INI_SECTION_FRAMEGEN);
+        if Settings.DisableHudFixChecked then
+          OptiCfg.SetValue(OPTI_KEY_DISABLE_HUDFIX, 'true', OPTI_INI_SECTION_FRAMEGEN)
+        else
+          OptiCfg.SetValue(OPTI_KEY_DISABLE_HUDFIX, 'auto', OPTI_INI_SECTION_FRAMEGEN);
+
+        if Settings.ForceXeLLChecked then
+          OptiCfg.SetValue(OPTI_KEY_FORCE_XELL, 'true', OPTI_INI_SECTION_FAKENVAPI)
+        else
+          OptiCfg.SetValue(OPTI_KEY_FORCE_XELL, 'auto', OPTI_INI_SECTION_FAKENVAPI);
+
+        if Settings.UpscalerTypeItemIndex = 3 then
+        begin
+          case Settings.HelixSrDeepReuseIndex of
+            1: OptiCfg.SetValue(HELIX_KEY_DEEP_REUSE + '=', 'exact', OPTI_INI_SECTION_HELIXSR);
+            2: OptiCfg.SetValue(HELIX_KEY_DEEP_REUSE + '=', '1:2', OPTI_INI_SECTION_HELIXSR);
+            3: OptiCfg.SetValue(HELIX_KEY_DEEP_REUSE + '=', '1:4', OPTI_INI_SECTION_HELIXSR);
+          else
+            OptiCfg.SetValue(HELIX_KEY_DEEP_REUSE + '=', 'auto', OPTI_INI_SECTION_HELIXSR);
+          end;
+          if Settings.HelixSrPauseFgInMenuChecked then
+            OptiCfg.SetValue(HELIX_KEY_PAUSE_FG_IN_MENU + '=', 'true', OPTI_INI_SECTION_HELIXSR)
+          else
+            OptiCfg.SetValue(HELIX_KEY_PAUSE_FG_IN_MENU + '=', 'false', OPTI_INI_SECTION_HELIXSR);
+        end;
 
         if (not SameText(FGInputValue, 'auto')) or (not SameText(FGOutputValue, 'auto')) then
           OptiCfg.SetValue('Enabled=', 'true', OPTI_INI_SECTION_FRAMEGEN)
@@ -1258,6 +1304,14 @@ begin
         Ini.WriteString('Upscaling', 'NetworkResolution', 'fast');
       end;
 
+      case Settings.HelixSrDeepReuseIndex of
+        1: Ini.WriteString('Upscaling', HELIX_KEY_DEEP_REUSE, 'exact');
+        2: Ini.WriteString('Upscaling', HELIX_KEY_DEEP_REUSE, '1:2');
+        3: Ini.WriteString('Upscaling', HELIX_KEY_DEEP_REUSE, '1:4');
+      else
+        Ini.WriteString('Upscaling', HELIX_KEY_DEEP_REUSE, 'auto');
+      end;
+
       case Settings.HelixSrSharpenerIndex of
         1: Ini.WriteString('Sharpening', 'Sharpener', 'nvidia');
         2: Ini.WriteString('Sharpening', 'Sharpener', 'rcas');
@@ -1290,7 +1344,14 @@ begin
   begin
     case Settings.DlssNrModelIndex of
       0: DlssNrModelName := 'CC_SMALL_FP8';
-      1: DlssNrModelName := 'CC_SMALL_FP8_EXPERIMENTAL';
+      1: begin
+           if (Settings.DlssNrResolvedArch = 2) and
+              (not FileExists(IncludeTrailingPathDelimiter(GetGOverlayBaseDataPath('')) + 'dlss-nr-models' + PathDelim + 'CC_SMALL_FP8_OPTIMIZED.bin')) and
+              FileExists(IncludeTrailingPathDelimiter(GetGOverlayBaseDataPath('')) + 'dlss-nr-models' + PathDelim + 'CC_SMALL_FP8_EXPERIMENTAL.bin') then
+             DlssNrModelName := 'CC_SMALL_FP8_EXPERIMENTAL'
+           else
+             DlssNrModelName := 'CC_SMALL_FP8_OPTIMIZED';
+         end;
       2: DlssNrModelName := 'CC_SILVER_AARDWOLD';
       3: DlssNrModelName := 'CC_SILVER_AARDWOLD_OPTIMIZED';
     else
@@ -1357,6 +1418,10 @@ begin
         DlssNrLines.Add('NRAutoMask = 1')
       else
         DlssNrLines.Add('NRAutoMask = 0');
+      if Settings.DlssNrFrameReuseChecked then
+        DlssNrLines.Add('NRFrameReuse = 1')
+      else
+        DlssNrLines.Add('NRFrameReuse = 0');
 
       DlssNrLines.Add('[wilsjo2]');
       if Settings.DlssNrRunBeforeSrChecked then
@@ -1369,6 +1434,10 @@ begin
         DlssNrLines.Add('SkinProtection = true')
       else
         DlssNrLines.Add('SkinProtection = false');
+      if Settings.DlssNrFrameReuseChecked then
+        DlssNrLines.Add('FrameReuse = 1')
+      else
+        DlssNrLines.Add('FrameReuse = 0');
 
       DlssNrIniPath := GetGameConfigDir(Settings.ActiveGameName) + 'dlssnr-amd.ini';
       ForceDirectories(ExtractFilePath(DlssNrIniPath));
@@ -2025,11 +2094,19 @@ begin
         else
           Settings.PreferredUpscalerItemIndex := 0;
 
-        Value := OptiCfg.GetValue('Fsr4ForceEnableInt8=', '');
-        if Value <> '' then
-          Settings.ForceFsr4Int8Checked := SameText(Value, 'true')
+        Value := OptiCfg.GetValue(OPTI_KEY_FSR4_GPU_SUPPORT, '');
+        if (Value = '1') or (Value = '2') or (Value = '3') or (Value = '4') then
+          Settings.ForceFsr4Int8Checked := True
+        else if (Value = '0') or SameText(Value, 'auto') then
+          Settings.ForceFsr4Int8Checked := False
         else
-          Settings.ForceFsr4Int8Checked := True;
+        begin
+          Value := OptiCfg.GetValue(OPTI_KEY_FSR4_FORCE_INT8, '');
+          if Value <> '' then
+            Settings.ForceFsr4Int8Checked := SameText(Value, 'true') or (Value = '1') or (Value = '2') or (Value = '3')
+          else
+            Settings.ForceFsr4Int8Checked := True;
+        end;
 
         Value := OptiCfg.GetValue(OPTI_KEY_FSR4_PRESET, '');
         if Value = '0' then
@@ -2074,6 +2151,8 @@ begin
           Settings.FGInputItemIndex := 5
         else if SameText(Value, 'fsrfg30') then
           Settings.FGInputItemIndex := 6
+        else if SameText(Value, 'xefg') then
+          Settings.FGInputItemIndex := 7
         else
           Settings.FGInputItemIndex := 0;
 
@@ -2090,8 +2169,20 @@ begin
           Settings.FGOutputItemIndex := 5
         else if SameText(Value, 'dlssgwithnvngx') or SameText(Value, 'dlsswithnvngx') then
           Settings.FGOutputItemIndex := 6
+        else if SameText(Value, 'flipmeter') then
+          Settings.FGOutputItemIndex := 7
         else
           Settings.FGOutputItemIndex := 0;
+
+        Settings.DisableHudFixChecked := SameText(OptiCfg.GetValue(OPTI_KEY_DISABLE_HUDFIX, '', OPTI_INI_SECTION_FRAMEGEN), 'true');
+        Settings.ForceXeLLChecked := SameText(OptiCfg.GetValue(OPTI_KEY_FORCE_XELL, '', OPTI_INI_SECTION_FAKENVAPI), 'true');
+
+        Value := OptiCfg.GetValue(HELIX_KEY_DEEP_REUSE + '=', '', OPTI_INI_SECTION_HELIXSR);
+        if SameText(Value, 'exact') then Settings.HelixSrDeepReuseIndex := 1
+        else if SameText(Value, '1:2') then Settings.HelixSrDeepReuseIndex := 2
+        else if SameText(Value, '1:4') then Settings.HelixSrDeepReuseIndex := 3
+        else Settings.HelixSrDeepReuseIndex := 0;
+        Settings.HelixSrPauseFgInMenuChecked := SameText(OptiCfg.GetValue(HELIX_KEY_PAUSE_FG_IN_MENU + '=', '', OPTI_INI_SECTION_HELIXSR), 'true');
       end;
     finally
       OptiCfg.Free;
@@ -2195,6 +2286,7 @@ begin
       Settings.DlssNrRunBeforeSrChecked := Ini.ReadBool('Config', DLSSNR_KEY_RUN_BEFORE_SR, False);
       Settings.DlssNrFinishedPictureChecked := Ini.ReadBool('Config', DLSSNR_KEY_FINISHED_PICTURE, False);
       Settings.DlssNrSkinProtectionChecked := Ini.ReadBool('Config', DLSSNR_KEY_SKIN_PROTECTION, False);
+      Settings.DlssNrFrameReuseChecked := Ini.ReadBool('Config', DLSSNR_KEY_FRAME_REUSE, False);
       Settings.DlssNrModelDllPath := Ini.ReadString('Config', DLSSNR_KEY_MODEL_DLL, '');
     finally
       Ini.Free;
@@ -2260,6 +2352,14 @@ begin
       Value := Ini.ReadString('Upscaling', 'NetworkResolution', 'fast');
       if SameText(Value, 'full') then Settings.HelixSrNetworkResolutionIndex := 1
       else Settings.HelixSrNetworkResolutionIndex := 0;
+
+      if Settings.HelixSrDeepReuseIndex = 0 then
+      begin
+        Value := Ini.ReadString('Upscaling', HELIX_KEY_DEEP_REUSE, 'auto');
+        if SameText(Value, 'exact') then Settings.HelixSrDeepReuseIndex := 1
+        else if SameText(Value, '1:2') then Settings.HelixSrDeepReuseIndex := 2
+        else if SameText(Value, '1:4') then Settings.HelixSrDeepReuseIndex := 3;
+      end;
 
       Value := Ini.ReadString('Sharpening', 'Sharpener', 'off');
       if SameText(Value, 'nvidia') then Settings.HelixSrSharpenerIndex := 1

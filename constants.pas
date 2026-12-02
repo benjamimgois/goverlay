@@ -79,7 +79,7 @@ const
 
   // HelixSR Repository
   URL_HELIXSR_REPO = 'https://github.com/lonewolf0622/HelixSR';
-  FALLBACK_HELIXSR_VERSION = '3.1.0';
+  FALLBACK_HELIXSR_VERSION = '3.4.1';
 
   // vkSumi & vkNemu Repositories
   URL_VKSUMI_REPO = 'https://github.com/reakjra/vkSumi';
@@ -89,7 +89,7 @@ const
   URL_DLSSNR_RDNA3_REPO = 'https://github.com/saaaaaaaaaaaaaaaaaas/DLSSNR-RDNA3';
   URL_DLSSNR_RDNA4_REPO = 'https://gitlab.com/mochizuki0323/DLSSNR-AMD';
   FALLBACK_DLSSNR_RDNA3_VERSION = '0.0.9-linux-rdna3';
-  FALLBACK_DLSSNR_RDNA4_VERSION = '0.0.9';
+  FALLBACK_DLSSNR_RDNA4_VERSION = '0.1.0-hotfix';
 
   // OptiScaler / Decky Framegen / fgmod / DLSS-Enabler
   URL_OPTISCALER_REPO = 'https://github.com/optiscaler/OptiScaler';

@@ -121,6 +121,9 @@ const
   OPTI_INI_SECTION_MENU        = '[Menu]';
   OPTI_INI_SECTION_FRAMEGEN    = '[FrameGen]';
   OPTI_INI_SECTION_LOG         = '[Log]';
+  OPTI_INI_SECTION_FSR         = '[FSR]';
+  OPTI_INI_SECTION_FAKENVAPI   = '[fakenvapi]';
+  OPTI_INI_SECTION_HELIXSR     = '[HelixSR]';
   OPTI_KEY_SHORTCUT            = 'ShortcutKey=';
   OPTI_KEY_SCALE               = 'Scale=';
   OPTI_KEY_OVERRIDE_NVAPI      = 'OverrideNvapiDll=';
@@ -133,6 +136,10 @@ const
   OPTI_KEY_LOG_LEVEL           = 'LogLevel=';
   OPTI_KEY_FSR4_PRESET         = 'Fsr4Preset=';
   OPTI_KEY_FG_NVNGX            = 'FGNvngxReplacement=';
+  OPTI_KEY_FSR4_FORCE_INT8     = 'Fsr4ForceEnableInt8=';
+  OPTI_KEY_FSR4_GPU_SUPPORT    = 'Fsr4GpuSupport=';
+  OPTI_KEY_DISABLE_HUDFIX      = 'DisableHUDFix=';
+  OPTI_KEY_FORCE_XELL          = 'ForceXeLL=';
 
   FAKE_KEY_FORCE_REFLEX        = 'force_reflex=';
   FAKE_KEY_FORCE_LATENCY       = 'force_latencyflex=';
@@ -159,6 +166,7 @@ const
   DLSSNR_KEY_MODEL_DLL         = 'DLSSNR_MODEL_DLL';
   DLSSNR_KEY_PASSES_MODE       = 'DLSSNR_PASSES_MODE';
   DLSSNR_KEY_OPTIMIZED_LAYERS  = 'DLSSNR_OPTIMIZED_LAYERS';
+  DLSSNR_KEY_FRAME_REUSE       = 'DLSSNR_FRAME_REUSE';
 
 // ============================================================================
 // HELIXSR / VKSUMI / MAKO CONFIG KEYS
@@ -170,6 +178,8 @@ const
   HELIX_KEY_WAVESIZE           = 'WaveSize';
   HELIX_KEY_INT8               = 'Int8';
   HELIX_KEY_NETWORK_RESOLUTION = 'NetworkResolution';
+  HELIX_KEY_DEEP_REUSE         = 'DeepReuse';
+  HELIX_KEY_PAUSE_FG_IN_MENU   = 'PauseFGInMenu';
   HELIX_KEY_FG_ENABLED         = 'Enabled';
   HELIX_KEY_FG_PRESET          = 'Preset';
   HELIX_KEY_FG_MEMORY          = 'Memory';

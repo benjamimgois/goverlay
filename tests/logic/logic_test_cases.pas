@@ -28,6 +28,7 @@ type
     procedure TestParseDlssNr32Release;
     procedure TestExtractDlssNrModelTargetsRequestedArch;
     procedure TestMakeDlssNrDerivedNetworks;
+    procedure TestMakeDlssNrDerivedNetworks010Hotfix;
     procedure TestHelixSrConfigRoundTrip;
     procedure TestHelixSrIniGeneration;
   end;
@@ -134,6 +135,7 @@ type
     procedure TestBgmodDlssNr32BitDx8ReShadeRoute;
     procedure TestBgmodDlssNr32BitDx9ReplacesEarlierInstalls;
     procedure TestBgmodDlssNr32BitDerivedNetworks;
+    procedure TestBgmodDlssNr010HotfixAndHelixSrCustomDeploy;
     procedure TestBgmodDlssNr32BitDx8FindsDxvkD3D8;
     procedure TestResolveRealGameExecutableHeuristics;
     procedure TestResolveRealGameExecutableNteAndGuards;
@@ -474,6 +476,7 @@ begin
   Settings.DlssNrRunBeforeSrChecked := True;
   Settings.DlssNrFinishedPictureChecked := False;
   Settings.DlssNrSkinProtectionChecked := True;
+  Settings.DlssNrFrameReuseChecked := True;
 
   AssertTrue('SaveOptiScalerConfig succeeds',
     SaveOptiScalerConfigCore(Settings, '', '', False, False, False, ErrMsg, LaunchCommand));
@@ -485,6 +488,8 @@ begin
   try
     Lines.LoadFromFile(IniPath);
     AssertTrue('Model = CC_SMALL_FP8 present', Pos('Model = CC_SMALL_FP8', Lines.Text) > 0);
+    AssertTrue('NRFrameReuse = 1 present', Pos('NRFrameReuse = 1', Lines.Text) > 0);
+    AssertTrue('FrameReuse = 1 present', Pos('FrameReuse = 1', Lines.Text) > 0);
     AssertTrue('OptimizedLayers = 2 present', Pos('OptimizedLayers = 2', Lines.Text) > 0);
     AssertTrue('NRResolutionScale = 1.00 present', Pos('NRResolutionScale = 1.00', Lines.Text) > 0);
     AssertTrue('Preprocess Enabled = 1 present', Pos('Enabled = 1', Lines.Text) > 0);
@@ -801,8 +806,20 @@ end;
 procedure TOptiScalerIniTests.TestHelixSrConfigRoundTrip;
 var
   Settings, LoadedSettings: TOptiScalerSettings;
-  ErrMsg, LaunchCommand: string;
+  ErrMsg, LaunchCommand, OptiPath: string;
+  Seed: TStringList;
 begin
+  OptiPath := GetGameConfigDir('TestHelixSrGame') + 'OptiScaler.ini';
+  ForceDirectories(ExtractFilePath(OptiPath));
+  Seed := TStringList.Create;
+  try
+    Seed.Text := '[Menu]' + LineEnding + 'ShortcutKey=auto';
+    Seed.SaveToFile(OptiPath);
+  finally
+    Seed.Free;
+  end;
+
+  Settings := Default(TOptiScalerSettings);
   Settings.ActiveGameName := 'TestHelixSrGame';
   Settings.Version := '1.0';
   Settings.Channel := 'stable';
@@ -814,6 +831,8 @@ begin
   Settings.HelixSrNetworkResolutionIndex := 1; // 1440p
   Settings.HelixSrInt8Index := 1; // Enabled
   Settings.HelixSrFgPresetIndex := 1; // Full (DLSS FG 310.3)
+  Settings.HelixSrDeepReuseIndex := 2; // 1:2
+  Settings.HelixSrPauseFgInMenuChecked := True;
 
   AssertTrue('SaveOptiScalerConfig succeeds',
     SaveOptiScalerConfigCore(Settings, '', '', False, False, False, ErrMsg, LaunchCommand));
@@ -827,14 +846,27 @@ begin
   AssertEquals('HelixSrNetworkResolutionIndex = 1', 1, LoadedSettings.HelixSrNetworkResolutionIndex);
   AssertEquals('HelixSrInt8Index = 1', 1, LoadedSettings.HelixSrInt8Index);
   AssertEquals('HelixSrFgPresetIndex = 1', 1, LoadedSettings.HelixSrFgPresetIndex);
+  AssertEquals('HelixSrDeepReuseIndex = 2', 2, LoadedSettings.HelixSrDeepReuseIndex);
+  AssertTrue('HelixSrPauseFgInMenuChecked is true', LoadedSettings.HelixSrPauseFgInMenuChecked);
 end;
 
 procedure TOptiScalerIniTests.TestHelixSrIniGeneration;
 var
   Settings: TOptiScalerSettings;
-  ErrMsg, IniPath, LaunchCommand: string;
-  Lines: TStringList;
+  ErrMsg, IniPath, OptiPath, LaunchCommand: string;
+  Lines, Seed: TStringList;
 begin
+  OptiPath := GetGameConfigDir('TestHelixSrIni') + 'OptiScaler.ini';
+  ForceDirectories(ExtractFilePath(OptiPath));
+  Seed := TStringList.Create;
+  try
+    Seed.Text := '[Menu]' + LineEnding + 'ShortcutKey=auto';
+    Seed.SaveToFile(OptiPath);
+  finally
+    Seed.Free;
+  end;
+
+  Settings := Default(TOptiScalerSettings);
   Settings.ActiveGameName := 'TestHelixSrIni';
   Settings.Version := '1.0';
   Settings.Channel := 'stable';
@@ -846,6 +878,8 @@ begin
   Settings.HelixSrNetworkResolutionIndex := 1; // Full
   Settings.HelixSrInt8Index := 1; // On
   Settings.HelixSrFgPresetIndex := 1; // Full
+  Settings.HelixSrDeepReuseIndex := 2; // 1:2
+  Settings.HelixSrPauseFgInMenuChecked := True;
 
   AssertTrue('SaveOptiScalerConfig succeeds',
     SaveOptiScalerConfigCore(Settings, '', '', False, False, False, ErrMsg, LaunchCommand));
@@ -862,6 +896,13 @@ begin
     AssertTrue('NetworkResolution=full present', Pos('NetworkResolution=full', Lines.Text) > 0);
     AssertTrue('Int8=on present', Pos('Int8=on', Lines.Text) > 0);
     AssertTrue('Preset=full present', Pos('Preset=full', Lines.Text) > 0);
+    AssertTrue('DeepReuse=1:2 present in helixsr.ini', Pos('DeepReuse=1:2', Lines.Text) > 0);
+
+    OptiPath := GetGameConfigDir('TestHelixSrIni') + 'OptiScaler.ini';
+    AssertTrue('OptiScaler.ini was generated', FileExists(OptiPath));
+    Lines.LoadFromFile(OptiPath);
+    AssertTrue('DeepReuse=1:2 present in OptiScaler.ini', Pos('DeepReuse=1:2', Lines.Text) > 0);
+    AssertTrue('PauseFGInMenu=true present in OptiScaler.ini', Pos('PauseFGInMenu=true', Lines.Text) > 0);
   finally
     Lines.Free;
   end;
@@ -3990,6 +4031,70 @@ begin
   AssertFalse('No experimental network without CC_SMALL_FP8', FileExists(Models + 'CC_SMALL_FP8_EXPERIMENTAL.bin'));
 end;
 
+procedure TOptiScalerIniTests.TestMakeDlssNrDerivedNetworks010Hotfix;
+const
+  APPLY_STUB =
+    'import sys' + LineEnding +
+    'assert sys.argv[1] == "apply"' + LineEnding +
+    'data = open(sys.argv[2], "rb").read() + b"+" + open(sys.argv[3], "rb").read()' + LineEnding +
+    'open(sys.argv[4], "wb").write(data)' + LineEnding;
+  // sha256("SMALL+OPT"), sha256("SMALL+OPT+INT4"), sha256("SMALL+OPT+SINK")
+  SHA_SMALL_OPT  = '8f769e13b028aa117be0d529214d97da7a8edbbc997cf12553ac64dc27b0f5bf';
+  SHA_SMALL_INT4 = '54bd6460b2895db84ba94fc8f38d9d6ce839bc0d8e94c61afd061e0fd2c4dab7';
+  SHA_SMALL_SINK = '45a8d94f9132ad9381e8fb3c4f2ecc80749ab6266d9922ce040ced2685e62e61';
+  // sha256("SILVER+OPT"), sha256("SILVER+OPT+INT4")
+  SHA_SILVER_OPT  = '700dda2c388780d57d16df0aea9793a639493a3f1a3e8b7939d4079a6ec29404';
+  SHA_SILVER_INT4 = '7d8b105d5c3861f4e4d073748adc894fe28b91c33e0bc96ce3d899f8f7d286b9';
+var
+  Base, Models, Rt: string;
+begin
+  Base := IsolatedHome + '/derived_010/';
+  Models := Base + 'models/';
+  Rt := Base + 'runtime/';
+  WriteDerivedNetworkTestBytes(Models + 'CC_SMALL_FP8.bin', 'SMALL');
+  WriteDerivedNetworkTestBytes(Models + 'CC_SILVER_AARDWOLD.bin', 'SILVER');
+
+  WriteDlssNr32TestText(Rt + 'CC_SMALL_FP8_OPTIMIZED/delta_weights.py', APPLY_STUB);
+  WriteDerivedNetworkTestBytes(Rt + 'CC_SMALL_FP8_OPTIMIZED/CC_SMALL_FP8_OPTIMIZED.delta', 'OPT');
+  WriteDlssNr32TestText(Rt + 'CC_SMALL_FP8_OPTIMIZED/CC_SMALL_FP8_OPTIMIZED.bin.sha256',
+    SHA_SMALL_OPT + '  CC_SMALL_FP8_OPTIMIZED.bin');
+
+  WriteDlssNr32TestText(Rt + 'CC_SILVER_AARDWOLD_OPTIMIZED/delta_weights.py', APPLY_STUB);
+  WriteDerivedNetworkTestBytes(Rt + 'CC_SILVER_AARDWOLD_OPTIMIZED/CC_SILVER_AARDWOLD_OPTIMIZED.delta', 'OPT');
+  WriteDlssNr32TestText(Rt + 'CC_SILVER_AARDWOLD_OPTIMIZED/CC_SILVER_AARDWOLD_OPTIMIZED.bin.sha256',
+    SHA_SILVER_OPT + '  CC_SILVER_AARDWOLD_OPTIMIZED.bin');
+
+  // dlssnr-int4-weights --network <NET> [--sink] <IN> <TABLES> <OUT>
+  WriteDlssNr32TestText(Rt + 'int4/dlssnr-int4-weights',
+    '#!' + FindTestHelperExecutable('sh') + LineEnding +
+    'if [ "$3" = "--sink" ]; then' + LineEnding +
+    '  cat "$4" > "$6" && printf "+SINK" >> "$6"' + LineEnding +
+    'else' + LineEnding +
+    '  cat "$3" > "$5" && printf "+INT4" >> "$5"' + LineEnding +
+    'fi');
+  fpChmod(PChar(Rt + 'int4/dlssnr-int4-weights'), &755);
+  WriteDerivedNetworkTestBytes(Rt + 'int4/dlssnr-amd/CC_SMALL_FP8_OPTIMIZED-ultra/table.fix.bin', 'T');
+  WriteDerivedNetworkTestBytes(Rt + 'int4/dlssnr-amd/CC_SILVER_AARDWOLD_OPTIMIZED-ultra/table.fix.bin', 'T');
+  WriteDlssNr32TestText(Rt + 'int4/CC_SMALL_FP8_OPTIMIZED_INT4.bin.sha256',
+    SHA_SMALL_INT4 + '  CC_SMALL_FP8_OPTIMIZED_INT4.bin');
+  WriteDlssNr32TestText(Rt + 'int4/CC_SMALL_FP8_OPTIMIZED_INT4_SINK.bin.sha256',
+    SHA_SMALL_SINK + '  CC_SMALL_FP8_OPTIMIZED_INT4_SINK.bin');
+  WriteDlssNr32TestText(Rt + 'int4/CC_SILVER_AARDWOLD_OPTIMIZED_INT4.bin.sha256',
+    SHA_SILVER_INT4 + '  CC_SILVER_AARDWOLD_OPTIMIZED_INT4.bin');
+
+  AssertTrue('0.1.0-hotfix derived networks succeed', MakeDlssNrDerivedNetworks(Models, [Rt]));
+  AssertEquals('CC_SMALL_FP8_OPTIMIZED made', 'SMALL+OPT',
+    ReadDerivedNetworkTestBytes(Models + 'CC_SMALL_FP8_OPTIMIZED.bin'));
+  AssertEquals('CC_SMALL_FP8_OPTIMIZED_INT4 made', 'SMALL+OPT+INT4',
+    ReadDerivedNetworkTestBytes(Models + 'CC_SMALL_FP8_OPTIMIZED_INT4.bin'));
+  AssertEquals('CC_SMALL_FP8_OPTIMIZED_INT4_SINK made', 'SMALL+OPT+SINK',
+    ReadDerivedNetworkTestBytes(Models + 'CC_SMALL_FP8_OPTIMIZED_INT4_SINK.bin'));
+  AssertEquals('CC_SILVER_AARDWOLD_OPTIMIZED made', 'SILVER+OPT',
+    ReadDerivedNetworkTestBytes(Models + 'CC_SILVER_AARDWOLD_OPTIMIZED.bin'));
+  AssertEquals('CC_SILVER_AARDWOLD_OPTIMIZED_INT4 made', 'SILVER+OPT+INT4',
+    ReadDerivedNetworkTestBytes(Models + 'CC_SILVER_AARDWOLD_OPTIMIZED_INT4.bin'));
+end;
+
 procedure TBgmodSupervisorTests.TestBgmodDlssNr32BitDerivedNetworks;
 const
   Derived: array[0..2] of string = ('CC_SMALL_FP8_EXPERIMENTAL.bin', 'CC_SILVER_AARDWOLD_OPTIMIZED.bin',
@@ -4066,6 +4171,117 @@ begin
     for d := 0 to High(Derived) do
       DeleteFile(Base + 'dlss-nr-models/' + Derived[d]);
     DeleteDirectory(Rt + 'int4/dlssnr-amd', False);
+  end;
+end;
+
+procedure TBgmodSupervisorTests.TestBgmodDlssNr010HotfixAndHelixSrCustomDeploy;
+const
+  HotfixDerived: array[0..2] of string = (
+    'CC_SMALL_FP8_OPTIMIZED.bin',
+    'CC_SMALL_FP8_OPTIMIZED_INT4.bin',
+    'CC_SMALL_FP8_OPTIMIZED_INT4_SINK.bin'
+  );
+var
+  Base, Rt, CfgDir, GameDir, Exe: string;
+  HelixDir, HelixCfgDir, HelixGameDir, HelixExe: string;
+  Ini: TIniFile;
+  d: Integer;
+begin
+  EnsureBgmodBinary;
+  SetupDlssNr32TestRuntime;
+  Base := IsolatedHome + '/.local/share/goverlay/';
+  Rt := Base + 'dlss-nr-rdna3-i686/';
+  CfgDir := Base + 'gameconfig/DlssNr010Hotfix';
+  GameDir := IsolatedHome + '/games/DlssNr010Hotfix';
+  CopyBgmodForDlssNr32Test(CfgDir);
+  Exe := GameDir + '/game.exe';
+  ForceDirectories(GameDir);
+  WritePEImportTestStub(Exe, False, 'd3d9.dll');
+  WriteDlssNr32TestText(CfgDir + '/bgmod.conf',
+    '[Config]' + LineEnding +
+    'SHOW_LAUNCH_SPLASH=0' + LineEnding +
+    'GOVERLAY_OPTISCALER=1' + LineEnding +
+    'UPSCALER_TYPE=4' + LineEnding +
+    'DLSSNR_ARCH=2' + LineEnding +
+    'DLL=dxgi.dll' + LineEnding +
+    'TARGET_EXE=game.exe');
+  WriteDlssNr32TestText(CfgDir + '/dlssnr-amd.ini',
+    '[Network]' + LineEnding +
+    'Model = CC_SMALL_FP8_OPTIMIZED' + LineEnding +
+    '[wilsjo2]' + LineEnding +
+    'FrameReuse = 1');
+
+  try
+    for d := 0 to High(HotfixDerived) do
+      WriteDlssNr32TestText(Base + 'dlss-nr-models/' + HotfixDerived[d], 'MADE_' + HotfixDerived[d]);
+    WriteDlssNr32TestText(Rt + 'int4/dlssnr-amd/int4/layer/VkLayer_dlssnr_int4_32.json', '{}');
+    WriteDlssNr32TestText(Rt + 'int4/dlssnr-amd/CC_SMALL_FP8_OPTIMIZED-ultra/settings.txt', 'small-ultra');
+    WriteDlssNr32TestText(Rt + 'int4/dlssnr-amd/CC_SILVER_AARDWOLD_OPTIMIZED-balanced/settings.txt', 'silver-balanced');
+
+    AssertEquals('bgmod 0.1.0-hotfix exits cleanly', 0,
+      RunBgmodForDlssNr32Test(CfgDir, GameDir, [Exe], []));
+    for d := 0 to High(HotfixDerived) do
+      AssertEquals(HotfixDerived[d] + ' installed', 'MADE_' + HotfixDerived[d],
+        ReadDlssNr32TestText(GameDir + '/dlssnr-amd/' + HotfixDerived[d]));
+    AssertEquals('CC_SMALL_FP8_OPTIMIZED-ultra settings copied', 'small-ultra',
+      ReadDlssNr32TestText(GameDir + '/dlssnr-amd/CC_SMALL_FP8_OPTIMIZED-ultra/settings.txt'));
+    AssertEquals('CC_SILVER_AARDWOLD_OPTIMIZED-balanced settings copied', 'silver-balanced',
+      ReadDlssNr32TestText(GameDir + '/dlssnr-amd/CC_SILVER_AARDWOLD_OPTIMIZED-balanced/settings.txt'));
+    AssertTrue('CC_SMALL_FP8_OPTIMIZED_INT4 activates VK_LAYER_DLSSNR_int4',
+      Pos('VK_LAYER_DLSSNR_int4', DlssNr32TestEnvValue(CfgDir, 'VK_INSTANCE_LAYERS')) > 0);
+
+    // Non-destructive OptiScaler/plugins check: stage openrr-amd.asi after initial install
+    // and verify a subsequent bgmod launch preserves it while keeping dlssnr-amd up-to-date.
+    WriteDlssNr32TestText(GameDir + '/OptiScaler/plugins/openrr-amd.asi', 'user_openrr');
+    AssertEquals('bgmod 0.1.0-hotfix second launch exits cleanly', 0,
+      RunBgmodForDlssNr32Test(CfgDir, GameDir, [Exe], []));
+    AssertEquals('openrr-amd.asi preserved in OptiScaler/plugins', 'user_openrr',
+      ReadDlssNr32TestText(GameDir + '/OptiScaler/plugins/openrr-amd.asi'));
+
+    Ini := TIniFile.Create(GameDir + '/dlssnr-amd.ini');
+    try
+      AssertEquals('Model CC_SMALL_FP8_OPTIMIZED preserved', 'CC_SMALL_FP8_OPTIMIZED',
+        Ini.ReadString('Network', 'Model', ''));
+      AssertEquals('FrameReuse = 1 preserved in [DlssNr]', '1',
+        Ini.ReadString('DlssNr', 'FrameReuse', ''));
+    finally
+      Ini.Free;
+    end;
+  finally
+    for d := 0 to High(HotfixDerived) do
+      DeleteFile(Base + 'dlss-nr-models/' + HotfixDerived[d]);
+    DeleteDirectory(Rt + 'int4/dlssnr-amd', False);
+  end;
+
+  // Part B: HelixSR v3.4.1 OptiScaler/custom/HelixSR-FG and HLX FSR 4/ffx_vk deployment
+  HelixDir := Base + 'optiscaler-helixsr/';
+  HelixCfgDir := Base + 'gameconfig/HelixSrCustomDeploy';
+  HelixGameDir := IsolatedHome + '/games/HelixSrCustomDeploy';
+  CopyBgmodForDlssNr32Test(HelixCfgDir);
+  HelixExe := HelixGameDir + '/game.exe';
+  ForceDirectories(HelixGameDir);
+  WritePEImportTestStub(HelixExe, True, 'd3d12.dll');
+  WriteDlssNr32TestText(HelixDir + 'helixsr-scaler/OptiScaler.dll', 'HELIX_OPTISCALER');
+  WriteDlssNr32TestText(HelixDir + 'helixsr-scaler/OptiScaler/custom/HelixSR-FG/helixsr_fg.dll', 'HELIX_FG_DLL');
+  WriteDlssNr32TestText(HelixDir + 'helixsr-scaler/OptiScaler/custom/HLX FSR 4/ffx_vk/dummy.bin', 'HLX_FSR4_FFX');
+  WriteDlssNr32TestText(HelixDir + 'HelixSR/helixsr.dll', 'HELIXSR_DLL');
+  WriteDlssNr32TestText(HelixCfgDir + '/bgmod.conf',
+    '[Config]' + LineEnding +
+    'SHOW_LAUNCH_SPLASH=0' + LineEnding +
+    'GOVERLAY_OPTISCALER=1' + LineEnding +
+    'UPSCALER_TYPE=3' + LineEnding +
+    'DLL=dxgi.dll' + LineEnding +
+    'TARGET_EXE=game.exe');
+
+  try
+    AssertEquals('bgmod HelixSR exits cleanly', 0,
+      RunBgmodForDlssNr32Test(HelixCfgDir, HelixGameDir, [HelixExe], []));
+    AssertEquals('OptiScaler/custom/HelixSR-FG/helixsr_fg.dll deployed', 'HELIX_FG_DLL',
+      ReadDlssNr32TestText(HelixGameDir + '/OptiScaler/custom/HelixSR-FG/helixsr_fg.dll'));
+    AssertEquals('OptiScaler/custom/HLX FSR 4/ffx_vk/dummy.bin deployed', 'HLX_FSR4_FFX',
+      ReadDlssNr32TestText(HelixGameDir + '/OptiScaler/custom/HLX FSR 4/ffx_vk/dummy.bin'));
+  finally
+    DeleteDirectory(HelixDir, False);
   end;
 end;
 

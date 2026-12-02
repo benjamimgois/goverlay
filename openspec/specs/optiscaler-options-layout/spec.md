@@ -49,3 +49,26 @@ The system SHALL display an "FSR4 Vulkan" toggle switch within the "Spatial Upsc
 #### Scenario: User switches away from FSR4VK in channel combobox
 - **WHEN** user changes the Software Status channel combobox from "FSR4VK" to any other channel
 - **THEN** the "FSR4 Vulkan" toggle switch turns off automatically.
+
+### Requirement: OptiScaler v0.9.5 and v10 Channel-Aware FSR4 INT8 Serialization
+The system SHALL serialize the "Force FSR4-i8" toggle according to the active OptiScaler channel: emitting `Fsr4GpuSupport=2` (or `auto` when disabled) on `optiscaler-edge` (v10), and integer `Fsr4ForceEnableInt8=1` (or `0` when disabled) on `optiscaler-stable` (v0.9.5) and other channels. On load, the system SHALL accept `Fsr4GpuSupport` (`1..4`) and `Fsr4ForceEnableInt8` (`true`, `1..3`) for backward compatibility.
+
+#### Scenario: Saving Force FSR4-i8 on optiscaler-edge (v10)
+- **WHEN** the active channel is `optiscaler-edge` and the user enables Force FSR4-i8
+- **THEN** `OptiScaler.ini` contains `Fsr4GpuSupport=2` under `[FSR]`
+
+#### Scenario: Saving Force FSR4-i8 on optiscaler-stable (v0.9.5)
+- **WHEN** the active channel is `optiscaler-stable` and the user enables Force FSR4-i8
+- **THEN** `OptiScaler.ini` contains `Fsr4ForceEnableInt8=1` under `[FSR]`
+
+#### Scenario: Loading legacy boolean Fsr4ForceEnableInt8
+- **WHEN** an existing `OptiScaler.ini` contains `Fsr4ForceEnableInt8=true`
+- **THEN** the Force FSR4-i8 toggle loads as checked
+
+### Requirement: OptiScaler v10 Frame Generation Options and Low-Latency Controls
+The system SHALL expose `XeFG (v10)` (`xefg`) in `FGInput`, `Flip Metering (AMD v10)` (`flipmeter`) in `FGOutput`, a `Disable HUDFix` toggle (`[FrameGen] DisableHUDFix`), and a `Force XeLL` toggle (`[fakenvapi] ForceXeLL`) inside the existing `FOsOptionsCard` column layout without increasing `FOsOptionsCard` height beyond the zero-scroll budget.
+
+#### Scenario: Selecting v10 FG options and saving INI
+- **WHEN** the user selects `xefg` as FGInput, `flipmeter` as FGOutput, and enables `Disable HUDFix` and `Force XeLL`
+- **THEN** `OptiScaler.ini` writes `FGInput=xefg`, `FGOutput=flipmeter`, `DisableHUDFix=true` under `[FrameGen]`, and `ForceXeLL=true` under `[fakenvapi]`
+- **AND** `FOsOptionsCard` height remains under 410px with no vertical scroll on standard window dimensions.

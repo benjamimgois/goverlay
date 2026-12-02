@@ -2443,13 +2443,17 @@ const
   // The networks' weights in GOverlay's dlss-nr-models: the two models it
   // extracts, and the ones it makes from them with the package's difference
   // files and tools, as install.sh does
-  DLSSNR_NETWORK_FILES: array[0..4] of string = ('CC_SILVER_AARDWOLD.bin', 'CC_SMALL_FP8.bin',
-    'CC_SMALL_FP8_EXPERIMENTAL.bin', 'CC_SILVER_AARDWOLD_OPTIMIZED.bin',
-    'CC_SILVER_AARDWOLD_OPTIMIZED_INT4.bin');
+  DLSSNR_NETWORK_FILES: array[0..7] of string = ('CC_SILVER_AARDWOLD.bin', 'CC_SMALL_FP8.bin',
+    'CC_SMALL_FP8_EXPERIMENTAL.bin', 'CC_SMALL_FP8_OPTIMIZED.bin',
+    'CC_SMALL_FP8_OPTIMIZED_INT4.bin', 'CC_SMALL_FP8_OPTIMIZED_INT4_SINK.bin',
+    'CC_SILVER_AARDWOLD_OPTIMIZED.bin', 'CC_SILVER_AARDWOLD_OPTIMIZED_INT4.bin');
   DLSSNR_INT4_WEIGHTS = 'CC_SILVER_AARDWOLD_OPTIMIZED_INT4.bin';
-  // CC_SILVER_AARDWOLD_OPTIMIZED's int4 layers: Balanced, Performance and
-  // Ultra Performance, each with its network, quantisers and settings
-  DLSSNR_INT4_LEVELS: array[0..2] of string = ('int4', 'int4-performance', 'int4-ultra');
+  DLSSNR_SMALL_INT4_WEIGHTS = 'CC_SMALL_FP8_OPTIMIZED_INT4.bin';
+  // Optimized networks' int4 layers (both 0.0.9 legacy and 0.1.0-hotfix names)
+  DLSSNR_INT4_LEVELS: array[0..6] of string = (
+    'int4', 'int4-performance', 'int4-ultra',
+    'CC_SILVER_AARDWOLD_OPTIMIZED-balanced', 'CC_SILVER_AARDWOLD_OPTIMIZED-performance',
+    'CC_SILVER_AARDWOLD_OPTIMIZED-ultra', 'CC_SMALL_FP8_OPTIMIZED-ultra');
   DLSSNR_INT4_LAYER = 'VK_LAYER_DLSSNR_int4';
 
 // One of the runtime's int4 level folders without its restore tables
@@ -2512,13 +2516,14 @@ begin
       SafeCopyFile(Src, NrPath + DLSSNR_NETWORK_FILES[n]);
   end;
 
-  if (ARuntimeDir = '') or not FileExists(NrPath + DLSSNR_INT4_WEIGHTS) then Exit;
+  if (ARuntimeDir = '') or
+     (not FileExists(NrPath + DLSSNR_INT4_WEIGHTS) and not FileExists(NrPath + DLSSNR_SMALL_INT4_WEIGHTS)) then Exit;
   Int4Src := IncludeTrailingPathDelimiter(ARuntimeDir) + 'int4' + PathDelim + 'dlssnr-amd' + PathDelim;
   for lv := 0 to High(DLSSNR_INT4_LEVELS) do
     if DirectoryExists(Int4Src + DLSSNR_INT4_LEVELS[lv]) and
        (ARefreshInt4 or not DirectoryExists(NrPath + DLSSNR_INT4_LEVELS[lv])) then
     begin
-      Log('Installing CC_SILVER_AARDWOLD_OPTIMIZED''s int4 layers (' + DLSSNR_INT4_LEVELS[lv] + ') from ' + Int4Src);
+      Log('Installing DLSS-NR int4 layers (' + DLSSNR_INT4_LEVELS[lv] + ') from ' + Int4Src);
       CopyDlssNrInt4Level(Int4Src + DLSSNR_INT4_LEVELS[lv], NrPath + DLSSNR_INT4_LEVELS[lv]);
     end;
 end;
@@ -3071,7 +3076,7 @@ end;
 procedure ApplyGOverlayDlssNrSettings(Lines: TStrings; const AConfigIni: string);
 const
   SharedSections: array[0..2] of string = ('Network', 'Preprocess', 'RenoDX');
-  Wilsjo2Keys: array[0..2] of string = ('Passes', 'WorkingScale', 'SkinProtection');
+  Wilsjo2Keys: array[0..3] of string = ('Passes', 'WorkingScale', 'SkinProtection', 'FrameReuse');
 var
   Cfg: TIniFile;
   Keys: TStringList;
@@ -5952,7 +5957,8 @@ begin
     // install.sh's launch line has it; the OptiScaler route's NR plugin does
     // that itself. Always on, so any network can be switched to in game.
     Int4LayerDir := IncludeTrailingPathDelimiter(GameDir) + 'dlssnr-amd' + PathDelim + 'int4' + PathDelim + 'layer';
-    if FileExists(IncludeTrailingPathDelimiter(GameDir) + 'dlssnr-amd' + PathDelim + DLSSNR_INT4_WEIGHTS) and
+    if (FileExists(IncludeTrailingPathDelimiter(GameDir) + 'dlssnr-amd' + PathDelim + DLSSNR_INT4_WEIGHTS) or
+        FileExists(IncludeTrailingPathDelimiter(GameDir) + 'dlssnr-amd' + PathDelim + DLSSNR_SMALL_INT4_WEIGHTS)) and
        DirectoryExists(Int4LayerDir) then
     begin
       VkLayerPath := GetEnvVarFromList(EnvStrings, 'VK_ADD_LAYER_PATH');
