@@ -1,0 +1,108 @@
+# unified-bgmod-launcher Specification
+
+## Purpose
+
+Provides a single static `bgmod/bgmod` launch command for all games and launchers, decoupling runtime game identity resolution from configuration selection so games default to Global settings while preserving per-game logs, isolated backups, and automatic profile promotion in GOverlay.
+
+## Requirements
+
+### Requirement: Single static short universal launch command
+When automatic game profile selection is enabled, GOverlay SHALL present the canonical short launcher path `<host_data_dir>/goverlay/bgmod/bgmod` (e.g., `"~/.local/share/goverlay/bgmod/bgmod" %command%` for Steam, and `~/.local/share/goverlay/bgmod/bgmod` for Heroic, Lutris, Faugus, and other non-Steam launchers) as the launch command for every game, and the command string SHALL remain static regardless of per-game or global feature toggles.
+
+#### Scenario: Steam game displays static short command
+- **WHEN** automatic game profile selection is enabled and the user selects any Steam game card (or Global mode)
+- **THEN** the launch command is `"<host_data_dir>/goverlay/bgmod/bgmod" %command%` without per-game `gamemoderun` or `/WineDetectionEnabled:False` suffixes
+
+#### Scenario: Non-Steam game displays static short command without %command%
+- **WHEN** automatic game profile selection is enabled and the user selects a Heroic, Faugus, or local non-Steam game card
+- **THEN** the launch command is `<host_data_dir>/goverlay/bgmod/bgmod` (quoted only if the path contains spaces) without `%command%`
+
+#### Scenario: Wrapper and launch-argument toggles persist in bgmod.conf
+- **WHEN** the user enables GameMode (`gamemoderun`) or RE Engine RT (`/WineDetectionEnabled:False`) in GOverlay
+- **THEN** the setting is persisted in the active `bgmod.conf` (`[Wrappers]` / `[Args]`) and applied by `bgmod` at launch rather than mutating the launch command string
+
+### Requirement: Central game index generation
+GOverlay SHALL maintain an atomically written central registry file (`gameconfig/games.index`) populated from discovered Steam, Heroic, Faugus, and manual non-Steam games as well as active profile state, recording each game's sanitized key, display name, source, launcher/UMU identifier, install path, pre-resolved real path, file-vs-directory indicator, and custom-profile status.
+
+#### Scenario: Index includes all discovered games regardless of custom profile state
+- **WHEN** GOverlay scans installed games on the Games tab
+- **THEN** `gameconfig/games.index` contains entries for discovered Steam games (`steam:<appid>`), Heroic games (`heroic:<app_name>`), Faugus/UMU games (`umu:<gameid>` when non-generic), and manual non-Steam/AppImage entries, with `has_custom_profile=0` for games without an active custom profile
+
+#### Scenario: Index updates when a custom profile is enabled, paused, or removed
+- **WHEN** a game's custom profile is created, enabled, disabled, or uninstalled in GOverlay
+- **THEN** GOverlay atomically updates `gameconfig/games.index` to reflect the current profile state
+
+### Requirement: Multi-layer runtime game identity resolution
+When `bgmod` is invoked from the unified global locations (`bgmod/bgmod` or `gameconfig/global/bgmod`), `bgmod` SHALL resolve the launched game's identity (`GameKey`) independently of its configuration source using an ordered cascade: Steam environment ID, Heroic environment ID, valid non-generic UMU `GAMEID`, in-memory path matching against `games.index`, and unknown-game fallback.
+
+#### Scenario: Steam game identified by AppID across native and sandboxed containers
+- **WHEN** `bgmod` is launched with `SteamAppId`, `STEAM_COMPAT_APP_ID`, or `SteamGameId` matching a `steam:<id>` entry in `games.index`
+- **THEN** `bgmod` resolves `GameKey` from that index entry without requiring path matching against the host filesystem
+
+#### Scenario: Heroic game identified by HEROIC_APP_NAME even when UMU GAMEID is generic
+- **WHEN** `bgmod` is launched from Heroic with `HEROIC_APP_NAME` set and `GAMEID=umu-0` (or unset)
+- **THEN** `bgmod` resolves `GameKey` via `heroic:<HEROIC_APP_NAME>` in `games.index`
+
+#### Scenario: Non-Steam game identified by valid non-generic UMU GAMEID
+- **WHEN** `bgmod` is launched from Faugus, Lutris, Bottles, or `umu-run` with a valid non-generic `GAMEID` (not empty, `0`, `umu-0`, `umu-default`, or `umu-none`) matching a `umu:<gameid>` entry in `games.index`
+- **THEN** `bgmod` resolves `GameKey` from that index entry
+
+#### Scenario: Generic UMU IDs do not collide across unrelated games
+- **WHEN** `bgmod` is launched with `GAMEID=umu-0`, `GAMEID=0`, `GAMEID=umu-default`, or `GAMEID=umu-none` and no Steam or Heroic ID matches
+- **THEN** `bgmod` ignores the generic `GAMEID` and falls back to path matching against `games.index`
+
+#### Scenario: Path matching normalizes only the launched game without probing other games
+- **WHEN** launcher/UMU IDs do not match and `bgmod` resolves the launched game's directory or executable
+- **THEN** `bgmod` normalizes only the current game's path with `realpath`, matches it in memory against `games.index` using longest-prefix matching for directories and exact executable matching for file entries (AppImages), and rejects `/` and `$HOME`
+
+#### Scenario: Unknown game not yet scanned by GOverlay
+- **WHEN** a game is launched via the unified command before GOverlay has scanned it into `games.index`
+- **THEN** `bgmod` derives a fallback `GameKey` from Steam's `appmanifest_<AppId>.acf` `"name"` (or cleaned game root folder / executable name), or falls back to `global` if no game directory can be determined
+
+### Requirement: Decoupled configuration selection with global default
+When `bgmod` is invoked from the unified global locations with automatic profile selection enabled, `bgmod` SHALL load `gameconfig/<GameKey>/` if an active custom profile exists for the resolved `GameKey` (either `goverlay-profile.conf` with `ENABLED=1` and `bgmod.conf`, or a legacy profile with cached `GAME_DIR` and no identity opt-out), and SHALL otherwise load `gameconfig/global/`, logging its decision in a `Profile:` line.
+
+#### Scenario: Game without custom profile uses Global configuration
+- **WHEN** `bgmod` resolves `GameKey` for a game that has no active custom profile
+- **THEN** `bgmod` loads `gameconfig/global/bgmod.conf` and Global tool configs (`MangoHud.conf`, `vkBasalt.conf`, `vkSumi.conf`, `plugins/`, OptiScaler channel) while still identifying as `GameKey` for logs, splash title, and backups
+
+#### Scenario: Game with active custom profile uses its custom configuration
+- **WHEN** `bgmod` resolves `GameKey` for a game whose `gameconfig/<GameKey>/goverlay-profile.conf` has `ENABLED=1` and `gameconfig/<GameKey>/bgmod.conf` exists
+- **THEN** `bgmod` loads `gameconfig/<GameKey>/bgmod.conf` and that profile's tool configs and logs the matched `GameKey` and profile path
+
+#### Scenario: Paused custom profile falls back to Global configuration
+- **WHEN** `gameconfig/<GameKey>/goverlay-profile.conf` contains `ENABLED=0`
+- **THEN** `bgmod` ignores `gameconfig/<GameKey>/` (including any legacy cached `GAME_DIR`) and loads `gameconfig/global/`
+
+#### Scenario: Opt-out disables runtime profile switching
+- **WHEN** `RUNTIME_PROFILE=0` is set in `gameconfig/global/bgmod.conf`
+- **THEN** `bgmod` always loads `gameconfig/global/` without switching to per-game configurations
+
+### Requirement: Backward compatibility for legacy per-game invocations
+`bgmod` invoked from a legacy per-game wrapper copy (`gameconfig/<Game>/bgmod`) SHALL continue using `gameconfig/<Game>/` directly without runtime profile switching.
+
+#### Scenario: Existing per-game launch option unchanged
+- **WHEN** a user launches a game with `gameconfig/<Game>/bgmod`
+- **THEN** `bgmod` uses `gameconfig/<Game>/` as before
+
+### Requirement: Isolated per-game backups and runtime state outside gameconfig
+`bgmod` and `bgmod-uninstaller` SHALL store original DLL backups and cached target metadata (`TARGET_EXE`, `GAME_DIR`) per `GameKey` outside `gameconfig/` so games running with the Global configuration receive safe, non-colliding backups and `gameconfig/` remains reserved for active or paused custom profiles.
+
+#### Scenario: Global-mode OptiScaler/ReShade launch creates isolated per-game backup
+- **WHEN** a game without a custom profile is launched through the unified command with OptiScaler or ReShade enabled in Global settings
+- **THEN** `bgmod` backs up any original game DLLs into the isolated backup directory for that `GameKey` rather than skipping backups or sharing a global backup folder
+
+### Requirement: Automatic profile promotion on explicit edit in GOverlay
+Selecting a game card in GOverlay SHALL NOT create `gameconfig/<Game>/` or write profile files via silent load/sync paths; any explicit user modification or save while a game card is selected SHALL automatically promote the game to an active custom profile.
+
+#### Scenario: Clicking an unconfigured game card keeps it in Global mode
+- **WHEN** the user clicks a game card that has no custom profile
+- **THEN** GOverlay displays the Global settings with a visible `Global Settings` indicator, creates no `gameconfig/<Game>/` profile files, and leaves `has_custom_profile=0`
+
+#### Scenario: Explicit user edit promotes game to a custom profile
+- **WHEN** the user changes a toggle, option, or saves a configuration tab while an unconfigured game card is active
+- **THEN** GOverlay clones the Global configuration into `gameconfig/<Game>/` (excluding any global `TARGET_EXE`/`GAME_DIR` cache), applies the user's change, writes `goverlay-profile.conf` with `ENABLED=1`, updates `games.index`, switches the indicator to `Custom Profile`, and updates the card badge
+
+#### Scenario: Pausing a custom profile returns game to Global without deleting settings
+- **WHEN** the user clicks `Use Global` (or unchecks "Use game-specific settings" in the card menu) on a game with a custom profile
+- **THEN** GOverlay writes `ENABLED=0` to `goverlay-profile.conf`, preserves the saved configuration files in `gameconfig/<Game>/`, updates `games.index`, and updates the card badge to reflect that custom settings are inactive

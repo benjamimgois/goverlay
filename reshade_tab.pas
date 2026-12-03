@@ -1784,7 +1784,7 @@ begin
     if Assigned(FForm) and (FForm is Tgoverlayform) then
     begin
       MainForm := Tgoverlayform(FForm);
-      ConfPath := MainForm.GetGameConfigDir(MainForm.FActiveGameName) + 'bgmod.conf';
+      ConfPath := MainForm.GetEffectiveConfigDir + 'bgmod.conf';
       if FileExists(ConfPath) then
       begin
         Ini := TIniFile.Create(ConfPath);
@@ -1863,6 +1863,8 @@ var
   MainForm: Tgoverlayform;
 begin
   if FLoading then Exit;  // Never save while loading — guards against queued Qt events
+  if Assigned(FForm) and (FForm is Tgoverlayform) then
+    Tgoverlayform(FForm).EnsureActiveGameProfilePromoted;
 
   IniPath := IncludeTrailingPathDelimiter(GetReShadeBasePath) + 'ReShade.ini';
   EnsureReShadeDirectories;

@@ -253,6 +253,36 @@ type
     procedure TestHostXdgOverridesHonored;
   end;
 
+  TGamesIndexAndIdentityTests = class(TTestCase)
+  published
+    procedure TestIsGenericUmuId;
+    procedure TestIdentityEnabledAndDisabledOverridesCachedGameDir;
+    procedure TestWriteGamesIndexAtomicAndUpsert;
+    procedure TestBuildGamesIndexEntriesMultiLauncher;
+  end;
+
+  TBgmodUnifiedLauncherTests = class(TTestCase)
+  private
+    function DataRoot: string;
+    function GameConfigRoot: string;
+    procedure WriteTextFile(const APath: string; const ALines: array of string);
+    procedure PrepareUnifiedBgmod(const ARuntimeProfile: string; const AGlobalMangoConf: array of string);
+    procedure PrepareCustomProfile(const AName, AGamePath, ACachedGameDir: string; AWithConf: Boolean);
+    function CreateGameScript(const AGameDir, AOutFile: string): string;
+    function RunBgmodAt(const ABgmodExe, AGameScript, AOutFile: string; const AExtraEnv: array of string): string;
+  published
+    procedure TestSteamAppIdMatchAndBufferedLogs;
+    procedure TestHeroicAppNameOverridesGenericUmuZero;
+    procedure TestValidUmuGameIdMatch;
+    procedure TestGenericUmuIdsFallBackToPathWithoutCollision;
+    procedure TestLongestPathAndAppImageExactMatch;
+    procedure TestUnknownGameFallbackLogsToGameDirUnderGlobalConfig;
+    procedure TestGlobalModeRedirectsDefaultMangoHudOutputFolderAndPreservesCustom;
+    procedure TestGlobalModeCreatesIsolatedBackups;
+    procedure TestRuntimeProfileZeroOptOutAndLegacyExplicitPath;
+    procedure TestConfigAppliedWrappersAndArgs;
+  end;
+
 implementation
 
 uses
@@ -7799,6 +7829,672 @@ begin
   end;
 end;
 
+{ TGamesIndexAndIdentityTests }
+
+procedure TGamesIndexAndIdentityTests.TestIsGenericUmuId;
+begin
+  AssertTrue('Empty string is generic', IsGenericUmuId(''));
+  AssertTrue('0 is generic', IsGenericUmuId('0'));
+  AssertTrue('umu-0 is generic', IsGenericUmuId('umu-0'));
+  AssertTrue('UMU-0 uppercase is generic', IsGenericUmuId('UMU-0'));
+  AssertTrue('umu-default is generic', IsGenericUmuId('umu-default'));
+  AssertTrue('umu-none is generic', IsGenericUmuId('umu-none'));
+  AssertFalse('umu-1091500 is valid specific ID', IsGenericUmuId('umu-1091500'));
+  AssertFalse('umu-starcitizen is valid specific ID', IsGenericUmuId('umu-starcitizen'));
+end;
+
+procedure TGamesIndexAndIdentityTests.TestIdentityEnabledAndDisabledOverridesCachedGameDir;
+var
+  ProfDir, ConfPath, IdPath: string;
+  SL: TStringList;
+  Ini: TIniFile;
+begin
+  ProfDir := IncludeTrailingPathDelimiter(GetGameConfigDir('IdentityTestGame'));
+  ForceDirectories(ProfDir);
+  ConfPath := ProfDir + 'bgmod.conf';
+  IdPath := ProfDir + GAME_PROFILE_IDENTITY_FILE;
+  if FileExists(IdPath) then DeleteFile(IdPath);
+  SL := TStringList.Create;
+  try
+    SL.Add('[Config]');
+    SL.Add('GAME_DIR=/games/IdentityTestGame/');
+    SL.SaveToFile(ConfPath);
+
+    AssertTrue('Legacy profile with cached GAME_DIR is treated as enabled',
+      IsGameProfileEnabled(ProfDir));
+    AssertFalse('Legacy profile without identity file is not explicitly disabled',
+      IsGameProfileExplicitlyDisabled(ProfDir));
+
+    WriteGameProfileIdentity(ProfDir, 'IdentityTestGame', '/games/IdentityTestGame', False, '12345', 'umu-12345');
+    AssertFalse('ENABLED=0 overrides cached GAME_DIR', IsGameProfileEnabled(ProfDir));
+    AssertTrue('Explicitly disabled reports True', IsGameProfileExplicitlyDisabled(ProfDir));
+
+    RefreshGameProfileIdentity(ProfDir, 'IdentityTestGame', '/games/IdentityTestGameNew');
+    AssertFalse('Refresh preserves ENABLED=0', IsGameProfileEnabled(ProfDir));
+
+    Ini := TIniFile.Create(IdPath);
+    try
+      AssertEquals('Refreshed path written', '/games/IdentityTestGameNew',
+        Ini.ReadString(GAME_PROFILE_SECTION, GAME_PROFILE_KEY_GAME_PATH, ''));
+      AssertEquals('Launcher ID preserved', '12345',
+        Ini.ReadString(GAME_PROFILE_SECTION, GAME_PROFILE_KEY_LAUNCHER_ID, ''));
+    finally
+      Ini.Free;
+    end;
+
+    WriteGameProfileIdentity(ProfDir, 'IdentityTestGame', '/games/IdentityTestGameNew', True);
+    AssertTrue('ENABLED=1 re-enables profile', IsGameProfileEnabled(ProfDir));
+  finally
+    SL.Free;
+    DeleteDirectory(ProfDir, False);
+  end;
+end;
+
+procedure TGamesIndexAndIdentityTests.TestWriteGamesIndexAtomicAndUpsert;
+var
+  IdxPath: string;
+  Entries: TGameIndexArray;
+  Lines: TStringList;
+begin
+  IdxPath := GetGamesIndexPath;
+  SetLength(Entries, 1);
+  Entries[0].GameKey := 'IndexGameA';
+  Entries[0].DisplayName := 'IndexGameA';
+  Entries[0].Source := 'steam';
+  Entries[0].LauncherId := '77777';
+  Entries[0].UmuId := '';
+  Entries[0].InstallPath := '/games/IndexGameA';
+  Entries[0].RealPath := '/games/IndexGameA';
+  Entries[0].IsFile := False;
+  Entries[0].CustomEnabled := False;
+
+  AssertTrue('WriteGamesIndex succeeds', WriteGamesIndex(IdxPath, Entries));
+  AssertTrue('games.index created', FileExists(IdxPath));
+  AssertFalse('temp file removed after atomic rename', FileExists(IdxPath + '.tmp'));
+
+  AssertTrue('UpsertGamesIndexProfileState updates existing entry',
+    UpsertGamesIndexProfileState('IndexGameA', '/games/IndexGameA', 'steam', '77777', '', False, True));
+  AssertTrue('UpsertGamesIndexProfileState inserts new entry',
+    UpsertGamesIndexProfileState('IndexGameB', '/games/IndexGameB.AppImage', 'local', '', '', True, True));
+
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(IdxPath);
+    AssertEquals('Header + 2 entries', 3, Lines.Count);
+    AssertEquals('Header matches', GAMES_INDEX_HEADER, Lines[0]);
+    AssertTrue('GameA updated to enabled=1', Pos('IndexGameA'#9'IndexGameA'#9'steam'#9'77777'#9#9'/games/IndexGameA'#9'/games/IndexGameA'#9'0'#9'1', Lines[1]) = 1);
+    AssertTrue('GameB inserted with is_file=1', Pos('IndexGameB'#9'IndexGameB'#9'local'#9#9#9'/games/IndexGameB.AppImage', Lines[2]) = 1);
+  finally
+    Lines.Free;
+  end;
+end;
+
+procedure TGamesIndexAndIdentityTests.TestBuildGamesIndexEntriesMultiLauncher;
+var
+  Games: TGameDiscoveryArray;
+  Entries: TGameIndexArray;
+  AppImgPath: string;
+begin
+  AppImgPath := IsolatedHome + '/games/MyGame.AppImage';
+  ForceDirectories(ExtractFilePath(AppImgPath));
+  WriteDiscoveryDummyFile(AppImgPath, 'appimage', True);
+
+  SetLength(Games, 4);
+  Games[0] := Default(TGameDiscoveryItem);
+  Games[0].Kind := gkSteam;
+  Games[0].Source := gsSteam;
+  Games[0].Name := 'Steam Test';
+  Games[0].AppID := '1091500';
+  Games[0].LibPath := IsolatedHome + '/steamlib';
+  Games[0].InstallDir := 'SteamTest';
+
+  Games[1] := Default(TGameDiscoveryItem);
+  Games[1].Kind := gkNonSteam;
+  Games[1].Source := gsHeroic;
+  Games[1].Name := 'Heroic Test';
+  Games[1].AppID := 'eso_app_id';
+  Games[1].SubPath := IsolatedHome + '/heroic/ESO';
+
+  Games[2] := Default(TGameDiscoveryItem);
+  Games[2].Kind := gkNonSteam;
+  Games[2].Source := gsFaugus;
+  Games[2].Name := 'Faugus Generic';
+  Games[2].AppID := 'umu-0';
+  Games[2].SubPath := IsolatedHome + '/faugus/Generic';
+
+  Games[3] := Default(TGameDiscoveryItem);
+  Games[3].Kind := gkNonSteam;
+  Games[3].Source := gsLocal;
+  Games[3].Name := 'Local AppImage';
+  Games[3].SubPath := AppImgPath;
+  Games[3].IsAppImage := True;
+
+  Entries := BuildGamesIndexEntries(Games);
+  AssertEquals('4 index entries built', 4, Length(Entries));
+  AssertEquals('Steam launcher_id', '1091500', Entries[0].LauncherId);
+  AssertEquals('Steam install_path', IsolatedHome + '/steamlib/common/SteamTest', Entries[0].InstallPath);
+  AssertEquals('Heroic launcher_id', 'eso_app_id', Entries[1].LauncherId);
+  AssertEquals('Faugus generic umu-0 stripped', '', Entries[2].UmuId);
+  AssertTrue('AppImage marked is_file=True', Entries[3].IsFile);
+end;
+
+{ TBgmodUnifiedLauncherTests }
+
+const
+  UL_GLOBAL_MARKER = 'unified-global-marker';
+  UL_GAME_MARKER_PREFIX = 'unified-game-marker:';
+
+function TBgmodUnifiedLauncherTests.DataRoot: string;
+begin
+  Result := IsolatedHome + '/.local/share/goverlay/';
+end;
+
+function TBgmodUnifiedLauncherTests.GameConfigRoot: string;
+begin
+  Result := DataRoot + 'gameconfig/';
+end;
+
+procedure TBgmodUnifiedLauncherTests.WriteTextFile(const APath: string; const ALines: array of string);
+var
+  F: TextFile;
+  i: Integer;
+begin
+  ForceDirectories(ExtractFilePath(APath));
+  AssignFile(F, APath);
+  Rewrite(F);
+  for i := Low(ALines) to High(ALines) do
+    WriteLn(F, ALines[i]);
+  CloseFile(F);
+end;
+
+procedure TBgmodUnifiedLauncherTests.PrepareUnifiedBgmod(const ARuntimeProfile: string;
+  const AGlobalMangoConf: array of string);
+var
+  BinDir, GlobalDir: string;
+  Proc: TProcess;
+begin
+  if not FileExists(GetBgmodBinaryPath) then
+    Fail('bgmod binary not found at "' + GetBgmodBinaryPath + '". Run "make test-logic".');
+  BinDir := DataRoot + 'bgmod/';
+  GlobalDir := GameConfigRoot + 'global/';
+  ForceDirectories(BinDir);
+  ForceDirectories(GlobalDir);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := FindTestHelperExecutable('cp');
+    Proc.Parameters.Add('-f');
+    Proc.Parameters.Add(GetBgmodBinaryPath);
+    Proc.Parameters.Add(BinDir + 'bgmod');
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    fpChmod(PChar(BinDir + 'bgmod'), &755);
+  finally
+    Proc.Free;
+  end;
+
+  if ARuntimeProfile = '' then
+    WriteTextFile(GlobalDir + 'bgmod.conf', ['[Config]', 'SHOW_LAUNCH_SPLASH=0',
+      'GOVERLAY_MANGOHUD=1', '[Env]', 'MANGOHUD_CONFIGFILE=' + UL_GLOBAL_MARKER])
+  else
+    WriteTextFile(GlobalDir + 'bgmod.conf', ['[Config]', 'SHOW_LAUNCH_SPLASH=0',
+      'GOVERLAY_MANGOHUD=1', 'RUNTIME_PROFILE=' + ARuntimeProfile,
+      '[Env]', 'MANGOHUD_CONFIGFILE=' + UL_GLOBAL_MARKER]);
+
+  if Length(AGlobalMangoConf) > 0 then
+    WriteTextFile(GlobalDir + 'MangoHud.conf', AGlobalMangoConf)
+  else
+    WriteTextFile(GlobalDir + 'MangoHud.conf', ['fps', 'output_folder=' + DataRoot + 'logs/global']);
+end;
+
+procedure TBgmodUnifiedLauncherTests.PrepareCustomProfile(const AName, AGamePath, ACachedGameDir: string; AWithConf: Boolean);
+var
+  ProfileDir: string;
+begin
+  ProfileDir := GameConfigRoot + AName + '/';
+  ForceDirectories(ProfileDir);
+  if AWithConf then
+  begin
+    if ACachedGameDir <> '' then
+      WriteTextFile(ProfileDir + 'bgmod.conf', ['[Config]', 'SHOW_LAUNCH_SPLASH=0',
+        'GAME_DIR=' + ACachedGameDir,
+        '[Env]', 'MANGOHUD_CONFIGFILE=' + UL_GAME_MARKER_PREFIX + AName])
+    else
+      WriteTextFile(ProfileDir + 'bgmod.conf', ['[Config]', 'SHOW_LAUNCH_SPLASH=0',
+        '[Env]', 'MANGOHUD_CONFIGFILE=' + UL_GAME_MARKER_PREFIX + AName]);
+  end;
+  if AGamePath <> '' then
+    WriteGameProfileIdentity(ProfileDir, AName, AGamePath, True);
+end;
+
+function TBgmodUnifiedLauncherTests.CreateGameScript(const AGameDir, AOutFile: string): string;
+begin
+  ForceDirectories(AGameDir);
+  Result := IncludeTrailingPathDelimiter(AGameDir) + 'game.sh';
+  WriteTextFile(Result, ['#!' + FindTestHelperExecutable('sh'),
+    'printf "%s|%s" "$MANGOHUD_CONFIGFILE" "$*" > "' + AOutFile + '"']);
+  fpChmod(PChar(Result), &755);
+end;
+
+function TBgmodUnifiedLauncherTests.RunBgmodAt(const ABgmodExe, AGameScript, AOutFile: string;
+  const AExtraEnv: array of string): string;
+var
+  Proc: TProcess;
+  EnvIndex, i: Integer;
+  EnvEntry: string;
+  Lines: TStringList;
+begin
+  Result := '';
+  if FileExists(AOutFile) then DeleteFile(AOutFile);
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := ABgmodExe;
+    Proc.Parameters.Add(AGameScript);
+    Proc.Options := [poWaitOnExit];
+    for EnvIndex := 1 to GetEnvironmentVariableCount do
+    begin
+      EnvEntry := GetEnvironmentString(EnvIndex);
+      if (Pos('STEAM_COMPAT_INSTALL_PATH=', EnvEntry) = 1) or
+         (Pos('SteamAppId=', EnvEntry) = 1) or
+         (Pos('STEAM_COMPAT_APP_ID=', EnvEntry) = 1) or
+         (Pos('SteamGameId=', EnvEntry) = 1) or
+         (Pos('HEROIC_APP_NAME=', EnvEntry) = 1) or
+         (Pos('GAMEID=', EnvEntry) = 1) then
+        Continue;
+      Proc.Environment.Add(EnvEntry);
+    end;
+    for i := Low(AExtraEnv) to High(AExtraEnv) do
+      Proc.Environment.Add(AExtraEnv[i]);
+    Proc.Execute;
+    AssertEquals('bgmod should exit 0', 0, Proc.ExitStatus);
+  finally
+    Proc.Free;
+  end;
+  AssertTrue('game script should write output file', FileExists(AOutFile));
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(AOutFile);
+    Result := Trim(Lines.Text);
+  finally
+    Lines.Free;
+  end;
+end;
+
+procedure TBgmodUnifiedLauncherTests.TestSteamAppIdMatchAndBufferedLogs;
+var
+  Entries: TGameIndexArray;
+  GameDir, OutFile, Script, GlobalLog, GameLog, OutText: string;
+  LogLines: TStringList;
+begin
+  PrepareUnifiedBgmod('', []);
+  GlobalLog := DataRoot + 'logs/global/bgmod.log';
+  if FileExists(GlobalLog) then DeleteFile(GlobalLog);
+
+  GameDir := IsolatedHome + '/ul_games/steam_container_mount';
+  OutFile := IsolatedHome + '/ul_steam_out.txt';
+  Script := CreateGameScript(GameDir, OutFile);
+
+  // Index records a different host path (simulating Flatpak/Nix), but matches via SteamAppId=1091500
+  SetLength(Entries, 1);
+  Entries[0] := Default(TGameIndexEntry);
+  Entries[0].GameKey := 'UL Steam Game';
+  Entries[0].DisplayName := 'UL Steam Game';
+  Entries[0].Source := 'steam';
+  Entries[0].LauncherId := '1091500';
+  Entries[0].InstallPath := '/other/host/path/SteamGame';
+  Entries[0].RealPath := '/other/host/path/SteamGame';
+  Entries[0].CustomEnabled := True;
+  AssertTrue(WriteGamesIndex(GetGamesIndexPath, Entries));
+
+  PrepareCustomProfile('UL Steam Game', '/other/host/path/SteamGame', '', True);
+  OutText := RunBgmodAt(DataRoot + 'bgmod/bgmod', Script, OutFile, ['SteamAppId=1091500']);
+  AssertTrue('Steam AppID selected custom profile', Pos(UL_GAME_MARKER_PREFIX + 'UL Steam Game', OutText) = 1);
+
+  AssertFalse('Startup logs must NOT split into logs/global/bgmod.log', FileExists(GlobalLog));
+  GameLog := DataRoot + 'logs/UL Steam Game/bgmod.log';
+  AssertTrue('Game log exists', FileExists(GameLog));
+  LogLines := TStringList.Create;
+  try
+    LogLines.LoadFromFile(GameLog);
+    AssertTrue('Buffered startup Executing line present in game log', Pos('Executing bgmod', LogLines.Text) > 0);
+    AssertTrue('Profile decision logged', Pos('Profile: UL Steam Game ->', LogLines.Text) > 0);
+  finally
+    LogLines.Free;
+  end;
+end;
+
+procedure TBgmodUnifiedLauncherTests.TestHeroicAppNameOverridesGenericUmuZero;
+var
+  Entries: TGameIndexArray;
+  GameDir, OutFile, Script, OutText: string;
+begin
+  PrepareUnifiedBgmod('', []);
+  GameDir := IsolatedHome + '/ul_games/heroic_eso';
+  OutFile := IsolatedHome + '/ul_heroic_out.txt';
+  Script := CreateGameScript(GameDir, OutFile);
+
+  SetLength(Entries, 1);
+  Entries[0] := Default(TGameIndexEntry);
+  Entries[0].GameKey := 'UL Heroic Game';
+  Entries[0].DisplayName := 'UL Heroic Game';
+  Entries[0].Source := 'heroic';
+  Entries[0].LauncherId := 'eso_heroic_id';
+  Entries[0].InstallPath := '/nonexistent/path';
+  Entries[0].RealPath := '/nonexistent/path';
+  Entries[0].CustomEnabled := True;
+  AssertTrue(WriteGamesIndex(GetGamesIndexPath, Entries));
+  PrepareCustomProfile('UL Heroic Game', '/nonexistent/path', '', True);
+
+  OutText := RunBgmodAt(DataRoot + 'bgmod/bgmod', Script, OutFile,
+    ['HEROIC_APP_NAME=eso_heroic_id', 'GAMEID=umu-0']);
+  AssertTrue('HEROIC_APP_NAME matched despite GAMEID=umu-0',
+    Pos(UL_GAME_MARKER_PREFIX + 'UL Heroic Game', OutText) = 1);
+end;
+
+procedure TBgmodUnifiedLauncherTests.TestValidUmuGameIdMatch;
+var
+  Entries: TGameIndexArray;
+  GameDir, OutFile, Script, OutText: string;
+begin
+  PrepareUnifiedBgmod('', []);
+  GameDir := IsolatedHome + '/ul_games/umu_faugus';
+  OutFile := IsolatedHome + '/ul_umu_out.txt';
+  Script := CreateGameScript(GameDir, OutFile);
+
+  SetLength(Entries, 1);
+  Entries[0] := Default(TGameIndexEntry);
+  Entries[0].GameKey := 'UL Faugus Game';
+  Entries[0].DisplayName := 'UL Faugus Game';
+  Entries[0].Source := 'faugus';
+  Entries[0].UmuId := 'umu-1086940';
+  Entries[0].InstallPath := '/other/faugus';
+  Entries[0].RealPath := '/other/faugus';
+  Entries[0].CustomEnabled := True;
+  AssertTrue(WriteGamesIndex(GetGamesIndexPath, Entries));
+  PrepareCustomProfile('UL Faugus Game', '/other/faugus', '', True);
+
+  OutText := RunBgmodAt(DataRoot + 'bgmod/bgmod', Script, OutFile, ['GAMEID=umu-1086940']);
+  AssertTrue('Valid non-generic GAMEID matched',
+    Pos(UL_GAME_MARKER_PREFIX + 'UL Faugus Game', OutText) = 1);
+end;
+
+procedure TBgmodUnifiedLauncherTests.TestGenericUmuIdsFallBackToPathWithoutCollision;
+var
+  Entries: TGameIndexArray;
+  DirA, DirB, OutA, OutB, ScriptA, ScriptB, OutTextA, OutTextB: string;
+begin
+  PrepareUnifiedBgmod('', []);
+  DirA := IsolatedHome + '/ul_games/umu0_a';
+  DirB := IsolatedHome + '/ul_games/umu0_b';
+  OutA := IsolatedHome + '/ul_umu0_a.txt';
+  OutB := IsolatedHome + '/ul_umu0_b.txt';
+  ScriptA := CreateGameScript(DirA, OutA);
+  ScriptB := CreateGameScript(DirB, OutB);
+
+  SetLength(Entries, 2);
+  Entries[0] := Default(TGameIndexEntry);
+  Entries[0].GameKey := 'UL UmuZero A';
+  Entries[0].DisplayName := 'UL UmuZero A';
+  Entries[0].Source := 'faugus';
+  Entries[0].UmuId := 'umu-0'; // even if poisoned, must be ignored
+  Entries[0].InstallPath := DirA;
+  Entries[0].RealPath := ResolveRealPathSafe(DirA);
+  Entries[0].CustomEnabled := True;
+
+  Entries[1] := Default(TGameIndexEntry);
+  Entries[1].GameKey := 'UL UmuZero B';
+  Entries[1].DisplayName := 'UL UmuZero B';
+  Entries[1].Source := 'faugus';
+  Entries[1].UmuId := '';
+  Entries[1].InstallPath := DirB;
+  Entries[1].RealPath := ResolveRealPathSafe(DirB);
+  Entries[1].CustomEnabled := True;
+
+  AssertTrue(WriteGamesIndex(GetGamesIndexPath, Entries));
+  PrepareCustomProfile('UL UmuZero A', DirA, '', True);
+  PrepareCustomProfile('UL UmuZero B', DirB, '', True);
+
+  OutTextA := RunBgmodAt(DataRoot + 'bgmod/bgmod', ScriptA, OutA, ['GAMEID=umu-0']);
+  OutTextB := RunBgmodAt(DataRoot + 'bgmod/bgmod', ScriptB, OutB, ['GAMEID=umu-default']);
+  AssertTrue('Game A matched by path without colliding on umu-0',
+    Pos(UL_GAME_MARKER_PREFIX + 'UL UmuZero A', OutTextA) = 1);
+  AssertTrue('Game B matched by path without colliding on umu-default',
+    Pos(UL_GAME_MARKER_PREFIX + 'UL UmuZero B', OutTextB) = 1);
+end;
+
+procedure TBgmodUnifiedLauncherTests.TestLongestPathAndAppImageExactMatch;
+var
+  Entries: TGameIndexArray;
+  OuterDir, InnerDir, AppDir, OutLongest, OutApp, ScriptLongest, ScriptApp, OutText: string;
+begin
+  PrepareUnifiedBgmod('', []);
+  OuterDir := IsolatedHome + '/ul_games/longest';
+  InnerDir := OuterDir + '/sub';
+  AppDir := IsolatedHome + '/ul_games/appimages';
+  OutLongest := IsolatedHome + '/ul_longest.txt';
+  OutApp := IsolatedHome + '/ul_appimg.txt';
+  ScriptLongest := CreateGameScript(InnerDir + '/bin', OutLongest);
+  ScriptApp := CreateGameScript(AppDir, OutApp);
+
+  SetLength(Entries, 3);
+  Entries[0] := Default(TGameIndexEntry);
+  Entries[0].GameKey := 'UL Outer';
+  Entries[0].DisplayName := 'UL Outer';
+  Entries[0].Source := 'local';
+  Entries[0].InstallPath := OuterDir;
+  Entries[0].RealPath := ResolveRealPathSafe(OuterDir);
+  Entries[0].CustomEnabled := True;
+
+  Entries[1] := Default(TGameIndexEntry);
+  Entries[1].GameKey := 'UL Inner';
+  Entries[1].DisplayName := 'UL Inner';
+  Entries[1].Source := 'local';
+  Entries[1].InstallPath := InnerDir;
+  Entries[1].RealPath := ResolveRealPathSafe(InnerDir);
+  Entries[1].CustomEnabled := True;
+
+  Entries[2] := Default(TGameIndexEntry);
+  Entries[2].GameKey := 'UL OtherApp';
+  Entries[2].DisplayName := 'UL OtherApp';
+  Entries[2].Source := 'local';
+  Entries[2].InstallPath := AppDir + '/Other.AppImage';
+  Entries[2].RealPath := ResolveRealPathSafe(AppDir + '/Other.AppImage');
+  Entries[2].IsFile := True;
+  Entries[2].CustomEnabled := True;
+
+  AssertTrue(WriteGamesIndex(GetGamesIndexPath, Entries));
+  PrepareCustomProfile('UL Outer', OuterDir, '', True);
+  PrepareCustomProfile('UL Inner', InnerDir, '', True);
+  PrepareCustomProfile('UL OtherApp', AppDir + '/Other.AppImage', '', True);
+
+  OutText := RunBgmodAt(DataRoot + 'bgmod/bgmod', ScriptLongest, OutLongest, []);
+  AssertTrue('Longest directory prefix wins', Pos(UL_GAME_MARKER_PREFIX + 'UL Inner', OutText) = 1);
+
+  // Running ScriptApp (game.sh) in AppDir must NOT match Other.AppImage -> falls back to global
+  OutText := RunBgmodAt(DataRoot + 'bgmod/bgmod', ScriptApp, OutApp, []);
+  AssertTrue('Different file in AppImage directory uses global',
+    Pos(AppDir + '/MangoHud.conf', OutText) = 1);
+  AssertTrue('Log routed to fallback game dir', FileExists(DataRoot + 'logs/appimages/bgmod.log'));
+end;
+
+procedure TBgmodUnifiedLauncherTests.TestUnknownGameFallbackLogsToGameDirUnderGlobalConfig;
+var
+  GameDir, OutFile, Script, LogFile: string;
+begin
+  PrepareUnifiedBgmod('', []);
+  if FileExists(GetGamesIndexPath) then DeleteFile(GetGamesIndexPath);
+  GameDir := IsolatedHome + '/ul_games/UnscannedRPG/bin/x64';
+  OutFile := IsolatedHome + '/ul_unknown_out.txt';
+  Script := CreateGameScript(GameDir, OutFile);
+
+  RunBgmodAt(DataRoot + 'bgmod/bgmod', Script, OutFile, []);
+  LogFile := DataRoot + 'logs/UnscannedRPG/bgmod.log';
+  AssertTrue('Unknown game derives root folder name and logs to logs/UnscannedRPG/', FileExists(LogFile));
+end;
+
+procedure TBgmodUnifiedLauncherTests.TestGlobalModeRedirectsDefaultMangoHudOutputFolderAndPreservesCustom;
+var
+  Entries: TGameIndexArray;
+  GameDir, OutFile, Script, DeployedMango: string;
+  Lines: TStringList;
+begin
+  GameDir := IsolatedHome + '/ul_games/MangoRedirectGame';
+  OutFile := IsolatedHome + '/ul_mango_out.txt';
+  Script := CreateGameScript(GameDir, OutFile);
+
+  SetLength(Entries, 1);
+  Entries[0] := Default(TGameIndexEntry);
+  Entries[0].GameKey := 'MangoRedirectGame';
+  Entries[0].DisplayName := 'MangoRedirectGame';
+  Entries[0].Source := 'local';
+  Entries[0].InstallPath := GameDir;
+  Entries[0].RealPath := ResolveRealPathSafe(GameDir);
+  Entries[0].CustomEnabled := False;
+  AssertTrue(WriteGamesIndex(GetGamesIndexPath, Entries));
+
+  // 1. Default global output_folder -> redirected to logs/MangoRedirectGame
+  PrepareUnifiedBgmod('', ['fps', 'output_folder=' + DataRoot + 'logs/global']);
+  RunBgmodAt(DataRoot + 'bgmod/bgmod', Script, OutFile, []);
+  DeployedMango := GameDir + '/MangoHud.conf';
+  AssertTrue('MangoHud.conf deployed to GameDir', FileExists(DeployedMango));
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(DeployedMango);
+    AssertTrue('output_folder redirected to game log dir',
+      Pos('output_folder=' + DataRoot + 'logs/MangoRedirectGame', Lines.Text) > 0);
+  finally
+    Lines.Free;
+  end;
+
+  // 2. Custom user output_folder -> preserved verbatim
+  PrepareUnifiedBgmod('', ['fps', 'output_folder=/tmp/my_custom_mango_logs']);
+  RunBgmodAt(DataRoot + 'bgmod/bgmod', Script, OutFile, []);
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(DeployedMango);
+    AssertTrue('Custom output_folder preserved',
+      Pos('output_folder=/tmp/my_custom_mango_logs', Lines.Text) > 0);
+  finally
+    Lines.Free;
+  end;
+end;
+
+procedure TBgmodUnifiedLauncherTests.TestGlobalModeCreatesIsolatedBackups;
+var
+  Entries: TGameIndexArray;
+  GameDir, OutFile, Script, GlobalConf, BackupFile: string;
+  Proc: TProcess;
+begin
+  PrepareUnifiedBgmod('', []);
+  GameDir := IsolatedHome + '/ul_games/BackupGlobalGame';
+  OutFile := IsolatedHome + '/ul_backup_out.txt';
+  Script := CreateGameScript(GameDir, OutFile);
+
+  // Create a Windows .exe marker and a native dxgi.dll in GameDir; enable OptiScaler in global bgmod.conf
+  WriteTextFile(GameDir + '/game.exe', ['dummy-exe']);
+  WriteTextFile(GameDir + '/dxgi.dll', ['native-dxgi-content']);
+  GlobalConf := GameConfigRoot + 'global/bgmod.conf';
+  WriteTextFile(GlobalConf, [
+    '[Config]',
+    'SHOW_LAUNCH_SPLASH=0',
+    'GOVERLAY_OPTISCALER=1',
+    'DLL=dxgi.dll'
+  ]);
+  WriteTextFile(DataRoot + 'optiscaler-stable/OptiScaler.dll', ['optiscaler-proxy']);
+
+  SetLength(Entries, 1);
+  Entries[0] := Default(TGameIndexEntry);
+  Entries[0].GameKey := 'BackupGlobalGame';
+  Entries[0].DisplayName := 'BackupGlobalGame';
+  Entries[0].Source := 'local';
+  Entries[0].InstallPath := GameDir;
+  Entries[0].RealPath := ResolveRealPathSafe(GameDir);
+  Entries[0].CustomEnabled := False;
+  AssertTrue(WriteGamesIndex(GetGamesIndexPath, Entries));
+
+  // Pass game.exe as second arg so bgmod treats it as a Windows game while executing game.sh
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := DataRoot + 'bgmod/bgmod';
+    Proc.Parameters.Add(Script);
+    Proc.Parameters.Add(GameDir + '/game.exe');
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    AssertEquals('bgmod exits 0', 0, Proc.ExitStatus);
+  finally
+    Proc.Free;
+  end;
+  BackupFile := DataRoot + 'backups/BackupGlobalGame/dxgi.dll';
+  AssertTrue('Original DLL backed up to isolated backups/<GameKey>/ even in Global mode',
+    FileExists(BackupFile));
+end;
+
+procedure TBgmodUnifiedLauncherTests.TestRuntimeProfileZeroOptOutAndLegacyExplicitPath;
+var
+  Entries: TGameIndexArray;
+  GameDir, OutFile, Script, OutText, LegacyDir: string;
+  Proc: TProcess;
+begin
+  PrepareUnifiedBgmod('0', []);
+  GameDir := IsolatedHome + '/ul_games/OptOutGame';
+  OutFile := IsolatedHome + '/ul_optout_out.txt';
+  Script := CreateGameScript(GameDir, OutFile);
+
+  SetLength(Entries, 1);
+  Entries[0] := Default(TGameIndexEntry);
+  Entries[0].GameKey := 'UL OptOut Game';
+  Entries[0].DisplayName := 'UL OptOut Game';
+  Entries[0].Source := 'local';
+  Entries[0].InstallPath := GameDir;
+  Entries[0].RealPath := ResolveRealPathSafe(GameDir);
+  Entries[0].CustomEnabled := True;
+  AssertTrue(WriteGamesIndex(GetGamesIndexPath, Entries));
+  PrepareCustomProfile('UL OptOut Game', GameDir, '', True);
+
+  // 1. RUNTIME_PROFILE=0 keeps global config
+  OutText := RunBgmodAt(DataRoot + 'bgmod/bgmod', Script, OutFile, []);
+  AssertTrue('RUNTIME_PROFILE=0 keeps global config', Pos(GameDir + '/MangoHud.conf', OutText) = 1);
+
+  // 2. Explicit legacy per-game bgmod copy still uses its own profile
+  LegacyDir := GameConfigRoot + 'UL OptOut Game/';
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := FindTestHelperExecutable('cp');
+    Proc.Parameters.Add('-f');
+    Proc.Parameters.Add(GetBgmodBinaryPath);
+    Proc.Parameters.Add(LegacyDir + 'bgmod');
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    fpChmod(PChar(LegacyDir + 'bgmod'), &755);
+  finally
+    Proc.Free;
+  end;
+  OutText := RunBgmodAt(LegacyDir + 'bgmod', Script, OutFile, []);
+  AssertTrue('Legacy per-game bgmod copy uses its own profile',
+    Pos(UL_GAME_MARKER_PREFIX + 'UL OptOut Game', OutText) = 1);
+end;
+
+procedure TBgmodUnifiedLauncherTests.TestConfigAppliedWrappersAndArgs;
+var
+  GameDir, OutFile, Script, OutText, GlobalConf: string;
+begin
+  PrepareUnifiedBgmod('', []);
+  GameDir := IsolatedHome + '/ul_games/ArgsWrapperGame';
+  OutFile := IsolatedHome + '/ul_args_out.txt';
+  Script := CreateGameScript(GameDir, OutFile);
+
+  GlobalConf := GameConfigRoot + 'global/bgmod.conf';
+  WriteTextFile(GlobalConf, [
+    '[Config]',
+    'SHOW_LAUNCH_SPLASH=0',
+    'winedetectionenable=0'
+  ]);
+
+  OutText := RunBgmodAt(DataRoot + 'bgmod/bgmod', Script, OutFile, []);
+  AssertTrue('winedetectionenable=0 injects /WineDetectionEnabled:False without CLI suffix',
+    Pos('/WineDetectionEnabled:False', OutText) > 0);
+end;
+
 initialization
   RegisterTest(TDriverPreferenceTests);
   RegisterTest(TOptiScalerIniTests);
@@ -7824,5 +8520,7 @@ initialization
   RegisterTest(TOptiScalerNightlyUpdateTests);
   RegisterTest(TNonSteamDiscoveryTests);
   RegisterTest(TFlatpakPathAlignmentTests);
+  RegisterTest(TGamesIndexAndIdentityTests);
+  RegisterTest(TBgmodUnifiedLauncherTests);
 
 end.

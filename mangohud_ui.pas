@@ -5935,6 +5935,7 @@ begin
 
   with FForm do
   begin
+    EnsureActiveGameProfilePromoted;
     // Initialize TMangoHudSettings record
     FillChar(Settings, SizeOf(Settings), 0);
     Settings.MangoHudCfgFile := MANGOHUDCFGFILE;

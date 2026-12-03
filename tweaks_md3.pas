@@ -3217,6 +3217,7 @@ var
   Modified: Boolean;
   WrappersActive, WrappersCatalog, PreLaunchActive, PreLaunchCatalog, PostLaunchActive, PostLaunchCatalog: TStringList;
 begin
+  FForm.EnsureActiveGameProfilePromoted;
   WrappersActive := TStringList.Create;
   WrappersCatalog := TStringList.Create;
   PreLaunchActive := TStringList.Create;
@@ -4025,7 +4026,10 @@ begin
     // GAME PROFILE MODE LOADING
     // ==========================================
     GlobalConfigPath := FForm.GetGameConfigDir('') + 'bgmod.conf';
-    ConfigPath := FForm.GetGameConfigDir(FForm.FActiveGameName) + 'bgmod.conf';
+    if FForm.IsActiveGameUsingCustomProfile then
+      ConfigPath := FForm.GetGameConfigDir(FForm.FActiveGameName) + 'bgmod.conf'
+    else
+      ConfigPath := GlobalConfigPath;
 
     // 1. Gather global custom catalogs (variables and arguments)
     GlobalCustomList := TStringList.Create;

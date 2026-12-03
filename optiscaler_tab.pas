@@ -3447,7 +3447,7 @@ var
 begin
   with FForm do
   begin
-    if not overlay_config.LoadOptiScalerConfig(FActiveGameName, Settings) then
+    if not overlay_config.LoadOptiScalerConfig(GetEffectiveGameName, Settings) then
       Exit;
 
     // Temporarily disable OnChange/OnClick handlers to prevent event trigger loops,
@@ -3822,6 +3822,8 @@ var
 begin
   with FForm do
   begin
+    if not ASilent then
+      EnsureActiveGameProfilePromoted;
     Settings.ActiveGameName := FActiveGameName;
     Settings.Version := GVERSION;
     Settings.Channel := GCHANNEL;
@@ -3998,7 +4000,7 @@ begin
     Settings.DlssNrModelDllPath := FDlssNrModelDllPath;
 
     try
-      if not SaveOptiScalerConfigCore(Settings, ENV_GAMEMODERUN, LAUNCH_COMMAND_SUFFIX, GetPerformanceCheckBox(0).Checked, FActiveGameIsNonSteam, FActiveGameIsNonSteam, ErrMsg, LaunchCommand) then
+      if not SaveOptiScalerConfigCore(Settings, ENV_GAMEMODERUN, LAUNCH_COMMAND_SUFFIX, GetPerformanceCheckBox(0).Checked, FActiveGameIsNonSteam, FActiveGameIsNonSteam, ErrMsg, LaunchCommand, FRuntimeProfile) then
       begin
         if ErrMsg <> '' then
           ShowMessage(ErrMsg);

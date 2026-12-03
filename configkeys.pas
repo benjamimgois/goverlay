@@ -217,6 +217,29 @@ const
   VKNEMU_KEY_DELAY         = 'vknemu_delay';
 
 // ============================================================================
+// BGMOD UNIFIED LAUNCHER & RUNTIME PROFILE (keep in sync with bgmod.lpr)
+// ============================================================================
+
+const
+  // Identity file written into gameconfig/<Game>/ so the unified bgmod can
+  // map a launched game to its profile at runtime.
+  GAME_PROFILE_IDENTITY_FILE    = 'goverlay-profile.conf';
+  GAME_PROFILE_SECTION          = 'Profile';
+  GAME_PROFILE_KEY_NAME         = 'NAME';
+  GAME_PROFILE_KEY_GAME_PATH    = 'GAME_PATH';
+  GAME_PROFILE_KEY_LAUNCHER_ID  = 'LAUNCHER_ID';
+  GAME_PROFILE_KEY_UMU_ID       = 'UMU_ID';
+  // '1' = the game uses its own profile when launched via unified bgmod
+  GAME_PROFILE_KEY_ENABLED      = 'ENABLED';
+  // Central game registry written atomically by GOverlay
+  GAMES_INDEX_FILE              = 'games.index';
+  GAMES_INDEX_HEADER            = '# goverlay games.index v1';
+  // [Config] key in the global bgmod.conf, '1' (default) or '0'
+  BGMOD_KEY_RUNTIME_PROFILE     = 'RUNTIME_PROFILE';
+  // [General] key in goverlay.conf mirroring the setting for the UI
+  GOVERLAY_KEY_RUNTIME_PROFILE  = 'RuntimeProfile';
+
+// ============================================================================
 // MANGOHUD CONFIG KEYS (complement to constants.pas)
 // ============================================================================
 

@@ -114,3 +114,21 @@ The `bgmod` wrapper SHALL detect and redact sensitive arguments (including authe
 #### Scenario: General parameters preserved intact
 - **WHEN** a game is launched with standard non-sensitive flags and paths (such as `-dx12`, `-novid`, `-high`, or executable paths)
 - **THEN** `bgmod` logs these arguments verbatim without modification.
+
+### Requirement: Buffered startup logging for unified launcher execution
+`bgmod` SHALL buffer early diagnostic log lines in memory until runtime game identity resolution completes, and then flush the buffered lines to `logs/<GameKey>/bgmod.log` so a single launch never splits its startup log across `logs/global/bgmod.log` and `logs/<GameKey>/bgmod.log`.
+
+#### Scenario: Complete launch log written to resolved game directory
+- **WHEN** `bgmod/bgmod` launches a game and resolves its `GameKey` (whether using Global or Custom configuration)
+- **THEN** all log entries from process start through game exit are written sequentially to `~/.local/share/goverlay/logs/<GameKey>/bgmod.log` and no startup lines are written to `logs/global/bgmod.log`
+
+### Requirement: Per-game log and MangoHud CSV routing under global configuration
+When `bgmod` resolves a game's `GameKey` while applying the Global configuration profile (`gameconfig/global/`), `bgmod` SHALL still route `CentralLogDir` (`bgmod.log`, tool logs, and `RunSubprocessLogger` outputs) and the default MangoHud benchmark `output_folder` to `~/.local/share/goverlay/logs/<GameKey>/`.
+
+#### Scenario: Tool logs routed to game folder during Global-profile launch
+- **WHEN** a game without a custom profile is launched via the unified `bgmod/bgmod` command with OptiScaler, MangoHud, or other logging tools enabled in Global settings
+- **THEN** tool logs are written to `~/.local/share/goverlay/logs/<GameKey>/` rather than `logs/global/`
+
+#### Scenario: Global MangoHud default output_folder redirected per game
+- **WHEN** a game uses `gameconfig/global/MangoHud.conf` whose `output_folder` points to the default global logs directory
+- **THEN** the `MangoHud.conf` deployed for that game launch redirects `output_folder` to `~/.local/share/goverlay/logs/<GameKey>/` while preserving any user-customized non-default `output_folder`

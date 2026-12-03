@@ -5,7 +5,7 @@ unit overlay_config;
 interface
 
 uses
-  Classes, SysUtils, IniFiles, FileUtil, StrUtils, Graphics, configfile, configmanager, overlay_utils, configkeys, bgmod_resources, systemdetector, apputils;
+  Classes, SysUtils, IniFiles, FileUtil, StrUtils, Graphics, configfile, configmanager, overlay_utils, configkeys, bgmod_resources, systemdetector, apputils, game_discovery;
 
 const
   // GpuFramesJouleCaption, CoreLoadTypeCaption, FrametimeTypeCaption,
@@ -289,8 +289,36 @@ const
     100  // Highlights
   );
 
+type
+  TGameIndexEntry = record
+    GameKey:       string;
+    DisplayName:   string;
+    Source:        string;
+    LauncherId:    string;
+    UmuId:         string;
+    InstallPath:   string;
+    RealPath:      string;
+    IsFile:        Boolean;
+    CustomEnabled: Boolean;
+  end;
+  TGameIndexArray = array of TGameIndexEntry;
+
 function SanitizeFileName(const AName: string): string;
 function GetGameConfigDir(const AGameName: string): string;
+function GetUnifiedBgmodPath: string;
+function GetGamesIndexPath: string;
+function IsGenericUmuId(const AUmuId: string): Boolean;
+function ResolveRealPathSafe(const APath: string): string;
+procedure WriteGameProfileIdentity(const AProfileDir, AGameName, AGamePath: string; AEnabled: Boolean;
+  const ALauncherId: string = ''; const AUmuId: string = '');
+procedure RefreshGameProfileIdentity(const AProfileDir, AGameName, AGamePath: string;
+  const ALauncherId: string = ''; const AUmuId: string = '');
+function IsGameProfileEnabled(const AProfileDir: string): Boolean;
+function IsGameProfileExplicitlyDisabled(const AProfileDir: string): Boolean;
+function BuildGamesIndexEntries(const AGames: TGameDiscoveryArray): TGameIndexArray;
+function WriteGamesIndex(const AIndexPath: string; const AEntries: TGameIndexArray): Boolean;
+function UpsertGamesIndexProfileState(const AGameName, AGamePath, ASource, ALauncherId, AUmuId: string;
+  AIsFile, ACustomEnabled: Boolean): Boolean;
 function ExtractGpuMarketName(const ARawLspci: string): string;
 function IsDirectoryEmpty(const ADir: string): Boolean;
 function CleanDirectoryPreservingBackups(const ADir: string): Boolean;
@@ -299,7 +327,7 @@ function IsVkSumiAtDefaults(const Positions: array of Integer): Boolean;
 function IsVkBasaltBuiltInEffect(const AName: string): Boolean;
 function SaveVkBasaltConfig(const Settings: TVkBasaltSettings; out ErrMsg: string): Boolean;
 function SaveVkSumiConfig(const Settings: TVkSumiSettings; out ErrMsg: string): Boolean;
-function SaveOptiScalerConfigCore(var Settings: TOptiScalerSettings; const EnvGamemodeRun, LaunchCommandSuffix: string; GeneralCheckbox1Checked, ActiveGameIsNonSteam, ActiveGameIsNonSteamLocal: Boolean; out ErrMsg: string; out LaunchCommand: string): Boolean;
+function SaveOptiScalerConfigCore(var Settings: TOptiScalerSettings; const EnvGamemodeRun, LaunchCommandSuffix: string; GeneralCheckbox1Checked, ActiveGameIsNonSteam, ActiveGameIsNonSteamLocal: Boolean; out ErrMsg: string; out LaunchCommand: string; ARuntimeProfile: Boolean = False): Boolean;
 
 function LoadVkBasaltConfig(const CfgFile: string; const AvEffectsList, ActEffectsList: TStrings; out Settings: TVkBasaltSettings; const PipelineList: TStrings = nil): Boolean;
 function LoadVkSumiConfig(const CfgFile: string; out Settings: TVkSumiSettings): Boolean;
@@ -310,6 +338,14 @@ function SyncBlacklistToMangoHud(const ABlacklist: TStrings = nil): Boolean;
 procedure EnsureDefaultConfigFiles(const GVersion, GChannel, VkbToggleKeyText: string);
 
 implementation
+
+{$IFDEF UNIX}
+uses
+  BaseUnix;
+
+function libc_realpath(path: PChar; resolved: PChar): PChar; cdecl; external 'c' name 'realpath';
+procedure libc_free(p: Pointer); cdecl; external 'c' name 'free';
+{$ENDIF}
 
 function ExtractGpuMarketName(const ARawLspci: string): string;
 var
@@ -443,6 +479,350 @@ begin
 
   Result := IncludeTrailingPathDelimiter(TConfigManager.GetHostDataDir) +
             'goverlay/gameconfig/' + GameDirName + '/';
+end;
+
+function GetUnifiedBgmodPath: string;
+begin
+  Result := IncludeTrailingPathDelimiter(TConfigManager.GetHostDataDir) +
+            'goverlay/bgmod/bgmod';
+end;
+
+function GetGamesIndexPath: string;
+begin
+  Result := IncludeTrailingPathDelimiter(TConfigManager.GetHostDataDir) +
+            'goverlay/gameconfig/' + GAMES_INDEX_FILE;
+end;
+
+function IsGenericUmuId(const AUmuId: string): Boolean;
+var
+  S: string;
+begin
+  S := LowerCase(Trim(AUmuId));
+  Result := (S = '') or (S = '0') or (S = 'umu-0') or (S = 'umu-default') or (S = 'umu-none');
+end;
+
+function ResolveRealPathSafe(const APath: string): string;
+var
+  P: string;
+  {$IFDEF UNIX}
+  Buf: PChar;
+  {$ENDIF}
+begin
+  Result := '';
+  P := Trim(APath);
+  if P = '' then Exit;
+  P := ExpandFileName(P);
+  if P <> PathDelim then
+    P := ExcludeTrailingPathDelimiter(P);
+  {$IFDEF UNIX}
+  if P <> '' then
+  begin
+    Buf := libc_realpath(PChar(P), nil);
+    if Buf <> nil then
+    begin
+      P := StrPas(Buf);
+      libc_free(Buf);
+    end;
+  end;
+  {$ENDIF}
+  if P <> PathDelim then
+    Result := ExcludeTrailingPathDelimiter(P)
+  else
+    Result := P;
+end;
+
+function SanitizeIndexField(const AValue: string): string;
+begin
+  Result := StringReplace(Trim(AValue), #9, ' ', [rfReplaceAll]);
+  Result := StringReplace(Result, #10, ' ', [rfReplaceAll]);
+  Result := StringReplace(Result, #13, ' ', [rfReplaceAll]);
+end;
+
+procedure WriteIdentityValues(const AProfileDir, AGameName, AGamePath, ALauncherId, AUmuId: string;
+  AWriteEnabled, AEnabled: Boolean);
+var
+  Ini: TIniFile;
+  GamePath: string;
+begin
+  GamePath := Trim(AGamePath);
+  if (GamePath <> '') and DirectoryExists(GamePath) then
+    GamePath := IncludeTrailingPathDelimiter(GamePath);
+  try
+    ForceDirectories(AProfileDir);
+    Ini := TIniFile.Create(IncludeTrailingPathDelimiter(AProfileDir) + GAME_PROFILE_IDENTITY_FILE);
+    try
+      if AGameName <> '' then
+        Ini.WriteString(GAME_PROFILE_SECTION, GAME_PROFILE_KEY_NAME, AGameName);
+      if GamePath <> '' then
+        Ini.WriteString(GAME_PROFILE_SECTION, GAME_PROFILE_KEY_GAME_PATH, GamePath);
+      if Trim(ALauncherId) <> '' then
+        Ini.WriteString(GAME_PROFILE_SECTION, GAME_PROFILE_KEY_LAUNCHER_ID, Trim(ALauncherId));
+      if not IsGenericUmuId(AUmuId) then
+        Ini.WriteString(GAME_PROFILE_SECTION, GAME_PROFILE_KEY_UMU_ID, Trim(AUmuId));
+      if AWriteEnabled then
+        Ini.WriteString(GAME_PROFILE_SECTION, GAME_PROFILE_KEY_ENABLED, IfThen(AEnabled, '1', '0'));
+    finally
+      Ini.Free;
+    end;
+  except
+    on E: Exception do
+      DbgLog('[WARN] WriteGameProfileIdentity: ' + E.Message);
+  end;
+end;
+
+procedure WriteGameProfileIdentity(const AProfileDir, AGameName, AGamePath: string; AEnabled: Boolean;
+  const ALauncherId: string = ''; const AUmuId: string = '');
+begin
+  if Trim(AProfileDir) = '' then Exit;
+  WriteIdentityValues(AProfileDir, AGameName, AGamePath, ALauncherId, AUmuId, True, AEnabled);
+end;
+
+procedure RefreshGameProfileIdentity(const AProfileDir, AGameName, AGamePath: string;
+  const ALauncherId: string = ''; const AUmuId: string = '');
+begin
+  if (Trim(AProfileDir) = '') or
+     not FileExists(IncludeTrailingPathDelimiter(AProfileDir) + GAME_PROFILE_IDENTITY_FILE) then Exit;
+  WriteIdentityValues(AProfileDir, AGameName, AGamePath, ALauncherId, AUmuId, False, False);
+end;
+
+function IsGameProfileEnabled(const AProfileDir: string): Boolean;
+var
+  Ini: TIniFile;
+  Dir: string;
+begin
+  Result := False;
+  if Trim(AProfileDir) = '' then Exit;
+  Dir := IncludeTrailingPathDelimiter(AProfileDir);
+  try
+    if FileExists(Dir + GAME_PROFILE_IDENTITY_FILE) then
+    begin
+      Ini := TIniFile.Create(Dir + GAME_PROFILE_IDENTITY_FILE);
+      try
+        Result := Trim(Ini.ReadString(GAME_PROFILE_SECTION, GAME_PROFILE_KEY_ENABLED, '0')) = '1';
+      finally
+        Ini.Free;
+      end;
+    end
+    else if FileExists(Dir + 'bgmod.conf') then
+    begin
+      Ini := TIniFile.Create(Dir + 'bgmod.conf');
+      try
+        Result := Trim(Ini.ReadString('Config', 'GAME_DIR', '')) <> '';
+      finally
+        Ini.Free;
+      end;
+    end;
+  except
+    Result := False;
+  end;
+end;
+
+function IsGameProfileExplicitlyDisabled(const AProfileDir: string): Boolean;
+var
+  Ini: TIniFile;
+  Dir: string;
+begin
+  Result := False;
+  if Trim(AProfileDir) = '' then Exit;
+  Dir := IncludeTrailingPathDelimiter(AProfileDir);
+  if not FileExists(Dir + GAME_PROFILE_IDENTITY_FILE) then Exit;
+  try
+    Ini := TIniFile.Create(Dir + GAME_PROFILE_IDENTITY_FILE);
+    try
+      Result := Trim(Ini.ReadString(GAME_PROFILE_SECTION, GAME_PROFILE_KEY_ENABLED, '0')) <> '1';
+    finally
+      Ini.Free;
+    end;
+  except
+    Result := False;
+  end;
+end;
+
+function GameSourceToString(ASource: TGameSource): string;
+begin
+  case ASource of
+    gsSteam:  Result := 'steam';
+    gsHeroic: Result := 'heroic';
+    gsFaugus: Result := 'faugus';
+  else
+    Result := 'local';
+  end;
+end;
+
+function BuildGamesIndexEntries(const AGames: TGameDiscoveryArray): TGameIndexArray;
+var
+  i: Integer;
+  InstallPath, CfgDir: string;
+begin
+  SetLength(Result, Length(AGames));
+  for i := 0 to High(AGames) do
+  begin
+    Result[i] := Default(TGameIndexEntry);
+    Result[i].DisplayName := AGames[i].Name;
+    Result[i].GameKey := SanitizeFileName(AGames[i].Name);
+    Result[i].Source := GameSourceToString(AGames[i].Source);
+
+    if AGames[i].Source in [gsSteam, gsHeroic] then
+      Result[i].LauncherId := Trim(AGames[i].AppID)
+    else
+      Result[i].LauncherId := '';
+
+    if (AGames[i].Source = gsFaugus) and (not IsGenericUmuId(AGames[i].AppID)) then
+      Result[i].UmuId := Trim(AGames[i].AppID)
+    else
+      Result[i].UmuId := '';
+
+    if AGames[i].Kind = gkSteam then
+      InstallPath := IncludeTrailingPathDelimiter(AGames[i].LibPath) + 'common/' + AGames[i].InstallDir
+    else
+      InstallPath := AGames[i].SubPath;
+
+    if (InstallPath <> '') and (InstallPath <> PathDelim) then
+      InstallPath := ExcludeTrailingPathDelimiter(InstallPath);
+    Result[i].InstallPath := InstallPath;
+    Result[i].RealPath := ResolveRealPathSafe(InstallPath);
+    Result[i].IsFile := AGames[i].IsAppImage or
+      ((InstallPath <> '') and FileExists(InstallPath) and (not DirectoryExists(InstallPath)));
+
+    CfgDir := GetGameConfigDir(AGames[i].Name);
+    Result[i].CustomEnabled := IsGameProfileEnabled(CfgDir);
+  end;
+end;
+
+function WriteGamesIndex(const AIndexPath: string; const AEntries: TGameIndexArray): Boolean;
+var
+  TmpPath, Line: string;
+  Lines: TStringList;
+  i: Integer;
+begin
+  Result := False;
+  if Trim(AIndexPath) = '' then Exit;
+  TmpPath := AIndexPath + '.tmp';
+  Lines := TStringList.Create;
+  try
+    try
+      ForceDirectories(ExtractFilePath(AIndexPath));
+      Lines.Add(GAMES_INDEX_HEADER);
+      for i := 0 to High(AEntries) do
+      begin
+        if Trim(AEntries[i].GameKey) = '' then Continue;
+        Line :=
+          SanitizeIndexField(AEntries[i].GameKey) + #9 +
+          SanitizeIndexField(AEntries[i].DisplayName) + #9 +
+          SanitizeIndexField(AEntries[i].Source) + #9 +
+          SanitizeIndexField(AEntries[i].LauncherId) + #9 +
+          SanitizeIndexField(AEntries[i].UmuId) + #9 +
+          SanitizeIndexField(AEntries[i].InstallPath) + #9 +
+          SanitizeIndexField(AEntries[i].RealPath) + #9 +
+          IfThen(AEntries[i].IsFile, '1', '0') + #9 +
+          IfThen(AEntries[i].CustomEnabled, '1', '0');
+        Lines.Add(Line);
+      end;
+      Lines.SaveToFile(TmpPath);
+      {$IFDEF UNIX}
+      if fpRename(PChar(TmpPath), PChar(AIndexPath)) = 0 then
+        Result := True
+      else
+      {$ENDIF}
+      begin
+        if FileExists(AIndexPath) then
+          DeleteFile(AIndexPath);
+        Result := RenameFile(TmpPath, AIndexPath);
+      end;
+    except
+      on E: Exception do
+      begin
+        DbgLog('[WARN] WriteGamesIndex: ' + E.Message);
+        Result := False;
+      end;
+    end;
+  finally
+    Lines.Free;
+  end;
+end;
+
+function UpsertGamesIndexProfileState(const AGameName, AGamePath, ASource, ALauncherId, AUmuId: string;
+  AIsFile, ACustomEnabled: Boolean): Boolean;
+var
+  IndexPath, Key, Line, NormPath: string;
+  Lines: TStringList;
+  Entries: TGameIndexArray;
+  Parts: TStringArray;
+  i, FoundIdx: Integer;
+begin
+  Result := False;
+  if Trim(AGameName) = '' then Exit;
+  IndexPath := GetGamesIndexPath;
+  Key := SanitizeFileName(AGameName);
+  SetLength(Entries, 0);
+
+  if FileExists(IndexPath) then
+  begin
+    Lines := TStringList.Create;
+    try
+      try
+        Lines.LoadFromFile(IndexPath);
+        for i := 0 to Lines.Count - 1 do
+        begin
+          Line := Trim(Lines[i]);
+          if (Line = '') or (Line[1] = '#') then Continue;
+          Parts := Line.Split([#9]);
+          if Length(Parts) < 9 then Continue;
+          SetLength(Entries, Length(Entries) + 1);
+          Entries[High(Entries)].GameKey := Parts[0];
+          Entries[High(Entries)].DisplayName := Parts[1];
+          Entries[High(Entries)].Source := Parts[2];
+          Entries[High(Entries)].LauncherId := Parts[3];
+          Entries[High(Entries)].UmuId := Parts[4];
+          Entries[High(Entries)].InstallPath := Parts[5];
+          Entries[High(Entries)].RealPath := Parts[6];
+          Entries[High(Entries)].IsFile := Parts[7] = '1';
+          Entries[High(Entries)].CustomEnabled := Parts[8] = '1';
+        end;
+      except
+      end;
+    finally
+      Lines.Free;
+    end;
+  end;
+
+  FoundIdx := -1;
+  for i := 0 to High(Entries) do
+  begin
+    if SameText(Entries[i].GameKey, Key) then
+    begin
+      FoundIdx := i;
+      Break;
+    end;
+  end;
+
+  if FoundIdx < 0 then
+  begin
+    SetLength(Entries, Length(Entries) + 1);
+    FoundIdx := High(Entries);
+    Entries[FoundIdx] := Default(TGameIndexEntry);
+    Entries[FoundIdx].GameKey := Key;
+    Entries[FoundIdx].DisplayName := AGameName;
+    Entries[FoundIdx].Source := IfThen(Trim(ASource) <> '', Trim(ASource), 'local');
+  end;
+
+  if Trim(ALauncherId) <> '' then
+    Entries[FoundIdx].LauncherId := Trim(ALauncherId);
+  if not IsGenericUmuId(AUmuId) then
+    Entries[FoundIdx].UmuId := Trim(AUmuId);
+  NormPath := Trim(AGamePath);
+  if (NormPath <> '') and (NormPath <> PathDelim) then
+    NormPath := ExcludeTrailingPathDelimiter(NormPath);
+  if NormPath <> '' then
+  begin
+    Entries[FoundIdx].InstallPath := NormPath;
+    Entries[FoundIdx].RealPath := ResolveRealPathSafe(NormPath);
+  end;
+  if AIsFile then
+    Entries[FoundIdx].IsFile := True;
+  Entries[FoundIdx].CustomEnabled := ACustomEnabled;
+
+  Result := WriteGamesIndex(IndexPath, Entries);
 end;
 
 function IsDirectoryEmpty(const ADir: string): Boolean;
@@ -908,7 +1288,7 @@ begin
   end;
 end;
 
-function SaveOptiScalerConfigCore(var Settings: TOptiScalerSettings; const EnvGamemodeRun, LaunchCommandSuffix: string; GeneralCheckbox1Checked, ActiveGameIsNonSteam, ActiveGameIsNonSteamLocal: Boolean; out ErrMsg: string; out LaunchCommand: string): Boolean;
+function SaveOptiScalerConfigCore(var Settings: TOptiScalerSettings; const EnvGamemodeRun, LaunchCommandSuffix: string; GeneralCheckbox1Checked, ActiveGameIsNonSteam, ActiveGameIsNonSteamLocal: Boolean; out ErrMsg: string; out LaunchCommand: string; ARuntimeProfile: Boolean = False): Boolean;
 var
   ResolvedArch: Integer;
   SelectedDllName, DllNameWithoutExt: string;
@@ -1708,21 +2088,34 @@ begin
   end;
 
   // Build launch command
-  if Settings.ActiveGameName <> '' then
+  if ARuntimeProfile then
   begin
-    if ActiveGameIsNonSteam and (Pos(' ', GetGameConfigDir(Settings.ActiveGameName)) = 0) then
-      LaunchCommand := GetGameConfigDir(Settings.ActiveGameName) + 'bgmod '
+    if (Settings.ActiveGameName <> '') and ActiveGameIsNonSteam and (Pos(' ', GetUnifiedBgmodPath) = 0) then
+      LaunchCommand := GetUnifiedBgmodPath + ' '
     else
-      LaunchCommand := '"' + GetGameConfigDir(Settings.ActiveGameName) + 'bgmod" ';
+      LaunchCommand := '"' + GetUnifiedBgmodPath + '" ';
+
+    if not ((Settings.ActiveGameName <> '') and ActiveGameIsNonSteamLocal) then
+      LaunchCommand := LaunchCommand + LaunchCommandSuffix;
   end
   else
-    LaunchCommand := '"' + GetGameConfigDir('') + 'bgmod" ';
+  begin
+    if Settings.ActiveGameName <> '' then
+    begin
+      if ActiveGameIsNonSteam and (Pos(' ', GetGameConfigDir(Settings.ActiveGameName)) = 0) then
+        LaunchCommand := GetGameConfigDir(Settings.ActiveGameName) + 'bgmod '
+      else
+        LaunchCommand := '"' + GetGameConfigDir(Settings.ActiveGameName) + 'bgmod" ';
+    end
+    else
+      LaunchCommand := '"' + GetGameConfigDir('') + 'bgmod" ';
 
-  if GeneralCheckbox1Checked then
-    LaunchCommand := LaunchCommand + EnvGamemodeRun + ' ';
+    if GeneralCheckbox1Checked then
+      LaunchCommand := LaunchCommand + EnvGamemodeRun + ' ';
 
-  if not ( (Settings.ActiveGameName <> '') and ActiveGameIsNonSteamLocal ) then
-    LaunchCommand := LaunchCommand + LaunchCommandSuffix;
+    if not ( (Settings.ActiveGameName <> '') and ActiveGameIsNonSteamLocal ) then
+      LaunchCommand := LaunchCommand + LaunchCommandSuffix;
+  end;
 
   Result := True;
 end;

@@ -83,6 +83,9 @@ type
     procedure TestFloatingActionDockAndFinishDialog;
     procedure TestPasCubeAutoLaunchHiddenAndLowercaseUpscalers;
     procedure TestLaunchSplashSettingsMenuItem;
+    procedure TestRuntimeProfileSettingAndStaticShortCommand;
+    procedure TestGameCardClickNonPollutionAndAutoPromotion;
+    procedure TestFinishDialogShortBgmodQuoting;
     procedure TestLaunchSplashPropagatesToAllGameConfigs;
     procedure TestBootSplashFullBrandingLogo;
     procedure TestDlssEnablerTagMatchingNoFalseUpdate;
@@ -210,7 +213,7 @@ type
 implementation
 
 uses
-  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog;
+  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys;
 
 const
   // State the MangoHud toggle buttons already carry: the click handlers switch
@@ -3057,6 +3060,7 @@ var
   DummyCard: TPanel;
   GlobalExpected, GameExpected: string;
 begin
+  goverlayform.FRuntimeProfile := False;
   goverlayform.FActiveGameName := '';
   GlobalExpected := goverlayform.GetLaunchCommand;
   AssertTrue('Global command references global dir', Pos('global', GlobalExpected) > 0);
@@ -3079,6 +3083,7 @@ begin
     AssertTrue('FLaunchCommand reset immediately to global', Pos('global', goverlayform.FLaunchCommand) > 0);
   finally
     DummyCard.Free;
+    goverlayform.FRuntimeProfile := True;
   end;
 end;
 
@@ -3492,6 +3497,226 @@ begin
   end;
 end;
 
+procedure TGoverlayGuiTests.TestRuntimeProfileSettingAndStaticShortCommand;
+var
+  Panel: TPanel;
+  ShortBin, GlobalConf: string;
+  Ini: TIniFile;
+  IdxSplash, IdxRuntime: Integer;
+begin
+  AssertNotNull('Runtime profile menu item is assigned', goverlayform.FRuntimeProfileItem);
+  AssertTrue('Runtime profile menu item AutoCheck is True', goverlayform.FRuntimeProfileItem.AutoCheck);
+  AssertTrue('Automatic profile selection defaults to on', goverlayform.FRuntimeProfile);
+  AssertTrue('Runtime profile menu item defaults to Checked', goverlayform.FRuntimeProfileItem.Checked);
+  IdxSplash := goverlayform.settingsMenu.Items.IndexOf(goverlayform.FLaunchSplashItem);
+  IdxRuntime := goverlayform.settingsMenu.Items.IndexOf(goverlayform.FRuntimeProfileItem);
+  AssertEquals('Runtime profile item sits directly beneath launch splash', IdxSplash + 1, IdxRuntime);
+
+  goverlayform.gamesLabelClick(nil);
+  ShortBin := GetUnifiedBgmodPath;
+  ForceDirectories(goverlayform.GetGameConfigDir(''));
+
+  Panel := TPanel.Create(nil);
+  try
+    // Steam game uses short bgmod/bgmod + %command%, unaffected by gamemode / RE Engine RT
+    Panel.Hint := '(424242) Short Cmd Steam' + LineEnding + IsolatedHome + '/short_steam';
+    goverlayform.GameCardClick(Panel);
+    AssertEquals('Steam game uses short unified command',
+      '"' + ShortBin + '" %command%', goverlayform.GetLaunchCommand);
+
+    goverlayform.GetPerformanceCheckBox(0).Checked := True;
+    if Assigned(goverlayform.FReEngineRTCheckBox) then
+      goverlayform.FReEngineRTCheckBox.Checked := True;
+    AssertEquals('Static launch command does not append gamemoderun or WineDetectionEnabled',
+      '"' + ShortBin + '" %command%', goverlayform.GetLaunchCommand);
+    goverlayform.GetPerformanceCheckBox(0).Checked := False;
+    if Assigned(goverlayform.FReEngineRTCheckBox) then
+      goverlayform.FReEngineRTCheckBox.Checked := False;
+
+    // Non-Steam game uses short bgmod/bgmod without %command%
+    Panel.Hint := 'ShortCmdHeroic' + LineEnding + IsolatedHome + '/short_heroic';
+    goverlayform.GameCardClick(Panel);
+    AssertEquals('Non-Steam game uses short unified wrapper path',
+      ShortBin + ' ', goverlayform.GetLaunchCommand);
+
+    // Opt-out persists to goverlay.conf and global bgmod.conf
+    goverlayform.FRuntimeProfileItem.Checked := False;
+    goverlayform.RuntimeProfileMenuItemClick(goverlayform.FRuntimeProfileItem);
+    AssertFalse('FRuntimeProfile updated to False', goverlayform.FRuntimeProfile);
+    Ini := TIniFile.Create(GetConfigFilePath);
+    try
+      AssertFalse('goverlay.conf stores opt-out',
+        Ini.ReadBool('General', GOVERLAY_KEY_RUNTIME_PROFILE, True));
+    finally
+      Ini.Free;
+    end;
+    GlobalConf := goverlayform.GetGameConfigDir('') + 'bgmod.conf';
+    Ini := TIniFile.Create(GlobalConf);
+    try
+      AssertEquals('global bgmod.conf stores RUNTIME_PROFILE=0', '0',
+        Ini.ReadString('Config', BGMOD_KEY_RUNTIME_PROFILE, ''));
+    finally
+      Ini.Free;
+    end;
+    AssertEquals('Opt-out restores per-game wrapper path',
+      goverlayform.GetGameConfigDir('ShortCmdHeroic') + 'bgmod ', goverlayform.GetLaunchCommand);
+
+    goverlayform.FRuntimeProfileItem.Checked := True;
+    goverlayform.RuntimeProfileMenuItemClick(goverlayform.FRuntimeProfileItem);
+  finally
+    Panel.Free;
+    goverlayform.FRuntimeProfile := True;
+    goverlayform.FRuntimeProfileItem.Checked := True;
+    goverlayform.gamesLabelClick(nil);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestGameCardClickNonPollutionAndAutoPromotion;
+var
+  Panel: TPanel;
+  GameDir, GameCfgDir, GlobalConf, GlobalMangoFile, BackupGlobalMango: string;
+  Ini: TIniFile;
+  SL: TStringList;
+begin
+  goverlayform.gamesLabelClick(nil);
+  GameDir := IsolatedHome + '/promo_games/AutoPromoGame';
+  ForceDirectories(GameDir);
+  GameCfgDir := goverlayform.GetGameConfigDir('AutoPromoGame');
+  if DirectoryExists(GameCfgDir) then
+    DeleteDirectory(GameCfgDir, False);
+
+  // Seed global bgmod.conf with TARGET_EXE/GAME_DIR to verify clone strips them
+  GlobalConf := goverlayform.GetGameConfigDir('') + 'bgmod.conf';
+  ForceDirectories(ExtractFilePath(GlobalConf));
+  Ini := TIniFile.Create(GlobalConf);
+  try
+    Ini.WriteString('Config', 'TARGET_EXE', 'GlobalDummy.exe');
+    Ini.WriteString('Config', 'GAME_DIR', '/global/dummy/dir/');
+    Ini.WriteString('Config', 'GOVERLAY_MANGOHUD', '1');
+  finally
+    Ini.Free;
+  end;
+
+  GlobalMangoFile := goverlayform.GetGameConfigDir('') + 'MangoHud.conf';
+  BackupGlobalMango := '';
+  if FileExists(GlobalMangoFile) then
+  begin
+    SL := TStringList.Create;
+    try
+      SL.LoadFromFile(GlobalMangoFile);
+      BackupGlobalMango := SL.Text;
+    finally
+      SL.Free;
+    end;
+  end;
+
+  SL := TStringList.Create;
+  try
+    SL.Add('legacy_layout=0');
+    SL.Add('ram');
+    SL.Add('gpu_temp');
+    SL.Add('hud_compact');
+    SL.SaveToFile(GlobalMangoFile);
+  finally
+    SL.Free;
+  end;
+
+  Panel := TPanel.Create(nil);
+  try
+    Panel.Hint := '(778899) AutoPromoGame' + LineEnding + GameDir;
+    goverlayform.FCardPanels.Add(Panel);
+
+    // 1. Clicking unconfigured card must NOT create gameconfig/<Game>/ or bgmod.conf,
+    //    must load Global settings into the UI, and must point Preview at Global.
+    goverlayform.GameCardClick(Panel);
+    AssertFalse('Card click does not create gameconfig/<Game> directory', DirectoryExists(GameCfgDir));
+    AssertFalse('Card click does not create bgmod.conf', FileExists(GameCfgDir + 'bgmod.conf'));
+    AssertFalse('Card click does not enable custom profile', IsGameProfileEnabled(GameCfgDir));
+    AssertTrue('Status indicator visible', goverlayform.FGameProfileStatusPanel.Visible);
+    AssertEquals('Status indicator shows Global Settings', 'Global Settings', goverlayform.FGameProfileStatusLbl.Caption);
+    AssertFalse('Use Global button hidden in Global mode', goverlayform.FUseGlobalBtn.Visible);
+    AssertEquals('MANGOHUDCFGFILE points to Global while unconfigured', GlobalMangoFile, MANGOHUDCFGFILE);
+    AssertTrue('Preview launch env points to Global MangoHud.conf while unconfigured',
+      Pos('MANGOHUD_CONFIGFILE="' + GlobalMangoFile + '"', goverlayform.GetMangoHudLaunchEnv) > 0);
+    AssertTrue('UI loaded Global ram option for unconfigured game', goverlayform.ramusageCheckBox.Checked);
+    AssertTrue('UI loaded Global gpu_temp option for unconfigured game', goverlayform.gputempCheckBox.Checked);
+
+    // 2. Explicit edit/save promotes automatically without overwriting Global
+    goverlayform.ramusageCheckBox.Checked := False;
+    goverlayform.saveBitBtnClick(nil);
+    AssertTrue('Explicit save promotes game to custom profile', IsGameProfileEnabled(GameCfgDir));
+    AssertTrue('Promoted profile has bgmod.conf', FileExists(GameCfgDir + 'bgmod.conf'));
+    AssertEquals('Status indicator shows Custom Profile', 'Custom Profile', goverlayform.FGameProfileStatusLbl.Caption);
+    AssertTrue('Use Global button visible in Custom Profile mode', goverlayform.FUseGlobalBtn.Visible);
+    AssertEquals('MANGOHUDCFGFILE points to promoted game after edit', GameCfgDir + 'MangoHud.conf', MANGOHUDCFGFILE);
+    AssertTrue('Preview launch env points to custom MangoHud.conf after promotion',
+      Pos('MANGOHUD_CONFIGFILE="' + GameCfgDir + 'MangoHud.conf"', goverlayform.GetMangoHudLaunchEnv) > 0);
+
+    SL := TStringList.Create;
+    try
+      SL.LoadFromFile(GameCfgDir + 'MangoHud.conf');
+      AssertEquals('Custom MangoHud.conf reflects edited ram=False', -1, SL.IndexOf('ram'));
+      SL.LoadFromFile(GlobalMangoFile);
+      AssertTrue('Global MangoHud.conf was NOT overwritten by custom edit', SL.IndexOf('ram') >= 0);
+    finally
+      SL.Free;
+    end;
+
+    Ini := TIniFile.Create(GameCfgDir + 'bgmod.conf');
+    try
+      AssertEquals('Clone strips global TARGET_EXE', '', Ini.ReadString('Config', 'TARGET_EXE', ''));
+      AssertEquals('Clone strips global GAME_DIR', '', Ini.ReadString('Config', 'GAME_DIR', ''));
+    finally
+      Ini.Free;
+    end;
+
+    // 3. Clicking Use Global pauses profile (ENABLED=0), keeps custom files,
+    //    and reverts UI + PasCube Preview back to Global settings.
+    goverlayform.UseGlobalBtnClick(nil);
+    AssertFalse('Use Global sets ENABLED=0', IsGameProfileEnabled(GameCfgDir));
+    AssertTrue('Use Global preserves bgmod.conf', FileExists(GameCfgDir + 'bgmod.conf'));
+    AssertTrue('Use Global preserves custom MangoHud.conf', FileExists(GameCfgDir + 'MangoHud.conf'));
+    AssertEquals('Status indicator returns to Global Settings', 'Global Settings', goverlayform.FGameProfileStatusLbl.Caption);
+    AssertEquals('MANGOHUDCFGFILE reverts to Global on Use Global', GlobalMangoFile, MANGOHUDCFGFILE);
+    AssertTrue('Preview launch env reverts to Global MangoHud.conf on Use Global',
+      Pos('MANGOHUD_CONFIGFILE="' + GlobalMangoFile + '"', goverlayform.GetMangoHudLaunchEnv) > 0);
+    AssertTrue('UI reloads Global ram=True after Use Global', goverlayform.ramusageCheckBox.Checked);
+  finally
+    goverlayform.FCardPanels.Remove(Panel);
+    Panel.Free;
+    if DirectoryExists(GameCfgDir) then
+      DeleteDirectory(GameCfgDir, False);
+    if BackupGlobalMango <> '' then
+    begin
+      SL := TStringList.Create;
+      try
+        SL.Text := BackupGlobalMango;
+        SL.SaveToFile(GlobalMangoFile);
+      finally
+        SL.Free;
+      end;
+    end;
+    goverlayform.gamesLabelClick(nil);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestFinishDialogShortBgmodQuoting;
+var
+  Dlg: TFinishDialogForm;
+begin
+  Dlg := TFinishDialogForm.Create(nil, '"/home/my user/.local/share/goverlay/bgmod/bgmod" %command%', 'SpaceTest', False);
+  try
+    AssertEquals('BuildHeroicCommand strips quotes and %command%',
+      '/home/my user/.local/share/goverlay/bgmod/bgmod', Dlg.BuildHeroicCommand);
+    AssertEquals('BuildLutrisCommand quotes full bgmod/bgmod path with spaces',
+      '"/home/my user/.local/share/goverlay/bgmod/bgmod"', Dlg.BuildLutrisCommand);
+    AssertEquals('BuildBottlesCommand keeps full quoted path + %command%',
+      '"/home/my user/.local/share/goverlay/bgmod/bgmod" %command%', Dlg.BuildBottlesCommand);
+  finally
+    Dlg.Free;
+  end;
+end;
+
 procedure TGoverlayGuiTests.TestLaunchSplashPropagatesToAllGameConfigs;
 var
   GameDirA, GameDirB, OldActiveGame: string;
@@ -3787,7 +4012,7 @@ begin
   GameDir := IsolatedHome + '/games/StreamlineGame/';
   GameCfgDir := IsolatedHome + '/.local/share/goverlay/gameconfig/StreamlineGame/';
   DlssStableDir := IsolatedHome + '/.local/share/goverlay/dlssenabler-stable/';
-  BackupsDir := GameCfgDir + 'backups/';
+  BackupsDir := IsolatedHome + '/.local/share/goverlay/backups/StreamlineGame/';
 
   ForceDirectories(GameDir);
   ForceDirectories(GameCfgDir);
@@ -5759,6 +5984,7 @@ begin
 
   finally
     // Cleanup: Reset active game name back to global and reload
+    goverlayform.FRuntimeProfile := True;
     goverlayform.FActiveGameName := '';
     goverlayform.LoadTweaksFromFGMod;
   end;
@@ -5886,7 +6112,8 @@ begin
   AssertTrue('-custom-inactive found after reload', Row >= 0);
   AssertEquals('-custom-inactive is toggled OFF', '0', goverlayform.FTweaksGrid.Cells[0, Row]);
 
-  // 6. Switch to game profile mode: should inherit global custom arguments with toggle OFF by default
+  // 6. Switch to game profile mode (legacy): should inherit global custom arguments with toggle OFF by default
+  goverlayform.FRuntimeProfile := False;
   goverlayform.FActiveGameName := 'TestGameArgsReuse';
   try
     goverlayform.LoadTweaksFromFGMod;
@@ -5968,6 +6195,7 @@ begin
 
   finally
     // Cleanup: Reset active game name back to global and reload
+    goverlayform.FRuntimeProfile := True;
     goverlayform.FActiveGameName := '';
     goverlayform.LoadTweaksFromFGMod;
   end;
@@ -7010,6 +7238,7 @@ var
   TestPanel: TPanel;
   GlobalExpected, SteamExpected, NonSteamExpected: string;
 begin
+  goverlayform.FRuntimeProfile := False;
   // 1. In Global mode, launch command targets gameconfig/global/bgmod with quotes and %command%
   goverlayform.gamesLabelClick(nil);
   goverlayform.GetPerformanceCheckBox(0).Checked := False;
@@ -7074,6 +7303,7 @@ begin
     goverlayform.globalenableMenuItem.Checked := False;
   finally
     TestPanel.Free;
+    goverlayform.FRuntimeProfile := True;
     goverlayform.gamesLabelClick(nil);
   end;
 end;
@@ -10560,7 +10790,8 @@ begin
              Pos('/bin/sh', goverlayform.FArgsPaintBox.Hint) > 0);
   goverlayform.ArgsMD3MouseLeave(goverlayform.FArgsPaintBox);
 
-  // 5. Switch to Per-Game profile and verify inheritance + deletion guard
+  // 5. Switch to Per-Game profile (legacy) and verify inheritance + deletion guard
+  goverlayform.FRuntimeProfile := False;
   goverlayform.FActiveGameName := 'TestGameWrappersHooks';
   try
     goverlayform.LoadTweaksFromFGMod;
@@ -10609,6 +10840,7 @@ begin
       RawSec.Free;
     end;
   finally
+    goverlayform.FRuntimeProfile := True;
     goverlayform.FActiveGameName := '';
     goverlayform.LoadTweaksFromFGMod;
   end;

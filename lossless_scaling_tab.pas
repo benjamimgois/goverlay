@@ -2034,13 +2034,11 @@ begin
 end;
 
 function TLosslessScalingTabHelper.GetConfigFile: string;
-var
-  GameName: string;
 begin
-  GameName := '';
   if Assigned(FForm) and (FForm is Tgoverlayform) then
-    GameName := Tgoverlayform(FForm).FActiveGameName;
-  Result := GetGameConfigDir(GameName) + 'bgmod.conf';
+    Result := Tgoverlayform(FForm).GetEffectiveConfigDir + 'bgmod.conf'
+  else
+    Result := GetGameConfigDir('') + 'bgmod.conf';
 end;
 
 function TLosslessScalingTabHelper.DetectSteamLosslessDll(ForLsfg: Boolean): string;
@@ -6150,7 +6148,7 @@ begin
   if ATargetDir <> '' then
     OutDir := ATargetDir
   else if Assigned(FForm) and (FForm is Tgoverlayform) then
-    OutDir := Tgoverlayform(FForm).GetGameConfigDir(Tgoverlayform(FForm).FActiveGameName)
+    OutDir := Tgoverlayform(FForm).GetEffectiveConfigDir
   else
     OutDir := TConfigManager.GetGoverlayFolder;
 
@@ -6407,7 +6405,7 @@ begin
   if ATargetDir <> '' then
     OutDir := ATargetDir
   else if Assigned(FForm) and (FForm is Tgoverlayform) then
-    OutDir := Tgoverlayform(FForm).GetGameConfigDir(Tgoverlayform(FForm).FActiveGameName)
+    OutDir := Tgoverlayform(FForm).GetEffectiveConfigDir
   else
     OutDir := TConfigManager.GetGoverlayFolder;
     
@@ -6574,7 +6572,7 @@ begin
   if ATargetDir <> '' then
     OutDir := ATargetDir
   else if Assigned(FForm) and (FForm is Tgoverlayform) then
-    OutDir := Tgoverlayform(FForm).GetGameConfigDir(Tgoverlayform(FForm).FActiveGameName)
+    OutDir := Tgoverlayform(FForm).GetEffectiveConfigDir
   else
     OutDir := TConfigManager.GetGoverlayFolder;
 
@@ -7286,6 +7284,8 @@ var
   CfgPath, CfgDir, DllPath, MethodStr: string;
   IsEnabled: Boolean;
 begin
+  if Assigned(FForm) and (FForm is Tgoverlayform) then
+    Tgoverlayform(FForm).EnsureActiveGameProfilePromoted;
   UpdateControlsEnabled;
   CfgPath := GetConfigFile;
   CfgDir := ExtractFilePath(CfgPath);

@@ -33,6 +33,8 @@ function execvp(file_: PChar; argv: PPChar): Integer; cdecl; external 'c' name '
 function execvpe(file_: PChar; argv: PPChar; envp: PPChar): Integer; cdecl; external 'c' name 'execvpe';
 function setenv(name: PChar; value: PChar; overwrite: Integer): Integer; cdecl; external 'c' name 'setenv';
 function setpgid(pid, pgid: cint): cint; cdecl; external 'c' name 'setpgid';
+function realpath(path: PChar; resolved: PChar): PChar; cdecl; external 'c' name 'realpath';
+procedure libc_free(p: Pointer); cdecl; external 'c' name 'free';
 
 procedure SetEnvironmentVariable(const Name, Value: string);
 begin
@@ -203,6 +205,14 @@ var
   ConfigDir: string;
   SourceDir: string;
   GameProfileName: string;
+  ProfileDir: string;
+  GameKey: string;
+  GameDisplayName: string;
+  BaseDataDir: string;
+  StateDir: string;
+  LegacyBackupsDir: string;
+  StartupLogBuffer: TStringList = nil;
+  StartupLogFlushing: Boolean = False;
   UpscalerType: Integer;
   HelixSrNativeDlss: Integer;
   HasGamePerformance: Boolean;
@@ -288,7 +298,8 @@ begin
   end;
   
   
-  // Append to central GOverlay logs directory if resolved
+  // Append to central GOverlay logs directory if resolved, otherwise buffer
+  // in memory until runtime game identity resolution completes.
   if CentralLogFile <> '' then
   begin
     try
@@ -304,6 +315,40 @@ begin
     except
       // ignore logging failures
     end;
+  end
+  else if not StartupLogFlushing then
+  begin
+    if StartupLogBuffer = nil then
+      StartupLogBuffer := TStringList.Create;
+    StartupLogBuffer.Add(LogMsg);
+  end;
+end;
+
+procedure FlushStartupLogToCentral;
+var
+  F: TextFile;
+  i: Integer;
+begin
+  if (CentralLogFile = '') or (StartupLogBuffer = nil) then Exit;
+  StartupLogFlushing := True;
+  try
+    try
+      if not DirectoryExists(CentralLogDir) then
+        ForceDirectories(CentralLogDir);
+      AssignFile(F, CentralLogFile);
+      if FileExists(CentralLogFile) then
+        Append(F)
+      else
+        Rewrite(F);
+      for i := 0 to StartupLogBuffer.Count - 1 do
+        WriteLn(F, StartupLogBuffer[i]);
+      CloseFile(F);
+    except
+      // ignore logging failures
+    end;
+  finally
+    FreeAndNil(StartupLogBuffer);
+    StartupLogFlushing := False;
   end;
 end;
 
@@ -1725,7 +1770,7 @@ begin
   end;
 
   // 2. Check GlobalPath
-  GlobalPath := GetGlobalBGModPath(BgmodPath);
+  GlobalPath := GetGlobalBGModPath(ProfileDir);
   if GlobalPath <> '' then
   begin
     if (TargetSize = GetFileSize(IncludeTrailingPathDelimiter(GlobalPath) + 'renames' + PathDelim + FileName)) or
@@ -2256,6 +2301,24 @@ begin
         Log('Exception restoring ' + FileName + ': ' + E.Message);
     end;
   end
+  else if (LegacyBackupsDir <> '') and FileExists(IncludeTrailingPathDelimiter(LegacyBackupsDir) + FileName) then
+  begin
+    FullBackup := IncludeTrailingPathDelimiter(LegacyBackupsDir) + FileName;
+    try
+      if FileExists(FullFile) then
+        DeleteFile(FullFile);
+      if CopyFile(FullBackup, FullFile) then
+      begin
+        Log('Restored original ' + FileName + ' from legacy backup ' + LegacyBackupsDir);
+        DeleteFile(FullBackup);
+      end
+      else
+        Log('Failed to restore ' + FileName + ' from legacy backup');
+    except
+      on E: Exception do
+        Log('Exception restoring ' + FileName + ' from legacy backup: ' + E.Message);
+    end;
+  end
   else if not IsOriginalGameFile then
   begin
     if IsProxyDllName(FileName) then
@@ -2292,6 +2355,7 @@ procedure SafeBackupFile(const GameDir, BackupsDir, DllFile: string);
 var
   FullSrc, FullDest: string;
 begin
+  if (Trim(GameDir) = '') or (Trim(BackupsDir) = '') then Exit;
   FullSrc := IncludeTrailingPathDelimiter(GameDir) + DllFile;
   FullDest := IncludeTrailingPathDelimiter(BackupsDir) + DllFile;
 
@@ -2321,6 +2385,8 @@ begin
   end;
 
   try
+    if not DirectoryExists(BackupsDir) then
+      ForceDirectories(BackupsDir);
     if CopyFile(FullSrc, FullDest) then
       Log('Backed up original ' + DllFile + ' -> ' + BackupsDir + DllFile)
     else
@@ -3520,7 +3586,7 @@ begin
   SafeDeleteFile(IncludeTrailingPathDelimiter(AGameDir) + 'dlssnr-amd-install.txt');
   if DirectoryExists(IncludeTrailingPathDelimiter(AGameDir) + 'plugins') then
   begin
-    CleanDirectory(IncludeTrailingPathDelimiter(BgmodPath) + 'plugins', IncludeTrailingPathDelimiter(AGameDir) + 'plugins');
+    CleanDirectory(IncludeTrailingPathDelimiter(ProfileDir) + 'plugins', IncludeTrailingPathDelimiter(AGameDir) + 'plugins');
     RemoveDir(IncludeTrailingPathDelimiter(AGameDir) + 'plugins');
   end;
 
@@ -3645,7 +3711,62 @@ begin
   end;
 end;
 
-procedure ResolveGameDirectory;
+procedure ApplyCachedTargetExe;
+var
+  CacheIni: TIniFile;
+begin
+  if TargetExeName <> '' then Exit;
+  if (StateDir <> '') and FileExists(StateDir + 'runtime.cache') then
+  begin
+    try
+      CacheIni := TIniFile.Create(StateDir + 'runtime.cache');
+      try
+        TargetExeName := CacheIni.ReadString('Cache', 'TARGET_EXE', '');
+        if GameDir = '' then
+          GameDir := CacheIni.ReadString('Cache', 'GAME_DIR', '');
+        if TargetExeName <> '' then
+          Log('Resolved TargetExeName from state cache: ' + TargetExeName + ' (dir: ' + GameDir + ')');
+      finally
+        CacheIni.Free;
+      end;
+    except
+    end;
+  end;
+  if (TargetExeName = '') and (ConfigDir <> '') and FileExists(ConfigDir + 'bgmod.conf') then
+  begin
+    try
+      CacheIni := TIniFile.Create(ConfigDir + 'bgmod.conf');
+      try
+        TargetExeName := CacheIni.ReadString('Config', 'TARGET_EXE', '');
+        if GameDir = '' then
+          GameDir := CacheIni.ReadString('Config', 'GAME_DIR', '');
+        if TargetExeName <> '' then
+          Log('Resolved TargetExeName from cached bgmod.conf: ' + TargetExeName + ' (dir: ' + GameDir + ')');
+      finally
+        CacheIni.Free;
+      end;
+    except
+    end;
+  end;
+end;
+
+procedure AdjustUnrealGameDir;
+var
+  ExePath: string;
+begin
+  if (GameDir <> '') and DirectoryExists(IncludeTrailingPathDelimiter(GameDir) + 'Engine') then
+  begin
+    Log('UE Engine folder detected, searching for shipping executable...');
+    ExePath := FindUEShippingExe(GameDir, 1);
+    if ExePath <> '' then
+    begin
+      GameDir := ExePath;
+      Log('Adjusted UE GameDir: ' + GameDir);
+    end;
+  end;
+end;
+
+procedure ResolveGameDirectory(AUseCache: Boolean = True);
 var
   Arg, ExePath, LutrisId, Cmd, Cand, FullPath, Ext: string;
   i, j, PosPipe, LastDoubleDash, CandidateIdx, InitialScore, BestScore: Integer;
@@ -3923,34 +4044,513 @@ begin
     end;
   end;
 
-  // 3b. Check cached TARGET_EXE from bgmod.conf
-  if (TargetExeName = '') and (ConfigDir <> '') and FileExists(ConfigDir + 'bgmod.conf') then
+  // 3b. Check cached TARGET_EXE from state cache / bgmod.conf
+  if AUseCache then
+    ApplyCachedTargetExe;
+
+  // 4. Unreal Engine subfolder resolution
+  AdjustUnrealGameDir;
+end;
+
+// ---------------------------------------------------------------------------
+// Unified bgmod runtime game identity & profile resolution
+// ---------------------------------------------------------------------------
+
+const
+  GAME_PROFILE_IDENTITY_FILE = 'goverlay-profile.conf'; // keep in sync with configkeys.pas
+
+type
+  TBgmodGameIndexEntry = record
+    GameKey:       string;
+    DisplayName:   string;
+    Source:        string;
+    LauncherId:    string;
+    UmuId:         string;
+    InstallPath:   string;
+    RealPath:      string;
+    IsFile:        Boolean;
+    CustomEnabled: Boolean;
+  end;
+  TBgmodGameIndexArray = array of TBgmodGameIndexEntry;
+
+function IsGenericUmuId(const AUmuId: string): Boolean;
+var
+  S: string;
+begin
+  S := LowerCase(Trim(AUmuId));
+  Result := (S = '') or (S = '0') or (S = 'umu-0') or (S = 'umu-default') or (S = 'umu-none');
+end;
+
+function NormalizeProfilePath(const APath: string; AAsDir: Boolean): string;
+var
+  Buf: PChar;
+  P: string;
+begin
+  Result := '';
+  P := Trim(APath);
+  if P = '' then Exit;
+  P := ExpandFileName(P);
+  if P <> PathDelim then
   begin
+    Buf := realpath(PChar(ExcludeTrailingPathDelimiter(P)), nil);
+    if Buf <> nil then
+    begin
+      P := StrPas(Buf);
+      libc_free(Buf);
+    end;
+  end;
+  if AAsDir then
+    Result := IncludeTrailingPathDelimiter(P)
+  else
+    Result := ExcludeTrailingPathDelimiter(P);
+end;
+
+function SanitizeKeyForBgmod(const AName: string): string;
+var
+  i, NewLen: Integer;
+  LastWasUnderscore: Boolean;
+  Ch: Char;
+begin
+  Result := AName;
+  for i := 1 to Length(Result) do
+    if not (Result[i] in ['a'..'z', 'A'..'Z', '0'..'9', '_', '-', ' ', '.', '+', '(', ')', '[', ']']) then
+      Result[i] := '_';
+
+  LastWasUnderscore := False;
+  NewLen := 0;
+  for i := 1 to Length(Result) do
+  begin
+    Ch := Result[i];
+    if Ch = '_' then
+    begin
+      if not LastWasUnderscore then
+      begin
+        Inc(NewLen);
+        Result[NewLen] := '_';
+        LastWasUnderscore := True;
+      end;
+    end
+    else
+    begin
+      Inc(NewLen);
+      Result[NewLen] := Ch;
+      LastWasUnderscore := False;
+    end;
+  end;
+  SetLength(Result, NewLen);
+  Result := Trim(Result);
+  if Result = '' then
+    Result := 'game';
+end;
+
+procedure SplitTabFields(const ALine: string; AOut: TStringList);
+var
+  StartIdx, i: Integer;
+begin
+  AOut.Clear;
+  StartIdx := 1;
+  for i := 1 to Length(ALine) do
+  begin
+    if ALine[i] = #9 then
+    begin
+      AOut.Add(Copy(ALine, StartIdx, i - StartIdx));
+      StartIdx := i + 1;
+    end;
+  end;
+  AOut.Add(Copy(ALine, StartIdx, Length(ALine) - StartIdx + 1));
+end;
+
+function LoadGamesIndex(const AIndexPath: string): TBgmodGameIndexArray;
+var
+  Lines, Fields: TStringList;
+  i: Integer;
+  Line: string;
+begin
+  SetLength(Result, 0);
+  if (AIndexPath = '') or not FileExists(AIndexPath) then Exit;
+  Lines := TStringList.Create;
+  Fields := TStringList.Create;
+  try
     try
-      LauncherIni := TIniFile.Create(ConfigDir + 'bgmod.conf');
-      try
-        TargetExeName := LauncherIni.ReadString('Config', 'TARGET_EXE', '');
-        if (GameDir = '') then
-          GameDir := LauncherIni.ReadString('Config', 'GAME_DIR', '');
-        if TargetExeName <> '' then
-          Log('Resolved TargetExeName from cached bgmod.conf: ' + TargetExeName + ' (dir: ' + GameDir + ')');
-      finally
-        LauncherIni.Free;
+      Lines.LoadFromFile(AIndexPath);
+      for i := 0 to Lines.Count - 1 do
+      begin
+        Line := Trim(Lines[i]);
+        if (Line = '') or (Line[1] = '#') then Continue;
+        SplitTabFields(Line, Fields);
+        if Fields.Count < 9 then Continue;
+        SetLength(Result, Length(Result) + 1);
+        Result[High(Result)].GameKey := Fields[0];
+        Result[High(Result)].DisplayName := Fields[1];
+        Result[High(Result)].Source := Fields[2];
+        Result[High(Result)].LauncherId := Fields[3];
+        Result[High(Result)].UmuId := Fields[4];
+        Result[High(Result)].InstallPath := Fields[5];
+        Result[High(Result)].RealPath := Fields[6];
+        Result[High(Result)].IsFile := Fields[7] = '1';
+        Result[High(Result)].CustomEnabled := Fields[8] = '1';
       end;
     except
     end;
+  finally
+    Fields.Free;
+    Lines.Free;
   end;
-  
-  // 4. Unreal Engine subfolder resolution
-  if (GameDir <> '') and DirectoryExists(IncludeTrailingPathDelimiter(GameDir) + 'Engine') then
-  begin
-    Log('UE Engine folder detected, searching for shipping executable...');
-    ExePath := FindUEShippingExe(GameDir, 1);
-    if ExePath <> '' then
-    begin
-      GameDir := ExePath;
-      Log('Adjusted UE GameDir: ' + GameDir);
+end;
+
+function ReadSteamAcfGameName(const AAcfPath: string): string;
+var
+  Lines: TStringList;
+  i, p1, p2: Integer;
+  Line, LowerL: string;
+begin
+  Result := '';
+  if not FileExists(AAcfPath) then Exit;
+  Lines := TStringList.Create;
+  try
+    try
+      Lines.LoadFromFile(AAcfPath);
+      for i := 0 to Lines.Count - 1 do
+      begin
+        Line := Trim(Lines[i]);
+        LowerL := LowerCase(Line);
+        if Pos('"name"', LowerL) = 1 then
+        begin
+          Delete(Line, 1, 6);
+          Line := Trim(Line);
+          p1 := Pos('"', Line);
+          if p1 > 0 then
+          begin
+            Delete(Line, 1, p1);
+            p2 := Pos('"', Line);
+            if p2 > 0 then
+            begin
+              Result := Trim(Copy(Line, 1, p2 - 1));
+              Exit;
+            end;
+          end;
+        end;
+      end;
+    except
     end;
+  finally
+    Lines.Free;
+  end;
+end;
+
+function IsGenericSubdirOrLib(const AFolderName: string): Boolean;
+const
+  GENERIC_DIRS: array[0..16] of string = (
+    'bin', 'x64', 'x86', 'win64', 'win32', 'binaries', 'shipping',
+    'retail', 'game', 'client', 'linux', 'engine', 'data',
+    'common', 'games', 'heroic', 'lutris'
+  );
+var
+  i: Integer;
+  LowName: string;
+begin
+  LowName := LowerCase(Trim(AFolderName));
+  if LowName = '' then Exit(True);
+  for i := Low(GENERIC_DIRS) to High(GENERIC_DIRS) do
+    if LowName = GENERIC_DIRS[i] then Exit(True);
+  Result := False;
+end;
+
+function DeriveFallbackGameKey(const ASteamAppId, AGameDir, ATargetExe: string; out ADisplayName: string): string;
+var
+  NormDir, CommonMarker, SteamAppsDir, AcfName, HomeDir, CurDir, FolderName: string;
+  p, Depth: Integer;
+begin
+  Result := 'global';
+  ADisplayName := '';
+  NormDir := ExcludeTrailingPathDelimiter(AGameDir);
+
+  if (ASteamAppId <> '') and (NormDir <> '') then
+  begin
+    p := Pos('/steamapps/common/', LowerCase(NormDir));
+    if p > 0 then
+    begin
+      SteamAppsDir := Copy(NormDir, 1, p + Length('/steamapps'));
+      AcfName := ReadSteamAcfGameName(IncludeTrailingPathDelimiter(SteamAppsDir) + 'appmanifest_' + ASteamAppId + '.acf');
+      if AcfName <> '' then
+      begin
+        ADisplayName := AcfName;
+        Result := SanitizeKeyForBgmod(AcfName);
+        Exit;
+      end;
+      CommonMarker := Copy(NormDir, p + Length('/steamapps/common/'), MaxInt);
+      p := Pos(PathDelim, CommonMarker);
+      if p > 0 then
+        CommonMarker := Copy(CommonMarker, 1, p - 1);
+      if CommonMarker <> '' then
+      begin
+        ADisplayName := CommonMarker;
+        Result := SanitizeKeyForBgmod(CommonMarker);
+        Exit;
+      end;
+    end;
+  end;
+
+  if NormDir <> '' then
+  begin
+    HomeDir := ExcludeTrailingPathDelimiter(NormalizeProfilePath(GetEnvironmentVariable('HOME'), False));
+    CurDir := NormDir;
+    Depth := 0;
+    while (CurDir <> '') and (CurDir <> PathDelim) and (CurDir <> HomeDir) and (Depth < 5) do
+    begin
+      FolderName := ExtractFileName(CurDir);
+      if (FolderName <> '') and not IsGenericSubdirOrLib(FolderName) then
+      begin
+        ADisplayName := FolderName;
+        Result := SanitizeKeyForBgmod(FolderName);
+        Exit;
+      end;
+      CurDir := ExcludeTrailingPathDelimiter(ExtractFilePath(CurDir));
+      Inc(Depth);
+    end;
+  end;
+
+  if ATargetExe <> '' then
+  begin
+    FolderName := ChangeFileExt(ExtractFileName(ATargetExe), '');
+    if FolderName <> '' then
+    begin
+      ADisplayName := FolderName;
+      Result := SanitizeKeyForBgmod(FolderName);
+      Exit;
+    end;
+  end;
+end;
+
+function MatchIndexByPath(const AIndex: TBgmodGameIndexArray; const AGameDir, AExePath: string;
+  out ADisplayName, AMatchedPath: string): string;
+var
+  NormGameDir, NormExe, HomeDir, CandPath: string;
+  i, Score, BestScore: Integer;
+  CandIsDir: Boolean;
+begin
+  Result := '';
+  ADisplayName := '';
+  AMatchedPath := '';
+  NormGameDir := NormalizeProfilePath(AGameDir, True);
+  if NormGameDir = '' then Exit;
+  NormExe := NormalizeProfilePath(AExePath, False);
+  HomeDir := NormalizeProfilePath(GetEnvironmentVariable('HOME'), True);
+  BestScore := 0;
+
+  for i := 0 to High(AIndex) do
+  begin
+    CandPath := Trim(AIndex[i].RealPath);
+    if CandPath = '' then
+      CandPath := Trim(AIndex[i].InstallPath);
+    if CandPath = '' then Continue;
+
+    CandIsDir := not AIndex[i].IsFile;
+    if CandIsDir then
+    begin
+      CandPath := IncludeTrailingPathDelimiter(CandPath);
+      if (CandPath = PathDelim) or (CandPath = HomeDir) then Continue;
+      if Pos(CandPath, NormGameDir) = 1 then
+      begin
+        Score := Length(CandPath);
+        if (Score > BestScore) or ((Score = BestScore) and (AnsiCompareText(AIndex[i].GameKey, Result) < 0)) then
+        begin
+          BestScore := Score;
+          Result := AIndex[i].GameKey;
+          ADisplayName := AIndex[i].DisplayName;
+          AMatchedPath := CandPath;
+        end;
+      end;
+    end
+    else
+    begin
+      CandPath := ExcludeTrailingPathDelimiter(CandPath);
+      if (NormExe <> '') and (CandPath = NormExe) then
+      begin
+        Score := Length(CandPath);
+        if (Score > BestScore) or ((Score = BestScore) and (AnsiCompareText(AIndex[i].GameKey, Result) < 0)) then
+        begin
+          BestScore := Score;
+          Result := AIndex[i].GameKey;
+          ADisplayName := AIndex[i].DisplayName;
+          AMatchedPath := CandPath;
+        end;
+      end;
+    end;
+  end;
+end;
+
+// Legacy fallback when games.index is missing or lacks an entry for an older profile
+function FindLegacyProfileByPath(const AGameConfigRoot, AGameDir, AExePath: string; out AMatched: string): string;
+var
+  SR: TSearchRec;
+  Names: TStringList;
+  i, c, BestScore, Score: Integer;
+  ProfDir, NormGameDir, NormExe, HomeDir, Cand, NormCand, BestName: string;
+  Candidates: array[0..1] of string;
+  Ini: TIniFile;
+begin
+  Result := '';
+  AMatched := '';
+  if (AGameConfigRoot = '') or not DirectoryExists(AGameConfigRoot) then Exit;
+  NormGameDir := NormalizeProfilePath(AGameDir, True);
+  if NormGameDir = '' then Exit;
+  NormExe := NormalizeProfilePath(AExePath, False);
+  HomeDir := NormalizeProfilePath(GetEnvironmentVariable('HOME'), True);
+  BestScore := 0;
+  BestName := '';
+
+  Names := TStringList.Create;
+  try
+    if FindFirst(IncludeTrailingPathDelimiter(AGameConfigRoot) + '*', faDirectory, SR) = 0 then
+    begin
+      try
+        repeat
+          if (SR.Name = '.') or (SR.Name = '..') or ((SR.Attr and faDirectory) = 0) then Continue;
+          if SameText(SR.Name, 'global') then Continue;
+          Names.Add(SR.Name);
+        until FindNext(SR) <> 0;
+      finally
+        FindClose(SR);
+      end;
+    end;
+    Names.Sort;
+
+    for i := 0 to Names.Count - 1 do
+    begin
+      ProfDir := IncludeTrailingPathDelimiter(AGameConfigRoot) + Names[i] + PathDelim;
+      if not FileExists(ProfDir + 'bgmod.conf') then Continue;
+
+      Candidates[0] := '';
+      Candidates[1] := '';
+      try
+        if FileExists(ProfDir + GAME_PROFILE_IDENTITY_FILE) then
+        begin
+          Ini := TIniFile.Create(ProfDir + GAME_PROFILE_IDENTITY_FILE);
+          try
+            if Trim(Ini.ReadString('Profile', 'ENABLED', '0')) <> '1' then
+              Continue;
+            Candidates[0] := Ini.ReadString('Profile', 'GAME_PATH', '');
+          finally
+            Ini.Free;
+          end;
+        end;
+        Ini := TIniFile.Create(ProfDir + 'bgmod.conf');
+        try
+          Candidates[1] := Ini.ReadString('Config', 'GAME_DIR', '');
+        finally
+          Ini.Free;
+        end;
+      except
+      end;
+
+      for c := Low(Candidates) to High(Candidates) do
+      begin
+        Cand := Trim(Candidates[c]);
+        if Cand = '' then Continue;
+        Score := 0;
+        if DirectoryExists(Cand) then
+        begin
+          NormCand := NormalizeProfilePath(Cand, True);
+          if (NormCand = PathDelim) or (NormCand = HomeDir) then Continue;
+          if Pos(NormCand, NormGameDir) = 1 then
+            Score := Length(NormCand);
+        end
+        else
+        begin
+          NormCand := NormalizeProfilePath(Cand, False);
+          if (NormExe <> '') and (NormCand = NormExe) then
+            Score := Length(NormCand);
+        end;
+
+        if Score > BestScore then
+        begin
+          BestScore := Score;
+          BestName := Names[i];
+          Result := Names[i];
+          AMatched := Cand;
+        end;
+      end;
+    end;
+  finally
+    Names.Free;
+  end;
+end;
+
+function IsCustomProfileActiveForGame(const AProfileDir: string): Boolean;
+var
+  Ini: TIniFile;
+begin
+  Result := False;
+  if not FileExists(IncludeTrailingPathDelimiter(AProfileDir) + 'bgmod.conf') then Exit;
+  if FileExists(IncludeTrailingPathDelimiter(AProfileDir) + GAME_PROFILE_IDENTITY_FILE) then
+  begin
+    try
+      Ini := TIniFile.Create(IncludeTrailingPathDelimiter(AProfileDir) + GAME_PROFILE_IDENTITY_FILE);
+      try
+        Result := Trim(Ini.ReadString('Profile', 'ENABLED', '0')) = '1';
+      finally
+        Ini.Free;
+      end;
+    except
+      Result := False;
+    end;
+    Exit;
+  end;
+  // Legacy profile without goverlay-profile.conf: active if it has cached GAME_DIR
+  try
+    Ini := TIniFile.Create(IncludeTrailingPathDelimiter(AProfileDir) + 'bgmod.conf');
+    try
+      Result := Trim(Ini.ReadString('Config', 'GAME_DIR', '')) <> '';
+    finally
+      Ini.Free;
+    end;
+  except
+    Result := False;
+  end;
+end;
+
+function IsDefaultGlobalLogFolder(const AFolder, ABaseDataDir: string): Boolean;
+var
+  NormFolder, NormBase: string;
+begin
+  NormFolder := ExcludeTrailingPathDelimiter(Trim(AFolder));
+  NormBase := ExcludeTrailingPathDelimiter(Trim(ABaseDataDir));
+  Result := (NormFolder = '') or
+            SameText(NormFolder, NormBase) or
+            SameText(NormFolder, NormBase + '/logs') or
+            SameText(NormFolder, NormBase + '/logs/global');
+end;
+
+procedure RedirectGlobalMangoHudConfig(const ASrcConf, ADestConf, ATargetLogDir, ABaseDataDir: string);
+var
+  Lines: TStringList;
+  i: Integer;
+  HasOutputFolder: Boolean;
+  LineTrim, Val: string;
+begin
+  if not FileExists(ASrcConf) then Exit;
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(ASrcConf);
+    HasOutputFolder := False;
+    for i := 0 to Lines.Count - 1 do
+    begin
+      LineTrim := Trim(Lines[i]);
+      if Pos('output_folder=', LowerCase(LineTrim)) = 1 then
+      begin
+        HasOutputFolder := True;
+        Val := Copy(LineTrim, Length('output_folder=') + 1, MaxInt);
+        if IsDefaultGlobalLogFolder(Val, ABaseDataDir) then
+          Lines[i] := 'output_folder=' + ATargetLogDir;
+      end;
+    end;
+    if not HasOutputFolder then
+      Lines.Add('output_folder=' + ATargetLogDir);
+    ForceDirectories(ExtractFilePath(ADestConf));
+    Lines.SaveToFile(ADestConf);
+  finally
+    Lines.Free;
   end;
 end;
 
@@ -4522,6 +5122,12 @@ var
   MasterDir: string;
   ReExecArgs: array of PChar;
   ReExecStrs: array of string;
+  IsUnifiedLaunch, RuntimeProfileOn, GameDirResolved: Boolean;
+  GameConfigRoot, IdentityReason, SteamIdVal, HeroicIdVal, UmuIdVal, MatchedPath, CustomOverrideDir: string;
+  GamesIndex: TBgmodGameIndexArray;
+  IdxPos: Integer;
+  HasGameModeConfig, HasWineDetectDisable: Boolean;
+  RedirectedMangoPath: string;
 
 
 {$if defined(CPUAARCH64) and defined(LINUX)}
@@ -4548,23 +5154,44 @@ begin
   end;
 
   BgmodPath := ExtractFilePath(ParamStr(0));
-  
-  // Resolve central GOverlay log path
+  ProfileDir := BgmodPath;
+  GameKey := '';
+  GameDisplayName := '';
+  BaseDataDir := GetGOverlayBaseDataPath(BgmodPath);
+  StateDir := '';
+  LegacyBackupsDir := '';
+  IsUnifiedLaunch := False;
+  IsPerGameProfile := False;
+  GameConfigRoot := '';
+
+  // Resolve central GOverlay log path (deferred in unified mode until Phase 1
+  // resolves GameKey, so early logs are buffered in RAM and never split).
   CentralLogDir := '';
   CentralLogFile := '';
   if BgmodPath <> '' then
   begin
     TempStr := ExcludeTrailingPathDelimiter(BgmodPath);
-    GameProfileName := ExtractFileName(TempStr); // GameName or 'bgmod'
+    GameProfileName := ExtractFileName(TempStr); // GameName, 'global', or 'bgmod'
     Key := GameProfileName;
-    Val := ExtractFilePath(TempStr); // Parent folder path (e.g. gameconfig/ or share/goverlay/)
-    
-    ConfigDir := BgmodPath;
-    if LowerCase(GameProfileName) = 'bgmod' then
+    Val := ExtractFilePath(TempStr); // Parent folder path (e.g. gameconfig/ or goverlay/)
+    Line := ExtractFileName(ExcludeTrailingPathDelimiter(Val)); // 'gameconfig' or 'goverlay'
+
+    IsUnifiedLaunch := (LowerCase(GameProfileName) = 'bgmod') or
+                       ((LowerCase(GameProfileName) = 'global') and (LowerCase(Line) = 'gameconfig'));
+
+    if IsUnifiedLaunch then
     begin
-      // Global mode: ConfigDir = gameconfig/global/ (full copy of bgmod/ with user configs)
-      ConfigDir := IncludeTrailingPathDelimiter(Val) + 'gameconfig' + PathDelim + 'global' + PathDelim;
-      // SourceDir: prefer gameconfig/global/ if it has DLLs, otherwise fall back to bgmod/
+      if LowerCase(GameProfileName) = 'bgmod' then
+      begin
+        GameConfigRoot := IncludeTrailingPathDelimiter(BaseDataDir) + 'gameconfig' + PathDelim;
+        ConfigDir := IncludeTrailingPathDelimiter(GameConfigRoot) + 'global' + PathDelim;
+      end
+      else
+      begin
+        GameConfigRoot := IncludeTrailingPathDelimiter(Val);
+        ConfigDir := BgmodPath;
+      end;
+      ProfileDir := ConfigDir;
       if FileExists(ConfigDir + 'OptiScaler.dll') then
         SourceDir := ConfigDir
       else
@@ -4572,38 +5199,33 @@ begin
     end
     else
     begin
+      ConfigDir := BgmodPath;
+      ProfileDir := BgmodPath;
       SourceDir := GetGlobalBGModPath(BgmodPath);
       if SourceDir = '' then
         SourceDir := BgmodPath;
-    end;
 
-    // Resolve the per-game backup folder for original DLLs. It lives outside
-    // GameDir (in the per-game config dir) so it cannot be corrupted by
-    // repeated installs, channel switches, or Steam "Verify integrity". Only
-    // create the folder when running in per-game mode (GameProfileName <> 'bgmod'): in
-    // global-profile mode backups are skipped per design (collision risk
-    // across games; the legacy global flow did not back up reliably anyway).
-    Line := ExtractFileName(ExcludeTrailingPathDelimiter(Val)); // 'gameconfig' or 'goverlay' or similar
-    IsPerGameProfile := (LowerCase(Line) = 'gameconfig') and (LowerCase(GameProfileName) <> 'bgmod') and (LowerCase(GameProfileName) <> 'global');
-    BackupsDir := ConfigDir + 'backups' + PathDelim;
-    if IsPerGameProfile and not DirectoryExists(BackupsDir) then
-      ForceDirectories(BackupsDir);
-
-    if Val <> '' then
-    begin
-      Line := ExtractFileName(ExcludeTrailingPathDelimiter(Val)); // 'gameconfig' or 'goverlay' or similar
-      CurrentOverrides := ExtractFilePath(ExcludeTrailingPathDelimiter(Val)); // GOverlay base path (e.g. ~/.local/share/goverlay/)
-      if LowerCase(Line) = 'gameconfig' then
+      IsPerGameProfile := (LowerCase(Line) = 'gameconfig') and (LowerCase(GameProfileName) <> 'bgmod') and (LowerCase(GameProfileName) <> 'global');
+      if IsPerGameProfile then
       begin
-        CentralLogDir := IncludeTrailingPathDelimiter(CurrentOverrides) + 'logs' + PathDelim + GameProfileName;
-        CentralLogFile := IncludeTrailingPathDelimiter(CentralLogDir) + 'bgmod.log';
-        if not DirectoryExists(CentralLogDir) then
-          ForceDirectories(CentralLogDir);
+        GameKey := GameProfileName;
+        BackupsDir := IncludeTrailingPathDelimiter(BaseDataDir) + 'backups' + PathDelim + GameKey + PathDelim;
+        LegacyBackupsDir := ConfigDir + 'backups' + PathDelim;
+        StateDir := IncludeTrailingPathDelimiter(BaseDataDir) + 'state' + PathDelim + GameKey + PathDelim;
       end
-      else if LowerCase(GameProfileName) = 'bgmod' then
+      else
+        BackupsDir := ConfigDir + 'backups' + PathDelim;
+
+      if Val <> '' then
       begin
-        CentralLogDir := IncludeTrailingPathDelimiter(Val) + 'logs';
-        CentralLogFile := IncludeTrailingPathDelimiter(CentralLogDir) + 'bgmod.log';
+        CurrentOverrides := ExtractFilePath(ExcludeTrailingPathDelimiter(Val));
+        if LowerCase(Line) = 'gameconfig' then
+        begin
+          CentralLogDir := IncludeTrailingPathDelimiter(CurrentOverrides) + 'logs' + PathDelim + GameProfileName;
+          CentralLogFile := IncludeTrailingPathDelimiter(CentralLogDir) + 'bgmod.log';
+          if not DirectoryExists(CentralLogDir) then
+            ForceDirectories(CentralLogDir);
+        end;
       end;
     end;
   end;
@@ -4642,6 +5264,173 @@ begin
 
   if GetEnvironmentVariable('BGMOD_UPDATED') = '1' then
     Log('BGMod active after wrapper self-update.');
+
+  // -------------------------------------------------------------------------
+  // Unified Launcher Phase 1 (Game Identity) & Phase 2 (Config Source)
+  // -------------------------------------------------------------------------
+  GameDirResolved := False;
+  if IsUnifiedLaunch then
+  begin
+    RuntimeProfileOn := True;
+    if FileExists(ConfigDir + 'bgmod.conf') then
+    begin
+      try
+        Ini := TIniFile.Create(ConfigDir + 'bgmod.conf');
+        try
+          RuntimeProfileOn := Trim(Ini.ReadString('Config', 'RUNTIME_PROFILE', '1')) <> '0';
+        finally
+          Ini.Free;
+        end;
+      except
+      end;
+    end;
+
+    GamesIndex := LoadGamesIndex(GameConfigRoot + 'games.index');
+    IdentityReason := '';
+    MatchedPath := '';
+
+    // Layer 1: Steam AppID
+    SteamIdVal := Trim(GetEnvironmentVariable('SteamAppId'));
+    if (SteamIdVal = '') or (SteamIdVal = '0') then
+      SteamIdVal := Trim(GetEnvironmentVariable('STEAM_COMPAT_APP_ID'));
+    if (SteamIdVal = '') or (SteamIdVal = '0') then
+      SteamIdVal := Trim(GetEnvironmentVariable('SteamGameId'));
+    if SteamIdVal = '0' then
+      SteamIdVal := '';
+
+    if SteamIdVal <> '' then
+    begin
+      for IdxPos := 0 to High(GamesIndex) do
+      begin
+        if SameText(GamesIndex[IdxPos].Source, 'steam') and (GamesIndex[IdxPos].LauncherId = SteamIdVal) then
+        begin
+          GameKey := GamesIndex[IdxPos].GameKey;
+          GameDisplayName := GamesIndex[IdxPos].DisplayName;
+          IdentityReason := 'SteamAppId=' + SteamIdVal;
+          Break;
+        end;
+      end;
+    end;
+
+    // Layer 2: Heroic HEROIC_APP_NAME (works even when GAMEID=umu-0)
+    if GameKey = '' then
+    begin
+      HeroicIdVal := Trim(GetEnvironmentVariable('HEROIC_APP_NAME'));
+      if HeroicIdVal <> '' then
+      begin
+        for IdxPos := 0 to High(GamesIndex) do
+        begin
+          if SameText(GamesIndex[IdxPos].Source, 'heroic') and SameText(GamesIndex[IdxPos].LauncherId, HeroicIdVal) then
+          begin
+            GameKey := GamesIndex[IdxPos].GameKey;
+            GameDisplayName := GamesIndex[IdxPos].DisplayName;
+            IdentityReason := 'HEROIC_APP_NAME=' + HeroicIdVal;
+            Break;
+          end;
+        end;
+      end;
+    end;
+
+    // Layer 3: UMU GAMEID (only non-generic IDs)
+    if GameKey = '' then
+    begin
+      UmuIdVal := Trim(GetEnvironmentVariable('GAMEID'));
+      if not IsGenericUmuId(UmuIdVal) then
+      begin
+        for IdxPos := 0 to High(GamesIndex) do
+        begin
+          if (GamesIndex[IdxPos].UmuId <> '') and SameText(GamesIndex[IdxPos].UmuId, UmuIdVal) then
+          begin
+            GameKey := GamesIndex[IdxPos].GameKey;
+            GameDisplayName := GamesIndex[IdxPos].DisplayName;
+            IdentityReason := 'GAMEID=' + UmuIdVal;
+            Break;
+          end;
+        end;
+      end;
+    end;
+
+    // Layer 4: Single realpath() on launched game vs games.index (and legacy profiles)
+    if GameKey = '' then
+    begin
+      ResolveGameDirectory(False);
+      GameDirResolved := True;
+      if GameDir <> '' then
+      begin
+        if TargetExeName <> '' then
+          TempStr := IncludeTrailingPathDelimiter(GameDir) + TargetExeName
+        else
+          TempStr := '';
+        GameKey := MatchIndexByPath(GamesIndex, GameDir, TempStr, GameDisplayName, MatchedPath);
+        if GameKey <> '' then
+          IdentityReason := 'path match ' + MatchedPath
+        else
+        begin
+          GameKey := FindLegacyProfileByPath(GameConfigRoot, GameDir, TempStr, MatchedPath);
+          if GameKey <> '' then
+          begin
+            GameDisplayName := GameKey;
+            IdentityReason := 'legacy profile path ' + MatchedPath;
+          end;
+        end;
+      end;
+    end;
+
+    // Layer 5: Unknown-game fallback (for games never scanned by GOverlay)
+    if GameKey = '' then
+    begin
+      if not GameDirResolved and (GameDir = '') then
+        GameDir := GetEnvironmentVariable('STEAM_COMPAT_INSTALL_PATH');
+      GameKey := DeriveFallbackGameKey(SteamIdVal, GameDir, TargetExeName, GameDisplayName);
+      if GameKey <> 'global' then
+        IdentityReason := 'fallback from game metadata/path'
+      else
+        IdentityReason := 'unresolved';
+    end;
+
+    // Finalize per-game logs, backups, and state (always per GameKey, even in Global mode)
+    CentralLogDir := IncludeTrailingPathDelimiter(BaseDataDir) + 'logs' + PathDelim + GameKey;
+    CentralLogFile := IncludeTrailingPathDelimiter(CentralLogDir) + 'bgmod.log';
+    FlushStartupLogToCentral;
+
+    if not SameText(GameKey, 'global') then
+    begin
+      BackupsDir := IncludeTrailingPathDelimiter(BaseDataDir) + 'backups' + PathDelim + GameKey + PathDelim;
+      LegacyBackupsDir := IncludeTrailingPathDelimiter(GameConfigRoot) + GameKey + PathDelim + 'backups' + PathDelim;
+      StateDir := IncludeTrailingPathDelimiter(BaseDataDir) + 'state' + PathDelim + GameKey + PathDelim;
+    end;
+
+    // Phase 2: Config Source Selection (Global default unless active custom profile exists)
+    if not RuntimeProfileOn then
+    begin
+      Log('Profile: ' + GameKey + ' -> ' + ConfigDir + ' (automatic selection disabled, RUNTIME_PROFILE=0)');
+    end
+    else if not SameText(GameKey, 'global') then
+    begin
+      TempStr := IncludeTrailingPathDelimiter(GameConfigRoot) + GameKey + PathDelim;
+      if IsCustomProfileActiveForGame(TempStr) then
+      begin
+        ConfigDir := TempStr;
+        ProfileDir := TempStr;
+        GameProfileName := GameKey;
+        IsPerGameProfile := True;
+        SourceDir := GetGlobalBGModPath(ProfileDir);
+        if SourceDir = '' then
+          SourceDir := BgmodPath;
+        Log('Profile: ' + GameKey + ' -> ' + ConfigDir + ' (custom profile, matched via ' + IdentityReason + ')');
+      end
+      else
+      begin
+        GameProfileName := GameKey;
+        IsPerGameProfile := False;
+        Log('Profile: ' + GameKey + ' -> ' + ConfigDir + ' (global profile, identity via ' + IdentityReason + ')');
+      end;
+    end
+    else
+    begin
+      Log('Profile: unresolved game identity -> ' + ConfigDir + ' (global profile)');
+    end;
+  end;
   
   // Default values
   GOverlayMangoHud := False;
@@ -4672,6 +5461,8 @@ begin
   PreLaunchList := TStringList.Create;
   PostLaunchList := TStringList.Create;
   
+  HasGameModeConfig := False;
+  HasWineDetectDisable := False;
   // Read configurations from bgmod.conf
   if FileExists(ConfigDir + 'bgmod.conf') then
   begin
@@ -4683,6 +5474,8 @@ begin
         ShowLaunchSplash := RawSplashVal = '1';
         HasSplashSetting := True;
       end;
+      HasGameModeConfig := Ini.ReadString('Config', 'gamemode', '0') = '1';
+      HasWineDetectDisable := Ini.ReadString('Config', 'winedetectionenable', '1') = '0';
       GOverlayMangoHud := Ini.ReadString('Config', 'GOVERLAY_MANGOHUD', '0') = '1';
       GOverlayVkBasalt := Ini.ReadString('Config', 'GOVERLAY_VKBASALT', '0') = '1';
       GOverlayVkSumi := Ini.ReadString('Config', 'GOVERLAY_VKSUMI', '0') = '1';
@@ -4815,6 +5608,11 @@ begin
     end;
   end;
 
+  if HasGameModeConfig and (ActiveWrappersList.IndexOf('gamemoderun') < 0) then
+    ActiveWrappersList.Add('gamemoderun');
+  if HasWineDetectDisable and (ActiveArgsList.IndexOf('/WineDetectionEnabled:False') < 0) then
+    ActiveArgsList.Add('/WineDetectionEnabled:False');
+
   // Fallback to global bgmod.conf when SHOW_LAUNCH_SPLASH is not explicitly set in a per-game config
   if (not HasSplashSetting) and IsPerGameProfile and (ConfigDir <> '') then
   begin
@@ -4836,10 +5634,52 @@ begin
     end;
   end;
 
-  // Resolve the game folder directory
-  ResolveGameDirectory;
-  
-  // Cache resolved TARGET_EXE and GAME_DIR into bgmod.conf for per-game profile
+  // Resolve the game folder directory (or apply CUSTOM_GAME_DIR / cache if already resolved)
+  if not GameDirResolved then
+    ResolveGameDirectory(True)
+  else
+  begin
+    CustomOverrideDir := '';
+    if (ConfigDir <> '') and FileExists(ConfigDir + 'bgmod.conf') then
+    begin
+      try
+        Ini := TIniFile.Create(ConfigDir + 'bgmod.conf');
+        try
+          CustomOverrideDir := NormalizeCustomGameDir(Ini.ReadString('Config', 'CUSTOM_GAME_DIR', ''));
+        finally
+          Ini.Free;
+        end;
+      except
+      end;
+    end;
+    if (CustomOverrideDir <> '') and DirectoryExists(CustomOverrideDir) then
+      ResolveGameDirectory(True)
+    else
+    begin
+      TempStr := GameDir;
+      ApplyCachedTargetExe;
+      if GameDir <> TempStr then
+        AdjustUnrealGameDir;
+    end;
+  end;
+
+  // Cache resolved TARGET_EXE and GAME_DIR in isolated state/<GameKey>/runtime.cache
+  // (and in per-game bgmod.conf for backward compatibility).
+  if (GameKey <> '') and (not SameText(GameKey, 'global')) and (TargetExeName <> '') and (StateDir <> '') then
+  begin
+    try
+      ForceDirectories(StateDir);
+      Ini := TIniFile.Create(StateDir + 'runtime.cache');
+      try
+        Ini.WriteString('Cache', 'TARGET_EXE', TargetExeName);
+        if GameDir <> '' then
+          Ini.WriteString('Cache', 'GAME_DIR', GameDir);
+      finally
+        Ini.Free;
+      end;
+    except
+    end;
+  end;
   if IsPerGameProfile and (TargetExeName <> '') and (ConfigDir <> '') and FileExists(ConfigDir + 'bgmod.conf') then
   begin
     try
@@ -5596,7 +6436,7 @@ begin
             Log('OptiScaler directory is managed externally by Vortex or another mod manager; skipping deletion.')
           else
             SafeDeleteDirectory(IncludeTrailingPathDelimiter(GameDir) + 'OptiScaler');
-          CleanDirectory(IncludeTrailingPathDelimiter(BgmodPath) + 'plugins', IncludeTrailingPathDelimiter(GameDir) + 'plugins');
+          CleanDirectory(IncludeTrailingPathDelimiter(ProfileDir) + 'plugins', IncludeTrailingPathDelimiter(GameDir) + 'plugins');
           RemoveDir(IncludeTrailingPathDelimiter(GameDir) + 'plugins');
           SafeDeleteFile(IncludeTrailingPathDelimiter(GameDir) + 'bgmod.log');
           SafeDeleteFile(IncludeTrailingPathDelimiter(GameDir) + 'MangoHud.conf');
@@ -5609,15 +6449,25 @@ begin
       end;
       
       // --- MangoHud Configuration Copy ---
+      RedirectedMangoPath := '';
       if GOverlayMangoHud then
-        SafeCopyFile(BgmodPath + 'MangoHud.conf', IncludeTrailingPathDelimiter(GameDir) + 'MangoHud.conf')
+      begin
+        if (not IsPerGameProfile) and (GameKey <> '') and (not SameText(GameKey, 'global')) then
+        begin
+          RedirectedMangoPath := IncludeTrailingPathDelimiter(GameDir) + 'MangoHud.conf';
+          RedirectGlobalMangoHudConfig(ProfileDir + 'MangoHud.conf',
+            RedirectedMangoPath, CentralLogDir, BaseDataDir);
+        end
+        else
+          SafeCopyFile(ProfileDir + 'MangoHud.conf', IncludeTrailingPathDelimiter(GameDir) + 'MangoHud.conf');
+      end
       else
         SafeDeleteFile(IncludeTrailingPathDelimiter(GameDir) + 'MangoHud.conf');
         
       // --- vkBasalt Configuration Copy ---
       if GOverlayVkBasalt then
       begin
-        SafeCopyFile(BgmodPath + 'vkBasalt.conf', IncludeTrailingPathDelimiter(GameDir) + 'vkBasalt.conf');
+        SafeCopyFile(ProfileDir + 'vkBasalt.conf', IncludeTrailingPathDelimiter(GameDir) + 'vkBasalt.conf');
         SanitizeVkBasaltConfig(IncludeTrailingPathDelimiter(GameDir) + 'vkBasalt.conf');
       end
       else
@@ -5625,7 +6475,7 @@ begin
 
       // --- vkSumi Configuration Copy ---
       if GOverlayVkSumi then
-        SafeCopyFile(BgmodPath + 'vkSumi.conf', IncludeTrailingPathDelimiter(GameDir) + 'vkSumi.conf')
+        SafeCopyFile(ProfileDir + 'vkSumi.conf', IncludeTrailingPathDelimiter(GameDir) + 'vkSumi.conf')
       else
         SafeDeleteFile(IncludeTrailingPathDelimiter(GameDir) + 'vkSumi.conf');
 
@@ -5861,6 +6711,23 @@ begin
   begin
     SetEnvVarInList(EnvStrings, 'MANGOHUD', '1');
     Log('Export: MANGOHUD=1');
+    if (not IsPerGameProfile) and (GameKey <> '') and (not SameText(GameKey, 'global')) then
+    begin
+      if (RedirectedMangoPath = '') or (not FileExists(RedirectedMangoPath)) then
+      begin
+        if StateDir <> '' then
+        begin
+          RedirectedMangoPath := StateDir + 'MangoHud.conf';
+          RedirectGlobalMangoHudConfig(ProfileDir + 'MangoHud.conf',
+            RedirectedMangoPath, CentralLogDir, BaseDataDir);
+        end;
+      end;
+      if (RedirectedMangoPath <> '') and FileExists(RedirectedMangoPath) then
+      begin
+        SetEnvVarInList(EnvStrings, 'MANGOHUD_CONFIGFILE', RedirectedMangoPath);
+        Log('Export (redirected global): MANGOHUD_CONFIGFILE=' + RedirectedMangoPath);
+      end;
+    end;
   end;
   if GOverlayVkBasalt then
   begin
@@ -5885,10 +6752,10 @@ begin
       SetEnvVarInList(EnvStrings, 'VKSUMI_CONFIG_FILE', IncludeTrailingPathDelimiter(GameDir) + 'vkSumi.conf');
       Log('Export: VKSUMI_CONFIG_FILE=' + IncludeTrailingPathDelimiter(GameDir) + 'vkSumi.conf');
     end
-    else if FileExists(BgmodPath + 'vkSumi.conf') then
+    else if FileExists(ProfileDir + 'vkSumi.conf') then
     begin
-      SetEnvVarInList(EnvStrings, 'VKSUMI_CONFIG_FILE', BgmodPath + 'vkSumi.conf');
-      Log('Export: VKSUMI_CONFIG_FILE=' + BgmodPath + 'vkSumi.conf');
+      SetEnvVarInList(EnvStrings, 'VKSUMI_CONFIG_FILE', ProfileDir + 'vkSumi.conf');
+      Log('Export: VKSUMI_CONFIG_FILE=' + ProfileDir + 'vkSumi.conf');
     end;
   end;
   if GOverlayVkNemu then
@@ -7069,7 +7936,9 @@ begin
       if SplashItems.Count > 0 then
       begin
         SplashGameTitle := '';
-        if (LowerCase(GameProfileName) <> 'bgmod') and (LowerCase(GameProfileName) <> 'global') and (GameProfileName <> '') then
+        if GameDisplayName <> '' then
+          SplashGameTitle := GameDisplayName
+        else if (LowerCase(GameProfileName) <> 'bgmod') and (LowerCase(GameProfileName) <> 'global') and (GameProfileName <> '') then
           SplashGameTitle := GameProfileName
         else if TargetExeName <> '' then
           SplashGameTitle := ChangeFileExt(TargetExeName, '');

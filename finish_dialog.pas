@@ -592,7 +592,7 @@ begin
     S := Trim(Copy(S, 1, Length(S) - Length('%COMMAND%')));
 
   // If the command is unquoted and contains a bgmod path with spaces, quote the wrapper path
-  BgmodIdx := Pos('bgmod', S);
+  BgmodIdx := RPos('bgmod', S);
   if (BgmodIdx > 0) and (not StartsStr('"', S)) then
   begin
     WrapperPath := Copy(S, 1, BgmodIdx + Length('bgmod') - 1);
@@ -613,7 +613,7 @@ begin
   if S = '' then Exit('');
 
   // Quote the bgmod wrapper path when unquoted and containing spaces
-  BgmodIdx := Pos('bgmod', S);
+  BgmodIdx := RPos('bgmod', S);
   if (BgmodIdx > 0) and (not StartsStr('"', S)) then
   begin
     WrapperPath := Copy(S, 1, BgmodIdx + Length('bgmod') - 1);

@@ -1304,6 +1304,7 @@ type
     FHowToMenuItem:      TMenuItem;  // "How to Use" shortcut inside settings menu
     FCubeAutoLaunch:     Boolean;    // whether to auto-launch pascube/vkcube
     FShowLaunchSplash:   Boolean;    // whether to show launch splash screen on game start
+    FPromotingProfile:   Boolean;    // guard against re-entrant profile promotion
 
     FNavToolBtns:    array[0..3] of TSpeedButton;
     FNavToolEnabled: array[0..3] of Boolean;
@@ -1358,6 +1359,12 @@ type
     FReshadeMissingBanner:  TPanel;
     FVkSumiMissingBanner: TPanel;
     FTweaksMissingBanner: TPanel;
+    FGameProfileStatusPanel: TPanel;
+    FGameProfileStatusLbl: TLabel;
+    FUseGlobalBtn: TSpeedButton;
+    FRuntimeProfileItem: TMenuItem;
+    FRuntimeProfile: Boolean;
+    FGameSpecificMenuItem: TMenuItem;
     FTweaksBannerPinned: Boolean;
     FDlssNrMissingBanner: TPanel;
     FLosslessMissingBanner: TPanel;
@@ -1371,6 +1378,12 @@ type
     FMockDlssNrModelReady: Integer; // -1 = real detection, 0 = mock missing, 1 = mock ready
     property SplashForm: TForm read FSplashForm;
     property SplashBrandingImage: TImage read FSplashBrandingImage;
+    procedure RuntimeProfileMenuItemClick(Sender: TObject);
+    procedure LoadRuntimeProfileConfig;
+    procedure SaveRuntimeProfileConfig;
+    procedure UseGlobalBtnClick(Sender: TObject);
+    procedure UpdateGameProfileStatusUI;
+    procedure EnsureActiveGameProfilePromoted;
     procedure ShowBootSplash(const AStatus: string);
     procedure HideBootSplash;
     destructor Destroy; override;
@@ -1543,6 +1556,11 @@ type
     procedure UpdateGenericCardTheme(Card: TPanel);
     procedure ReshadeGitProgress(APhase: string; APercent: Integer);
     procedure UpdateVkNemuFlowDiagram;
+    function  IsActiveGameUsingCustomProfile: Boolean;
+    function  GetEffectiveGameName: string;
+    function  GetEffectiveConfigDir: string;
+    procedure SyncActiveConfigFilePaths;
+    procedure ReloadActiveProfileUI;
   end;
 
 
@@ -2015,8 +2033,8 @@ var
 begin
   DbgLog('>> vkbasaltLabelClick BEGIN');
 
-  // In game mode, point vkBasalt config to the game-specific folder
-  if FActiveGameName <> '' then
+  // In game mode, point vkBasalt config to the active game-specific folder
+  if IsActiveGameUsingCustomProfile then
   begin
     GameCfgDir := GetGameConfigDir(FActiveGameName);
     if not DirectoryExists(GameCfgDir) then
@@ -2620,7 +2638,7 @@ begin
 
     GlobalPath := GetGameConfigDir('') + 'bgmod.conf';
     GamePath   := '';
-    if FActiveGameName <> '' then
+    if IsActiveGameUsingCustomProfile then
       GamePath := GetGameConfigDir(FActiveGameName) + 'bgmod.conf';
 
     if FileExists(GlobalPath) or ((GamePath <> '') and FileExists(GamePath)) then
@@ -2694,6 +2712,7 @@ var
 
 begin
   if not Assigned(FVkNemuToggle) then Exit;
+  EnsureActiveGameProfilePromoted;
 
   AEnabled := FVkNemuToggle.Checked;
   if Assigned(FVkNemuIdleFpsSpin) then IdleFps := FVkNemuIdleFpsSpin.Value else IdleFps := 30;
@@ -3352,6 +3371,40 @@ begin
   // Initialize floating overlays
   FFloatingToast    := TFloatingToast.Create(goverlayPanel);
   FFloatingProgress := TFloatingProgressBanner.Create(goverlayPanel);
+
+  // Compact status indicator for active game mode (Global Settings vs Custom Profile)
+  FGameProfileStatusPanel := TPanel.Create(goverlayPanel);
+  FGameProfileStatusPanel.Parent := goverlayPanel;
+  FGameProfileStatusPanel.BevelOuter := bvNone;
+  FGameProfileStatusPanel.ParentBackground := False;
+  FGameProfileStatusPanel.Color := RGBToColor(32, 38, 56);
+  FGameProfileStatusPanel.Height := 24;
+  FGameProfileStatusPanel.Width := 230;
+  FGameProfileStatusPanel.Top := 4;
+  FGameProfileStatusPanel.Left := Max(8, goverlayPanel.ClientWidth - FGameProfileStatusPanel.Width - 10);
+  FGameProfileStatusPanel.Anchors := [akTop, akRight];
+  FGameProfileStatusPanel.Visible := False;
+
+  FGameProfileStatusLbl := TLabel.Create(FGameProfileStatusPanel);
+  FGameProfileStatusLbl.Parent := FGameProfileStatusPanel;
+  FGameProfileStatusLbl.Align := alClient;
+  FGameProfileStatusLbl.Layout := tlCenter;
+  FGameProfileStatusLbl.BorderSpacing.Left := 8;
+  FGameProfileStatusLbl.Font.Size := 8;
+  FGameProfileStatusLbl.Font.Style := [fsBold];
+  FGameProfileStatusLbl.Font.Color := RGBToColor(180, 190, 210);
+  FGameProfileStatusLbl.Caption := 'Global Settings';
+
+  FUseGlobalBtn := TSpeedButton.Create(FGameProfileStatusPanel);
+  FUseGlobalBtn.Parent := FGameProfileStatusPanel;
+  FUseGlobalBtn.Align := alRight;
+  FUseGlobalBtn.Width := 82;
+  FUseGlobalBtn.Caption := 'Use Global';
+  FUseGlobalBtn.Flat := True;
+  FUseGlobalBtn.Font.Size := 8;
+  FUseGlobalBtn.Font.Color := clWhite;
+  FUseGlobalBtn.Visible := False;
+  FUseGlobalBtn.OnClick := @UseGlobalBtnClick;
 end;
 
 // Dock: Preview button — forwards to the existing pascube / vkcube launch logic
@@ -3918,6 +3971,7 @@ begin
   CheckAndUpdateConfigVersion;
   LoadWindowGeometry;
   LoadLaunchSplashConfig;
+  LoadRuntimeProfileConfig;
 
   //Set initial TAB
   goverlayPageControl.ActivePage:=gamesTabsheet;
@@ -5804,6 +5858,7 @@ begin
     FLaunchCommand := GetLaunchCommand;
     if Assigned(commandPaintBox) then
       commandPaintBox.Invalidate;
+    UpdateGameProfileStatusUI;
 
     // Re-point the OptiScaler tab at the global config dir and reload versions
     // so Software status reflects gameconfig/global/ instead of the last game.
@@ -5880,8 +5935,8 @@ var
 begin
   DbgLog('>> mangohudLabelClick BEGIN');
 
-  // In game mode, point MangoHud config to the game-specific folder
-  if FActiveGameName <> '' then
+  // In game mode, point MangoHud config to the active game-specific folder
+  if IsActiveGameUsingCustomProfile then
   begin
     GameCfgDir := GetGameConfigDir(FActiveGameName);
     if not DirectoryExists(GameCfgDir) then
@@ -7551,6 +7606,7 @@ var
   ErrMsg: string;
   i: Integer;
 begin
+  EnsureActiveGameProfilePromoted;
   Settings.SumiFolder := VKSUMIFOLDER;
   Settings.SumiCfgFile := VKSUMICFGFILE;
   Settings.Version := GVERSION;
@@ -7697,6 +7753,7 @@ var
   Settings: TVkBasaltSettings;
   ErrMsg: string;
 begin
+  EnsureActiveGameProfilePromoted;
   if VKBASALTFOLDER = '' then
   begin
     ShowMessage(rsVkBasaltDirMissing);
@@ -7745,6 +7802,7 @@ end;
 
 procedure Tgoverlayform.saveBitBtnClick(Sender: TObject);
 begin
+  EnsureActiveGameProfilePromoted;
   // ################### SAVE TWEAKS TAB SETTINGS
   if (goverlayPageControl.ActivePage = tweaksTabSheet) or (goverlayPageControl.ActivePage = launchArgsTabSheet) then
   begin
@@ -7828,7 +7886,7 @@ var
   IsLsfg: Boolean;
 begin
   Result := '';
-  ConfigDir := IncludeTrailingPathDelimiter(GetGameConfigDir(FActiveGameName));
+  ConfigDir := IncludeTrailingPathDelimiter(GetEffectiveConfigDir);
 
   if (goverlayPageControl.ActivePage = presetTabSheet) or
      (goverlayPageControl.ActivePage = visualTabSheet) or
@@ -10527,9 +10585,128 @@ begin
     Result := BaseLogs + SanitizeFileName(AGameName) + '/';
 end;
 
+function Tgoverlayform.IsActiveGameUsingCustomProfile: Boolean;
+begin
+  Result := (FActiveGameName <> '') and
+            ((not FRuntimeProfile) or IsGameProfileEnabled(GetGameConfigDir(FActiveGameName)));
+end;
+
+function Tgoverlayform.GetEffectiveGameName: string;
+begin
+  if IsActiveGameUsingCustomProfile then
+    Result := FActiveGameName
+  else
+    Result := '';
+end;
+
+function Tgoverlayform.GetEffectiveConfigDir: string;
+begin
+  Result := GetGameConfigDir(GetEffectiveGameName);
+end;
+
+procedure Tgoverlayform.SyncActiveConfigFilePaths;
+var
+  GameCfgDir: string;
+begin
+  if IsActiveGameUsingCustomProfile then
+  begin
+    GameCfgDir := GetGameConfigDir(FActiveGameName);
+    MANGOHUDCFGFILE := GameCfgDir + 'MangoHud.conf';
+    VKBASALTCFGFILE := GameCfgDir + 'vkBasalt.conf';
+    VKSUMICFGFILE   := GameCfgDir + 'vkSumi.conf';
+  end
+  else
+  begin
+    MANGOHUDCFGFILE := GetGameConfigDir('') + 'MangoHud.conf';
+    VKBASALTCFGFILE := IncludeTrailingPathDelimiter(GetVkBasaltConfigDir()) + 'vkBasalt.conf';
+    VKSUMICFGFILE   := IncludeTrailingPathDelimiter(GetVkSumiConfigDir()) + 'vkSumi.conf';
+  end;
+end;
+
+procedure Tgoverlayform.ReloadActiveProfileUI;
+var
+  WasLoading: Boolean;
+begin
+  if Assigned(autoSaveTimer) then
+    autoSaveTimer.Enabled := False;
+  WasLoading := FLoadingConfig;
+  FLoadingConfig := True;
+  try
+    SyncActiveConfigFilePaths;
+    LoadGameToggleStates;
+    LoadMangoHudConfig;
+    FLoadingConfig := True;
+    LoadVkBasaltConfig;
+    FLoadingConfig := True;
+    LoadVkSumiConfig;
+    FLoadingConfig := True;
+    LoadVkNemuConfig;
+    FLoadingConfig := True;
+    if Assigned(FReshadeHelper) then
+    begin
+      try
+        TReshadeTabHelper(FReshadeHelper).LoadConfig;
+      except
+      end;
+      FLoadingConfig := True;
+    end;
+    if Assigned(FOptiscalerUpdate) then
+    begin
+      FOptiscalerUpdate.FGModPath := GetEffectiveConfigDir;
+      try
+        FOptiscalerUpdate.LoadVersionsFromFile;
+        FOptiscalerUpdate.InitializeTab;
+        RefreshOsStatusDots;
+      except
+        on E: Exception do
+          WriteLn('[WARN] ReloadActiveProfileUI: could not reload OptiScaler status - ', E.Message);
+      end;
+      FLoadingConfig := True;
+    end;
+    if Assigned(FLosslessScalingHelper) then
+    begin
+      try
+        TLosslessScalingTabHelper(FLosslessScalingHelper).LoadLosslessConfig;
+      except
+        on E: Exception do
+          WriteLn('[WARN] ReloadActiveProfileUI: could not reload Lossless config - ', E.Message);
+      end;
+      FLoadingConfig := True;
+    end;
+    if Assigned(FOptiScalerHelper) then
+    begin
+      try
+        TOptiScalerTabHelper(FOptiScalerHelper).LoadOptiScalerConfig;
+      except
+        on E: Exception do
+          WriteLn('[WARN] ReloadActiveProfileUI: could not reload OptiScaler config - ', E.Message);
+      end;
+      FLoadingConfig := True;
+    end;
+    if Assigned(FTweaksHelper) then
+    begin
+      try
+        LoadTweaksFromFGMod;
+      except
+        on E: Exception do
+          WriteLn('[WARN] ReloadActiveProfileUI: could not reload Tweaks config - ', E.Message);
+      end;
+      FLoadingConfig := True;
+    end;
+    FLaunchCommand := GetLaunchCommand;
+    if Assigned(commandPaintBox) then
+      commandPaintBox.Invalidate;
+    UpdateGameProfileStatusUI;
+  finally
+    FLoadingConfig := WasLoading;
+  end;
+  if Assigned(autoSaveTimer) then
+    autoSaveTimer.Enabled := False;
+end;
+
 function Tgoverlayform.GetMangoHudContextDir: string;
 begin
-  if FActiveGameName <> '' then
+  if IsActiveGameUsingCustomProfile then
     Result := GetGameConfigDir(FActiveGameName)
   else
     Result := IncludeTrailingPathDelimiter(GetMangoHudConfigDir());
@@ -10543,6 +10720,7 @@ begin
   Result := False;
   if Trim(ADestFile) = '' then Exit;
 
+  EnsureActiveGameProfilePromoted;
   GameCfgDir := GetGameConfigDir(FActiveGameName);
   if not DirectoryExists(GameCfgDir) then
     ForceDirectories(GameCfgDir);
@@ -10616,6 +10794,7 @@ begin
   Result := False;
   if (Trim(ASourceFile) = '') or not FileExists(ASourceFile) then Exit;
 
+  EnsureActiveGameProfilePromoted;
   GameCfgDir := GetGameConfigDir(FActiveGameName);
   if not DirectoryExists(GameCfgDir) then
     ForceDirectories(GameCfgDir);
@@ -10679,15 +10858,31 @@ begin
   end;
 end;
 
-// Returns 'MANGOHUD_CONFIGFILE=<game_config>/MangoHud.conf ' when a game is
-// selected so that vkcube/pascube previews use the game-specific config.
-// Returns an empty string in global mode.
+// Returns 'MANGOHUD_CONFIGFILE=<effective_config>/MangoHud.conf ' when a custom
+// game profile or global profile config exists so vkcube/pascube previews match
+// the effective settings shown in the UI.
 function Tgoverlayform.GetMangoHudConfigEnvPrefix: string;
+var
+  CfgFile, SystemCfgFile: string;
 begin
-  if FActiveGameName <> '' then
+  if IsActiveGameUsingCustomProfile then
     Result := 'MANGOHUD_CONFIGFILE="' + GetGameConfigDir(FActiveGameName) + 'MangoHud.conf" '
   else
-    Result := '';
+  begin
+    CfgFile := GetGameConfigDir('') + 'MangoHud.conf';
+    if FileExists(CfgFile) then
+      Result := 'MANGOHUD_CONFIGFILE="' + CfgFile + '" '
+    else
+    begin
+      SystemCfgFile := IncludeTrailingPathDelimiter(GetMangoHudConfigDir()) + 'MangoHud.conf';
+      if FileExists(SystemCfgFile) then
+        Result := 'MANGOHUD_CONFIGFILE="' + SystemCfgFile + '" '
+      else if FActiveGameName <> '' then
+        Result := 'MANGOHUD_CONFIGFILE="' + CfgFile + '" '
+      else
+        Result := '';
+    end;
+  end;
 end;
 
 // Returns MANGOHUD_CONFIGFILE + MANGOHUD=1 only when MangoHud is enabled.
@@ -10719,7 +10914,7 @@ end;
 
 function Tgoverlayform.GetVkBasaltConfigEnvPrefix: string;
 begin
-  if FActiveGameName <> '' then
+  if IsActiveGameUsingCustomProfile then
     Result := 'VKBASALT_CONFIG_FILE="' + GetGameConfigDir(FActiveGameName) + 'vkBasalt.conf" '
   else
     Result := '';
@@ -10727,7 +10922,7 @@ end;
 
 function Tgoverlayform.GetVkSumiConfigEnvPrefix: string;
 begin
-  if FActiveGameName <> '' then
+  if IsActiveGameUsingCustomProfile then
     Result := 'VKSUMI_CONFIG_FILE="' + GetGameConfigDir(FActiveGameName) + 'vkSumi.conf" '
   else
     Result := '';
@@ -10759,7 +10954,7 @@ begin
   Result := '';
   if not FNavToolEnabled[3] then Exit;
 
-  ConfigPath := GetGameConfigDir(FActiveGameName) + 'bgmod.conf';
+  ConfigPath := GetEffectiveConfigDir + 'bgmod.conf';
   if not FileExists(ConfigPath) then Exit;
 
   EnvList := TStringList.Create;
@@ -10797,8 +10992,24 @@ end;
 
 function Tgoverlayform.GetLaunchCommand: string;
 var
-  Cmd: string;
+  Cmd, BgmodBin: string;
 begin
+  if FRuntimeProfile then
+  begin
+    BgmodBin := GetUnifiedBgmodPath;
+    if (FActiveGameName <> '') and FActiveGameIsNonSteam and (Pos(' ', BgmodBin) = 0) then
+      Cmd := BgmodBin + ' '
+    else
+      Cmd := '"' + BgmodBin + '" ';
+
+    if not ((FActiveGameName <> '') and FActiveGameIsNonSteam) then
+      Cmd := Cmd + LAUNCH_COMMAND_SUFFIX;
+
+    Result := Cmd;
+    FLaunchCommand := Cmd;
+    Exit;
+  end;
+
   if FActiveGameName <> '' then
   begin
     if FActiveGameIsNonSteam and (Pos(' ', GetGameConfigDir(FActiveGameName)) = 0) then
@@ -11329,6 +11540,182 @@ begin
   else
     FShowLaunchSplash := not FShowLaunchSplash;
   SaveLaunchSplashConfig;
+end;
+
+procedure Tgoverlayform.LoadRuntimeProfileConfig;
+var
+  IniFile: TIniFile;
+  ConfigPath: string;
+begin
+  FRuntimeProfile := True;
+  try
+    ConfigPath := GetConfigFilePath;
+    if FileExists(ConfigPath) then
+    begin
+      IniFile := TIniFile.Create(ConfigPath);
+      try
+        FRuntimeProfile := IniFile.ReadBool('General', GOVERLAY_KEY_RUNTIME_PROFILE, True);
+      finally
+        IniFile.Free;
+      end;
+    end;
+  except
+  end;
+  if Assigned(FRuntimeProfileItem) then
+    FRuntimeProfileItem.Checked := FRuntimeProfile;
+
+  // Sync into global bgmod.conf only when it exists and disagrees
+  try
+    ConfigPath := GetGameConfigDir('') + 'bgmod.conf';
+    if FileExists(ConfigPath) then
+    begin
+      IniFile := TIniFile.Create(ConfigPath);
+      try
+        if IniFile.ReadString('Config', BGMOD_KEY_RUNTIME_PROFILE, '') <> IfThen(FRuntimeProfile, '1', '0') then
+          IniFile.WriteString('Config', BGMOD_KEY_RUNTIME_PROFILE, IfThen(FRuntimeProfile, '1', '0'));
+      finally
+        IniFile.Free;
+      end;
+    end;
+  except
+  end;
+end;
+
+procedure Tgoverlayform.SaveRuntimeProfileConfig;
+var
+  IniFile: TIniFile;
+  ConfigPath: string;
+begin
+  try
+    ConfigPath := GetConfigFilePath;
+    ForceDirectories(ExtractFilePath(ConfigPath));
+    IniFile := TIniFile.Create(ConfigPath);
+    try
+      IniFile.WriteBool('General', GOVERLAY_KEY_RUNTIME_PROFILE, FRuntimeProfile);
+    finally
+      IniFile.Free;
+    end;
+  except
+  end;
+
+  try
+    ConfigPath := GetGameConfigDir('') + 'bgmod.conf';
+    if DirectoryExists(ExtractFilePath(ConfigPath)) then
+    begin
+      IniFile := TIniFile.Create(ConfigPath);
+      try
+        IniFile.WriteString('Config', BGMOD_KEY_RUNTIME_PROFILE, IfThen(FRuntimeProfile, '1', '0'));
+      finally
+        IniFile.Free;
+      end;
+    end;
+  except
+  end;
+end;
+
+procedure Tgoverlayform.RuntimeProfileMenuItemClick(Sender: TObject);
+begin
+  if Assigned(FRuntimeProfileItem) then
+    FRuntimeProfile := FRuntimeProfileItem.Checked
+  else
+    FRuntimeProfile := not FRuntimeProfile;
+  SaveRuntimeProfileConfig;
+  FLaunchCommand := GetLaunchCommand;
+  if Assigned(commandPaintBox) then
+    commandPaintBox.Invalidate;
+  UpdateGameProfileStatusUI;
+end;
+
+procedure Tgoverlayform.UpdateGameProfileStatusUI;
+var
+  IsCustom: Boolean;
+begin
+  if not Assigned(FGameProfileStatusPanel) then Exit;
+  if (FActiveGameName = '') or (not FRuntimeProfile) or
+     (goverlayPageControl.ActivePage = gamesTabSheet) then
+  begin
+    FGameProfileStatusPanel.Visible := False;
+    Exit;
+  end;
+
+  IsCustom := IsGameProfileEnabled(GetGameConfigDir(FActiveGameName));
+  if IsCustom then
+  begin
+    FGameProfileStatusPanel.Color := RGBToColor(30, 74, 56);
+    FGameProfileStatusLbl.Caption := 'Custom Profile';
+    FGameProfileStatusLbl.Font.Color := RGBToColor(145, 240, 195);
+    FUseGlobalBtn.Visible := True;
+  end
+  else
+  begin
+    FGameProfileStatusPanel.Color := RGBToColor(36, 42, 62);
+    FGameProfileStatusLbl.Caption := 'Global Settings';
+    FGameProfileStatusLbl.Font.Color := RGBToColor(180, 190, 210);
+    FUseGlobalBtn.Visible := False;
+  end;
+  FGameProfileStatusPanel.Visible := True;
+  FGameProfileStatusPanel.BringToFront;
+end;
+
+procedure Tgoverlayform.UseGlobalBtnClick(Sender: TObject);
+var
+  GameCfgDir, LauncherId: string;
+begin
+  if FActiveGameName = '' then Exit;
+  GameCfgDir := IncludeTrailingPathDelimiter(GetGameConfigDir(FActiveGameName));
+  LauncherId := '';
+  if not FActiveGameIsNonSteam then
+    LauncherId := FActiveGameAppId;
+  WriteGameProfileIdentity(GameCfgDir, FActiveGameName, FActiveGamePath, False, LauncherId);
+  UpsertGamesIndexProfileState(FActiveGameName, FActiveGamePath,
+    IfThen(FActiveGameIsNonSteam, '', 'steam'), LauncherId, '', False, False);
+  UpdateGameCardBadge(FActiveGameName);
+  ReloadActiveProfileUI;
+  SendNotification('Goverlay', FActiveGameName + ' now uses the global settings at launch', GetIconFile);
+end;
+
+procedure Tgoverlayform.EnsureActiveGameProfilePromoted;
+var
+  GameCfgDir, LauncherId: string;
+  Marker: TStringList;
+begin
+  if (FActiveGameName = '') or FLoadingConfig or FPromotingProfile then Exit;
+  GameCfgDir := IncludeTrailingPathDelimiter(GetGameConfigDir(FActiveGameName));
+  if IsGameProfileEnabled(GameCfgDir) then Exit;
+
+  FPromotingProfile := True;
+  try
+    if (not FileExists(GameCfgDir + 'bgmod.conf')) or IsGameProfileExplicitlyDisabled(GameCfgDir) then
+    begin
+      if Assigned(FGamesHelper) then
+        TGamesTabHelper(FGamesHelper).CloneGlobalConfigToGame(FActiveGameName, FActiveGamePath);
+      if not FileExists(GameCfgDir + 'bgmod.conf') then
+      begin
+        ForceDirectories(GameCfgDir);
+        Marker := TStringList.Create;
+        try
+          Marker.Add('[Config]');
+          Marker.SaveToFile(GameCfgDir + 'bgmod.conf');
+        finally
+          Marker.Free;
+        end;
+      end;
+    end;
+
+    LauncherId := '';
+    if not FActiveGameIsNonSteam then
+      LauncherId := FActiveGameAppId;
+    WriteGameProfileIdentity(GameCfgDir, FActiveGameName, FActiveGamePath, True, LauncherId);
+    UpsertGamesIndexProfileState(FActiveGameName, FActiveGamePath,
+      IfThen(FActiveGameIsNonSteam, '', 'steam'), LauncherId, '', False, True);
+    SyncActiveConfigFilePaths;
+    if Assigned(FOptiscalerUpdate) then
+      FOptiscalerUpdate.FGModPath := GameCfgDir;
+    UpdateGameCardBadge(FActiveGameName);
+    UpdateGameProfileStatusUI;
+  finally
+    FPromotingProfile := False;
+  end;
 end;
 
 procedure Tgoverlayform.ModulesMenuItemClick(Sender: TObject);

@@ -1211,7 +1211,20 @@ begin
   begin
     TempStr := GetEnvironmentVariable('BGMOD_CONFIG_DIR');
     if TempStr <> '' then
-      BackupsDir := IncludeTrailingPathDelimiter(TempStr) + 'backups' + PathDelim
+    begin
+      Key := ExtractFileName(ExcludeTrailingPathDelimiter(TempStr));
+      Val := ExtractFilePath(ExcludeTrailingPathDelimiter(TempStr));
+      if (Key <> '') and (LowerCase(ExtractFileName(ExcludeTrailingPathDelimiter(Val))) = 'gameconfig') and
+         (LowerCase(Key) <> 'global') and (LowerCase(Key) <> 'bgmod') then
+      begin
+        BackupsDir := IncludeTrailingPathDelimiter(ExtractFilePath(ExcludeTrailingPathDelimiter(Val))) +
+                      'backups' + PathDelim + Key + PathDelim;
+        if not DirectoryExists(BackupsDir) then
+          BackupsDir := IncludeTrailingPathDelimiter(TempStr) + 'backups' + PathDelim;
+      end
+      else
+        BackupsDir := IncludeTrailingPathDelimiter(TempStr) + 'backups' + PathDelim;
+    end
     else
       BackupsDir := UninstallerPath + 'backups' + PathDelim;
   end;

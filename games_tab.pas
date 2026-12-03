@@ -122,6 +122,7 @@ type
     procedure UpdateGameCardBadge(const AGameName: string);
     function  CloneGlobalConfigToGame(const AGameName: string; const AGamePath: string = ''): Boolean;
     procedure GameCardCloneGlobalClick(Sender: TObject);
+    procedure GameCardGameSpecificClick(Sender: TObject);
     procedure GameCardSetCoverClick(Sender: TObject);
     procedure GameCardSetCoverUrlClick(Sender: TObject);
     procedure GameCardResetCoverClick(Sender: TObject);
@@ -1798,6 +1799,12 @@ begin
   FCloneGlobalMenuItem.OnClick := @GameCardCloneGlobalClick;
   FGameCardMenu.Items.Add(FCloneGlobalMenuItem);
 
+  // Runtime profile selection: does the unified bgmod load this game's profile?
+  FGameSpecificMenuItem := TMenuItem.Create(FGameCardMenu);
+  FGameSpecificMenuItem.Caption := 'Use game-specific settings';
+  FGameSpecificMenuItem.OnClick := @Self.GameCardGameSpecificClick;
+  FGameCardMenu.Items.Add(FGameSpecificMenuItem);
+
   FSetCoverMenuItem := TMenuItem.Create(FGameCardMenu);
   FSetCoverMenuItem.Caption := 'Set custom cover';
   FSetCoverMenuItem.ImageIndex := 4;
@@ -2118,6 +2125,7 @@ begin
   DiscoverFaugusGames(DiscoveredGames);
   DiscoverNonSteamGames(DiscoveredGames);
   SortDiscoveredGames(DiscoveredGames);
+  WriteGamesIndex(GetGamesIndexPath, BuildGamesIndexEntries(DiscoveredGames));
 
   if Length(DiscoveredGames) = 0 then
   begin
@@ -2414,6 +2422,12 @@ begin
       if HasVkBasalt   then Inc(BadgeCount, 2);
       if HasOptiScaler then Inc(BadgeCount, 4);
       if HasTweaks     then Inc(BadgeCount, 8);
+      if BadgeCount > 0 then
+      begin
+        GameCfgDir := GetGameConfigDir(GameName);
+        if IsGameProfileExplicitlyDisabled(GameCfgDir) then
+          BadgeCount := 0;
+      end;
       CardPanel.Tag := BadgeCount;
 
       if BadgeCount > 0 then
@@ -3178,36 +3192,47 @@ begin
 
   if Assigned(autoSaveTimer) then
     autoSaveTimer.Enabled := False;
+  FLoadingConfig := True;
+  try
   FActiveGameName := GameName;
   ShowGameThumb(Panel);
   LoadGameToggleStates;
 
   // Navigate directly to MangoHud game config
   GameCfgDir := GetGameConfigDir(GameName);
-  if not DirectoryExists(GameCfgDir) then
-    ForceDirectories(GameCfgDir);
 
-  // First-selection stable seeding: copy only wrapper scripts from bgmod/
-  // template folder. OptiScaler files will be copied only when the
-  // OptiScaler toggle is explicitly enabled for this game.
-  BGTemplate := IncludeTrailingPathDelimiter(GetBGModPath);
-  ExecuteShellCommand('cp -f ' + ShellQuote(BGTemplate + 'bgmod') + ' ' +
-    ShellQuote(GameCfgDir + 'bgmod') + ' 2>/dev/null && chmod 755 ' +
-    ShellQuote(GameCfgDir + 'bgmod'));
-  ExecuteShellCommand('cp -f ' + ShellQuote(BGTemplate + 'bgmod-uninstaller') + ' ' +
-    ShellQuote(GameCfgDir + 'bgmod-uninstaller') + ' 2>/dev/null && chmod 755 ' +
-    ShellQuote(GameCfgDir + 'bgmod-uninstaller'));
-  ExecuteShellCommand('ln -sf bgmod ' + ShellQuote(GameCfgDir + 'fgmod') + ' 2>/dev/null');
-  EnsureGameFGModOptiScalerConditional(GameCfgDir + 'bgmod');
+  // Keep the recorded install path current for games that already have an
+  // identity file. Selecting a card never creates or enables a profile.
+  RefreshGameProfileIdentity(GameCfgDir, GameName, FActiveGamePath,
+    IfThen(FActiveGameIsNonSteam, '', FActiveGameAppId));
 
-  // Re-point the OptiScaler tab at the active game's config dir and reload
-  // versions so the Software status card reflects this game's goverlay.vars.
-  // This mirrors the assumption made by optiscalerLabelClick (which calls
-  // LoadOptiScalerConfig + RefreshOsStatusDots): once FGModPath is correct,
-  // both the status card and the channel combobox stay in sync per game.
+  if (not FRuntimeProfile) or DirectoryExists(GameCfgDir) then
+  begin
+    if not DirectoryExists(GameCfgDir) then
+      ForceDirectories(GameCfgDir);
+
+    // First-selection stable seeding: copy only wrapper scripts from bgmod/
+    // template folder. OptiScaler files will be copied only when the
+    // OptiScaler toggle is explicitly enabled for this game.
+    BGTemplate := IncludeTrailingPathDelimiter(GetBGModPath);
+    ExecuteShellCommand('cp -f ' + ShellQuote(BGTemplate + 'bgmod') + ' ' +
+      ShellQuote(GameCfgDir + 'bgmod') + ' 2>/dev/null && chmod 755 ' +
+      ShellQuote(GameCfgDir + 'bgmod'));
+    ExecuteShellCommand('cp -f ' + ShellQuote(BGTemplate + 'bgmod-uninstaller') + ' ' +
+      ShellQuote(GameCfgDir + 'bgmod-uninstaller') + ' 2>/dev/null && chmod 755 ' +
+      ShellQuote(GameCfgDir + 'bgmod-uninstaller'));
+    ExecuteShellCommand('ln -sf bgmod ' + ShellQuote(GameCfgDir + 'fgmod') + ' 2>/dev/null');
+    EnsureGameFGModOptiScalerConditional(GameCfgDir + 'bgmod');
+  end;
+
+  // Re-point the OptiScaler tab at the active game's config dir when active,
+  // or at Global when the game is still using Global settings.
   if Assigned(FOptiscalerUpdate) then
   begin
-    FOptiscalerUpdate.FGModPath := GameCfgDir;
+    if FRuntimeProfile and (not IsGameProfileEnabled(GameCfgDir)) then
+      FOptiscalerUpdate.FGModPath := GetGameConfigDir('')
+    else
+      FOptiscalerUpdate.FGModPath := GameCfgDir;
     try
       FOptiscalerUpdate.LoadVersionsFromFile;
       FOptiscalerUpdate.InitializeTab;
@@ -3218,6 +3243,8 @@ begin
     end;
   end;
 
+  SyncActiveConfigFilePaths;
+
   if Assigned(FLosslessScalingHelper) then
   begin
     try
@@ -3226,6 +3253,7 @@ begin
       on E: Exception do
         WriteLn('[WARN] GameCardClick: could not reload Lossless config - ', E.Message);
     end;
+    FLoadingConfig := True;
   end;
   if Assigned(FOptiScalerHelper) then
   begin
@@ -3235,16 +3263,19 @@ begin
       on E: Exception do
         WriteLn('[WARN] GameCardClick: could not reload OptiScaler config - ', E.Message);
     end;
+    FLoadingConfig := True;
   end;
 
-  MANGOHUDCFGFILE := GameCfgDir + 'MangoHud.conf';
-  VKBASALTCFGFILE := GameCfgDir + 'vkBasalt.conf';
-  VKSUMICFGFILE   := GameCfgDir + 'vkSumi.conf';
   UpdateGameContextLabel;
   mangohudLabelClick(nil);
+  FLoadingConfig := True;
   FLaunchCommand := GetLaunchCommand;
   if Assigned(commandPaintBox) then
     commandPaintBox.Invalidate;
+  UpdateGameProfileStatusUI;
+  finally
+    FLoadingConfig := False;
+  end;
   if Assigned(autoSaveTimer) then
     autoSaveTimer.Enabled := False;
   end;
@@ -3383,6 +3414,11 @@ begin
 
         ExecuteShellCommand(
           'BGMOD_CONFIG_DIR=' + ShellQuote(GameCfgDir) + ' ' +
+          'BGMOD_BACKUPS_DIR=' + ShellQuote(IncludeTrailingPathDelimiter(TConfigManager.GetHostDataDir) + 'goverlay/backups/' + SanitizeFileName(GameName)) + ' ' +
+          'STEAM_COMPAT_INSTALL_PATH=' + ShellQuote(TargetDirs[j]) + ' ' +
+          ShellQuote(UninstallerBin) + ' -- 2>/dev/null');
+        ExecuteShellCommand(
+          'BGMOD_CONFIG_DIR=' + ShellQuote(GameCfgDir) + ' ' +
           'BGMOD_BACKUPS_DIR=' + ShellQuote(IncludeTrailingPathDelimiter(GameCfgDir) + 'backups') + ' ' +
           'STEAM_COMPAT_INSTALL_PATH=' + ShellQuote(TargetDirs[j]) + ' ' +
           ShellQuote(UninstallerBin) + ' -- 2>/dev/null');
@@ -3391,6 +3427,12 @@ begin
       TargetDirs.Free;
     end;
   end;
+
+  if DirectoryExists(IncludeTrailingPathDelimiter(TConfigManager.GetHostDataDir) + 'goverlay/backups/' + SanitizeFileName(GameName)) then
+    DeleteDirectory(IncludeTrailingPathDelimiter(TConfigManager.GetHostDataDir) + 'goverlay/backups/' + SanitizeFileName(GameName), False);
+  if DirectoryExists(IncludeTrailingPathDelimiter(TConfigManager.GetHostDataDir) + 'goverlay/state/' + SanitizeFileName(GameName)) then
+    DeleteDirectory(IncludeTrailingPathDelimiter(TConfigManager.GetHostDataDir) + 'goverlay/state/' + SanitizeFileName(GameName), False);
+  UpsertGamesIndexProfileState(GameName, GamePath, '', '', '', False, False);
 
   // Recursively delete the GOverlay game config directory only after the
   // uninstaller has executed and restored all native backups to the game.
@@ -3584,6 +3626,14 @@ begin
     if Assigned(FOpenPrefixMenuItem) then
       FOpenPrefixMenuItem.Visible :=
         (ACardPanel.Hint <> '') and (ACardPanel.Hint[1] = '(');
+
+    if Assigned(FGameSpecificMenuItem) then
+    begin
+      FGameSpecificMenuItem.Visible := FRuntimeProfile;
+      if FRuntimeProfile and GetCardGameInfo(ACardPanel, GameName, GamePath) then
+        FGameSpecificMenuItem.Checked :=
+          IsGameProfileEnabled(GetGameConfigDir(GameName));
+    end;
 
     if Assigned(FUninstallMenuItem) then
     begin
@@ -3878,6 +3928,16 @@ begin
       Ini := TIniFile.Create(GameCfgDir + 'bgmod.conf');
       try
         Ini.WriteString('Env', 'MANGOHUD_CONFIGFILE', GameCfgDir + 'MangoHud.conf');
+        // bgmod's resolved-target cache is per game: never inherit it from
+        // the global profile. Global custom-item catalogs are inherited at
+        // load time and should not be duplicated into per-game configs.
+        Ini.DeleteKey('Config', 'TARGET_EXE');
+        Ini.DeleteKey('Config', 'GAME_DIR');
+        Ini.EraseSection('CustomVariables');
+        Ini.EraseSection('CustomArguments');
+        Ini.EraseSection('CustomWrappers');
+        Ini.EraseSection('CustomPreLaunch');
+        Ini.EraseSection('CustomPostLaunch');
         OptiEnabled := Ini.ReadString('Config', 'GOVERLAY_OPTISCALER', '0') = '1';
       finally
         Ini.Free;
@@ -3887,6 +3947,10 @@ begin
         DbgLog('[WARN] CloneGlobalConfigToGame: error updating bgmod.conf - ' + E.Message);
     end;
   end;
+
+  // 6b. Cloning creates a game profile: enable it and update games.index
+  WriteGameProfileIdentity(GameCfgDir, AGameName, AGamePath, True);
+  UpsertGamesIndexProfileState(AGameName, AGamePath, '', '', '', False, True);
 
   // 7. Base wrappers (bgmod, bgmod-uninstaller, fgmod link)
   BGTemplate := IncludeTrailingPathDelimiter(GetBGModPath);
@@ -3959,6 +4023,57 @@ begin
       UpdateGameCardBadge(GameName);
       SendNotification('Goverlay', 'Global configurations cloned for ' + GameName, GetIconFile);
     end;
+  end;
+end;
+
+procedure TGamesTabHelper.GameCardGameSpecificClick(Sender: TObject);
+var
+  GameName, GamePath, GameCfgDir, AppId: string;
+  Marker: TStringList;
+begin
+  with FForm do
+  begin
+    if not Assigned(FRightClickedCard) then Exit;
+    if not GetCardGameInfo(FRightClickedCard, GameName, GamePath, AppId) then Exit;
+    GameCfgDir := IncludeTrailingPathDelimiter(GetGameConfigDir(GameName));
+
+    if not IsGameProfileEnabled(GameCfgDir) then
+    begin
+      if not FileExists(GameCfgDir + 'bgmod.conf') then
+        CloneGlobalConfigToGame(GameName, GamePath)
+      else
+        WriteGameProfileIdentity(GameCfgDir, GameName, GamePath, True,
+          IfThen((FRightClickedCard.Hint <> '') and (FRightClickedCard.Hint[1] = '('), AppId, ''));
+      if not FileExists(GameCfgDir + 'bgmod.conf') then
+      begin
+        ForceDirectories(GameCfgDir);
+        Marker := TStringList.Create;
+        try
+          Marker.Add('[Config]');
+          Marker.SaveToFile(GameCfgDir + 'bgmod.conf');
+        finally
+          Marker.Free;
+        end;
+      end;
+      UpsertGamesIndexProfileState(GameName, GamePath,
+        IfThen((FRightClickedCard.Hint <> '') and (FRightClickedCard.Hint[1] = '('), 'steam', ''),
+        IfThen((FRightClickedCard.Hint <> '') and (FRightClickedCard.Hint[1] = '('), AppId, ''),
+        '', False, True);
+      SendNotification('Goverlay', GameName + ' now uses its game-specific settings at launch', GetIconFile);
+    end
+    else
+    begin
+      WriteGameProfileIdentity(GameCfgDir, GameName, GamePath, False,
+        IfThen((FRightClickedCard.Hint <> '') and (FRightClickedCard.Hint[1] = '('), AppId, ''));
+      UpsertGamesIndexProfileState(GameName, GamePath,
+        IfThen((FRightClickedCard.Hint <> '') and (FRightClickedCard.Hint[1] = '('), 'steam', ''),
+        IfThen((FRightClickedCard.Hint <> '') and (FRightClickedCard.Hint[1] = '('), AppId, ''),
+        '', False, False);
+      SendNotification('Goverlay', GameName + ' now uses the global settings at launch', GetIconFile);
+    end;
+    UpdateGameCardBadge(GameName);
+    if SameText(FActiveGameName, GameName) then
+      ReloadActiveProfileUI;
   end;
 end;
 
@@ -4679,6 +4794,7 @@ begin
     FLaunchCommand := GetLaunchCommand;
     if Assigned(commandPaintBox) then
       commandPaintBox.Invalidate;
+    UpdateGameProfileStatusUI;
   end;
   end;
 end;
@@ -4986,6 +5102,12 @@ begin
           BaseHint := TrimRight(Copy(TargetPanel.Hint, 1, p - 1))
         else
           BaseHint := TargetPanel.Hint;
+
+        if BadgeCount > 0 then
+        begin
+          if IsGameProfileExplicitlyDisabled(GameCfgDir) then
+            BadgeCount := 0;
+        end;
 
         if BadgeCount > 0 then
         begin
