@@ -1240,6 +1240,9 @@ type
     FArgsScrollBar:    TScrollBar;
     FArgsScrollPos:    Integer;
     FArgsHoverIdx:     Integer;
+    FTweaksCopiedRowIdx: Integer;
+    FTweaksCopiedIsArgs: Boolean;
+    FTweaksCopiedTimer:  TTimer;
     FTweaksCatExpanded: array[0..3] of Boolean; // General, Graphics, Performance, Latency reduction
     FAntilagCheckBox:  TCheckBox;  // ENABLE_LAYER_MESA_ANTI_LAG=1
     FFSR4UpgradeCheckBox: TCheckBox;   // PROTON_FSR4_UPGRADE=1
@@ -1412,6 +1415,7 @@ type
     procedure ArgsMD3MouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
     procedure ArgsMD3ScrollChange(Sender: TObject);
     procedure ArgsMD3MouseLeave(Sender: TObject);
+    procedure TweaksMD3CopiedTimer(Sender: TObject);
 
     function IsMangoHudInstalled: Boolean;
     function IsVkBasaltInstalled: Boolean;
@@ -4963,6 +4967,12 @@ procedure Tgoverlayform.ArgsMD3MouseLeave(Sender: TObject);
 begin
   if Assigned(FTweaksHelper) then
     TTweaksMD3Helper(FTweaksHelper).MouseLeave(Sender);
+end;
+
+procedure Tgoverlayform.TweaksMD3CopiedTimer(Sender: TObject);
+begin
+  if Assigned(FTweaksHelper) then
+    TTweaksMD3Helper(FTweaksHelper).ClearCopiedFeedback;
 end;
 procedure Tgoverlayform.ApplyImageAntialiasing;
   procedure ScanImages(AParent: TWinControl);

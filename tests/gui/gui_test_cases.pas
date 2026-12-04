@@ -207,13 +207,14 @@ type
     procedure TestGlobalOptiScalerChannelAndReflexPersistence;
     procedure TestMangoHudProfileSwitchCancelsAutoSaveAndReloadsGlobal;
     procedure TestWrappersAndLaunchHooksPersistenceAndInheritance;
+    procedure TestTweaksInlineEditCopyAndGlobalFork;
     procedure TestGameCardActionButtonAndRightClick;
   end;
 
 implementation
 
 uses
-  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys;
+  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys;
 
 const
   // State the MangoHud toggle buttons already carry: the click handlers switch
@@ -10840,6 +10841,237 @@ begin
       RawSec.Free;
     end;
   finally
+    goverlayform.FRuntimeProfile := True;
+    goverlayform.FActiveGameName := '';
+    goverlayform.LoadTweaksFromFGMod;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestTweaksInlineEditCopyAndGlobalFork;
+var
+  GlobalConf, GameConf, ErrMsg: string;
+  Helper: TTweaksMD3Helper;
+  PreRow1, PreRow2, ArgRow, VarRow, ForkRow, KdeRow, RtasY, VarY: Integer;
+  CardLeft, CardRight, InnerLeft, InnerRight, InnerW, ColGap, ColW: Integer;
+  YPos, ItemTopY, i, CatIdx, ItemCount, Rows, CardH, BannerH, CatItemCount, Col, RowIdxCalc: Integer;
+  Is2Col: Boolean;
+  ItemR, CopyR, EditR, UpR, DownR: TRect;
+  DummyRight, ClickX, ClickY: Integer;
+  RawSec: TStringList;
+
+  function FindCatItem(ACategory: Integer; const ACmd: string): Integer;
+  var
+    r: Integer;
+  begin
+    Result := -1;
+    for r := 1 + TWEAK_ROW_COUNT to goverlayform.FTweaksGrid.RowCount - 1 do
+    begin
+      if (goverlayform.FTweaksGrid.Cells[1, r] = TweakCategoryName(ACategory)) and
+         SameText(goverlayform.FTweaksGrid.Cells[2, r], ACmd) then
+        Exit(r);
+    end;
+  end;
+
+  function AddGridRow(ACategory: Integer; const AVal, AOrigin, AEnabled: string): Integer;
+  begin
+    Result := goverlayform.FTweaksGrid.RowCount;
+    goverlayform.FTweaksGrid.RowCount := Result + 1;
+    goverlayform.FTweaksGrid.Cells[0, Result] := AEnabled;
+    goverlayform.FTweaksGrid.Cells[1, Result] := TweakCategoryName(ACategory);
+    goverlayform.FTweaksGrid.Cells[2, Result] := AVal;
+    goverlayform.FTweaksGrid.Cells[3, Result] := AOrigin;
+  end;
+
+begin
+  NavigateTweaksTab;
+  Helper := TTweaksMD3Helper(goverlayform.FTweaksHelper);
+  goverlayform.FActiveGameName := '';
+  GlobalConf := goverlayform.GetGameConfigDir('') + 'bgmod.conf';
+  if FileExists(GlobalConf) then DeleteFile(GlobalConf);
+
+  try
+    goverlayform.LoadTweaksFromFGMod;
+
+    // 1. Seed Global entries across PreLaunch, Custom Arguments, and Custom Variables
+    PreRow1 := AddGridRow(TWEAK_CAT_PRELAUNCH, 'nvibrant 0 360', 'Global', '1');
+    PreRow2 := AddGridRow(TWEAK_CAT_PRELAUNCH, 'echo second', 'Global', '0');
+    ArgRow  := AddGridRow(TWEAK_CAT_ARGS, '-oldarg', 'Global', '1');
+    VarRow  := AddGridRow(TWEAK_CAT_CUSTOM, 'FOO=1', 'Global', '1');
+    goverlayform.SaveTweaksConfig;
+
+    // 2. Test validation & no-op guards
+    AssertFalse('Empty edit is a no-op', Helper.ApplyEditAtRow(PreRow1, TWEAK_CAT_PRELAUNCH, '   ', ErrMsg));
+    AssertEquals('Empty edit produces no error', '', ErrMsg);
+    AssertFalse('Unchanged edit is a no-op', Helper.ApplyEditAtRow(PreRow1, TWEAK_CAT_PRELAUNCH, 'nvibrant 0 360', ErrMsg));
+    AssertEquals('Unchanged edit produces no error', '', ErrMsg);
+    AssertFalse('Invalid arg without -/+ prefix is rejected', Helper.ApplyEditAtRow(ArgRow, TWEAK_CAT_ARGS, 'nodash', ErrMsg));
+    AssertTrue('Invalid arg sets error message', ErrMsg <> '');
+    AssertFalse('Duplicate PreLaunch entry is rejected', Helper.ApplyEditAtRow(PreRow1, TWEAK_CAT_PRELAUNCH, 'echo second', ErrMsg));
+    AssertTrue('Duplicate entry sets error message', ErrMsg <> '');
+    AssertFalse('Duplicate against predefined arg is rejected', Helper.ApplyEditAtRow(ArgRow, TWEAK_CAT_ARGS, '-novid', ErrMsg));
+    AssertTrue('Predefined duplicate sets error message', ErrMsg <> '');
+
+    // 3. Test in-place edits preserving order & toggle state
+    AssertTrue('In-place PreLaunch edit succeeds', Helper.ApplyEditAtRow(PreRow1, TWEAK_CAT_PRELAUNCH, 'nvibrant 0 300', ErrMsg));
+    AssertTrue('In-place disabled PreLaunch edit succeeds', Helper.ApplyEditAtRow(PreRow2, TWEAK_CAT_PRELAUNCH, 'echo second-edited', ErrMsg));
+    AssertTrue('In-place Custom Arg edit succeeds', Helper.ApplyEditAtRow(ArgRow, TWEAK_CAT_ARGS, '-newarg', ErrMsg));
+    goverlayform.SaveTweaksConfig;
+    goverlayform.LoadTweaksFromFGMod;
+
+    PreRow1 := FindCatItem(TWEAK_CAT_PRELAUNCH, 'nvibrant 0 300');
+    PreRow2 := FindCatItem(TWEAK_CAT_PRELAUNCH, 'echo second-edited');
+    ArgRow  := FindCatItem(TWEAK_CAT_ARGS, '-newarg');
+    AssertTrue('Edited PreLaunch 1 reloaded', PreRow1 >= 0);
+    AssertTrue('Edited PreLaunch 2 reloaded', PreRow2 >= 0);
+    AssertTrue('PreLaunch order preserved after in-place edit', PreRow1 < PreRow2);
+    AssertEquals('Edited PreLaunch 1 preserved ON state', '1', goverlayform.FTweaksGrid.Cells[0, PreRow1]);
+    AssertEquals('Edited PreLaunch 2 preserved OFF state', '0', goverlayform.FTweaksGrid.Cells[0, PreRow2]);
+    AssertTrue('Edited Custom Arg reloaded', ArgRow >= 0);
+
+    // 4. Switch to Per-Game profile and test Global -> Local fork (PreLaunch + same-key Custom Variable)
+    goverlayform.FRuntimeProfile := False;
+    goverlayform.FActiveGameName := 'TestGameInlineEditFork';
+    GameConf := goverlayform.GetGameConfigDir('TestGameInlineEditFork') + 'bgmod.conf';
+    if FileExists(GameConf) then DeleteFile(GameConf);
+
+    goverlayform.LoadTweaksFromFGMod;
+    PreRow1 := FindCatItem(TWEAK_CAT_PRELAUNCH, 'nvibrant 0 300');
+    VarRow  := FindCatItem(TWEAK_CAT_CUSTOM, 'FOO=1');
+    AssertTrue('Global PreLaunch inherited in game profile', PreRow1 >= 0);
+    AssertEquals('Global PreLaunch origin is Global', 'Global', goverlayform.FTweaksGrid.Cells[3, PreRow1]);
+    AssertTrue('Global Custom Var inherited in game profile', VarRow >= 0);
+    AssertEquals('Global Custom Var origin is Global', 'Global', goverlayform.FTweaksGrid.Cells[3, VarRow]);
+
+    // Enable Global entries first, then fork them to verify Global gets disabled ('0') and Local inserted at +1 ('1')
+    goverlayform.FTweaksGrid.Cells[0, PreRow1] := '1';
+    AssertTrue('Forking Global PreLaunch succeeds', Helper.ApplyEditAtRow(PreRow1, TWEAK_CAT_PRELAUNCH, 'nvibrant 0 240', ErrMsg));
+    AssertEquals('Original Global PreLaunch disabled after fork', '0', goverlayform.FTweaksGrid.Cells[0, PreRow1]);
+    AssertEquals('Forked Local PreLaunch inserted adjacent at k+1', 'nvibrant 0 240', goverlayform.FTweaksGrid.Cells[2, PreRow1 + 1]);
+    AssertEquals('Forked Local PreLaunch enabled', '1', goverlayform.FTweaksGrid.Cells[0, PreRow1 + 1]);
+    AssertEquals('Forked Local PreLaunch origin is Local', 'Local', goverlayform.FTweaksGrid.Cells[3, PreRow1 + 1]);
+
+    // Edit the Local entry in-place (must NOT fork again)
+    ForkRow := PreRow1 + 1;
+    AssertTrue('Editing Local PreLaunch in-place succeeds', Helper.ApplyEditAtRow(ForkRow, TWEAK_CAT_PRELAUNCH, 'nvibrant 0 200', ErrMsg));
+    AssertEquals('Local PreLaunch updated in-place', 'nvibrant 0 200', goverlayform.FTweaksGrid.Cells[2, ForkRow]);
+    AssertEquals('Local PreLaunch origin remains Local', 'Local', goverlayform.FTweaksGrid.Cells[3, ForkRow]);
+
+    // Fork Global Custom Variable FOO=1 -> FOO=2 (same key, different value)
+    VarRow := FindCatItem(TWEAK_CAT_CUSTOM, 'FOO=1');
+    goverlayform.FTweaksGrid.Cells[0, VarRow] := '1';
+    AssertTrue('Forking Global Custom Var succeeds', Helper.ApplyEditAtRow(VarRow, TWEAK_CAT_CUSTOM, 'FOO=2', ErrMsg));
+    goverlayform.SaveTweaksConfig;
+
+    // Verify Global bgmod.conf remained untouched
+    RawSec := TStringList.Create;
+    try
+      ReadRawConfigSection(GlobalConf, 'PreLaunch', RawSec);
+      AssertEquals('Global [PreLaunch] still has nvibrant 0 300=1', 'nvibrant 0 300=1', Trim(RawSec.Text));
+    finally
+      RawSec.Free;
+    end;
+
+    // Reload game profile and verify BOTH FOO=1 (Global, OFF) and FOO=2 (Local, ON) survive
+    goverlayform.LoadTweaksFromFGMod;
+    AssertTrue('Forked PreLaunch reloaded in game profile', FindCatItem(TWEAK_CAT_PRELAUNCH, 'nvibrant 0 200') >= 0);
+    VarRow := FindCatItem(TWEAK_CAT_CUSTOM, 'FOO=1');
+    ForkRow := FindCatItem(TWEAK_CAT_CUSTOM, 'FOO=2');
+    AssertTrue('Global FOO=1 remains visible in game profile', VarRow >= 0);
+    AssertEquals('Global FOO=1 is OFF after override', '0', goverlayform.FTweaksGrid.Cells[0, VarRow]);
+    AssertTrue('Forked Local FOO=2 remains visible after reload', ForkRow >= 0);
+    AssertEquals('Forked Local FOO=2 is ON after reload', '1', goverlayform.FTweaksGrid.Cells[0, ForkRow]);
+    AssertEquals('Forked Local FOO=2 has Local origin', 'Local', goverlayform.FTweaksGrid.Cells[3, ForkRow]);
+
+    // 5. Test inline Copy & Hover alignment on Launch options (custom PreLaunch + predefined Wrapper)
+    goverlayform.goverlayPageControl.ActivePage := goverlayform.launchArgsTabSheet;
+    goverlayform.FArgsScrollPos := 0;
+    goverlayform.ArgsMD3Paint(goverlayform.FArgsPaintBox);
+
+    CardLeft := 4;
+    CardRight := goverlayform.FArgsPaintBox.Width - 4;
+    InnerLeft := CardLeft + 8;
+    InnerRight := CardRight - 8;
+
+    // PreLaunch Card starts after top banner (10 + 34 + 10 = 54) + header (32) = 86.
+    // After reload, active entry nvibrant 0 200 (Local, ON) is row 0; inactive catalog nvibrant 0 300 (Global, OFF) is row 1
+    YPos := 10 + 34 + 10 + 32;
+    ItemR := Rect(InnerLeft, YPos, InnerRight, YPos + 50);
+    GetItemActionRects(ItemR, True, True, True, CopyR, EditR, UpR, DownR, DummyRight);
+    ClickX := (CopyR.Left + CopyR.Right) div 2;
+    ClickY := (CopyR.Top + CopyR.Bottom) div 2;
+    Clipbrd.Clipboard.AsText := '';
+    goverlayform.ArgsMD3MouseDown(goverlayform.FArgsPaintBox, mbLeft, [], ClickX, ClickY);
+    AssertEquals('Copy button copies PreLaunch command', 'nvibrant 0 200', Clipbrd.Clipboard.AsText);
+    AssertEquals('Copy does not toggle PreLaunch entry', '1', goverlayform.FTweaksGrid.Cells[0, FindCatItem(TWEAK_CAT_PRELAUNCH, 'nvibrant 0 200')]);
+    AssertTrue('Copied feedback state set for Launch options row', (goverlayform.FTweaksCopiedRowIdx >= 0) and goverlayform.FTweaksCopiedIsArgs);
+
+    // Predefined wrapper (kde-inhibit) copy on hover
+    KdeRow := FindCatItem(TWEAK_CAT_WRAPPERS, 'kde-inhibit --notifications --colorCorrect --screenSaver');
+    AssertTrue('kde-inhibit wrapper present', KdeRow >= 0);
+    // Calculate Y of kde-inhibit in Wrapper Commands card (after PreLaunch card: 3 PreLaunch items)
+    YPos := 10 + 34 + 10 + (32 + 3 * 50 + 8) + 10 + 32;
+    RowIdxCalc := 0;
+    for i := 1 + TWEAK_ROW_COUNT to goverlayform.FTweaksGrid.RowCount - 1 do
+    begin
+      if goverlayform.FTweaksGrid.Cells[1, i] <> TweakCategoryName(TWEAK_CAT_WRAPPERS) then Continue;
+      if i = KdeRow then Break;
+      Inc(RowIdxCalc);
+    end;
+    ItemR := Rect(InnerLeft, YPos + RowIdxCalc * 50, InnerRight, YPos + (RowIdxCalc + 1) * 50);
+    GetItemActionRects(ItemR, True, True, False, CopyR, EditR, UpR, DownR, DummyRight);
+    ClickX := (CopyR.Left + CopyR.Right) div 2;
+    ClickY := (CopyR.Top + CopyR.Bottom) div 2;
+    goverlayform.ArgsMD3MouseMove(goverlayform.FArgsPaintBox, [], ClickX, ClickY);
+    AssertEquals('Hovering predefined wrapper Copy shows tooltip', 'Copy to clipboard', goverlayform.FArgsPaintBox.Hint);
+    goverlayform.ArgsMD3MouseDown(goverlayform.FArgsPaintBox, mbLeft, [], ClickX, ClickY);
+    AssertEquals('Predefined wrapper copied on click', 'kde-inhibit --notifications --colorCorrect --screenSaver', Clipbrd.Clipboard.AsText);
+    AssertEquals('Predefined wrapper toggle unchanged after Copy', '0', goverlayform.FTweaksGrid.Cells[0, KdeRow]);
+
+    // 6. Test EnvVars Custom Variables hover alignment (with PreLaunch/Args rows in FTweaksGrid) + Copy
+    goverlayform.goverlayPageControl.ActivePage := goverlayform.tweaksTabSheet;
+    goverlayform.FTweaksScrollPos := 0;
+    goverlayform.TweaksMD3Paint(goverlayform.FTweaksPaintBox);
+
+    CardLeft := 4;
+    CardRight := goverlayform.FTweaksPaintBox.Width - 4;
+    InnerLeft := CardLeft + 8;
+    InnerRight := CardRight - 8;
+    InnerW := InnerRight - InnerLeft;
+    ColGap := 8;
+    ColW := (InnerW - ColGap) div 2;
+    Is2Col := goverlayform.FTweaksPaintBox.Width >= 700;
+
+    YPos := 10;
+    for CatIdx := 0 to 5 do
+    begin
+      ItemCount := 0;
+      for i := 0 to TWEAK_ROW_COUNT - 1 do
+        if (TWEAK_ROWS[i].Category = CatIdx) and (not TWEAK_ROWS[i].Hidden) then Inc(ItemCount);
+      if ItemCount = 0 then Continue;
+      BannerH := 0;
+      if CatIdx = TWEAK_CAT_EXPERIMENTAL then BannerH := 34 + 8;
+      if Is2Col then Rows := (ItemCount + 1) div 2 else Rows := ItemCount;
+      CardH := 32 + BannerH + (Rows * 50) + 8;
+      Inc(YPos, CardH + 10);
+    end;
+    Inc(YPos, 34 + 10); // Info banner before Custom Variables
+
+    // Custom Variables row 0 is FOO=1
+    if Is2Col then
+      ItemR := Rect(InnerLeft, YPos + 32, InnerLeft + ColW, YPos + 32 + 50)
+    else
+      ItemR := Rect(InnerLeft, YPos + 32, InnerRight, YPos + 32 + 50);
+    GetItemActionRects(ItemR, False, True, True, CopyR, EditR, UpR, DownR, DummyRight);
+    ClickX := (CopyR.Left + CopyR.Right) div 2;
+    ClickY := (CopyR.Top + CopyR.Bottom) div 2;
+    goverlayform.TweaksMD3MouseMove(goverlayform.FTweaksPaintBox, [], ClickX, ClickY);
+    AssertTrue('Custom Variables hover index aligned despite Launch options rows', goverlayform.FTweaksHoverIdx >= 0);
+    AssertEquals('Custom Variables Copy button shows tooltip', 'Copy to clipboard', goverlayform.FTweaksPaintBox.Hint);
+    goverlayform.TweaksMD3MouseDown(goverlayform.FTweaksPaintBox, mbLeft, [], ClickX, ClickY);
+    AssertEquals('Custom Variable copied to clipboard', 'FOO=1', Clipbrd.Clipboard.AsText);
+    AssertEquals('Custom Variable toggle unchanged after Copy', '0', goverlayform.FTweaksGrid.Cells[0, FindCatItem(TWEAK_CAT_CUSTOM, 'FOO=1')]);
+  finally
+    Helper.ClearCopiedFeedback;
     goverlayform.FRuntimeProfile := True;
     goverlayform.FActiveGameName := '';
     goverlayform.LoadTweaksFromFGMod;

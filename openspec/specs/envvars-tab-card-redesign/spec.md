@@ -251,3 +251,43 @@ Each launch-lifecycle card header on the `Launch options` sub-tab (`Pre-Launch C
 #### Scenario: Inspecting execution help on a Launch options card
 - **WHEN** user hovers over the `?` icon next to a Launch options card title
 - **THEN** a hover hint explaining when and how those entries are executed is displayed.
+
+### Requirement: Inline copy and edit actions for custom and global entries
+Every custom or inherited global row across Launch options (`Pre-Launch Commands`, `Wrapper Commands`, `Custom Arguments`, `Post-Launch Commands`) and EnvVars (`Custom Variables`) SHALL display inline Copy (`⧉`) and Edit (`✎`) action buttons without interfering with row toggle clicks.
+
+#### Scenario: Copying a custom launch command or variable
+- **WHEN** the user clicks the inline Copy (`⧉`) button on a custom or global entry row
+- **THEN** the entry's command, argument, or `KEY=VALUE` string is copied to the system clipboard, brief visual confirmation (`✓` icon and `"Copied!"` tooltip) is shown on that row, and the row's toggle state remains unchanged.
+
+### Requirement: Hover-only copy action for predefined entries
+Predefined rows in `Wrapper Commands`, `Predefined Arguments`, and `EnvVars` cards SHALL display an inline Copy (`⧉`) action button only while the pointer hovers over the row, keeping the resting card layout uncluttered.
+
+#### Scenario: Hovering and copying a predefined entry
+- **WHEN** the user hovers over a predefined entry (such as `kde-inhibit --notifications --colorCorrect --screenSaver` or a predefined environment variable) and clicks its inline Copy (`⧉`) button
+- **THEN** the predefined entry's exact command, argument, or `KEY=VALUE` string is copied to the system clipboard with brief `✓` confirmation and without toggling the item.
+
+### Requirement: In-place editing via pre-filled input dialog
+Clicking the inline Edit (`✎`) button on an editable row in Global mode or on a game-local (`[Game]`) row in a per-game profile SHALL open a pre-filled input dialog allowing text selection, modification, and validation while preserving row order and toggle state.
+
+#### Scenario: Editing a custom pre-launch command in place
+- **WHEN** the user clicks Edit (`✎`) on `nvibrant 0 360` in Pre-Launch Commands, changes it to `nvibrant 0 300`, and confirms
+- **THEN** the row updates in-place to `nvibrant 0 300` at its original position and toggle state, and the change is persisted to configuration.
+
+#### Scenario: Canceling or submitting empty or unchanged text
+- **WHEN** the user cancels the edit dialog or submits an empty, whitespace-only, or unchanged value
+- **THEN** the existing entry remains intact with its original text, position, and toggle state.
+
+#### Scenario: Validating launch arguments and preventing duplicates on edit
+- **WHEN** the user edits a `Custom Arguments` entry to a string not starting with `-`, `--`, or `+`, or edits any entry to match an existing entry in the same category
+- **THEN** the edit is rejected with an explanatory message and the original entry remains unchanged.
+
+### Requirement: Forking inherited global entries to game-local overrides
+When editing an inherited `[Global]` entry while a specific game profile is active, the system SHALL create a game-local (`[Game]`) copy with the edited text instead of mutating the global catalog, and SHALL disable the inherited `[Global]` entry in that game profile.
+
+#### Scenario: Forking a global pre-launch command in a game profile
+- **WHEN** the user clicks Edit (`✎`) on an inherited `[Global]` entry `nvibrant 0 360` inside a game profile, changes it to `nvibrant 0 300`, and confirms
+- **THEN** the global catalog entry remains `nvibrant 0 360` with its toggle set to OFF in that game profile, and a new `[Game]` entry `nvibrant 0 300` is inserted adjacent to it with toggle ON.
+
+#### Scenario: Persisting and reloading a forked custom variable with the same key
+- **WHEN** the user forks a `[Global]` custom variable `FOO=1` to `FOO=2` in a game profile and reloads the profile
+- **THEN** both the `[Global]` entry `FOO=1` (toggle OFF) and the `[Game]` override `FOO=2` (toggle ON) remain visible in the Custom Variables card.

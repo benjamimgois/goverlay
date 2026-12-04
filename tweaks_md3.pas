@@ -5,7 +5,7 @@ unit tweaks_md3;
 interface
 
 uses
-  Classes, SysUtils, Controls, StdCtrls, ExtCtrls, Buttons, Grids, Graphics, Types, Dialogs, Math, Forms, IniFiles, goverlay_system, apputils, overlayunit, goverlay_strings, themeunit;
+  Classes, SysUtils, Controls, StdCtrls, ExtCtrls, Buttons, Grids, Graphics, Types, Dialogs, Math, Forms, IniFiles, Clipbrd, goverlay_system, apputils, overlayunit, goverlay_strings, themeunit;
 
 type
   TTweakRow = record
@@ -114,6 +114,10 @@ type
     procedure MouseLeave(Sender: TObject);
     procedure ScrollChange(Sender: TObject);
     procedure PromptAddLaunchItem(ACategory: Integer);
+    procedure ClearCopiedFeedback;
+    procedure CopyEntryText(const AText: string; ARowIdx: Integer; AIsArgsTab: Boolean);
+    function ApplyEditAtRow(ARow, ACategory: Integer; const ANewValue: string; out AErrMsg: string): Boolean;
+    procedure EditEntryAtRow(ARow, ACategory: Integer; AIsArgsTab: Boolean);
     procedure FABClick(Sender: TObject);
     function ItemHeight: Integer;
     function HeaderHeight: Integer;
@@ -132,6 +136,9 @@ function IsLaunchArgument(const AText: string): Boolean;
 procedure ParseToggleCommandLine(const ALine: string; out ACmd: string; out AEnabled: Boolean);
 procedure ReadRawConfigSection(const AFilePath, ASectionName: string; AOutLines: TStrings);
 procedure WriteRawConfigSection(const AFilePath, ASectionName: string; ALines: TStrings);
+procedure InsertTweaksGridRow(AGrid: TStringGrid; AInsertAt: Integer);
+procedure GetItemActionRects(const ARect: TRect; AShowReorder, AShowCopy, AShowEdit: Boolean;
+  out ACopyRect, AEditRect, AUpRect, ADownRect: TRect; out ARightLimitX: Integer);
 
 implementation
 
@@ -509,6 +516,72 @@ begin
   end;
 end;
 
+procedure InsertTweaksGridRow(AGrid: TStringGrid; AInsertAt: Integer);
+var
+  r, Col, InsertIdx: Integer;
+begin
+  if not Assigned(AGrid) then Exit;
+  InsertIdx := AInsertAt;
+  if InsertIdx < 0 then InsertIdx := 0;
+  if InsertIdx > AGrid.RowCount then InsertIdx := AGrid.RowCount;
+
+  AGrid.RowCount := AGrid.RowCount + 1;
+  for r := AGrid.RowCount - 2 downto InsertIdx do
+    for Col := 0 to AGrid.ColCount - 1 do
+      AGrid.Cells[Col, r + 1] := AGrid.Cells[Col, r];
+
+  for Col := 0 to AGrid.ColCount - 1 do
+    AGrid.Cells[Col, InsertIdx] := '';
+end;
+
+procedure GetItemActionRects(const ARect: TRect; AShowReorder, AShowCopy, AShowEdit: Boolean;
+  out ACopyRect, AEditRect, AUpRect, ADownRect: TRect; out ARightLimitX: Integer);
+var
+  ToggleX, BtnTop, BtnBot, CursorRight: Integer;
+  HasAny: Boolean;
+begin
+  ACopyRect := Rect(0, 0, 0, 0);
+  AEditRect := Rect(0, 0, 0, 0);
+  AUpRect   := Rect(0, 0, 0, 0);
+  ADownRect := Rect(0, 0, 0, 0);
+
+  ToggleX := ARect.Right - 46;
+  BtnTop := ARect.Top + (ARect.Height - 22) div 2;
+  BtnBot := BtnTop + 22;
+  CursorRight := ToggleX - 6;
+  HasAny := False;
+
+  if AShowReorder then
+  begin
+    ADownRect := Rect(CursorRight - 18, BtnTop, CursorRight, BtnBot);
+    Dec(CursorRight, 20);
+    AUpRect := Rect(CursorRight - 18, BtnTop, CursorRight, BtnBot);
+    Dec(CursorRight, 20);
+    HasAny := True;
+    if AShowEdit or AShowCopy then
+      Dec(CursorRight, 2);
+  end;
+
+  if AShowEdit then
+  begin
+    AEditRect := Rect(CursorRight - 18, BtnTop, CursorRight, BtnBot);
+    Dec(CursorRight, 20);
+    HasAny := True;
+  end;
+
+  if AShowCopy then
+  begin
+    ACopyRect := Rect(CursorRight - 18, BtnTop, CursorRight, BtnBot);
+    Dec(CursorRight, 20);
+    HasAny := True;
+  end;
+
+  if HasAny then
+    ARightLimitX := CursorRight - 4
+  else
+    ARightLimitX := ToggleX;
+end;
+
 function GetTweakRowCheckBox(Form: Tgoverlayform; Index: Integer): TCheckBox;
 begin
   case Index of
@@ -594,6 +667,12 @@ begin
   FForm.FTweaksCatExpanded[3] := True;
   FForm.FTweaksScrollPos := 0;
   FForm.FTweaksHoverIdx := -1;
+  FForm.FTweaksCopiedRowIdx := -1;
+  FForm.FTweaksCopiedIsArgs := False;
+  FForm.FTweaksCopiedTimer := TTimer.Create(FForm);
+  FForm.FTweaksCopiedTimer.Enabled := False;
+  FForm.FTweaksCopiedTimer.Interval := 1500;
+  FForm.FTweaksCopiedTimer.OnTimer := @FForm.TweaksMD3CopiedTimer;
 
   // Hide old LFM visual elements from the Tweaks tab
   FForm.tweaksLabel.Visible := False;
@@ -983,13 +1062,13 @@ procedure TTweaksMD3Helper.Paint(Sender: TObject);
                      AChecked, AHover: Boolean; AIsCustom: Boolean; AIsArg: Boolean = False;
                      AEnabled: Boolean = True; ACategory: Integer = -1;
                      AShowReorder: Boolean = False; ACanMoveUp: Boolean = False;
-                     ACanMoveDown: Boolean = False);
+                     ACanMoveDown: Boolean = False; ACopied: Boolean = False);
   var
-    ToggleX, ToggleY, DelX, TextX, DescTop, VarTop, BadgeW, p, RightLimitX: Integer;
+    ToggleX, ToggleY, DelX, TextX, DescTop, VarTop, BadgeW, p, RightLimitX, CX, CY: Integer;
     CleanDesc, Prefix, BadgeText, PredefinedDesc: string;
     BadgeBg, BadgeBorder, BadgeTxtColor: TColor;
-    HasBadge, IsPredefined, IsPredefinedArg, IsPredefinedWrap, HasDelBtn: Boolean;
-    VarRect, DescRect, UpRect, DownRect: TRect;
+    HasBadge, IsPredefined, IsPredefinedArg, IsPredefinedWrap, HasDelBtn, ShowEdit, ShowCopy: Boolean;
+    VarRect, DescRect, CopyRect, EditRect, UpRect, DownRect: TRect;
   const
     DEL_W = 22;
   begin
@@ -1034,11 +1113,13 @@ procedure TTweaksMD3Helper.Paint(Sender: TObject);
     ToggleY := ARect.Top + (ARect.Height - 20) div 2;
     DrawToggle(ACanvas, ToggleX, ToggleY, AChecked, AEnabled);
 
+    ShowEdit := AIsCustom and (not IsPredefined);
+    ShowCopy := ShowEdit or AHover or ACopied;
+    GetItemActionRects(ARect, AShowReorder, ShowCopy, ShowEdit, CopyRect, EditRect, UpRect, DownRect, RightLimitX);
+
     if AShowReorder then
     begin
-      DownRect := Rect(ToggleX - 24, ARect.Top + (ARect.Height - 22) div 2, ToggleX - 6, ARect.Top + (ARect.Height + 22) div 2);
-      UpRect   := Rect(ToggleX - 44, ARect.Top + (ARect.Height - 22) div 2, ToggleX - 26, ARect.Top + (ARect.Height + 22) div 2);
-
+      ACanvas.Brush.Style := bsSolid;
       ACanvas.Brush.Color := RGBToColor(30, 38, 56);
       ACanvas.Pen.Color   := RGBToColor(52, 66, 94);
       ACanvas.Pen.Width   := 1;
@@ -1057,10 +1138,62 @@ procedure TTweaksMD3Helper.Paint(Sender: TObject);
       else ACanvas.Font.Color := RGBToColor(70, 80, 96);
       ACanvas.TextOut(DownRect.Left + (DownRect.Width - ACanvas.TextWidth('↓')) div 2,
                       DownRect.Top + (DownRect.Height - ACanvas.TextHeight('↓')) div 2, '↓');
-      RightLimitX := ToggleX - 50;
-    end
-    else
-      RightLimitX := ToggleX;
+    end;
+
+    if ShowEdit then
+    begin
+      ACanvas.Brush.Style := bsSolid;
+      ACanvas.Brush.Color := RGBToColor(30, 38, 56);
+      ACanvas.Pen.Color   := RGBToColor(52, 66, 94);
+      ACanvas.Pen.Width   := 1;
+      ACanvas.RoundRect(EditRect.Left, EditRect.Top, EditRect.Right, EditRect.Bottom, 4, 4);
+
+      ACanvas.Font.Name  := 'DejaVu Sans';
+      ACanvas.Font.Size  := 9;
+      ACanvas.Font.Style := [];
+      ACanvas.Font.Color := RGBToColor(185, 200, 225);
+      ACanvas.Brush.Style := bsClear;
+      ACanvas.TextOut(EditRect.Left + (EditRect.Width - ACanvas.TextWidth('✎')) div 2,
+                      EditRect.Top + (EditRect.Height - ACanvas.TextHeight('✎')) div 2, '✎');
+    end;
+
+    if ShowCopy then
+    begin
+      if ACopied then
+      begin
+        ACanvas.Brush.Style := bsSolid;
+        ACanvas.Brush.Color := RGBToColor(22, 48, 36);
+        ACanvas.Pen.Color   := RGBToColor(36, 120, 75);
+        ACanvas.Pen.Width   := 1;
+        ACanvas.RoundRect(CopyRect.Left, CopyRect.Top, CopyRect.Right, CopyRect.Bottom, 4, 4);
+
+        ACanvas.Font.Name  := 'DejaVu Sans';
+        ACanvas.Font.Size  := 9;
+        ACanvas.Font.Style := [fsBold];
+        ACanvas.Font.Color := RGBToColor(74, 222, 128);
+        ACanvas.Brush.Style := bsClear;
+        ACanvas.TextOut(CopyRect.Left + (CopyRect.Width - ACanvas.TextWidth('✓')) div 2,
+                        CopyRect.Top + (CopyRect.Height - ACanvas.TextHeight('✓')) div 2, '✓');
+      end
+      else
+      begin
+        ACanvas.Brush.Style := bsSolid;
+        ACanvas.Brush.Color := RGBToColor(30, 38, 56);
+        ACanvas.Pen.Color   := RGBToColor(52, 66, 94);
+        ACanvas.Pen.Width   := 1;
+        ACanvas.RoundRect(CopyRect.Left, CopyRect.Top, CopyRect.Right, CopyRect.Bottom, 4, 4);
+
+        CX := (CopyRect.Left + CopyRect.Right) div 2;
+        CY := (CopyRect.Top + CopyRect.Bottom) div 2;
+        ACanvas.Pen.Color   := RGBToColor(185, 200, 225);
+        ACanvas.Pen.Width   := 1;
+        ACanvas.Brush.Style := bsClear;
+        ACanvas.Rectangle(CX - 1, CY - 5, CX + 5, CY + 2);
+        ACanvas.Brush.Style := bsSolid;
+        ACanvas.Brush.Color := RGBToColor(30, 38, 56);
+        ACanvas.Rectangle(CX - 4, CY - 2, CX + 2, CY + 5);
+      end;
+    end;
 
     if AIsCustom then
     begin
@@ -1374,16 +1507,16 @@ procedure TTweaksMD3Helper.Paint(Sender: TObject);
       ACanvas.Font.Name  := 'DejaVu Sans';
       ACanvas.Font.Size  := 9;
       ACanvas.Font.Style := [];
-      DescRect := Rect(TextX, DescTop, ToggleX - BadgeW - 12, DescTop + 18);
+      DescRect := Rect(TextX, DescTop, RightLimitX - BadgeW - 12, DescTop + 18);
     end
     else
-      DescRect := Rect(TextX, DescTop, ToggleX - 10, DescTop + 18);
+      DescRect := Rect(TextX, DescTop, RightLimitX - 10, DescTop + 18);
     ACanvas.TextRect(DescRect, TextX, DescTop, CleanDesc);
 
     // Draw badge chip if present
     if HasBadge then
     begin
-      DrawBadge(ACanvas, TextX + Min(ACanvas.TextWidth(CleanDesc) + 6, ToggleX - TextX - BadgeW - 6), DescTop + 1, BadgeText, BadgeBg, BadgeBorder, BadgeTxtColor, BadgeW);
+      DrawBadge(ACanvas, TextX + Min(ACanvas.TextWidth(CleanDesc) + 6, RightLimitX - TextX - BadgeW - 6), DescTop + 1, BadgeText, BadgeBg, BadgeBorder, BadgeTxtColor, BadgeW);
     end;
 
     // VarName (monospace, muted slate)
@@ -1396,7 +1529,7 @@ procedure TTweaksMD3Helper.Paint(Sender: TObject);
     else
       ACanvas.Font.Color := RGBToColor(135, 145, 165);
     ACanvas.Brush.Style := bsClear;
-    VarRect := Rect(TextX, VarTop, ToggleX - 8, VarTop + 16);
+    VarRect := Rect(TextX, VarTop, RightLimitX - 8, VarTop + 16);
     ACanvas.TextRect(VarRect, TextX, VarTop, AVar);
   end;
 
@@ -1494,7 +1627,8 @@ var
         ItemRowEnabled := not ((ACategory = TWEAK_CAT_WRAPPERS) and SameText(FForm.FTweaksGrid.Cells[2, k], 'gamemoderun') and (not FForm.IsGamemodeInstalled));
         DrawItem(PB.Canvas, ItemR, FForm.FTweaksGrid.Cells[2, k], FForm.FTweaksGrid.Cells[3, k],
                  FForm.FTweaksGrid.Cells[0, k] = '1', HoverIdx = RowIdx, True, False, ItemRowEnabled, ACategory,
-                 True, OrdIdx > 0, OrdIdx < TotalInCat - 1);
+                 True, OrdIdx > 0, OrdIdx < TotalInCat - 1,
+                 (FForm.FTweaksCopiedRowIdx = RowIdx) and FForm.FTweaksCopiedIsArgs);
         Inc(OrdIdx);
         Inc(RowIdx);
       end;
@@ -1579,8 +1713,8 @@ begin
     PB.Canvas.Font.Style := [fsBold];
     PB.Canvas.Font.Color := clWhite;
     PB.Canvas.Brush.Style := bsClear;
-    PB.Canvas.TextOut(CardLeft + 12, Y + 8, 'Predefined Arguments');
-    DrawHeaderHelpButton(PB.Canvas, CardLeft + 12, Y + 8, 'Predefined Arguments');
+    PB.Canvas.TextOut(CardLeft + 12, Y + 8, 'Arguments');
+    DrawHeaderHelpButton(PB.Canvas, CardLeft + 12, Y + 8, 'Arguments');
 
     if ActiveArgCount > 0 then
     begin
@@ -1618,7 +1752,8 @@ begin
       end;
 
       DrawItem(PB.Canvas, R, PREDEFINED_ARGS[i].Arg, PREDEFINED_ARGS[i].Description,
-               IsRowEnabled, HoverIdx = RowIdx, False, True, True, TWEAK_CAT_ARGS);
+               IsRowEnabled, HoverIdx = RowIdx, False, True, True, TWEAK_CAT_ARGS,
+               False, False, False, (FForm.FTweaksCopiedRowIdx = RowIdx) and FForm.FTweaksCopiedIsArgs);
       Inc(RowIdx);
     end;
 
@@ -1692,7 +1827,8 @@ begin
           R := Rect(InnerLeft, Y + CARD_HDR_H + (ArgItemCount * ITEM_H), InnerRight, Y + CARD_HDR_H + ((ArgItemCount + 1) * ITEM_H));
 
         DrawItem(PB.Canvas, R, FForm.FTweaksGrid.Cells[2, i], FForm.FTweaksGrid.Cells[3, i],
-                 FForm.FTweaksGrid.Cells[0, i] = '1', HoverIdx = RowIdx, True, True, True, TWEAK_CAT_ARGS);
+                 FForm.FTweaksGrid.Cells[0, i] = '1', HoverIdx = RowIdx, True, True, True, TWEAK_CAT_ARGS,
+                 False, False, False, (FForm.FTweaksCopiedRowIdx = RowIdx) and FForm.FTweaksCopiedIsArgs);
         Inc(ArgItemCount);
         Inc(RowIdx);
       end;
@@ -1876,7 +2012,8 @@ begin
       end;
 
       DrawItem(PB.Canvas, R, ItemVarName, TWEAK_ROWS[i].Description,
-               Assigned(Chk) and Chk.Checked, HoverIdx = RowIdx, False, False, IsRowEnabled, CatIdx);
+               Assigned(Chk) and Chk.Checked, HoverIdx = RowIdx, False, False, IsRowEnabled, CatIdx,
+               False, False, False, (FForm.FTweaksCopiedRowIdx = RowIdx) and (not FForm.FTweaksCopiedIsArgs));
       Inc(CatItemCount);
       Inc(RowIdx);
     end;
@@ -1975,7 +2112,8 @@ begin
         R := Rect(InnerLeft, Y + CARD_HDR_H + (CustomItemCount * ITEM_H), InnerRight, Y + CARD_HDR_H + ((CustomItemCount + 1) * ITEM_H));
 
       DrawItem(PB.Canvas, R, FForm.FTweaksGrid.Cells[2, i], FForm.FTweaksGrid.Cells[3, i],
-               FForm.FTweaksGrid.Cells[0, i] = '1', HoverIdx = RowIdx, True, False);
+               FForm.FTweaksGrid.Cells[0, i] = '1', HoverIdx = RowIdx, True, False, True, TWEAK_CAT_CUSTOM,
+               False, False, False, (FForm.FTweaksCopiedRowIdx = RowIdx) and (not FForm.FTweaksCopiedIsArgs));
       Inc(CustomItemCount);
       Inc(RowIdx);
     end;
@@ -2012,17 +2150,18 @@ var
   PB: TPaintBox;
   OldHover, RowIdx, i, CatIdx, ItemCount, CustomCount, Rows, CardH: Integer;
   CustomVarCount, LaunchArgCount, ArgItemCount: Integer;
-  BannerH, ItemTopY: Integer;
+  BannerH, ItemTopY, DummyRight: Integer;
   YPos, CardLeft, CardRight, InnerLeft, InnerRight, InnerW, ColGap, ColW, Col, Row, CatItemCount, CustomItemCount: Integer;
-  ItemRect, PlusRect, HelpRect: TRect;
+  ItemRect, PlusRect, HelpRect, CopyR, EditR, UpR, DownR: TRect;
   TweakHint, DummyDesc: string;
   Is2Col, IsOverHelp: Boolean;
 
   procedure CheckOrderedHover(ACategory: Integer; const ATitle, AHelpText: string);
   var
-    k, TotalInCat, OrdIdx, CardHeight: Integer;
+    k, TotalInCat, OrdIdx, CardHeight, DummyRight: Integer;
     CatName: string;
-    ItemR, PlusR, HelpR: TRect;
+    ItemR, PlusR, HelpR, CopyR, EditR, UpR, DownR: TRect;
+    IsPredefWrap, IsCopiedRow: Boolean;
   begin
     CatName := TweakCategoryName(ACategory);
     TotalInCat := 0;
@@ -2059,8 +2198,23 @@ var
         if (X >= ItemR.Left) and (X < ItemR.Right) and (Y >= ItemR.Top) and (Y < ItemR.Bottom) then
         begin
           FForm.FArgsHoverIdx := RowIdx;
-          if not ((ACategory = TWEAK_CAT_WRAPPERS) and FindPredefinedWrapper(FForm.FTweaksGrid.Cells[2, k], TweakHint)) then
+          IsPredefWrap := (ACategory = TWEAK_CAT_WRAPPERS) and FindPredefinedWrapper(FForm.FTweaksGrid.Cells[2, k], TweakHint);
+          if not IsPredefWrap then
             TweakHint := FForm.FTweaksGrid.Cells[2, k];
+          GetItemActionRects(ItemR, True, True, not IsPredefWrap, CopyR, EditR, UpR, DownR, DummyRight);
+          IsCopiedRow := (FForm.FTweaksCopiedRowIdx = RowIdx) and FForm.FTweaksCopiedIsArgs;
+          if PtInRect(CopyR, Point(X, Y)) then
+          begin
+            if IsCopiedRow then TweakHint := 'Copied!'
+            else TweakHint := 'Copy to clipboard';
+          end
+          else if (not IsPredefWrap) and PtInRect(EditR, Point(X, Y)) then
+          begin
+            if (FForm.FActiveGameName <> '') and (FForm.FTweaksGrid.Cells[3, k] = 'Global') then
+              TweakHint := 'Customize for this game (creates Local copy)'
+            else
+              TweakHint := 'Edit entry';
+          end;
           if (ACategory = TWEAK_CAT_WRAPPERS) and SameText(FForm.FTweaksGrid.Cells[2, k], 'gamemoderun') and (not FForm.IsGamemodeInstalled) then
           begin
             TweakHint := TweakHint + ' (NOT INSTALLED)';
@@ -2112,7 +2266,7 @@ begin
     if Is2Col then Rows := (PREDEFINED_ARG_COUNT + 1) div 2 else Rows := PREDEFINED_ARG_COUNT;
     CardH := CARD_HDR_H + (Rows * ITEM_H) + CARD_PAD_BOTTOM;
 
-    HelpRect := GetHeaderHelpButtonRect(PB.Canvas, CardLeft + 12, YPos + 8, 'Predefined Arguments');
+    HelpRect := GetHeaderHelpButtonRect(PB.Canvas, CardLeft + 12, YPos + 8, 'Arguments');
     if (X >= HelpRect.Left) and (X < HelpRect.Right) and (Y >= HelpRect.Top) and (Y < HelpRect.Bottom) then
     begin
       TweakHint := HELP_PREDEF_ARGS_CARD;
@@ -2140,6 +2294,14 @@ begin
         begin
           FForm.FArgsHoverIdx := RowIdx;
           TweakHint := PREDEFINED_ARGS[i].Description;
+          GetItemActionRects(ItemRect, False, True, False, CopyR, EditR, UpR, DownR, DummyRight);
+          if PtInRect(CopyR, Point(X, Y)) then
+          begin
+            if (FForm.FTweaksCopiedRowIdx = RowIdx) and FForm.FTweaksCopiedIsArgs then
+              TweakHint := 'Copied!'
+            else
+              TweakHint := 'Copy to clipboard';
+          end;
           Break;
         end;
         Inc(RowIdx);
@@ -2203,6 +2365,21 @@ begin
         begin
           FForm.FArgsHoverIdx := RowIdx;
           TweakHint := FForm.FTweaksGrid.Cells[2, i];
+          GetItemActionRects(ItemRect, False, True, True, CopyR, EditR, UpR, DownR, DummyRight);
+          if PtInRect(CopyR, Point(X, Y)) then
+          begin
+            if (FForm.FTweaksCopiedRowIdx = RowIdx) and FForm.FTweaksCopiedIsArgs then
+              TweakHint := 'Copied!'
+            else
+              TweakHint := 'Copy to clipboard';
+          end
+          else if PtInRect(EditR, Point(X, Y)) then
+          begin
+            if (FForm.FActiveGameName <> '') and (FForm.FTweaksGrid.Cells[3, i] = 'Global') then
+              TweakHint := 'Customize for this game (creates Local copy)'
+            else
+              TweakHint := 'Edit entry';
+          end;
           Break;
         end;
         Inc(ArgItemCount);
@@ -2337,6 +2514,15 @@ begin
         end
         else if (not FForm.FTweaksBannerPinned) and (not FForm.IsCursorOverTweaksBanner) then
           FForm.HideTweaksMissingBanner;
+
+        GetItemActionRects(ItemRect, False, True, False, CopyR, EditR, UpR, DownR, DummyRight);
+        if PtInRect(CopyR, Point(X, Y)) then
+        begin
+          if (FForm.FTweaksCopiedRowIdx = RowIdx) and (not FForm.FTweaksCopiedIsArgs) then
+            TweakHint := 'Copied!'
+          else
+            TweakHint := 'Copy to clipboard';
+        end;
         Break;
       end;
       Inc(CatItemCount);
@@ -2371,7 +2557,7 @@ begin
       CustomItemCount := 0;
       for i := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
       begin
-        if FForm.FTweaksGrid.Cells[1, i] = TweakCategoryName(TWEAK_CAT_ARGS) then Continue;
+        if FForm.FTweaksGrid.Cells[1, i] <> TweakCategoryName(TWEAK_CAT_CUSTOM) then Continue;
         if Is2Col then
         begin
           Col := CustomItemCount mod 2;
@@ -2387,6 +2573,22 @@ begin
         if (X >= ItemRect.Left) and (X < ItemRect.Right) and (Y >= ItemRect.Top) and (Y < ItemRect.Bottom) then
         begin
           FForm.FTweaksHoverIdx := RowIdx;
+          TweakHint := FForm.FTweaksGrid.Cells[2, i];
+          GetItemActionRects(ItemRect, False, True, True, CopyR, EditR, UpR, DownR, DummyRight);
+          if PtInRect(CopyR, Point(X, Y)) then
+          begin
+            if (FForm.FTweaksCopiedRowIdx = RowIdx) and (not FForm.FTweaksCopiedIsArgs) then
+              TweakHint := 'Copied!'
+            else
+              TweakHint := 'Copy to clipboard';
+          end
+          else if PtInRect(EditR, Point(X, Y)) then
+          begin
+            if (FForm.FActiveGameName <> '') and (FForm.FTweaksGrid.Cells[3, i] = 'Global') then
+              TweakHint := 'Customize for this game (creates Local copy)'
+            else
+              TweakHint := 'Edit entry';
+          end;
           Break;
         end;
         Inc(CustomItemCount);
@@ -2444,18 +2646,18 @@ var
   PB: TPaintBox;
   RowIdx, i, CatIdx, ItemCount, CustomCount, Rows, CardH: Integer;
   CustomVarCount, LaunchArgCount, ArgItemCount: Integer;
-  BannerH, ItemTopY: Integer;
+  BannerH, ItemTopY, DummyRight: Integer;
   YPos, CardLeft, CardRight, InnerLeft, InnerRight, InnerW, ColGap, ColW, Col, Row, CatItemCount, CustomItemCount: Integer;
-  ItemRect, PlusRect: TRect;
+  ItemRect, PlusRect, CopyR, EditR, UpR, DownR: TRect;
   Chk: TCheckBox;
   Is2Col: Boolean;
-  DummyDesc, PromptVal: string;
+  DummyDesc, PromptVal, CopyVarText: string;
 
   function HandleOrderedClick(ACategory: Integer): Boolean;
   var
-    k, r, TotalInCat, OrdIdx, CardHeight, ToggleX, PrevGridRow, NextGridRow: Integer;
+    k, r, TotalInCat, OrdIdx, CardHeight, PrevGridRow, NextGridRow, DummyR: Integer;
     CatName: string;
-    ItemR, PlusR: TRect;
+    ItemR, PlusR, HCopyR, HEditR, HUpR, HDownR: TRect;
     IsPredefWrap: Boolean;
   begin
     Result := False;
@@ -2490,10 +2692,24 @@ var
         if (X >= ItemR.Left) and (X < ItemR.Right) and (Y >= ItemR.Top) and (Y < ItemR.Bottom) then
         begin
           IsPredefWrap := (ACategory = TWEAK_CAT_WRAPPERS) and FindPredefinedWrapper(FForm.FTweaksGrid.Cells[2, k], DummyDesc);
-          ToggleX := ItemR.Right - 46;
+          GetItemActionRects(ItemR, True, True, not IsPredefWrap, HCopyR, HEditR, HUpR, HDownR, DummyR);
+
+          // Copy button
+          if PtInRect(HCopyR, Point(X, Y)) then
+          begin
+            CopyEntryText(FForm.FTweaksGrid.Cells[2, k], RowIdx, True);
+            Exit(True);
+          end;
+
+          // Edit button (custom/global entries)
+          if (not IsPredefWrap) and PtInRect(HEditR, Point(X, Y)) then
+          begin
+            EditEntryAtRow(k, ACategory, True);
+            Exit(True);
+          end;
 
           // Up reorder button
-          if (X >= ToggleX - 44) and (X < ToggleX - 26) then
+          if PtInRect(HUpR, Point(X, Y)) then
           begin
             PrevGridRow := -1;
             for r := k - 1 downto 1 + TWEAK_ROW_COUNT do
@@ -2512,7 +2728,7 @@ var
           end;
 
           // Down reorder button
-          if (X >= ToggleX - 24) and (X < ToggleX - 6) then
+          if PtInRect(HDownR, Point(X, Y)) then
           begin
             NextGridRow := -1;
             for r := k + 1 to FForm.FTweaksGrid.RowCount - 1 do
@@ -2569,6 +2785,7 @@ var
           Exit(True);
         end;
         Inc(OrdIdx);
+        Inc(RowIdx);
       end;
     end;
 
@@ -2581,6 +2798,7 @@ begin
   if PB = FForm.FArgsPaintBox then
   begin
     YPos := -FForm.FArgsScrollPos + CARD_GAP;
+    RowIdx := 0;
     Is2Col := PB.Width >= 700;
     CardLeft := CARD_MARGIN_X;
     CardRight := PB.Width - CARD_MARGIN_X;
@@ -2620,6 +2838,12 @@ begin
 
       if (X >= ItemRect.Left) and (X < ItemRect.Right) and (Y >= ItemRect.Top) and (Y < ItemRect.Bottom) then
       begin
+        GetItemActionRects(ItemRect, False, True, False, CopyR, EditR, UpR, DownR, DummyRight);
+        if PtInRect(CopyR, Point(X, Y)) then
+        begin
+          CopyEntryText(PREDEFINED_ARGS[i].Arg, RowIdx, True);
+          Exit;
+        end;
         if Assigned(FForm.FTweaksGrid) and (FForm.FTweaksGrid.RowCount > 1 + TWEAK_ROW_COUNT) then
         begin
           for ArgItemCount := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
@@ -2639,6 +2863,7 @@ begin
         end;
         Exit;
       end;
+      Inc(RowIdx);
     end;
 
     Inc(YPos, CardH + CARD_GAP);
@@ -2690,6 +2915,18 @@ begin
 
         if (X >= ItemRect.Left) and (X < ItemRect.Right) and (Y >= ItemRect.Top) and (Y < ItemRect.Bottom) then
         begin
+          GetItemActionRects(ItemRect, False, True, True, CopyR, EditR, UpR, DownR, DummyRight);
+          if PtInRect(CopyR, Point(X, Y)) then
+          begin
+            CopyEntryText(FForm.FTweaksGrid.Cells[2, i], RowIdx, True);
+            Exit;
+          end;
+          if PtInRect(EditR, Point(X, Y)) then
+          begin
+            EditEntryAtRow(i, TWEAK_CAT_ARGS, True);
+            Exit;
+          end;
+
           // Delete button hit (left 28px of the item)
           if X < ItemRect.Left + 28 then
           begin
@@ -2721,6 +2958,7 @@ begin
           Exit;
         end;
         Inc(ArgItemCount);
+        Inc(RowIdx);
       end;
     end;
 
@@ -2777,6 +3015,20 @@ begin
 
       if (X >= ItemRect.Left) and (X < ItemRect.Right) and (Y >= ItemRect.Top) and (Y < ItemRect.Bottom) then
       begin
+        GetItemActionRects(ItemRect, False, True, False, CopyR, EditR, UpR, DownR, DummyRight);
+        if PtInRect(CopyR, Point(X, Y)) then
+        begin
+          CopyVarText := TWEAK_ROWS[i].VarName;
+          if GetTweakRowCheckBox(FForm, i) = FForm.FVkd3dRtasSizeMultCheckBox then
+          begin
+            if FForm.FVkd3dRtasSizeMultValue <> '' then
+              CopyVarText := 'VKD3D_RTAS_SIZE_MULT=' + FForm.FVkd3dRtasSizeMultValue
+            else
+              CopyVarText := 'VKD3D_RTAS_SIZE_MULT=8';
+          end;
+          CopyEntryText(CopyVarText, RowIdx, False);
+          Exit;
+        end;
         Chk := GetTweakRowCheckBox(FForm, i);
         if Assigned(Chk) then
         begin
@@ -2879,6 +3131,18 @@ begin
 
       if (X >= ItemRect.Left) and (X < ItemRect.Right) and (Y >= ItemRect.Top) and (Y < ItemRect.Bottom) then
       begin
+        GetItemActionRects(ItemRect, False, True, True, CopyR, EditR, UpR, DownR, DummyRight);
+        if PtInRect(CopyR, Point(X, Y)) then
+        begin
+          CopyEntryText(FForm.FTweaksGrid.Cells[2, i], RowIdx, False);
+          Exit;
+        end;
+        if PtInRect(EditR, Point(X, Y)) then
+        begin
+          EditEntryAtRow(i, TWEAK_CAT_CUSTOM, False);
+          Exit;
+        end;
+
         // Delete button hit (left 28px of the item)
         if X < ItemRect.Left + 28 then
         begin
@@ -2956,6 +3220,160 @@ begin
   FForm.FTweaksScrollPos := FForm.FTweaksScrollBar.Position;
   if Assigned(FForm.FTweaksPaintBox) then
     FForm.FTweaksPaintBox.Invalidate;
+end;
+
+procedure TTweaksMD3Helper.ClearCopiedFeedback;
+begin
+  if Assigned(FForm.FTweaksCopiedTimer) then
+    FForm.FTweaksCopiedTimer.Enabled := False;
+  FForm.FTweaksCopiedRowIdx := -1;
+  if Assigned(FForm.FTweaksPaintBox) then
+    FForm.FTweaksPaintBox.Invalidate;
+  if Assigned(FForm.FArgsPaintBox) then
+    FForm.FArgsPaintBox.Invalidate;
+end;
+
+procedure TTweaksMD3Helper.CopyEntryText(const AText: string; ARowIdx: Integer; AIsArgsTab: Boolean);
+begin
+  if AText = '' then Exit;
+  Clipbrd.Clipboard.AsText := AText;
+  FForm.FTweaksCopiedRowIdx := ARowIdx;
+  FForm.FTweaksCopiedIsArgs := AIsArgsTab;
+  if Assigned(FForm.FTweaksCopiedTimer) then
+  begin
+    FForm.FTweaksCopiedTimer.Enabled := False;
+    FForm.FTweaksCopiedTimer.Interval := 1500;
+    FForm.FTweaksCopiedTimer.Enabled := True;
+  end;
+  if AIsArgsTab then
+  begin
+    if Assigned(FForm.FArgsPaintBox) then
+      FForm.FArgsPaintBox.Invalidate;
+  end
+  else
+  begin
+    if Assigned(FForm.FTweaksPaintBox) then
+      FForm.FTweaksPaintBox.Invalidate;
+  end;
+end;
+
+function TTweaksMD3Helper.ApplyEditAtRow(ARow, ACategory: Integer; const ANewValue: string; out AErrMsg: string): Boolean;
+var
+  OldVal, NewVal, CatName: string;
+  r: Integer;
+  IsFork: Boolean;
+begin
+  Result := False;
+  AErrMsg := '';
+  if not Assigned(FForm.FTweaksGrid) then Exit;
+  if (ARow < 1 + TWEAK_ROW_COUNT) or (ARow >= FForm.FTweaksGrid.RowCount) then Exit;
+
+  OldVal := Trim(FForm.FTweaksGrid.Cells[2, ARow]);
+  NewVal := Trim(ANewValue);
+  if (NewVal = '') or (NewVal = OldVal) then
+    Exit(False);
+
+  if (ACategory = TWEAK_CAT_ARGS) and (not IsLaunchArgument(NewVal)) then
+  begin
+    AErrMsg := 'Invalid launch argument. Must start with "-", "--", or "+".';
+    Exit(False);
+  end;
+
+  CatName := TweakCategoryName(ACategory);
+  IsFork := (FForm.FActiveGameName <> '') and (FForm.FTweaksGrid.Cells[3, ARow] = 'Global');
+
+  for r := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
+  begin
+    if FForm.FTweaksGrid.Cells[1, r] <> CatName then Continue;
+    if (not IsFork) and (r = ARow) then Continue;
+    if SameText(Trim(FForm.FTweaksGrid.Cells[2, r]), NewVal) then
+    begin
+      AErrMsg := 'An entry with this value already exists in ' + CatName + '.';
+      Exit(False);
+    end;
+  end;
+
+  if IsFork then
+  begin
+    FForm.FTweaksGrid.Cells[0, ARow] := '0';
+    InsertTweaksGridRow(FForm.FTweaksGrid, ARow + 1);
+    FForm.FTweaksGrid.Cells[0, ARow + 1] := '1';
+    FForm.FTweaksGrid.Cells[1, ARow + 1] := CatName;
+    FForm.FTweaksGrid.Cells[2, ARow + 1] := NewVal;
+    FForm.FTweaksGrid.Cells[3, ARow + 1] := 'Local';
+  end
+  else
+    FForm.FTweaksGrid.Cells[2, ARow] := NewVal;
+
+  Result := True;
+end;
+
+procedure TTweaksMD3Helper.EditEntryAtRow(ARow, ACategory: Integer; AIsArgsTab: Boolean);
+var
+  TitleStr, PromptStr, Val, ErrMsg, CatName: string;
+  IsFork: Boolean;
+begin
+  if not Assigned(FForm.FTweaksGrid) then Exit;
+  if (ARow < 1 + TWEAK_ROW_COUNT) or (ARow >= FForm.FTweaksGrid.RowCount) then Exit;
+
+  CatName := TweakCategoryName(ACategory);
+  IsFork := (FForm.FActiveGameName <> '') and (FForm.FTweaksGrid.Cells[3, ARow] = 'Global');
+
+  if IsFork then
+  begin
+    TitleStr := 'Customize ' + CatName + ' for ' + FForm.FActiveGameName;
+    PromptStr := 'Editing a Global item creates a game-specific copy (Global entry stays unchanged):';
+  end
+  else
+  begin
+    case ACategory of
+      TWEAK_CAT_PRELAUNCH:
+        begin
+          TitleStr := 'Edit Pre-Launch Command';
+          PromptStr := 'Edit command to run before the game starts:';
+        end;
+      TWEAK_CAT_WRAPPERS:
+        begin
+          TitleStr := 'Edit Wrapper Command';
+          PromptStr := 'Edit wrapper command:';
+        end;
+      TWEAK_CAT_POSTLAUNCH:
+        begin
+          TitleStr := 'Edit Post-Launch Command';
+          PromptStr := 'Edit command to run after the game exits:';
+        end;
+      TWEAK_CAT_ARGS:
+        begin
+          TitleStr := 'Edit Launch Argument';
+          PromptStr := 'Edit launch argument (-arg or +arg):';
+        end;
+    else
+      begin
+        TitleStr := 'Edit Environment Variable';
+        PromptStr := 'Edit variable (KEY=VALUE):';
+      end;
+    end;
+  end;
+
+  Val := FForm.FTweaksGrid.Cells[2, ARow];
+  if not InputQuery(TitleStr, PromptStr, Val) then Exit;
+
+  if ApplyEditAtRow(ARow, ACategory, Val, ErrMsg) then
+  begin
+    if AIsArgsTab then
+    begin
+      if Assigned(FForm.FArgsPaintBox) then
+        FForm.FArgsPaintBox.Invalidate;
+    end
+    else
+    begin
+      if Assigned(FForm.FTweaksPaintBox) then
+        FForm.FTweaksPaintBox.Invalidate;
+    end;
+    FForm.TriggerAutoSave;
+  end
+  else if ErrMsg <> '' then
+    ShowMessage(ErrMsg);
 end;
 
 procedure TTweaksMD3Helper.PromptAddLaunchItem(ACategory: Integer);
@@ -4127,7 +4545,8 @@ begin
         for i := 0 to EnvList.Count - 1 do
         begin
           ParseTweakLine(EnvList[i], Key, Val);
-          if (Key <> '') and not IsPredefinedTweakKey(Key) and not FindTweakInList(GlobalCustomList, Key, MatchVal) then
+          if (Key <> '') and not IsPredefinedTweakKey(Key) and
+             not (FindTweakInList(GlobalCustomList, Key, MatchVal) and (MatchVal = Val)) then
           begin
             Row := FForm.FTweaksGrid.RowCount;
             FForm.FTweaksGrid.RowCount := Row + 1;
