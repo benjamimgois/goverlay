@@ -156,6 +156,7 @@ type
     procedure TestBgmodFlatpakLaunchSplashViaFlatpakRun;
     procedure TestBgmodDeepUnrealWebView2Launcher;
     procedure TestBgmodAndUninstallerCustomGameDirOverride;
+    procedure TestBgmodManualTargetExeOverride;
     procedure TestBgmodWrappersOrderAndValidation;
     procedure TestBgmodPreAndPostLaunchHooks;
     procedure TestBgmodHookMultiLineOutput;
@@ -6007,6 +6008,96 @@ begin
       (Pos('score=', Lines.Text) > 0) and (Pos('root=', Lines.Text) > 0));
   finally
     Lines.Free;
+  end;
+end;
+
+procedure TBgmodSupervisorTests.TestBgmodManualTargetExeOverride;
+var
+  Proc: TProcess;
+  TestGameCfgDir, MockGameDir, AutoBinDir, CustomSubDir, MockLauncher, AutoExe, ChosenExe, ManualRelPath, TomlPath: string;
+  F: TextFile;
+  Ini: TIniFile;
+  TomlLines: TStringList;
+begin
+  EnsureBgmodBinary;
+  TestGameCfgDir := IsolatedHome + '/.local/share/goverlay/gameconfig/ManualExeTestGame';
+  MockGameDir := IsolatedHome + '/games/ManualExeTestGame';
+  AutoBinDir := MockGameDir + '/bin/x64';
+  CustomSubDir := MockGameDir + '/CustomSub';
+  ForceDirectories(TestGameCfgDir);
+  ForceDirectories(MockGameDir + '/Launcher');
+  ForceDirectories(AutoBinDir);
+  ForceDirectories(CustomSubDir);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := FindTestHelperExecutable('cp');
+    Proc.Parameters.Add('-f');
+    Proc.Parameters.Add(GetBgmodBinaryPath);
+    Proc.Parameters.Add(TestGameCfgDir + '/bgmod');
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    fpChmod(PChar(TestGameCfgDir + '/bgmod'), &755);
+  finally
+    Proc.Free;
+  end;
+
+  MockLauncher := MockGameDir + '/Launcher/Start.exe';
+  AssignFile(F, MockLauncher); Rewrite(F);
+  WriteLn(F, '#!' + FindTestHelperExecutable('sh'));
+  WriteLn(F, 'exit 0');
+  CloseFile(F);
+  fpChmod(PChar(MockLauncher), &755);
+
+  AutoExe := AutoBinDir + '/AutoGame.exe';
+  WritePEImportTestStub(AutoExe, True, 'd3d12.dll');
+  ChosenExe := CustomSubDir + '/ChosenExe.exe';
+  WritePEImportTestStub(ChosenExe, True, 'd3d12.dll');
+
+  ManualRelPath := '~/games/ManualExeTestGame/CustomSub/ChosenExe.exe';
+  AssignFile(F, TestGameCfgDir + '/bgmod.conf'); Rewrite(F);
+  WriteLn(F, '[Config]');
+  WriteLn(F, 'SHOW_LAUNCH_SPLASH=0');
+  WriteLn(F, 'CENTRAL_LOGS=1');
+  WriteLn(F, 'GOVERLAY_LOSSLESS=1');
+  WriteLn(F, 'INTERPOLATION_METHOD=mako');
+  WriteLn(F, 'TARGET_EXE=AutoGame.exe');
+  WriteLn(F, 'MANUAL_TARGET_EXE=' + ManualRelPath);
+  CloseFile(F);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := TestGameCfgDir + '/bgmod';
+    Proc.Parameters.Add(MockLauncher);
+    Proc.Options := [poWaitOnExit];
+    Proc.CurrentDirectory := MockGameDir;
+    Proc.Execute;
+    AssertEquals('bgmod exits cleanly with MANUAL_TARGET_EXE override', 0, Proc.ExitStatus);
+  finally
+    Proc.Free;
+  end;
+
+  Ini := TIniFile.Create(TestGameCfgDir + '/bgmod.conf');
+  try
+    AssertEquals('MANUAL_TARGET_EXE is preserved untouched in bgmod.conf',
+      ManualRelPath, Ini.ReadString('Config', 'MANUAL_TARGET_EXE', ''));
+    AssertEquals('TARGET_EXE resolves to MANUAL_TARGET_EXE basename',
+      'ChosenExe.exe', Ini.ReadString('Config', 'TARGET_EXE', ''));
+    AssertEquals('GAME_DIR uses MANUAL_TARGET_EXE parent directory',
+      CustomSubDir, ExcludeTrailingPathDelimiter(Ini.ReadString('Config', 'GAME_DIR', '')));
+  finally
+    Ini.Free;
+  end;
+
+  TomlPath := TestGameCfgDir + '/conf.toml';
+  AssertTrue('conf.toml generated', FileExists(TomlPath));
+  TomlLines := TStringList.Create;
+  try
+    TomlLines.LoadFromFile(TomlPath);
+    AssertTrue('conf.toml active_in contains manual ChosenExe.exe',
+      Pos('active_in = ["ChosenExe.exe"', TomlLines.Text) > 0);
+  finally
+    TomlLines.Free;
   end;
 end;
 

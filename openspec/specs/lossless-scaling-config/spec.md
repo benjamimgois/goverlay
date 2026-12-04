@@ -291,3 +291,29 @@ If `TARGET_EXE` is absent and no Windows PE, native Linux ELF, or `.AppImage` ex
 #### Scenario: Active game path is empty or inaccessible
 - **WHEN** a per-game profile is saved while `FActiveGamePath` is empty or does not exist on disk and `TARGET_EXE` is unset
 - **THEN** `conf.toml` and `lsfg.toml` fall back to `FActiveGameName` without failing.
+
+### Requirement: Per-game manual target executable override via hamburger menu
+When editing a specific game profile in the Frame Interpolation tab with `lsfg-vk` or `MAKO` selected, the dock hamburger menu SHALL expose a single dynamic item displaying the current target executable name and allowing the user to pick an executable file (defaulting to the game folder with an `All files (*)` filter) or reset back to automatic detection.
+
+#### Scenario: Menu item visibility across profiles and methods
+- **WHEN** the user opens the dock hamburger menu on the Frame Interpolation tab
+- **THEN** the target executable item is visible if and only if a specific game profile is active and the selected interpolation method is `lsfg-vk` or `MAKO` (hidden in Global mode, on other tabs, or when `None`/`AFMF` is selected).
+
+#### Scenario: Selecting a manual executable from the game folder
+- **WHEN** no manual override is set and the user clicks the target executable item
+- **THEN** a file picker opens in the active game directory with an `All files (*)` filter, persists the selected file path to `[Config] MANUAL_TARGET_EXE` in the game's `bgmod.conf`, updates the item caption, and re-syncs `conf.toml` using the selected executable name.
+
+#### Scenario: Resetting an active manual override to automatic detection
+- **WHEN** a manual override is already set and the user clicks the target executable item
+- **THEN** the user can either choose a different executable or reset the override to automatic detection, removing `MANUAL_TARGET_EXE` from `bgmod.conf` and re-syncing `conf.toml`.
+
+### Requirement: Manual target executable precedence in UI and bgmod
+When `[Config] MANUAL_TARGET_EXE` is set in a per-game `bgmod.conf`, both the GUI `conf.toml` generator and `bgmod` SHALL prioritize `ExtractFileName(MANUAL_TARGET_EXE)` over cached `TARGET_EXE` and automatic executable detection, and `bgmod` SHALL use `ExtractFileDir(MANUAL_TARGET_EXE)` as `GameDir` when that directory exists without overwriting `MANUAL_TARGET_EXE`.
+
+#### Scenario: Manual override takes precedence over auto-detection and cached TARGET_EXE
+- **WHEN** `bgmod.conf` defines `MANUAL_TARGET_EXE=/games/MyGame/Binaries/Win64/Game-Win64-Shipping.exe` alongside a different `TARGET_EXE` or launcher executable
+- **THEN** both `ResolveActiveGameExeName` and `bgmod` resolve `TargetExeName` to `Game-Win64-Shipping.exe`, `bgmod` sets `GameDir` to `/games/MyGame/Binaries/Win64/`, `conf.toml` writes `active_in` with `Game-Win64-Shipping.exe`, and `MANUAL_TARGET_EXE` remains preserved in `bgmod.conf`.
+
+#### Scenario: Cloning global config does not inherit per-game manual executable
+- **WHEN** a global profile is cloned to a specific game profile
+- **THEN** `MANUAL_TARGET_EXE` is not carried over from global config.

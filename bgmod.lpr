@@ -3773,13 +3773,13 @@ var
   LauncherIni: TIniFile;
   LauncherList: TStringList;
   KeyLine, KeyName, EntryVal, TargetSub, Repl, CleanKey, ResolvedExe: string;
-  HeuristicRoot, CustomConfPath, CustomDir, CachedTarget: string;
+  HeuristicRoot, CustomConfPath, CustomDir, CachedTarget, ManualTarget, ManualDir: string;
   IsExecExt, MatchedLauncherRule: Boolean;
 begin
   GameDir := '';
   NativeElfExeName := '';
 
-  // 0. Check explicit CUSTOM_GAME_DIR override in bgmod.conf (highest precedence, never overwritten)
+  // 0. Check explicit MANUAL_TARGET_EXE / CUSTOM_GAME_DIR overrides in bgmod.conf (highest precedence, never overwritten)
   CustomConfPath := '';
   if (ConfigDir <> '') and FileExists(IncludeTrailingPathDelimiter(ConfigDir) + 'bgmod.conf') then
     CustomConfPath := IncludeTrailingPathDelimiter(ConfigDir) + 'bgmod.conf'
@@ -3788,11 +3788,13 @@ begin
 
   CustomDir := '';
   CachedTarget := '';
+  ManualTarget := '';
   if CustomConfPath <> '' then
   begin
     try
       LauncherIni := TIniFile.Create(CustomConfPath);
       try
+        ManualTarget := NormalizeCustomGameDir(LauncherIni.ReadString('Config', 'MANUAL_TARGET_EXE', ''));
         CustomDir := NormalizeCustomGameDir(LauncherIni.ReadString('Config', 'CUSTOM_GAME_DIR', ''));
         CachedTarget := Trim(LauncherIni.ReadString('Config', 'TARGET_EXE', ''));
       finally
@@ -3800,6 +3802,21 @@ begin
       end;
     except
     end;
+  end;
+
+  if ManualTarget <> '' then
+  begin
+    TargetExeName := ExtractFileName(ManualTarget);
+    if (LowerCase(ExtractFileExt(TargetExeName)) <> '.exe') and FileExists(ManualTarget) then
+      NativeElfExeName := TargetExeName;
+    ManualDir := ExtractFileDir(ManualTarget);
+    if (ManualDir <> '') and DirectoryExists(ManualDir) then
+    begin
+      GameDir := IncludeTrailingPathDelimiter(ManualDir);
+      Log('Resolved GameDir and TargetExeName from MANUAL_TARGET_EXE override: ' + GameDir + ' (exe: ' + TargetExeName + ')');
+      Exit;
+    end;
+    Log('Warning: MANUAL_TARGET_EXE directory does not exist: ' + ManualDir + '. Keeping TargetExeName=' + TargetExeName);
   end;
 
   if CustomDir <> '' then

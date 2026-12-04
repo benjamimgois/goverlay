@@ -3932,6 +3932,7 @@ begin
         // the global profile. Global custom-item catalogs are inherited at
         // load time and should not be duplicated into per-game configs.
         Ini.DeleteKey('Config', 'TARGET_EXE');
+        Ini.DeleteKey('Config', 'MANUAL_TARGET_EXE');
         Ini.DeleteKey('Config', 'GAME_DIR');
         Ini.EraseSection('CustomVariables');
         Ini.EraseSection('CustomArguments');

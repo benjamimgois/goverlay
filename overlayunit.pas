@@ -577,6 +577,7 @@ type
     procedure openConfigFileMenuItemClick(Sender: TObject);
     procedure openLogFileMenuItemClick(Sender: TObject);
     procedure lsfgMigrationMenuItemClick(Sender: TObject);
+    procedure TargetExeMenuItemClick(Sender: TObject);
     procedure CloneGlobalDockMenuItemClick(Sender: TObject);
     procedure loadconfigMenuItemClick(Sender: TObject);
     procedure saveoptionsItemClick(Sender: TObject);
@@ -1299,6 +1300,7 @@ type
     FCreateSteamShortcutItem: TMenuItem; // settings menu item to create steam shortcut
     FLaunchSplashItem:   TMenuItem;  // settings menu toggle for launch splash screen
     FModulesMenuItem:    TMenuItem;  // settings menu item to manage integrations / modules
+    FTargetExeMenuItem:  TMenuItem;  // per-game manual target exe item inside popsaveMenu
     FOptiScalerPlaceholder: TPanel;
     FLosslessPlaceholder:   TPanel;
     FVkBasaltPlaceholder:   TPanel;
@@ -4081,6 +4083,12 @@ begin
   cloneGlobalDockMenuItem.Visible := False;
   cloneGlobalDockMenuItem.OnClick := @CloneGlobalDockMenuItemClick;
   popsaveMenu.Items.Add(cloneGlobalDockMenuItem);
+
+  FTargetExeMenuItem := TMenuItem.Create(popsaveMenu);
+  FTargetExeMenuItem.Caption := 'Target executable (auto)';
+  FTargetExeMenuItem.Visible := False;
+  FTargetExeMenuItem.OnClick := @TargetExeMenuItemClick;
+  popsaveMenu.Items.Add(FTargetExeMenuItem);
 
   savedStatusLabel := TLabel.Create(Self);
   savedStatusLabel.Parent := goverlaybarPanel;
@@ -7546,6 +7554,16 @@ begin
     Assigned(FLosslessScalingHelper) and
     (TLosslessScalingTabHelper(FLosslessScalingHelper).InterpolationMethod = imLsfg);
 
+  if Assigned(FTargetExeMenuItem) then
+  begin
+    FTargetExeMenuItem.Visible := (goverlayPageControl.ActivePage = losslessScalingTabSheet) and
+      (FActiveGameName <> '') and
+      Assigned(FLosslessScalingHelper) and
+      (TLosslessScalingTabHelper(FLosslessScalingHelper).InterpolationMethod in [imLsfg, imMako]);
+    if FTargetExeMenuItem.Visible then
+      FTargetExeMenuItem.Caption := TLosslessScalingTabHelper(FLosslessScalingHelper).GetTargetExeMenuCaption;
+  end;
+
   // Control menu item visibility based on active tab
   if (goverlayPageControl.ActivePage = vkbasaltTabSheet) or
      (goverlayPageControl.ActivePage = vksumiTabSheet) or
@@ -8096,6 +8114,63 @@ end;
 procedure Tgoverlayform.lsfgMigrationMenuItemClick(Sender: TObject);
 begin
   ShowLsfgMigrationDialog(Self, FLosslessScalingHelper);
+end;
+
+procedure Tgoverlayform.TargetExeMenuItemClick(Sender: TObject);
+var
+  Helper: TLosslessScalingTabHelper;
+  ManualExe, InitDir: string;
+  Choice: TModalResult;
+  OpenDlg: TOpenDialog;
+begin
+  if (FActiveGameName = '') or not Assigned(FLosslessScalingHelper) then Exit;
+  Helper := TLosslessScalingTabHelper(FLosslessScalingHelper);
+  ManualExe := Helper.GetManualTargetExe;
+
+  if ManualExe <> '' then
+  begin
+    Choice := QuestionDlg(
+      'Target executable',
+      'Current manual executable:' + LineEnding + ManualExe,
+      mtConfirmation,
+      [mrYes, 'Select executable...', mrNo, 'Reset to auto', mrCancel, 'Cancel'],
+      0
+    );
+    if Choice = mrNo then
+    begin
+      Helper.SetManualTargetExe('');
+      UpdateDockMenuItemsVisibility;
+      ShowToast(ntInfo, 'Target executable reset to automatic detection', 2500);
+      Exit;
+    end;
+    if Choice <> mrYes then Exit;
+  end;
+
+  OpenDlg := TOpenDialog.Create(Self);
+  try
+    OpenDlg.Title := 'Select target executable';
+    OpenDlg.Filter := 'All files (*)|*';
+
+    InitDir := '';
+    if (ManualExe <> '') and DirectoryExists(ExtractFileDir(ManualExe)) then
+      InitDir := ExtractFileDir(ManualExe)
+    else if (FActiveGamePath <> '') and DirectoryExists(FActiveGamePath) then
+      InitDir := FActiveGamePath
+    else if (FActiveGamePath <> '') and FileExists(FActiveGamePath) and DirectoryExists(ExtractFileDir(FActiveGamePath)) then
+      InitDir := ExtractFileDir(FActiveGamePath);
+
+    if InitDir <> '' then
+      OpenDlg.InitialDir := InitDir;
+
+    if OpenDlg.Execute then
+    begin
+      Helper.SetManualTargetExe(OpenDlg.FileName);
+      UpdateDockMenuItemsVisibility;
+      ShowToast(ntSuccess, 'Target executable set to ' + ExtractFileName(OpenDlg.FileName), 2500);
+    end;
+  finally
+    OpenDlg.Free;
+  end;
 end;
 
 procedure Tgoverlayform.loadconfigMenuItemClick(Sender: TObject);

@@ -373,6 +373,9 @@ type
     function GetActiveEnvVars: string;
     function BuildEnvLine: string;
     function ResolveActiveGameExeName(const AOutDir: string): string;
+    function GetManualTargetExe: string;
+    procedure SetManualTargetExe(const APath: string);
+    function GetTargetExeMenuCaption: string;
     function BuildActiveInArray(const AExeName, AProfileName: string): string;
     function WriteMakoTomlConfig(const ATargetDir: string = ''): string;
     function WriteLsfgTomlConfig(const ATargetDir: string = ''): string;
@@ -6065,13 +6068,14 @@ end;
 
 function TLosslessScalingTabHelper.ResolveActiveGameExeName(const AOutDir: string): string;
 var
-  ConfFile, CachedTargetExe, GamePath, Detected: string;
+  ConfFile, ManualTargetExe, CachedTargetExe, GamePath, Detected: string;
   ConfIni: TIniFile;
 begin
   Result := '';
   if not (Assigned(FForm) and (FForm is Tgoverlayform)) then Exit;
 
-  // 1. Honor runtime-observed TARGET_EXE from bgmod.conf (both .exe and native Linux binaries)
+  // 1. Honor explicit user override MANUAL_TARGET_EXE and runtime-observed TARGET_EXE from bgmod.conf
+  ManualTargetExe := '';
   CachedTargetExe := '';
   if AOutDir <> '' then
   begin
@@ -6080,12 +6084,15 @@ begin
     begin
       ConfIni := TIniFile.Create(ConfFile);
       try
+        ManualTargetExe := Trim(ConfIni.ReadString('Config', 'MANUAL_TARGET_EXE', ''));
         CachedTargetExe := Trim(ConfIni.ReadString('Config', 'TARGET_EXE', ''));
       finally
         ConfIni.Free;
       end;
     end;
   end;
+  if ManualTargetExe <> '' then
+    Exit(ExtractFileName(ManualTargetExe));
   if CachedTargetExe <> '' then
     Exit(ExtractFileName(CachedTargetExe));
 
@@ -6110,6 +6117,85 @@ begin
 
   // 3. Fallback to display/folder name when no executable can be resolved
   Result := Tgoverlayform(FForm).FActiveGameName;
+end;
+
+function TLosslessScalingTabHelper.GetManualTargetExe: string;
+var
+  CfgDir, ConfFile: string;
+  ConfIni: TIniFile;
+begin
+  Result := '';
+  if not (Assigned(FForm) and (FForm is Tgoverlayform)) then Exit;
+  if Tgoverlayform(FForm).FActiveGameName = '' then Exit;
+
+  CfgDir := Tgoverlayform(FForm).GetEffectiveConfigDir;
+  ConfFile := IncludeTrailingPathDelimiter(CfgDir) + 'bgmod.conf';
+  if not FileExists(ConfFile) then Exit;
+
+  ConfIni := TIniFile.Create(ConfFile);
+  try
+    Result := Trim(ConfIni.ReadString('Config', 'MANUAL_TARGET_EXE', ''));
+  finally
+    ConfIni.Free;
+  end;
+end;
+
+procedure TLosslessScalingTabHelper.SetManualTargetExe(const APath: string);
+var
+  CfgDir, ConfFile, CleanPath: string;
+  ConfIni: TIniFile;
+begin
+  if not (Assigned(FForm) and (FForm is Tgoverlayform)) then Exit;
+  if Tgoverlayform(FForm).FActiveGameName = '' then Exit;
+
+  CfgDir := Tgoverlayform(FForm).GetEffectiveConfigDir;
+  if not DirectoryExists(CfgDir) then
+    ForceDirectories(CfgDir);
+  ConfFile := IncludeTrailingPathDelimiter(CfgDir) + 'bgmod.conf';
+  CleanPath := Trim(APath);
+
+  ConfIni := TIniFile.Create(ConfFile);
+  try
+    if CleanPath <> '' then
+      ConfIni.WriteString('Config', 'MANUAL_TARGET_EXE', CleanPath)
+    else
+      ConfIni.DeleteKey('Config', 'MANUAL_TARGET_EXE');
+    ConfIni.UpdateFile;
+  finally
+    ConfIni.Free;
+  end;
+
+  // Re-sync conf.toml immediately so active_in reflects the new target executable
+  if FInterpolationMethod = imMako then
+    WriteMakoTomlConfig(CfgDir)
+  else if FInterpolationMethod = imLsfg then
+    WriteLsfgTomlConfig(CfgDir);
+end;
+
+function TLosslessScalingTabHelper.GetTargetExeMenuCaption: string;
+var
+  CfgDir, ManualPath, ExeName: string;
+begin
+  Result := 'Target executable (auto)';
+  if not (Assigned(FForm) and (FForm is Tgoverlayform)) then Exit;
+  if Tgoverlayform(FForm).FActiveGameName = '' then Exit;
+
+  CfgDir := Tgoverlayform(FForm).GetEffectiveConfigDir;
+  ManualPath := GetManualTargetExe;
+  if ManualPath <> '' then
+  begin
+    ExeName := ExtractFileName(ManualPath);
+    if ExeName = '' then ExeName := ManualPath;
+    Result := 'Target executable: ' + ExeName + ' (manual)';
+  end
+  else
+  begin
+    ExeName := ResolveActiveGameExeName(CfgDir);
+    if ExeName <> '' then
+      Result := 'Target executable: ' + ExeName + ' (auto)'
+    else
+      Result := 'Target executable (auto)';
+  end;
 end;
 
 function TLosslessScalingTabHelper.BuildActiveInArray(const AExeName, AProfileName: string): string;
