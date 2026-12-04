@@ -1716,6 +1716,7 @@ var
   GPUNUMBER: integer;                   // Selected GPU number
   GPUCOUNT: integer;                    // Total GPU count
   GPUDESC: TStringList;                 // GPU description list
+  GPUPCIADDR: TStringList;              // PCI address per pcidevComboBox entry ('' for "Use both GPUs")
 
   // ============================================================================
   // UI AND DISPLAY CONTROL
@@ -3892,7 +3893,7 @@ var
    saida, Output, FileLines, DefaultConfigContent: TStringList;
    i, FoundIndex: Integer;
    ConfigFilePath,ConfigFileBlacklistPath, ConfigDir,ConfigBlacklistDir: string;
-   MarketName: string;
+   MarketName, GpuLineAddr, GpuLineDesc: string;
    Missing: TStringList;
    OSFile: TextFile;
 
@@ -4391,58 +4392,46 @@ begin
 
   //Detect system GPUs
 
-  // Count the number of detected GPUs
-  //  Process := TProcess.Create(nil);
+  // One lspci -D call lists every GPU with its PCI address (domain
+  // included). The address is what MangoHud's pci_dev needs: gpu_list
+  // indexes follow MangoHud's render-node order, not this lspci order.
     saida := TStringList.Create;
 
     Process.Executable := FindDefaultExecutablePath('sh');
     Process.Parameters.Add('-c');
-    Process.Parameters.Add('lspci | grep -i -e "VGA" -e "Display controller" -e "3D controller" -e "video" | wc -l'); //Count the number of lines
+    Process.Parameters.Add('lspci -D | grep -i -e "VGA" -e "Display controller" -e "3D controller" -e "video"');
     Process.Options := [poUsePipes];
     Process.Execute;
     Process.WaitOnExit;
 
     saida.LoadFromStream(Process.output);
-    GPUNUMBER:= strtoint(saida[0]);
     Process.Free;
-    saida.Free;
 
-
-
-    i := 1; // Integer variable to the while loop
     GPUDESC := TStringList.Create;  // List variable for GPU descriptions
+    GPUPCIADDR := TStringList.Create;  // PCI address per pcidevComboBox entry
+    GPUNUMBER := 0;
 
-    while i <= GPUNUMBER do
+    for i := 0 to saida.Count - 1 do
     begin
-      // Read GPU description
-      Process := TProcess.Create(nil);
-      saida := TStringList.Create;
-
-      Process.Executable := FindDefaultExecutablePath('sh');
-      Process.Parameters.Add('-c');
-      Process.Parameters.Add('lspci | grep -i -e "VGA" -e "Display controller" -e "3D controller" -e "video" | sed -n "' + inttostr(i) + 'p" | cut -d" " -f3- | cut -d ":" -f2-');
-      Process.Options := [poUsePipes];
-      Process.Execute;
-      Process.WaitOnExit;
-
-      saida.LoadFromStream(Process.output);
-      if saida.Count > 0 then
+      if Trim(saida[i]) = '' then Continue;
+      if not ParseLspciGpuLine(saida[i], GpuLineAddr, GpuLineDesc) then
       begin
-        MarketName := ExtractGpuMarketName(saida[0]);
-        if MarketName = '' then
-          MarketName := Trim(saida[0]);
-      end
-      else
-        MarketName := 'GPU ' + IntToStr(i - 1);
+        GpuLineAddr := '';
+        GpuLineDesc := Trim(saida[i]);
+      end;
 
-      pcidevComboBox.Items.Add('GPU ' + IntToStr(i - 1) + ': ' + MarketName);
+      MarketName := ExtractGpuMarketName(GpuLineDesc);
+      if MarketName = '' then
+        MarketName := GpuLineDesc;
+      if MarketName = '' then
+        MarketName := 'GPU ' + IntToStr(GPUNUMBER);
+
+      pcidevComboBox.Items.Add('GPU ' + IntToStr(GPUNUMBER) + ': ' + MarketName);
       GPUDESC.Add(MarketName);
-
-      Process.Free;
-      saida.Free;
-
-      i := i + 1; //increment "i" variable
-    end; //while
+      GPUPCIADDR.Add(GpuLineAddr);
+      Inc(GPUNUMBER);
+    end;
+    saida.Free;
 
 
     // Add "Use both GPUs" option if multiple GPUs are detected. Tag keeps the
@@ -4454,6 +4443,7 @@ begin
       pcidevCombobox.Items.Add('Use both GPUs');
       pcidevCombobox.Tag := pcidevCombobox.Items.Count;
       GPUDESC.Add('All GPUs');
+      GPUPCIADDR.Add('');
     end;
 
 

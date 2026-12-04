@@ -141,6 +141,9 @@ type
     PciDevIndex: Integer;
     PciDevCount: Integer;
     PciDevText: string;
+    // PCI address (domain:bus:slot.function) of the selected GPU, '' when
+    // unknown or for "Use both GPUs"
+    PciDevAddr: string;
     TableColumns: string;
 
     // Metrics Tab - GPU
@@ -333,6 +336,11 @@ function LoadVkBasaltConfig(const CfgFile: string; const AvEffectsList, ActEffec
 function LoadVkSumiConfig(const CfgFile: string; out Settings: TVkSumiSettings): Boolean;
 function LoadOptiScalerConfig(const ActiveGameName: string; out Settings: TOptiScalerSettings): Boolean;
 
+// Splits an lspci (-D) line into the GPU's PCI address, always with domain
+// (e.g. 0000:01:00.0), and its description after the device class.
+function ParseLspciGpuLine(const ALine: string; out APciAddr, ADesc: string): Boolean;
+// Index of APciAddr in AAddrs (addresses compared normalised), -1 if absent.
+function FindGpuIndexByPciAddr(const AAddrs: TStrings; const APciAddr: string): Integer;
 function SaveMangoHudConfigCore(const Settings: TMangoHudSettings; const AvFonts: TStrings; out ErrMsg: string): Boolean;
 function SyncBlacklistToMangoHud(const ABlacklist: TStrings = nil): Boolean;
 procedure EnsureDefaultConfigFiles(const GVersion, GChannel, VkbToggleKeyText: string);
@@ -427,6 +435,64 @@ begin
     S := Vendor + ' ' + S;
 
   Result := S;
+end;
+
+function NormalizePciAddr(const AAddr: string): string;
+var
+  ColonCount, i: Integer;
+begin
+  Result := LowerCase(Trim(AAddr));
+  if Result = '' then Exit;
+  ColonCount := 0;
+  for i := 1 to Length(Result) do
+    if Result[i] = ':' then
+      Inc(ColonCount);
+  // lspci without -D omits the PCI domain
+  if ColonCount = 1 then
+    Result := '0000:' + Result;
+end;
+
+function ParseLspciGpuLine(const ALine: string; out APciAddr, ADesc: string): Boolean;
+var
+  Line, Rest: string;
+  SpacePos, ColonPos: Integer;
+begin
+  Result := False;
+  APciAddr := '';
+  ADesc := '';
+  Line := Trim(ALine);
+  SpacePos := Pos(' ', Line);
+  if SpacePos <= 1 then Exit;
+  APciAddr := Copy(Line, 1, SpacePos - 1);
+  // A PCI address always ends in slot.function
+  if (Pos(':', APciAddr) = 0) or (Pos('.', APciAddr) = 0) then
+  begin
+    APciAddr := '';
+    Exit;
+  end;
+  APciAddr := NormalizePciAddr(APciAddr);
+  // "VGA compatible controller: <description>"
+  Rest := Copy(Line, SpacePos + 1, MaxInt);
+  ColonPos := Pos(':', Rest);
+  if ColonPos > 0 then
+    ADesc := Trim(Copy(Rest, ColonPos + 1, MaxInt))
+  else
+    ADesc := Trim(Rest);
+  Result := True;
+end;
+
+function FindGpuIndexByPciAddr(const AAddrs: TStrings; const APciAddr: string): Integer;
+var
+  Wanted: string;
+  i: Integer;
+begin
+  Result := -1;
+  if not Assigned(AAddrs) then Exit;
+  Wanted := NormalizePciAddr(APciAddr);
+  if Wanted = '' then Exit;
+  for i := 0 to AAddrs.Count - 1 do
+    if NormalizePciAddr(AAddrs[i]) = Wanted then
+      Exit(i);
 end;
 
 function SanitizeFileName(const AName: string): string;
@@ -3090,22 +3156,18 @@ begin
     if Settings.HorizontalStretch then
       ConfigLines.Add(MANGO_KEY_HORIZONTAL_STRETCH + '=0');
 
-    // PCI device and GPU List logic
+    // GPU selection. A single GPU is written as its PCI address: gpu_list
+    // indexes follow MangoHud's render-node order, which differs from the
+    // lspci order shown in GOverlay and changes with driver load order.
     if Settings.PciDevIndex <> -1 then
     begin
       if Settings.PciDevText = MANGO_PCIDEV_BOTH_GPUS then
-      begin
-        ConfigLines.Add('gpu_list=0,1');
-      end
+        ConfigLines.Add(MANGO_KEY_GPU_LIST + '=0,1')
+      else if Trim(Settings.PciDevAddr) <> '' then
+        ConfigLines.Add(MANGO_KEY_PCI_DEV + '=' + NormalizePciAddr(Settings.PciDevAddr))
       else
-      begin
-        if Settings.PciDevIndex = 0 then
-             ConfigLines.Add('gpu_list=0')
-        else if Settings.PciDevIndex = 1 then
-             ConfigLines.Add('gpu_list=1')
-        else
-             ConfigLines.Add('gpu_list=' + IntToStr(Settings.PciDevIndex));
-      end;
+        // Address unknown (lspci unavailable): keep the previous behaviour
+        ConfigLines.Add(MANGO_KEY_GPU_LIST + '=' + IntToStr(Settings.PciDevIndex));
     end;
 
     // Table columns
