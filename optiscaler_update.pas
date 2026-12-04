@@ -7806,7 +7806,9 @@ end;
 function PatchLsfgVkManifest(const AJsonPath: string): Boolean;
 var
   SL: TStringList;
-  Content, EnableBlock: string;
+  Content, EnableBlock, LibVal, LibName, ResolvedPath, Cand: string;
+  Changed: Boolean;
+  pKey, pColon, q1, q2: Integer;
 begin
   Result := False;
   if not FileExists(AJsonPath) then Exit;
@@ -7815,23 +7817,73 @@ begin
   try
     SL.LoadFromFile(AJsonPath);
     Content := SL.Text;
+    Changed := False;
 
-    // Already patched: leave the manifest untouched.
-    if Pos('"enable_environment"', Content) > 0 then Exit;
+    // 1. Inject opt-in enable_environment if missing and disable_environment exists
+    if (Pos('"enable_environment"', Content) = 0) and
+       (Pos('"disable_environment"', Content) > 0) then
+    begin
+      EnableBlock :=
+        '"enable_environment": {' + LineEnding +
+        '  "ENABLE_LSFGVK": "1"' + LineEnding +
+        '},' + LineEnding;
+      Content := StringReplace(Content, '"disable_environment"',
+        EnableBlock + '"disable_environment"', []);
+      Changed := True;
+    end;
 
-    // Only manifests with a disable_environment block can be made opt-in.
-    if Pos('"disable_environment"', Content) = 0 then Exit;
+    // 2. Resolve relative library_path to an existing absolute path
+    pKey := Pos('"library_path"', Content);
+    if pKey > 0 then
+    begin
+      pColon := PosEx(':', Content, pKey + Length('"library_path"'));
+      if pColon > 0 then
+      begin
+        q1 := PosEx('"', Content, pColon + 1);
+        if q1 > 0 then
+        begin
+          q2 := PosEx('"', Content, q1 + 1);
+          if q2 > q1 then
+          begin
+            LibVal := Trim(Copy(Content, q1 + 1, q2 - q1 - 1));
+            if (LibVal <> '') and (LibVal[1] <> '/') then
+            begin
+              LibName := ExtractFileName(StringReplace(LibVal, '\', '/', [rfReplaceAll]));
+              ResolvedPath := '';
 
-    EnableBlock :=
-      '"enable_environment": {' + LineEnding +
-      '  "ENABLE_LSFGVK": "1"' + LineEnding +
-      '},' + LineEnding;
+              Cand := IncludeTrailingPathDelimiter(GetGOverlayDataPath) + 'layers/lsfgvk/' + LibName;
+              if FileExists(Cand) then
+                ResolvedPath := Cand
+              else
+              begin
+                Cand := IncludeTrailingPathDelimiter(GetUserDir) + '.local/lib/' + LibName;
+                if FileExists(Cand) then
+                  ResolvedPath := Cand
+                else
+                begin
+                  Cand := ExpandFileName(IncludeTrailingPathDelimiter(ExtractFileDir(AJsonPath)) + LibVal);
+                  if FileExists(Cand) then
+                    ResolvedPath := Cand;
+                end;
+              end;
 
-    Content := StringReplace(Content, '"disable_environment"',
-      EnableBlock + '"disable_environment"', []);
-    SL.Text := Content;
-    SL.SaveToFile(AJsonPath);
-    Result := True;
+              if (ResolvedPath <> '') and (ResolvedPath <> LibVal) then
+              begin
+                Content := Copy(Content, 1, q1) + ResolvedPath + Copy(Content, q2, MaxInt);
+                Changed := True;
+              end;
+            end;
+          end;
+        end;
+      end;
+    end;
+
+    if Changed then
+    begin
+      SL.Text := Content;
+      SL.SaveToFile(AJsonPath);
+      Result := True;
+    end;
   finally
     SL.Free;
   end;
@@ -7915,13 +7967,15 @@ var
   CliPath, LayerPath: string;
   Proc: TProcess;
   S: TStringList;
-  Line, RawVer: string;
+  Line, RawVer, LayerVer, CliVer, EnvStr: string;
   i, p: Integer;
 begin
   Result := '';
   RawVer := '';
+  LayerVer := '';
+  CliVer := '';
 
-  // 1. Try lsfg-vk-cli healthcheck
+  // 1. Try lsfg-vk-cli healthcheck (with ENABLE_LSFGVK=1 so opt-in layer manifests load)
   CliPath := IncludeTrailingPathDelimiter(GetUserDir) + '.local/bin/lsfg-vk-cli';
   if not FileExists(CliPath) then
   begin
@@ -7941,6 +7995,16 @@ begin
     try
       Proc.Executable := CliPath;
       Proc.Parameters.Add('healthcheck');
+      i := 1;
+      while GetEnvironmentString(i) <> '' do
+      begin
+        EnvStr := GetEnvironmentString(i);
+        if (Pos('ENABLE_LSFGVK=', EnvStr) <> 1) and
+           (Pos('DISABLE_LSFGVK=', EnvStr) <> 1) then
+          Proc.Environment.Add(EnvStr);
+        Inc(i);
+      end;
+      Proc.Environment.Add('ENABLE_LSFGVK=1');
       Proc.Options := [poUsePipes, poWaitOnExit];
       try
         Proc.Execute;
@@ -7950,16 +8014,25 @@ begin
           for i := 0 to S.Count - 1 do
           begin
             Line := Trim(S[i]);
-            if Pos('Installed lsfg-vk-cli version:', Line) > 0 then
+            if Pos('Installed lsfg-vk-layer version:', Line) > 0 then
             begin
               p := Pos(':', Line);
               if p > 0 then
-              begin
-                RawVer := Trim(Copy(Line, p + 1, MaxInt));
-                Break;
-              end;
+                LayerVer := Trim(Copy(Line, p + 1, MaxInt));
+            end
+            else if Pos('Installed lsfg-vk-cli version:', Line) > 0 then
+            begin
+              p := Pos(':', Line);
+              if p > 0 then
+                CliVer := Trim(Copy(Line, p + 1, MaxInt));
             end;
           end;
+          if (LayerVer <> '') and
+             (not SameText(LayerVer, '(unknown)')) and
+             (not SameText(LayerVer, 'unknown')) then
+            RawVer := LayerVer
+          else if CliVer <> '' then
+            RawVer := CliVer;
         finally
           S.Free;
         end;
@@ -8161,7 +8234,7 @@ function CheckAndInstallLsfgVk(AForce: Boolean = False; AOnProgress: TDownloadPr
 var
   ChanLabel: string;
   StartPct, EndPct, ExitCode: Integer;
-  DownloadUrl, RemoteVer, TempTarFile, LocalUserDir: string;
+  DownloadUrl, RemoteVer, TempTarFile, LocalUserDir, GOverlayLsfgDir, HomeLayerDir, XdgLayerDir: string;
   Process: TProcess;
 begin
   Result := False;
@@ -8238,16 +8311,39 @@ begin
         Process.Free;
       end;
 
-      // Ensure binaries are executable
+      // Ensure binaries and shared libraries are executable, and mirror libraries/manifests
+      GOverlayLsfgDir := IncludeTrailingPathDelimiter(GetGOverlayDataPath) + 'layers/lsfgvk/';
+      HomeLayerDir := IncludeTrailingPathDelimiter(GetUserDir) + '.local/share/vulkan/implicit_layer.d/';
+      XdgLayerDir := GetUserVulkanImplicitDir;
+      ForceDirectories(GOverlayLsfgDir);
+
       Process := TProcess.Create(nil);
       try
         Process.Executable := '/bin/sh';
         Process.Parameters.Add('-c');
-        Process.Parameters.Add('chmod +x "$HOME/.local/bin/lsfg-vk-"* 2>/dev/null; true');
+        Process.Parameters.Add(
+          'chmod 755 "$HOME/.local/bin/lsfg-vk-"* "$HOME/.local/lib/liblsfg-vk-layer"*.so "$HOME/.local/lib32/liblsfg-vk-layer"*.so 2>/dev/null; ' +
+          'cp -f "$HOME/.local/lib/liblsfg-vk-layer"*.so "' + GOverlayLsfgDir + '" 2>/dev/null; ' +
+          'chmod 755 "' + GOverlayLsfgDir + '"liblsfg-vk-layer*.so 2>/dev/null; true');
         Process.Options := [poWaitOnExit];
         Process.Execute;
       finally
         Process.Free;
+      end;
+
+      if ExpandFileName(XdgLayerDir) <> ExpandFileName(HomeLayerDir) then
+      begin
+        ForceDirectories(XdgLayerDir);
+        Process := TProcess.Create(nil);
+        try
+          Process.Executable := '/bin/sh';
+          Process.Parameters.Add('-c');
+          Process.Parameters.Add('cp -f "' + HomeLayerDir + '"VkLayer_LSFGVK*.json "' + XdgLayerDir + '" 2>/dev/null; true');
+          Process.Options := [poWaitOnExit];
+          Process.Execute;
+        finally
+          Process.Free;
+        end;
       end;
 
       DeleteFile(TempTarFile);

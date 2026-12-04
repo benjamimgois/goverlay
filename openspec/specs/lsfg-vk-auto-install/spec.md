@@ -40,3 +40,28 @@ The system SHALL provide an interactive installation/update trigger and status i
 #### Scenario: Remote discovery fails on network or service error
 - **WHEN** query to `builds.lsfg-vk.dev` fails or times out
 - **THEN** system returns an empty remote version rather than a hardcoded legacy version, suppressing false downgrade notices.
+
+### Requirement: User-space lsfg-vk library mirroring and executable permissions
+When extracting the `lsfg-vk` archive in user space, the system SHALL set `0755` permissions on `liblsfg-vk-layer*.so`, mirror the shared libraries to `<GetGOverlayDataPath>/layers/lsfgvk/`, and mirror the Vulkan implicit layer manifests to `$XDG_DATA_HOME/vulkan/implicit_layer.d/` when `XDG_DATA_HOME` differs from `~/.local/share`.
+
+#### Scenario: Extracting lsfg-vk archive with custom XDG_DATA_HOME
+- **WHEN** `CheckAndInstallLsfgVk` extracts `lsfg-vk-2.0.0.tar.xz` with `XDG_DATA_HOME` pointing to a custom data directory
+- **THEN** `liblsfg-vk-layer.so` and `liblsfg-vk-layer.x86.so` have `0755` permissions, exist in `<GetGOverlayDataPath>/layers/lsfgvk/`, and the `VkLayer_LSFGVK*.json` manifests are mirrored into `$XDG_DATA_HOME/vulkan/implicit_layer.d/`.
+
+### Requirement: Absolute library_path resolution during manifest patching
+When patching user-space `lsfg-vk` Vulkan layer manifests, the system SHALL inject `"enable_environment": { "ENABLE_LSFGVK": "1" }` and resolve relative `"library_path"` entries to an existing absolute library path while remaining idempotent on subsequent calls.
+
+#### Scenario: Patching a manifest with a relative library_path
+- **WHEN** a user manifest contains `"library_path": "../../../lib/liblsfg-vk-layer.so"` and an installed `liblsfg-vk-layer.so` exists
+- **THEN** `PatchLsfgVkManifest` rewrites `"library_path"` to the resolved absolute path, adds `"enable_environment": { "ENABLE_LSFGVK": "1" }`, and returns `False` without modifying the file if called a second time.
+
+#### Scenario: Patching a manifest without a library_path field
+- **WHEN** `PatchLsfgVkManifest` is called on a manifest that omits `"library_path"` (such as minimal test fixtures)
+- **THEN** it still injects `"enable_environment": { "ENABLE_LSFGVK": "1" }` and remains idempotent.
+
+### Requirement: Layer-aware healthcheck invocation for version detection
+When querying `lsfg-vk-cli healthcheck` to determine the installed `lsfg-vk` version, the system SHALL pass `ENABLE_LSFGVK=1` in the subprocess environment and prefer the reported layer version over `(unknown)` before falling back to the CLI version.
+
+#### Scenario: Running healthcheck on an opt-in patched installation
+- **WHEN** user manifests require `ENABLE_LSFGVK=1` and `GetLsfgVkInstalledVersion` invokes `lsfg-vk-cli healthcheck`
+- **THEN** the subprocess receives `ENABLE_LSFGVK=1` alongside the inherited environment so the layer loads and its version is detected accurately.

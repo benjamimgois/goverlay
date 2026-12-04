@@ -109,6 +109,8 @@ type
   TLsfgVkManifestTests = class(TTestCase)
   published
     procedure TestPatchLsfgVkManifest;
+    procedure TestPatchLsfgVkManifestResolvesRelativeLibraryPath;
+    procedure TestGetLsfgVkInstalledVersionPassesEnableEnv;
   end;
 
   TBgmodSupervisorTests = class(TTestCase)
@@ -1915,6 +1917,99 @@ begin
     AssertFalse('second patch is idempotent', PatchLsfgVkManifest(DummyPath));
   finally
     if FileExists(DummyPath) then DeleteFile(DummyPath);
+  end;
+end;
+
+procedure TLsfgVkManifestTests.TestPatchLsfgVkManifestResolvesRelativeLibraryPath;
+var
+  DummyPath, LibDir, LibPath, Content: string;
+  Lines: TStringList;
+  FS: TFileStream;
+begin
+  LibDir := IncludeTrailingPathDelimiter(GetGOverlayDataPath) + 'layers/lsfgvk/';
+  LibPath := LibDir + 'liblsfg-vk-layer.so';
+  ForceDirectories(LibDir);
+  FS := TFileStream.Create(LibPath, fmCreate);
+  FS.Free;
+
+  DummyPath := IncludeTrailingPathDelimiter(IsolatedHome) + 'lsfgvk_rel_manifest_test.json';
+  Lines := TStringList.Create;
+  try
+    // Case 1: unpatched manifest with relative library_path
+    Lines.Add('{');
+    Lines.Add('  "file_format_version": "1.1.0",');
+    Lines.Add('  "layer": {');
+    Lines.Add('    "name": "VK_LAYER_LSFGVK_frame_generation",');
+    Lines.Add('    "library_path": "../../../lib/liblsfg-vk-layer.so",');
+    Lines.Add('    "disable_environment": {');
+    Lines.Add('      "DISABLE_LSFGVK": "1"');
+    Lines.Add('    }');
+    Lines.Add('  }');
+    Lines.Add('}');
+    Lines.SaveToFile(DummyPath);
+
+    AssertTrue('first patch resolves library_path and injects enable_environment', PatchLsfgVkManifest(DummyPath));
+    Lines.LoadFromFile(DummyPath);
+    Content := Lines.Text;
+    AssertTrue('manifest contains enable_environment', Pos('"enable_environment"', Content) > 0);
+    AssertTrue('manifest rewrites library_path to absolute mirrored .so',
+      Pos('"library_path": "' + LibPath + '"', Content) > 0);
+    AssertFalse('second patch is idempotent', PatchLsfgVkManifest(DummyPath));
+
+    // Case 2: already-opt-in manifest with legacy relative library_path gets upgraded
+    Lines.Clear;
+    Lines.Add('{');
+    Lines.Add('  "layer": {');
+    Lines.Add('    "library_path": "../../../lib/liblsfg-vk-layer.so",');
+    Lines.Add('    "enable_environment": { "ENABLE_LSFGVK": "1" },');
+    Lines.Add('    "disable_environment": { "DISABLE_LSFGVK": "1" }');
+    Lines.Add('  }');
+    Lines.Add('}');
+    Lines.SaveToFile(DummyPath);
+
+    AssertTrue('upgrades relative library_path even when enable_environment already present',
+      PatchLsfgVkManifest(DummyPath));
+    Lines.LoadFromFile(DummyPath);
+    AssertTrue('upgraded manifest contains absolute library_path',
+      Pos('"library_path": "' + LibPath + '"', Lines.Text) > 0);
+    AssertFalse('second upgrade pass is idempotent', PatchLsfgVkManifest(DummyPath));
+  finally
+    Lines.Free;
+    if FileExists(DummyPath) then DeleteFile(DummyPath);
+    if FileExists(LibPath) then DeleteFile(LibPath);
+  end;
+end;
+
+procedure TLsfgVkManifestTests.TestGetLsfgVkInstalledVersionPassesEnableEnv;
+var
+  BinDir, CliPath, BackupPath, Ver: string;
+  Script: TStringList;
+begin
+  BinDir := IncludeTrailingPathDelimiter(GetUserDir) + '.local/bin/';
+  CliPath := BinDir + 'lsfg-vk-cli';
+  BackupPath := CliPath + '.testbak';
+  ForceDirectories(BinDir);
+  if FileExists(CliPath) then
+    RenameFile(CliPath, BackupPath);
+
+  Script := TStringList.Create;
+  try
+    Script.Add('#!/bin/sh');
+    Script.Add('echo "Installed lsfg-vk-cli version:   2.0.0"');
+    Script.Add('if [ "$ENABLE_LSFGVK" = "1" ]; then');
+    Script.Add('  echo "Installed lsfg-vk-layer version: 2.0.1"');
+    Script.Add('else');
+    Script.Add('  echo "Installed lsfg-vk-layer version: (unknown)"');
+    Script.Add('fi');
+    Script.SaveToFile(CliPath);
+    fpChmod(CliPath, &755);
+
+    Ver := GetLsfgVkInstalledVersion;
+    AssertEquals('GetLsfgVkInstalledVersion passes ENABLE_LSFGVK=1 and reads layer version', '2.0.1', Ver);
+  finally
+    Script.Free;
+    if FileExists(CliPath) then DeleteFile(CliPath);
+    if FileExists(BackupPath) then RenameFile(BackupPath, CliPath);
   end;
 end;
 
