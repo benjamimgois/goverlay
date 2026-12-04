@@ -4876,18 +4876,22 @@ var
   Buf: array[0..1023] of Char;
   N, k: LongInt;
 
+  // AStr is usually the caller's OutLine passed as const (no extra reference),
+  // so the complete line must go to its own variable: assigning OutLine here
+  // would free the string that is still being iterated.
   procedure FlushHookLines(const AStr: string; AForceFlush: Boolean);
   var
     idx: Integer;
+    HookLine: string;
   begin
     for idx := 1 to Length(AStr) do
     begin
       if AStr[idx] = #10 then
       begin
-        OutLine := TrimRight(LineBuf);
+        HookLine := TrimRight(LineBuf);
         LineBuf := '';
-        if OutLine <> '' then
-          Log('[' + APhaseName + '] ' + OutLine);
+        if HookLine <> '' then
+          Log('[' + APhaseName + '] ' + HookLine);
       end
       else if AStr[idx] <> #13 then
         LineBuf := LineBuf + AStr[idx];
