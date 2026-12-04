@@ -492,6 +492,13 @@ begin
        not FileExists(GetUserDir + '.local/share/goverlay/layers/vksumi/libVkLayer_vksumi.so') and
        not ((GetEnvironmentVariable('XDG_DATA_HOME') <> '') and FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('XDG_DATA_HOME')) + 'goverlay/layers/vksumi/libVkLayer_vksumi.so')) then
       Missing.Add(DEP_VKSUMI_RUNTIME);
+    if not FileExists('/app/lib/extensions/vulkan/lsfgvk/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') and
+       not FileExists('/usr/lib/extensions/vulkan/lsfgvk/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') and
+       not FileExists(GetUserDir + '.local/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') and
+       not ((GetEnvironmentVariable('XDG_DATA_HOME') <> '') and FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('XDG_DATA_HOME')) + 'vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json')) and
+       not FileExists(GetUserDir + '.local/share/goverlay/layers/lsfgvk/liblsfg-vk-layer.so') and
+       not ((GetEnvironmentVariable('XDG_DATA_HOME') <> '') and FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('XDG_DATA_HOME')) + 'goverlay/layers/lsfgvk/liblsfg-vk-layer.so')) then
+      Missing.Add(DEP_LSFGVK);
   end
   else
   begin
@@ -512,7 +519,10 @@ begin
        not FileExists('/usr/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') and
        not FileExists('/etc/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') and
        not FileExists(GetUserDir + '.local/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') and
+       not ((GetEnvironmentVariable('XDG_DATA_HOME') <> '') and FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('XDG_DATA_HOME')) + 'vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json')) and
+       not ((GetEnvironmentVariable('XDG_DATA_HOME') <> '') and FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('XDG_DATA_HOME')) + 'goverlay/layers/lsfgvk/liblsfg-vk-layer.so')) and
        not FileExists('/app/lib/extensions/vulkan/lsfgvk/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') and
+       not FileExists('/usr/lib/extensions/vulkan/lsfgvk/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') and
        not FileExists('/usr/share/vulkan/implicit_layer.d/VkLayer_LS_frame_generation.json') and
        not FileExists('/etc/vulkan/implicit_layer.d/VkLayer_LS_frame_generation.json') and
        not FileExists('/usr/share/vulkan/implicit_layer.d/VkLayer_LSFGVK.json') and

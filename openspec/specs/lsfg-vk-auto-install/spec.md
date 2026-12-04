@@ -20,18 +20,30 @@ The system SHALL verify the presence of the `lsfg-vk` Vulkan layer during startu
 - **THEN** system logs the specific download failure and skips archive extraction without falsely reporting a missing layer error.
 
 ### Requirement: Native Flatpak extension integration for Flatpak environments
-The system SHALL integrate with the official Flathub Vulkan layer extension `org.freedesktop.Platform.VulkanLayer.lsfgvk` within Flatpak packages, skipping manual archive downloading inside the sandbox and persisting user configuration through `xdg-config/lsfg-vk:create`.
+When running inside Flatpak, the system SHALL integrate with `org.freedesktop.Platform.VulkanLayer.lsfgvk` (checking `/app/lib/extensions/vulkan/lsfgvk` and `/usr/lib/extensions/vulkan/lsfgvk`) and SHALL also install a persistent, host-reachable `lsfg-vk` runtime into `<GetGOverlayDataPath>/layers/lsfgvk/` and `GetUserVulkanImplicitDir` via a temporary extraction directory so native host games launched via `bgmod` can load `lsfg-vk`, persisting user config through `xdg-config/lsfg-vk:create`.
 
 #### Scenario: Startup check in Flatpak environment
-- **WHEN** GOverlay launches inside Flatpak (`IsRunningInFlatpak` is true)
-- **THEN** system verifies the layer via Flatpak extension or existing layer registration without initiating `curl` or `tar` operations to the sandboxed user home.
+- **WHEN** GOverlay launches inside Flatpak (`IsRunningInFlatpak` is true) and the persistent `$XDG_DATA_HOME` mirror (`<GetGOverlayDataPath>/layers/lsfgvk/liblsfg-vk-layer.so` and `GetUserVulkanImplicitDir + VkLayer_LSFGVK_frame_generation.json`) does not exist, even if `org.freedesktop.Platform.VulkanLayer.lsfgvk` is mounted
+- **THEN** system downloads the official `lsfg-vk` archive, extracts it into a temporary directory, installs `liblsfg-vk-layer*.so` and `lsfg-vk-cli` into `<GetGOverlayDataPath>/layers/lsfgvk/` with `0755` permissions, and writes patched `VkLayer_LSFGVK*.json` manifests into `GetUserVulkanImplicitDir`.
+
+#### Scenario: Startup check in Flatpak when persistent mirror is already present
+- **WHEN** GOverlay launches inside Flatpak and both `<GetGOverlayDataPath>/layers/lsfgvk/liblsfg-vk-layer.so` and `GetUserVulkanImplicitDir + VkLayer_LSFGVK_frame_generation.json` already exist
+- **THEN** system skips downloading and reports that the `lsfg-vk` runtime is ready.
+
+#### Scenario: Archive extraction in Flatpak without relying on ephemeral home
+- **WHEN** `CheckAndInstallLsfgVk` extracts the archive inside Flatpak
+- **THEN** extraction uses a temporary directory under `GetTempDir` rather than depending on ephemeral `$HOME/.local` persistence, and cleans up temporary files afterward.
 
 ### Requirement: On-demand manual installation and update check from UI
-The system SHALL provide an interactive installation/update trigger and status indicator in the Software Status card and Home tab, evaluating remote updates strictly against official stable releases from `builds.lsfg-vk.dev` using a compatible standard HTTP User-Agent while ignoring development git autobuilds and pre-releases. Remote update discovery SHALL return an empty string rather than hardcoded legacy version fallbacks on failure, and update banners SHALL only display when the remote release is semantically newer than installed.
+The system SHALL provide an interactive installation/update trigger and status indicator in the Software Status card and Home tab for both native and Flatpak environments (managing the persistent `$XDG_DATA_HOME` runtime in Flatpak), evaluating remote updates strictly against official stable releases from `builds.lsfg-vk.dev` using a compatible standard HTTP User-Agent while ignoring development git autobuilds and returning an empty string on failure.
 
 #### Scenario: User clicks install or update for lsfg-vk
 - **WHEN** user clicks the install or update button adjacent to `lsfg-vk` in the Software Status card
-- **THEN** system initiates a background thread to fetch the latest official stable archive using a compatible standard User-Agent, extracts the runtime into `~/.local`, and updates the status dot and version label upon completion.
+- **THEN** system initiates a background thread to fetch the latest official stable archive using a compatible standard User-Agent, installs the runtime into `<GetGOverlayDataPath>/layers/lsfgvk/` and `GetUserVulkanImplicitDir` (and `~/.local` in native mode), and updates the status dot and version label upon completion.
+
+#### Scenario: Install and update controls remain available in Flatpak
+- **WHEN** GOverlay runs inside Flatpak and `lsfg-vk` is missing or a newer official stable release is detected
+- **THEN** the `lsfg-vk` install/update button and background update check remain enabled in the Lossless Scaling tab.
 
 #### Scenario: Background update check when newer git commit exists upstream
 - **WHEN** an upstream git commit build exists on `builds.lsfg-vk.dev` (e.g. `Latest git version`) but the official `Latest release` matches the installed version
@@ -65,3 +77,18 @@ When querying `lsfg-vk-cli healthcheck` to determine the installed `lsfg-vk` ver
 #### Scenario: Running healthcheck on an opt-in patched installation
 - **WHEN** user manifests require `ENABLE_LSFGVK=1` and `GetLsfgVkInstalledVersion` invokes `lsfg-vk-cli healthcheck`
 - **THEN** the subprocess receives `ENABLE_LSFGVK=1` alongside the inherited environment so the layer loads and its version is detected accurately.
+
+### Requirement: Unified Flatpak and XDG_DATA_HOME lsfg-vk detection and version discovery
+All `lsfg-vk` detection, library lookup, and version helpers (`IsLsfgVkInstalled`, `GetLsfgVkLibraryPath`, `GetLsfgVkInstalledVersion`, `CheckLsfgVkLayerInstalled`, Home status, and dependency checks) SHALL inspect `GetUserVulkanImplicitDir`, `<GetGOverlayDataPath>/layers/lsfgvk/` (including `lsfg-vk-cli`), and both `/app/lib/extensions/vulkan/lsfgvk/` and `/usr/lib/extensions/vulkan/lsfgvk/`.
+
+#### Scenario: Detecting mirrored layer after Flatpak container restart
+- **WHEN** GOverlay restarts inside Flatpak where `~/.local` is empty and `lsfg-vk` is installed only in `<GetGOverlayDataPath>/layers/lsfgvk/` and `GetUserVulkanImplicitDir`
+- **THEN** `IsLsfgVkInstalled`, `CheckLsfgVkLayerInstalled`, `GetLsfgVkLibraryPath`, and the Home/System checks detect the installation as ready.
+
+#### Scenario: Detecting Flatpak extension mounted under /usr/lib/extensions/vulkan/lsfgvk
+- **WHEN** `org.freedesktop.Platform.VulkanLayer.lsfgvk` is mounted at `/usr/lib/extensions/vulkan/lsfgvk` instead of `/app/lib/extensions/vulkan/lsfgvk`
+- **THEN** `lsfg-vk` detection, library path lookup, and version discovery recognize `/usr/lib/extensions/vulkan/lsfgvk/` manifests, libraries, and metadata.
+
+#### Scenario: Reading version from mirrored lsfg-vk-cli or XDG_DATA_HOME manifest
+- **WHEN** `GetLsfgVkInstalledVersion` runs with `lsfg-vk-cli` in `<GetGOverlayDataPath>/layers/lsfgvk/lsfg-vk-cli` or with only a manifest in `GetUserVulkanImplicitDir`
+- **THEN** it executes `<GetGOverlayDataPath>/layers/lsfgvk/lsfg-vk-cli healthcheck` with `ENABLE_LSFGVK=1` or falls back to reading `"implementation_version"` from the `GetUserVulkanImplicitDir` manifest.

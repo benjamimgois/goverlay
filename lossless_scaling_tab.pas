@@ -1050,7 +1050,7 @@ begin
     if Assigned(FHelper.FLsLsfgInstallBtn) then
     begin
       FHelper.FLsLsfgInstallBtn.Caption := 'Install update';
-      FHelper.FLsLsfgInstallBtn.Visible := not IsRunningInFlatpak;
+      FHelper.FLsLsfgInstallBtn.Visible := True;
       FHelper.FLsLsfgInstallBtn.Enabled := True;
     end;
     FHelper.UpdateStatusCard;
@@ -1719,14 +1719,17 @@ end;
 
 function TLosslessScalingTabHelper.CheckLsfgVkLayerInstalled(out APath: string): Boolean;
 var
-  HomeDir, UserLayerDir: string;
+  HomeDir, UserLayerDir, XdgLayerDir, LibPath: string;
 begin
   APath := '';
   optiscaler_update.EnsureUserLsfgVkManifestsPatched;
   HomeDir := GetUserDir;
   UserLayerDir := IncludeTrailingPathDelimiter(HomeDir) + '.local/share/vulkan/implicit_layer.d/';
+  XdgLayerDir := optiscaler_update.GetUserVulkanImplicitDir;
 
-  if FileExists(UserLayerDir + 'VkLayer_LSFGVK_frame_generation.json') then
+  if FileExists(XdgLayerDir + 'VkLayer_LSFGVK_frame_generation.json') then
+    APath := XdgLayerDir + 'VkLayer_LSFGVK_frame_generation.json'
+  else if FileExists(UserLayerDir + 'VkLayer_LSFGVK_frame_generation.json') then
     APath := UserLayerDir + 'VkLayer_LSFGVK_frame_generation.json'
   else if FileExists('/usr/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') then
     APath := '/usr/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json'
@@ -1736,6 +1739,12 @@ begin
     APath := '/usr/local/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json'
   else if FileExists('/app/lib/extensions/vulkan/lsfgvk/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') then
     APath := '/app/lib/extensions/vulkan/lsfgvk/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json'
+  else if FileExists('/usr/lib/extensions/vulkan/lsfgvk/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') then
+    APath := '/usr/lib/extensions/vulkan/lsfgvk/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json'
+  else if FileExists(XdgLayerDir + 'VkLayer_LS_frame_generation.json') then
+    APath := XdgLayerDir + 'VkLayer_LS_frame_generation.json'
+  else if FileExists(XdgLayerDir + 'VkLayer_LSFGVK.json') then
+    APath := XdgLayerDir + 'VkLayer_LSFGVK.json'
   else if FileExists(UserLayerDir + 'VkLayer_LS_frame_generation.json') then
     APath := UserLayerDir + 'VkLayer_LS_frame_generation.json'
   else if FileExists(UserLayerDir + 'VkLayer_LSFGVK.json') then
@@ -1747,7 +1756,13 @@ begin
   else if FileExists('/etc/vulkan/implicit_layer.d/VkLayer_LS_frame_generation.json') then
     APath := '/etc/vulkan/implicit_layer.d/VkLayer_LS_frame_generation.json'
   else if FileExists('/etc/vulkan/implicit_layer.d/VkLayer_LSFGVK.json') then
-    APath := '/etc/vulkan/implicit_layer.d/VkLayer_LSFGVK.json';
+    APath := '/etc/vulkan/implicit_layer.d/VkLayer_LSFGVK.json'
+  else
+  begin
+    LibPath := optiscaler_update.GetLsfgVkLibraryPath;
+    if (LibPath <> '') and FileExists(LibPath) then
+      APath := LibPath;
+  end;
 
   Result := APath <> '';
 end;
@@ -1937,7 +1952,7 @@ begin
       if Assigned(FLsLsfgInstallBtn) then
       begin
         FLsLsfgInstallBtn.Caption := 'Install update';
-        FLsLsfgInstallBtn.Visible := not IsRunningInFlatpak;
+        FLsLsfgInstallBtn.Visible := True;
         FLsLsfgInstallBtn.Enabled := True;
       end;
     end
@@ -1960,7 +1975,7 @@ begin
     if Assigned(FLsLsfgInstallBtn) then
     begin
       FLsLsfgInstallBtn.Caption := 'Install runtime';
-      FLsLsfgInstallBtn.Visible := not IsRunningInFlatpak;
+      FLsLsfgInstallBtn.Visible := True;
       FLsLsfgInstallBtn.Enabled := True;
     end;
   end;
@@ -5217,7 +5232,7 @@ begin
     end;
   end;
 
-  if not FLsfgCheckingUpdate and not FLsfgUpdateCheckedThisSession and not IsRunningInFlatpak then
+  if not FLsfgCheckingUpdate and not FLsfgUpdateCheckedThisSession then
   begin
     FLsfgCheckingUpdate := True;
     FLsfgUpdateCheckedThisSession := True;

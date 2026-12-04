@@ -111,6 +111,8 @@ type
     procedure TestPatchLsfgVkManifest;
     procedure TestPatchLsfgVkManifestResolvesRelativeLibraryPath;
     procedure TestGetLsfgVkInstalledVersionPassesEnableEnv;
+    procedure TestLsfgVkUserMirrorInstalledAndLibraryPath;
+    procedure TestGetLsfgVkInstalledVersionMirroredCliAndXdgJsonFallback;
   end;
 
   TBgmodSupervisorTests = class(TTestCase)
@@ -2010,6 +2012,106 @@ begin
     Script.Free;
     if FileExists(CliPath) then DeleteFile(CliPath);
     if FileExists(BackupPath) then RenameFile(BackupPath, CliPath);
+  end;
+end;
+
+procedure TLsfgVkManifestTests.TestLsfgVkUserMirrorInstalledAndLibraryPath;
+var
+  LibDir, LibPath, XdgDir, JsonPath: string;
+  FS: TFileStream;
+  Lines: TStringList;
+begin
+  LibDir := IncludeTrailingPathDelimiter(GetGOverlayDataPath) + 'layers/lsfgvk/';
+  LibPath := LibDir + 'liblsfg-vk-layer.so';
+  XdgDir := GetUserVulkanImplicitDir;
+  JsonPath := XdgDir + 'VkLayer_LSFGVK_frame_generation.json';
+
+  if FileExists(LibPath) then DeleteFile(LibPath);
+  if FileExists(JsonPath) then DeleteFile(JsonPath);
+
+  try
+    AssertFalse('mirror is not installed when files are absent', IsLsfgVkUserMirrorInstalled);
+
+    ForceDirectories(LibDir);
+    FS := TFileStream.Create(LibPath, fmCreate);
+    FS.Free;
+    AssertFalse('mirror requires both .so and manifest json', IsLsfgVkUserMirrorInstalled);
+
+    ForceDirectories(XdgDir);
+    Lines := TStringList.Create;
+    try
+      Lines.Add('{');
+      Lines.Add('  "layer": {');
+      Lines.Add('    "name": "VK_LAYER_LSFGVK_frame_generation",');
+      Lines.Add('    "library_path": "' + LibPath + '",');
+      Lines.Add('    "enable_environment": { "ENABLE_LSFGVK": "1" },');
+      Lines.Add('    "disable_environment": { "DISABLE_LSFGVK": "1" }');
+      Lines.Add('  }');
+      Lines.Add('}');
+      Lines.SaveToFile(JsonPath);
+    finally
+      Lines.Free;
+    end;
+
+    AssertTrue('mirror is installed when both .so and XDG manifest exist', IsLsfgVkUserMirrorInstalled);
+    AssertTrue('IsLsfgVkInstalled returns true for XDG mirror', IsLsfgVkInstalled);
+    AssertEquals('GetLsfgVkLibraryPath prefers mirrored library', LibPath, GetLsfgVkLibraryPath);
+  finally
+    if FileExists(JsonPath) then DeleteFile(JsonPath);
+    if FileExists(LibPath) then DeleteFile(LibPath);
+  end;
+end;
+
+procedure TLsfgVkManifestTests.TestGetLsfgVkInstalledVersionMirroredCliAndXdgJsonFallback;
+var
+  CliDir, CliPath, XdgDir, JsonPath, Ver: string;
+  Script, JsonLines: TStringList;
+begin
+  CliDir := IncludeTrailingPathDelimiter(GetGOverlayDataPath) + 'layers/lsfgvk/';
+  CliPath := CliDir + 'lsfg-vk-cli';
+  XdgDir := GetUserVulkanImplicitDir;
+  JsonPath := XdgDir + 'VkLayer_LSFGVK_frame_generation.json';
+
+  ForceDirectories(CliDir);
+  ForceDirectories(XdgDir);
+
+  Script := TStringList.Create;
+  JsonLines := TStringList.Create;
+  try
+    // 1. Mirrored lsfg-vk-cli in layers/lsfgvk/ is used first
+    Script.Add('#!/bin/sh');
+    Script.Add('if [ "$ENABLE_LSFGVK" = "1" ]; then');
+    Script.Add('  echo "Installed lsfg-vk-layer version: 2.0.5"');
+    Script.Add('fi');
+    Script.SaveToFile(CliPath);
+    fpChmod(CliPath, &755);
+
+    Ver := GetLsfgVkInstalledVersion;
+    AssertEquals('reads version from mirrored lsfg-vk-cli', '2.0.5', Ver);
+
+    // 2. When CLI yields nothing, falls back to XDG_DATA_HOME manifest implementation_version
+    Script.Clear;
+    Script.Add('#!/bin/sh');
+    Script.Add('exit 0');
+    Script.SaveToFile(CliPath);
+    fpChmod(CliPath, &755);
+
+    JsonLines.Add('{');
+    JsonLines.Add('  "layer": {');
+    JsonLines.Add('    "implementation_version": "2",');
+    JsonLines.Add('    "enable_environment": { "ENABLE_LSFGVK": "1" },');
+    JsonLines.Add('    "disable_environment": { "DISABLE_LSFGVK": "1" }');
+    JsonLines.Add('  }');
+    JsonLines.Add('}');
+    JsonLines.SaveToFile(JsonPath);
+
+    Ver := GetLsfgVkInstalledVersion;
+    AssertEquals('falls back to XDG manifest implementation_version', '2.0.0', Ver);
+  finally
+    Script.Free;
+    JsonLines.Free;
+    if FileExists(CliPath) then DeleteFile(CliPath);
+    if FileExists(JsonPath) then DeleteFile(JsonPath);
   end;
 end;
 

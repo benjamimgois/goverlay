@@ -216,6 +216,7 @@ function InspectMakoLosslessDll(const ADllPath: string; out ADetails: string): B
 // Check and automatically install lsfg-vk Vulkan layer if not present
 function PatchLsfgVkManifest(const AJsonPath: string): Boolean;
 procedure EnsureUserLsfgVkManifestsPatched;
+function IsLsfgVkUserMirrorInstalled: Boolean;
 function IsLsfgVkInstalled: Boolean;
 function GetLsfgVkLibraryPath: string;
 function GetLsfgVkInstalledVersion: string;
@@ -7914,6 +7915,17 @@ begin
   end;
 end;
 
+function IsLsfgVkUserMirrorInstalled: Boolean;
+var
+  XdgLayerDir, GOverlayLsfgDir: string;
+begin
+  EnsureUserLsfgVkManifestsPatched;
+  XdgLayerDir := GetUserVulkanImplicitDir;
+  GOverlayLsfgDir := IncludeTrailingPathDelimiter(GetGOverlayDataPath) + 'layers/lsfgvk/';
+  Result := FileExists(XdgLayerDir + 'VkLayer_LSFGVK_frame_generation.json') and
+            FileExists(GOverlayLsfgDir + 'liblsfg-vk-layer.so');
+end;
+
 function IsLsfgVkInstalled: Boolean;
 var
   HomeDir, UserLayerDir, XdgLayerDir: string;
@@ -7930,6 +7942,7 @@ begin
             FileExists('/etc/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') or
             FileExists('/usr/local/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') or
             FileExists('/app/lib/extensions/vulkan/lsfgvk/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') or
+            FileExists('/usr/lib/extensions/vulkan/lsfgvk/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') or
             FileExists(UserLayerDir + 'VkLayer_LS_frame_generation.json') or
             FileExists(XdgLayerDir + 'VkLayer_LS_frame_generation.json') or
             FileExists(UserLayerDir + 'VkLayer_LSFGVK.json') or
@@ -7956,6 +7969,7 @@ begin
   if FileExists('/usr/lib/x86_64-linux-gnu/liblsfg-vk-layer.so') then Exit('/usr/lib/x86_64-linux-gnu/liblsfg-vk-layer.so');
   if FileExists('/usr/local/lib/liblsfg-vk-layer.so') then Exit('/usr/local/lib/liblsfg-vk-layer.so');
   if FileExists('/app/lib/extensions/vulkan/lsfgvk/lib/liblsfg-vk-layer.so') then Exit('/app/lib/extensions/vulkan/lsfgvk/lib/liblsfg-vk-layer.so');
+  if FileExists('/usr/lib/extensions/vulkan/lsfgvk/lib/liblsfg-vk-layer.so') then Exit('/usr/lib/extensions/vulkan/lsfgvk/lib/liblsfg-vk-layer.so');
 
   Candidate := IncludeTrailingPathDelimiter(GetUserDir) + '.local/lib/liblsfg-vk.so';
   if FileExists(Candidate) then Exit(Candidate);
@@ -7976,7 +7990,9 @@ begin
   CliVer := '';
 
   // 1. Try lsfg-vk-cli healthcheck (with ENABLE_LSFGVK=1 so opt-in layer manifests load)
-  CliPath := IncludeTrailingPathDelimiter(GetUserDir) + '.local/bin/lsfg-vk-cli';
+  CliPath := IncludeTrailingPathDelimiter(GetGOverlayDataPath) + 'layers/lsfgvk/lsfg-vk-cli';
+  if not FileExists(CliPath) then
+    CliPath := IncludeTrailingPathDelimiter(GetUserDir) + '.local/bin/lsfg-vk-cli';
   if not FileExists(CliPath) then
   begin
     if FileExists('/usr/bin/lsfg-vk-cli') then
@@ -7985,6 +8001,8 @@ begin
       CliPath := '/usr/local/bin/lsfg-vk-cli'
     else if FileExists('/app/lib/extensions/vulkan/lsfgvk/bin/lsfg-vk-cli') then
       CliPath := '/app/lib/extensions/vulkan/lsfgvk/bin/lsfg-vk-cli'
+    else if FileExists('/usr/lib/extensions/vulkan/lsfgvk/bin/lsfg-vk-cli') then
+      CliPath := '/usr/lib/extensions/vulkan/lsfgvk/bin/lsfg-vk-cli'
     else
       CliPath := '';
   end;
@@ -8046,11 +8064,15 @@ begin
   // 2. Direct inspect of Vulkan layer JSON file if healthcheck didn't yield version
   if (RawVer = '') and IsLsfgVkInstalled then
   begin
-    LayerPath := IncludeTrailingPathDelimiter(GetUserDir) + '.local/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json';
+    LayerPath := GetUserVulkanImplicitDir + 'VkLayer_LSFGVK_frame_generation.json';
+    if not FileExists(LayerPath) then
+      LayerPath := IncludeTrailingPathDelimiter(GetUserDir) + '.local/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json';
     if not FileExists(LayerPath) then
       LayerPath := '/usr/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json';
     if not FileExists(LayerPath) then
       LayerPath := '/app/lib/extensions/vulkan/lsfgvk/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json';
+    if not FileExists(LayerPath) then
+      LayerPath := '/usr/lib/extensions/vulkan/lsfgvk/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json';
 
     if FileExists(LayerPath) then
     begin
@@ -8234,30 +8256,32 @@ function CheckAndInstallLsfgVk(AForce: Boolean = False; AOnProgress: TDownloadPr
 var
   ChanLabel: string;
   StartPct, EndPct, ExitCode: Integer;
-  DownloadUrl, RemoteVer, TempTarFile, LocalUserDir, GOverlayLsfgDir, HomeLayerDir, XdgLayerDir: string;
+  DownloadUrl, RemoteVer, TempTarFile, TempExtractDir, LocalUserDir, GOverlayLsfgDir, XdgLayerDir: string;
   Process: TProcess;
 begin
   Result := False;
   StartPct := 85;
   EndPct := 98;
 
-  // In Flatpak, skip downloading only if extension is present
-  if IsRunningInFlatpak and FileExists('/app/lib/extensions/vulkan/lsfgvk/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') then
+  if not AForce then
   begin
-    WriteLn('[AUTO-INSTALL] Flatpak environment detected; lsfg-vk is managed via VulkanLayer extension');
-    if Assigned(AOnProgress) then
-      AOnProgress(EndPct, 'lsfg-vk Flatpak extension ready');
-    Result := True;
-    Exit;
-  end;
-
-  if not AForce and IsLsfgVkInstalled then
-  begin
-    WriteLn('[AUTO-INSTALL] lsfg-vk layer is already available');
-    if Assigned(AOnProgress) then
-      AOnProgress(EndPct, 'lsfg-vk runtime ready');
-    Result := True;
-    Exit;
+    if IsRunningInFlatpak then
+    begin
+      if IsLsfgVkUserMirrorInstalled then
+      begin
+        WriteLn('[AUTO-INSTALL] lsfg-vk Flatpak persistent runtime is already available');
+        if Assigned(AOnProgress) then
+          AOnProgress(EndPct, 'lsfg-vk runtime ready');
+        Exit(True);
+      end;
+    end
+    else if IsLsfgVkInstalled then
+    begin
+      WriteLn('[AUTO-INSTALL] lsfg-vk layer is already available');
+      if Assigned(AOnProgress) then
+        AOnProgress(EndPct, 'lsfg-vk runtime ready');
+      Exit(True);
+    end;
   end;
 
   ChanLabel := 'Downloading lsfg-vk runtime';
@@ -8275,7 +8299,8 @@ begin
     begin
       // Never downgrade an existing install: if the lsfg-vk layer is already
       // present, keep it instead of forcing the baseline tarball.
-      if IsLsfgVkInstalled then
+      if (IsRunningInFlatpak and IsLsfgVkUserMirrorInstalled) or
+         ((not IsRunningInFlatpak) and IsLsfgVkInstalled) then
       begin
         WriteLn('[AUTO-INSTALL] lsfg-vk remote discovery failed; keeping installed runtime');
         Exit(False);
@@ -8283,7 +8308,10 @@ begin
       DownloadUrl := URL_LSFGVK_TARBALL;
     end;
     TempTarFile := IncludeTrailingPathDelimiter(GetTempDir) + 'lsfg_vk_download.tar.xz';
+    TempExtractDir := IncludeTrailingPathDelimiter(GetTempDir) + 'lsfg_vk_unpack_' + IntToStr(fpgetpid);
     LocalUserDir := IncludeTrailingPathDelimiter(GetUserDir) + '.local';
+    GOverlayLsfgDir := IncludeTrailingPathDelimiter(GetGOverlayDataPath) + 'layers/lsfgvk/';
+    XdgLayerDir := GetUserVulkanImplicitDir;
 
     ExitCode := RunCurlWithProgress(DownloadUrl, TempTarFile, StartPct + 3, StartPct + 9, ChanLabel, AOnProgress);
     if (ExitCode <> 0) or not FileExists(TempTarFile) then
@@ -8294,7 +8322,12 @@ begin
 
     if FileExists(TempTarFile) then
     begin
-      ForceDirectories(LocalUserDir);
+      if DirectoryExists(TempExtractDir) then
+        DeleteDirectory(TempExtractDir, False);
+      ForceDirectories(TempExtractDir);
+      ForceDirectories(GOverlayLsfgDir);
+      ForceDirectories(XdgLayerDir);
+
       if Assigned(AOnProgress) then
         AOnProgress(StartPct + 10, 'Extracting lsfg-vk runtime...');
 
@@ -8304,41 +8337,43 @@ begin
         Process.Parameters.Add('-xf');
         Process.Parameters.Add(TempTarFile);
         Process.Parameters.Add('-C');
-        Process.Parameters.Add(LocalUserDir);
+        Process.Parameters.Add(TempExtractDir);
         Process.Options := [poWaitOnExit];
         Process.Execute;
       finally
         Process.Free;
       end;
 
-      // Ensure binaries and shared libraries are executable, and mirror libraries/manifests
-      GOverlayLsfgDir := IncludeTrailingPathDelimiter(GetGOverlayDataPath) + 'layers/lsfgvk/';
-      HomeLayerDir := IncludeTrailingPathDelimiter(GetUserDir) + '.local/share/vulkan/implicit_layer.d/';
-      XdgLayerDir := GetUserVulkanImplicitDir;
-      ForceDirectories(GOverlayLsfgDir);
-
+      // Mirror libraries, lsfg-vk-cli, and manifests to persistent XDG_DATA_HOME locations
       Process := TProcess.Create(nil);
       try
         Process.Executable := '/bin/sh';
         Process.Parameters.Add('-c');
         Process.Parameters.Add(
-          'chmod 755 "$HOME/.local/bin/lsfg-vk-"* "$HOME/.local/lib/liblsfg-vk-layer"*.so "$HOME/.local/lib32/liblsfg-vk-layer"*.so 2>/dev/null; ' +
-          'cp -f "$HOME/.local/lib/liblsfg-vk-layer"*.so "' + GOverlayLsfgDir + '" 2>/dev/null; ' +
-          'chmod 755 "' + GOverlayLsfgDir + '"liblsfg-vk-layer*.so 2>/dev/null; true');
+          'cp -f "' + TempExtractDir + '"/lib/liblsfg-vk-layer*.so "' + GOverlayLsfgDir + '" 2>/dev/null; ' +
+          'cp -f "' + TempExtractDir + '"/bin/lsfg-vk-cli "' + GOverlayLsfgDir + '" 2>/dev/null; ' +
+          'chmod 755 "' + GOverlayLsfgDir + '"liblsfg-vk-layer*.so "' + GOverlayLsfgDir + 'lsfg-vk-cli" 2>/dev/null; ' +
+          'cp -f "' + TempExtractDir + '"/share/vulkan/implicit_layer.d/VkLayer_LSFGVK*.json "' + XdgLayerDir + '" 2>/dev/null; true');
         Process.Options := [poWaitOnExit];
         Process.Execute;
       finally
         Process.Free;
       end;
 
-      if ExpandFileName(XdgLayerDir) <> ExpandFileName(HomeLayerDir) then
+      // On native installs, also populate ~/.local for standard user-space tools/loaders
+      if not IsRunningInFlatpak then
       begin
-        ForceDirectories(XdgLayerDir);
+        ForceDirectories(LocalUserDir);
         Process := TProcess.Create(nil);
         try
           Process.Executable := '/bin/sh';
           Process.Parameters.Add('-c');
-          Process.Parameters.Add('cp -f "' + HomeLayerDir + '"VkLayer_LSFGVK*.json "' + XdgLayerDir + '" 2>/dev/null; true');
+          Process.Parameters.Add(
+            'mkdir -p "' + LocalUserDir + '/bin" "' + LocalUserDir + '/lib" "' + LocalUserDir + '/share/vulkan/implicit_layer.d" && ' +
+            'cp -rf "' + TempExtractDir + '"/bin/* "' + LocalUserDir + '/bin/" 2>/dev/null; ' +
+            'cp -rf "' + TempExtractDir + '"/lib/* "' + LocalUserDir + '/lib/" 2>/dev/null; ' +
+            'cp -rf "' + TempExtractDir + '"/share/vulkan/implicit_layer.d/* "' + LocalUserDir + '/share/vulkan/implicit_layer.d/" 2>/dev/null; ' +
+            'chmod 755 "' + LocalUserDir + '/bin/lsfg-vk-"* "' + LocalUserDir + '/lib/liblsfg-vk-layer"*.so "' + LocalUserDir + '/lib32/liblsfg-vk-layer"*.so 2>/dev/null; true');
           Process.Options := [poWaitOnExit];
           Process.Execute;
         finally
@@ -8347,11 +8382,14 @@ begin
       end;
 
       DeleteFile(TempTarFile);
+      if DirectoryExists(TempExtractDir) then
+        DeleteDirectory(TempExtractDir, False);
     end;
 
     EnsureUserLsfgVkManifestsPatched;
 
-    if IsLsfgVkInstalled then
+    if (IsRunningInFlatpak and IsLsfgVkUserMirrorInstalled) or
+       ((not IsRunningInFlatpak) and IsLsfgVkInstalled) then
     begin
       WriteLn('[AUTO-INSTALL] lsfg-vk runtime installed successfully');
       if Assigned(AOnProgress) then

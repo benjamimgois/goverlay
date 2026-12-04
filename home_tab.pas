@@ -566,6 +566,7 @@ begin
                   FileExists('/etc/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') or
                   FileExists('/usr/local/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') or
                   FileExists('/app/lib/extensions/vulkan/lsfgvk/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') or
+                  FileExists('/usr/lib/extensions/vulkan/lsfgvk/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') or
                   FileExists('/usr/share/vulkan/implicit_layer.d/VkLayer_LS_frame_generation.json') or
                   FileExists('/usr/share/vulkan/implicit_layer.d/VkLayer_LSFGVK.json');
     LsfgUser := FileExists(UserLayerDir + 'VkLayer_LSFGVK_frame_generation.json') or
@@ -1420,6 +1421,12 @@ begin
   LsVer := GetLsfgVkInstalledVersion;
   if LsVer <> '' then
     Exit(LsVer);
+  if IsRunningInFlatpak then
+  begin
+    LsVer := ReadFlatpakExtensionVersion('lsfgvk');
+    if LsVer <> '' then
+      Exit(LsVer);
+  end;
   if IsLsfgVkInstalled then
     Exit('installed');
 
