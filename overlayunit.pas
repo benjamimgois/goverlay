@@ -15,7 +15,7 @@ uses
   {$ELSE}
   qt5,
   {$ENDIF}
-  qtwidgets, fpreadjpeg, configmanager, IntfGraphics, Grids,
+  qtwidgets, fpreadjpeg, configmanager, IntfGraphics, GraphType, FPImage, Grids,
   configkeys, configfile, uihelpers, apputils, overlay_config, overlay_utils,
   goverlay_strings, toggle_switch,
   floating_dock, finish_dialog, floating_overlay, pasplot_form, first_run_dialog;
@@ -3902,6 +3902,10 @@ var
    SavedDriver: string;
    TestMode: Boolean;
    NeedsDownload: Boolean;
+   TargetIntf: TLazIntfImage;
+   ix, iy: Integer;
+   dx, dy, distSq: Double;
+   fgCol, bgCol: TFPColor;
 
 begin
   FGamesHelper := TGamesTabHelper.Create(Self);
@@ -4088,6 +4092,29 @@ begin
   FTargetExeMenuItem.Caption := 'Target executable (auto)';
   FTargetExeMenuItem.Visible := False;
   FTargetExeMenuItem.OnClick := @TargetExeMenuItemClick;
+  TargetIntf := TLazIntfImage.Create(16, 16, [riqfRGB, riqfAlpha]);
+  try
+    TargetIntf.CreateData;
+    bgCol.red := 0; bgCol.green := 0; bgCol.blue := 0; bgCol.alpha := 0;
+    fgCol.red := $CDCD; fgCol.green := $CDCD; fgCol.blue := $CDCD; fgCol.alpha := $FFFF;
+    for iy := 0 to 15 do
+      for ix := 0 to 15 do
+      begin
+        dx := ix - 7.5;
+        dy := iy - 7.5;
+        distSq := dx * dx + dy * dy;
+        if ((distSq >= 19.0) and (distSq <= 30.5)) or
+           ((ix in [7, 8]) and (iy in [1, 2, 3, 7, 8, 12, 13, 14])) or
+           ((iy in [7, 8]) and (ix in [1, 2, 3, 7, 8, 12, 13, 14])) then
+          TargetIntf.Colors[ix, iy] := fgCol
+        else
+          TargetIntf.Colors[ix, iy] := bgCol;
+      end;
+    FTargetExeMenuItem.Bitmap.LoadFromIntfImage(TargetIntf);
+    FTargetExeMenuItem.Bitmap.Transparent := True;
+  finally
+    TargetIntf.Free;
+  end;
   popsaveMenu.Items.Add(FTargetExeMenuItem);
 
   savedStatusLabel := TLabel.Create(Self);
