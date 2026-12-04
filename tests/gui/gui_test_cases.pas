@@ -208,6 +208,7 @@ type
     procedure TestMangoHudProfileSwitchCancelsAutoSaveAndReloadsGlobal;
     procedure TestWrappersAndLaunchHooksPersistenceAndInheritance;
     procedure TestTweaksInlineEditCopyAndGlobalFork;
+    procedure TestLsfgAndMakoPerGameExeAutoDetection;
     procedure TestGameCardActionButtonAndRightClick;
   end;
 
@@ -11075,6 +11076,176 @@ begin
     goverlayform.FRuntimeProfile := True;
     goverlayform.FActiveGameName := '';
     goverlayform.LoadTweaksFromFGMod;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestLsfgAndMakoPerGameExeAutoDetection;
+var
+  Helper: TLosslessScalingTabHelper;
+  DummyDll, DummyLsfgDll, OutDir, ConfPath, TomlPath, LegacyPath: string;
+  WinGameDir, UeGameDir, LinuxGameDir, AppImgPath, ElfHeader: string;
+  OldGameName, OldGamePath, OldDllText: string;
+  OldRuntimeProfile: Boolean;
+  OldMethod: TInterpolationMethod;
+  OldMult: Integer;
+  Ini: TIniFile;
+  SL: TStringList;
+
+  procedure WriteFileBytes(const APath, AContent: string; AExec: Boolean = False);
+  var
+    FS: TFileStream;
+  begin
+    ForceDirectories(ExtractFileDir(APath));
+    FS := TFileStream.Create(APath, fmCreate);
+    try
+      if Length(AContent) > 0 then
+        FS.WriteBuffer(AContent[1], Length(AContent));
+    finally
+      FS.Free;
+    end;
+    if AExec then
+      fpChmod(APath, &755);
+  end;
+
+  function ReadAllText(const APath: string): string;
+  begin
+    SL.Clear;
+    SL.LoadFromFile(APath);
+    Result := SL.Text;
+  end;
+
+begin
+  Helper := TLosslessScalingTabHelper(goverlayform.FLosslessScalingHelper);
+  AssertTrue('Lossless helper is assigned', Assigned(Helper));
+
+  OldGameName := goverlayform.FActiveGameName;
+  OldGamePath := goverlayform.FActiveGamePath;
+  OldRuntimeProfile := goverlayform.FRuntimeProfile;
+  OldDllText := Helper.DllPathEdit.Text;
+  OldMethod := Helper.GetInterpolationMethod;
+  OldMult := Helper.MultiplierTrackBar.Position;
+
+  SL := TStringList.Create;
+  try
+    DummyDll := IsolatedHome + '/.local/share/goverlay/exe_det_Lossless.dll';
+    DummyLsfgDll := IsolatedHome + '/.local/share/goverlay/exe_det_lsfg-vk.dll';
+    WriteFileBytes(DummyDll, 'MZ');
+    WriteFileBytes(DummyLsfgDll, 'MZ');
+
+    Helper.MultiplierTrackBar.Position := 2;
+    goverlayform.FRuntimeProfile := False;
+
+    // 1. Windows folder name mismatch (My Cool Game -> real_game.exe, ignoring unins000.exe)
+    WinGameDir := IsolatedHome + '/games_det/My Cool Game';
+    WriteFileBytes(WinGameDir + '/real_game.exe', 'MZ' + StringOfChar(#0, 512));
+    WriteFileBytes(WinGameDir + '/unins000.exe', 'MZ' + StringOfChar(#0, 2048));
+
+    goverlayform.FActiveGameName := 'My Cool Game';
+    goverlayform.FActiveGamePath := WinGameDir;
+    OutDir := goverlayform.GetGameConfigDir('My Cool Game');
+    if DirectoryExists(OutDir) then
+    begin
+      if FileExists(OutDir + 'bgmod.conf') then DeleteFile(OutDir + 'bgmod.conf');
+      if FileExists(OutDir + 'conf.toml') then DeleteFile(OutDir + 'conf.toml');
+      if FileExists(OutDir + 'lsfg.toml') then DeleteFile(OutDir + 'lsfg.toml');
+    end;
+
+    // 1a. lsfg-vk
+    Helper.DllPathEdit.Text := DummyLsfgDll;
+    TomlPath := Helper.WriteLsfgTomlConfig(OutDir);
+    LegacyPath := OutDir + 'lsfg.toml';
+    AssertTrue('lsfg-vk conf.toml created', FileExists(TomlPath));
+    AssertTrue('lsfg-vk conf.toml active_in includes real_game.exe',
+      Pos('"real_game.exe"', ReadAllText(TomlPath)) > 0);
+    AssertTrue('lsfg-vk conf.toml active_in includes wine64-preloader',
+      Pos('"wine64-preloader"', ReadAllText(TomlPath)) > 0);
+    AssertEquals('lsfg-vk conf.toml does NOT use folder name My Cool Game',
+      0, Pos('"My Cool Game"', ReadAllText(TomlPath)));
+    AssertTrue('lsfg-vk lsfg.toml uses exe = "real_game.exe"',
+      Pos('exe = "real_game.exe"', ReadAllText(LegacyPath)) > 0);
+
+    // GUI detection must NOT write TARGET_EXE to bgmod.conf
+    ConfPath := OutDir + 'bgmod.conf';
+    if FileExists(ConfPath) then
+    begin
+      Ini := TIniFile.Create(ConfPath);
+      try
+        AssertEquals('GUI detection does not write TARGET_EXE to bgmod.conf',
+          '', Ini.ReadString('Config', 'TARGET_EXE', ''));
+      finally
+        Ini.Free;
+      end;
+    end;
+
+    // 1b. MAKO
+    Helper.DllPathEdit.Text := DummyDll;
+    TomlPath := Helper.WriteMakoTomlConfig(OutDir);
+    AssertTrue('MAKO conf.toml created', FileExists(TomlPath));
+    AssertTrue('MAKO conf.toml active_in includes real_game.exe',
+      Pos('"real_game.exe"', ReadAllText(TomlPath)) > 0);
+    AssertTrue('MAKO lsfg.toml uses exe = "real_game.exe"',
+      Pos('exe = "real_game.exe"', ReadAllText(LegacyPath)) > 0);
+
+    // 2. Unreal Engine subfolder (prefers *-Win64-Shipping.exe over root bootstrapper)
+    UeGameDir := IsolatedHome + '/games_det/My UE Game';
+    ForceDirectories(UeGameDir + '/Engine/Binaries');
+    WriteFileBytes(UeGameDir + '/MyProj.exe', 'MZ' + StringOfChar(#0, 512));
+    WriteFileBytes(UeGameDir + '/MyProj/Binaries/Win64/MyProj-Win64-Shipping.exe', 'MZ' + StringOfChar(#0, 512));
+    goverlayform.FActiveGameName := 'My UE Game';
+    goverlayform.FActiveGamePath := UeGameDir;
+    OutDir := goverlayform.GetGameConfigDir('My UE Game');
+    AssertEquals('Unreal game resolves to MyProj-Win64-Shipping.exe',
+      'MyProj-Win64-Shipping.exe', Helper.ResolveActiveGameExeName(OutDir));
+
+    // 3. Cached Windows TARGET_EXE in bgmod.conf must be honored (not discarded by <> '.exe')
+    ForceDirectories(OutDir);
+    Ini := TIniFile.Create(OutDir + 'bgmod.conf');
+    try
+      Ini.WriteString('Config', 'TARGET_EXE', 'GameDX12.exe');
+    finally
+      Ini.Free;
+    end;
+    Helper.DllPathEdit.Text := DummyLsfgDll;
+    TomlPath := Helper.WriteLsfgTomlConfig(OutDir);
+    AssertTrue('Cached Windows TARGET_EXE GameDX12.exe preserved in lsfg-vk conf.toml',
+      Pos('"GameDX12.exe"', ReadAllText(TomlPath)) > 0);
+    AssertTrue('Cached Windows TARGET_EXE GameDX12.exe preserved in lsfg.toml',
+      Pos('exe = "GameDX12.exe"', ReadAllText(OutDir + 'lsfg.toml')) > 0);
+
+    // 4. Native Linux ELF, AppImage, and empty-path fallback
+    ElfHeader := #127'ELF' + StringOfChar(#0, 32);
+    LinuxGameDir := IsolatedHome + '/games_det/Native Folder';
+    WriteFileBytes(LinuxGameDir + '/my_native.x86_64', ElfHeader + StringOfChar(#0, 64), True);
+    goverlayform.FActiveGameName := 'Native Folder';
+    goverlayform.FActiveGamePath := LinuxGameDir;
+    OutDir := goverlayform.GetGameConfigDir('Native Folder');
+    TomlPath := Helper.WriteLsfgTomlConfig(OutDir);
+    AssertTrue('Native ELF active_in includes my_native.x86_64',
+      Pos('"my_native.x86_64"', ReadAllText(TomlPath)) > 0);
+    AssertEquals('Native ELF active_in omits wine64-preloader',
+      0, Pos('"wine64-preloader"', ReadAllText(TomlPath)));
+
+    AppImgPath := IsolatedHome + '/games_det/CoolGame.AppImage';
+    WriteFileBytes(AppImgPath, ElfHeader, True);
+    goverlayform.FActiveGameName := 'CoolGame';
+    goverlayform.FActiveGamePath := AppImgPath;
+    OutDir := goverlayform.GetGameConfigDir('CoolGame');
+    AssertEquals('AppImage resolves to CoolGame.AppImage',
+      'CoolGame.AppImage', Helper.ResolveActiveGameExeName(OutDir));
+
+    goverlayform.FActiveGameName := 'FallbackTitle';
+    goverlayform.FActiveGamePath := '';
+    OutDir := goverlayform.GetGameConfigDir('FallbackTitle');
+    AssertEquals('Empty path with no TARGET_EXE falls back to FActiveGameName',
+      'FallbackTitle', Helper.ResolveActiveGameExeName(OutDir));
+  finally
+    SL.Free;
+    goverlayform.FActiveGameName := OldGameName;
+    goverlayform.FActiveGamePath := OldGamePath;
+    goverlayform.FRuntimeProfile := OldRuntimeProfile;
+    Helper.DllPathEdit.Text := OldDllText;
+    Helper.MultiplierTrackBar.Position := OldMult;
+    Helper.SetInterpolationMethod(OldMethod);
   end;
 end;
 

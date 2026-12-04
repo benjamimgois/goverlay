@@ -49,6 +49,9 @@ function IsIgnoredHelperExeName(const AFileName: string): Boolean;
 function InspectGameFolder(const ADir: string; AMaxDepth: Integer;
   out AHasExe, AIsNativeLinux: Boolean): Boolean;
 
+// Locate the primary native Linux ELF executable under AGameDir up to AMaxDepth (returns full path or '').
+function FindMainLinuxExecutable(const AGameDir: string; AMaxDepth: Integer = 2): string;
+
 // Scan a manually added non-Steam folder (auto-detecting single-game vs library-root layout).
 procedure DiscoverNonSteamFolder(const AFolderPath: string;
   var AGames: TGameDiscoveryArray; ANormalizeAppImage: TAppImageNameNormalizer = nil);
@@ -260,6 +263,66 @@ begin
   AHasExe := HasWinExe or HasLinuxBinary or HasLinuxScript;
   AIsNativeLinux := HasLinuxBinary or (HasLinuxScript and (not HasWinExe));
   Result := AHasExe;
+end;
+
+function FindMainLinuxExecutable(const AGameDir: string; AMaxDepth: Integer = 2): string;
+var
+  BestPath: string;
+  BestDepth: Integer;
+  BestSize: Int64;
+
+  procedure ScanDir(const ADir: string; ADepth: Integer);
+  var
+    SR: TSearchRec;
+    FullPath, LowerName, Ext: string;
+  begin
+    if (ADepth > AMaxDepth) or (ADir = '') or not DirectoryExists(ADir) then Exit;
+
+    if FindFirst(IncludeTrailingPathDelimiter(ADir) + '*', faAnyFile, SR) = 0 then
+    try
+      repeat
+        if (SR.Name = '.') or (SR.Name = '..') then Continue;
+        FullPath := IncludeTrailingPathDelimiter(ADir) + SR.Name;
+        if (SR.Attr and faDirectory) <> 0 then
+        begin
+          if (ADepth < AMaxDepth) and (not IsIgnoredNonGameSubdir(SR.Name)) then
+            ScanDir(FullPath, ADepth + 1);
+          Continue;
+        end;
+
+        LowerName := LowerCase(SR.Name);
+        Ext := LowerCase(ExtractFileExt(SR.Name));
+        if (LowerName = 'bgmod') or (LowerName = 'bgmod-uninstaller') or
+           (LowerName = 'bgmod-splash') or (LowerName = 'pascube') or
+           IsIgnoredHelperExeName(SR.Name) then
+          Continue;
+        if (Ext = '.so') or (Pos('.so.', LowerName) > 0) or
+           (Ext = '.exe') or (Ext = '.dll') or (Ext = '.sh') or (Ext = '.appimage') then
+          Continue;
+
+        if IsElfExecutable(FullPath) then
+        begin
+          if (ADepth < BestDepth) or ((ADepth = BestDepth) and (SR.Size > BestSize)) then
+          begin
+            BestPath := FullPath;
+            BestDepth := ADepth;
+            BestSize := SR.Size;
+          end;
+        end;
+      until FindNext(SR) <> 0;
+    finally
+      FindClose(SR);
+    end;
+  end;
+
+begin
+  Result := '';
+  if (AGameDir = '') or not DirectoryExists(AGameDir) then Exit;
+  BestPath := '';
+  BestDepth := MaxInt;
+  BestSize := -1;
+  ScanDir(ExcludeTrailingPathDelimiter(AGameDir), 0);
+  Result := BestPath;
 end;
 
 procedure DiscoverNonSteamFolder(const AFolderPath: string;

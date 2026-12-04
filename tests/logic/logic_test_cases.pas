@@ -244,6 +244,7 @@ type
     procedure TestFaugusCoversAndBannersFallback;
     procedure TestSteamSearchMatchScoring;
     procedure TestCrossSourceDeduplicationPrefersLauncher;
+    procedure TestFindMainLinuxExecutable;
   end;
 
   TFlatpakPathAlignmentTests = class(TTestCase)
@@ -7745,6 +7746,32 @@ begin
 
   AssertEquals('Deduplicated game appears only once', 1, Length(Games));
   AssertEquals('Heroic launcher attribution preserved', Ord(gsHeroic), Ord(Games[0].Source));
+end;
+
+procedure TNonSteamDiscoveryTests.TestFindMainLinuxExecutable;
+var
+  BaseDir, SubOnlyDir, ElfHeader: string;
+begin
+  ElfHeader := #127'ELF' + StringOfChar(#0, 32);
+  BaseDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME')) + 'linux_main_exe_test/GameA';
+  WriteDiscoveryDummyFile(BaseDir + '/libfoo.so', ElfHeader + StringOfChar(#0, 512), True);
+  WriteDiscoveryDummyFile(BaseDir + '/libbar.so.1', ElfHeader + StringOfChar(#0, 512), True);
+  WriteDiscoveryDummyFile(BaseDir + '/start.sh', '#!/bin/sh', True);
+  WriteDiscoveryDummyFile(BaseDir + '/crashhandler', ElfHeader + StringOfChar(#0, 512), True);
+  WriteDiscoveryDummyFile(BaseDir + '/bin/sub_bin', ElfHeader + StringOfChar(#0, 1024), True);
+  WriteDiscoveryDummyFile(BaseDir + '/my_game.x86_64', ElfHeader + StringOfChar(#0, 64), True);
+
+  AssertEquals('Prefers root ELF executable over subdir, .so, .sh, and helpers',
+    BaseDir + '/my_game.x86_64', FindMainLinuxExecutable(BaseDir));
+
+  SubOnlyDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME')) + 'linux_main_exe_test/GameB';
+  WriteDiscoveryDummyFile(SubOnlyDir + '/bgmod', ElfHeader + StringOfChar(#0, 128), True);
+  WriteDiscoveryDummyFile(SubOnlyDir + '/bin/real_game_bin', ElfHeader + StringOfChar(#0, 64), True);
+  AssertEquals('Ignores bgmod at root and finds subdir ELF executable',
+    SubOnlyDir + '/bin/real_game_bin', FindMainLinuxExecutable(SubOnlyDir));
+
+  AssertEquals('Non-existent directory returns empty', '',
+    FindMainLinuxExecutable(BaseDir + '_does_not_exist'));
 end;
 
 { TFlatpakPathAlignmentTests }

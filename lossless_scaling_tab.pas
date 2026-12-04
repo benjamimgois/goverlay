@@ -372,6 +372,8 @@ type
     function GetInterpolationMethod: TInterpolationMethod;
     function GetActiveEnvVars: string;
     function BuildEnvLine: string;
+    function ResolveActiveGameExeName(const AOutDir: string): string;
+    function BuildActiveInArray(const AExeName, AProfileName: string): string;
     function WriteMakoTomlConfig(const ATargetDir: string = ''): string;
     function WriteLsfgTomlConfig(const ATargetDir: string = ''): string;
     function WriteDefaultLsfgToml(const ATargetDir: string = ''): string;
@@ -551,6 +553,8 @@ uses
   overlayunit,
   overlay_config,
   optiscaler_update,
+  pe_utils,
+  game_discovery,
   lsfg_migration_dialog,
   lsfg_steam_beta_dialog,
   mako_overlay_dialog,
@@ -6044,18 +6048,115 @@ begin
   Result := GetActiveEnvVars;
 end;
 
+function TLosslessScalingTabHelper.ResolveActiveGameExeName(const AOutDir: string): string;
+var
+  ConfFile, CachedTargetExe, GamePath, Detected: string;
+  ConfIni: TIniFile;
+begin
+  Result := '';
+  if not (Assigned(FForm) and (FForm is Tgoverlayform)) then Exit;
+
+  // 1. Honor runtime-observed TARGET_EXE from bgmod.conf (both .exe and native Linux binaries)
+  CachedTargetExe := '';
+  if AOutDir <> '' then
+  begin
+    ConfFile := IncludeTrailingPathDelimiter(AOutDir) + 'bgmod.conf';
+    if FileExists(ConfFile) then
+    begin
+      ConfIni := TIniFile.Create(ConfFile);
+      try
+        CachedTargetExe := Trim(ConfIni.ReadString('Config', 'TARGET_EXE', ''));
+      finally
+        ConfIni.Free;
+      end;
+    end;
+  end;
+  if CachedTargetExe <> '' then
+    Exit(ExtractFileName(CachedTargetExe));
+
+  // 2. Auto-detect from FActiveGamePath (AppImage / file, Windows PE / UE Shipping, or Linux ELF)
+  GamePath := Trim(Tgoverlayform(FForm).FActiveGamePath);
+  if GamePath <> '' then
+  begin
+    if FileExists(GamePath) and (not DirectoryExists(GamePath)) then
+      Exit(ExtractFileName(GamePath));
+
+    if DirectoryExists(GamePath) then
+    begin
+      Detected := FindMainGameExecutable(GamePath);
+      if Detected <> '' then
+        Exit(ExtractFileName(Detected));
+
+      Detected := FindMainLinuxExecutable(GamePath, 2);
+      if Detected <> '' then
+        Exit(ExtractFileName(Detected));
+    end;
+  end;
+
+  // 3. Fallback to display/folder name when no executable can be resolved
+  Result := Tgoverlayform(FForm).FActiveGameName;
+end;
+
+function TLosslessScalingTabHelper.BuildActiveInArray(const AExeName, AProfileName: string): string;
+var
+  Items: TStringList;
+  i: Integer;
+
+  procedure AddUnique(const S: string);
+  var
+    k: Integer;
+  begin
+    if S = '' then Exit;
+    for k := 0 to Items.Count - 1 do
+      if Items[k] = S then Exit;
+    Items.Add(S);
+  end;
+
+begin
+  Items := TStringList.Create;
+  try
+    if LowerCase(ExtractFileExt(AExeName)) <> '.exe' then
+    begin
+      AddUnique(AExeName);
+      AddUnique(AProfileName);
+      AddUnique(LowerCase(AProfileName));
+    end
+    else
+    begin
+      AddUnique(AExeName);
+      AddUnique(AProfileName);
+      AddUnique(AProfileName + '.exe');
+      AddUnique(AProfileName + '_dx12.exe');
+      AddUnique(AProfileName + '_dx11.exe');
+      AddUnique(LowerCase(AProfileName) + '_dx12.exe');
+      AddUnique(LowerCase(AProfileName) + '_dx11.exe');
+      AddUnique('wine64-preloader');
+      AddUnique('wine-preloader');
+    end;
+
+    Result := '[';
+    for i := 0 to Items.Count - 1 do
+    begin
+      if i > 0 then Result := Result + ', ';
+      Result := Result + '"' + Items[i] + '"';
+    end;
+    Result := Result + ']';
+  finally
+    Items.Free;
+  end;
+end;
+
 function TLosslessScalingTabHelper.WriteMakoTomlConfig(const ATargetDir: string): string;
 var
   Lines, LegacyLines: TStringList;
   OutDir, OutPath, LegacyOutPath, PacingStr, DllP, ExeName, ProfileName: string;
-  ScalingMethodStr, FactorStr, SharpnessStr, FlowStr, ConfFile, CachedTargetExe: string;
+  ScalingMethodStr, FactorStr, SharpnessStr, FlowStr: string;
   FgModelStr, MakoFgModeStr, HdrQualityStr: string;
   OverlayStyleStr, OverlayPosStr, OverlayBarPosStr, OverlaySizeStr: string;
   MultVal, TargetFpsVal, MaxMultVal, RefreshVal, BaseCapVal, HeadroomVal, OverlayOpacityVal: Integer;
   IsAdaptive, ScalingEn, ScalingSs, AllowFp16Val, PerfVal, UltraPerfVal, FgLiveVal, HdrVal: Boolean;
   HasLosslessDll, CanRunFg, AutoBaseCapVal, FgProvisionedVal, AntiLagVal, OverlayVal: Boolean;
   MailboxCompatVal, SwapchainCompatVal: Boolean;
-  ConfIni: TIniFile;
 
   function BoolStr(B: Boolean): string;
   begin
@@ -6298,37 +6399,13 @@ begin
 
     if Assigned(FForm) and (FForm is Tgoverlayform) and (Tgoverlayform(FForm).FActiveGameName <> '') then
     begin
-      ExeName := Tgoverlayform(FForm).FActiveGameName;
-      CachedTargetExe := '';
-      ConfFile := IncludeTrailingPathDelimiter(OutDir) + 'bgmod.conf';
-      if FileExists(ConfFile) then
-      begin
-        ConfIni := TIniFile.Create(ConfFile);
-        try
-          CachedTargetExe := ConfIni.ReadString('Config', 'TARGET_EXE', '');
-        finally
-          ConfIni.Free;
-        end;
-      end;
-      if (CachedTargetExe <> '') and (LowerCase(ExtractFileExt(CachedTargetExe)) <> '.exe') then
-        ExeName := CachedTargetExe;
-
+      ExeName := ResolveActiveGameExeName(OutDir);
       ProfileName := ChangeFileExt(ExtractFileName(ExeName), '');
       if ProfileName = '' then ProfileName := ExeName;
       Lines.Add('');
       Lines.Add('[[profile]]');
       Lines.Add('name = "' + ProfileName + '"');
-      if (LowerCase(ExtractFileExt(ExeName)) <> '.exe') then
-      begin
-        if ProfileName <> ExeName then
-          Lines.Add('active_in = ["' + ExeName + '", "' + ProfileName + '", "' + LowerCase(ProfileName) + '"]')
-        else if LowerCase(ProfileName) <> ProfileName then
-          Lines.Add('active_in = ["' + ExeName + '", "' + LowerCase(ProfileName) + '"]')
-        else
-          Lines.Add('active_in = ["' + ExeName + '"]');
-      end
-      else
-        Lines.Add('active_in = ["' + ExeName + '", "' + ProfileName + '", "' + ProfileName + '.exe", "' + ProfileName + '_dx12.exe", "' + ProfileName + '_dx11.exe", "' + LowerCase(ProfileName) + '_dx12.exe", "' + LowerCase(ProfileName) + '_dx11.exe", "wine64-preloader", "wine-preloader"]');
+      Lines.Add('active_in = ' + BuildActiveInArray(ExeName, ProfileName));
       AppendMakoProfileFields;
     end;
 
@@ -6391,8 +6468,7 @@ var
   Lines, LegacyLines: TStringList;
   OutDir, OutPath, LegacyOutPath, PacingStr, DllP, ExeName, ProfileName: string;
   MultVal: Integer;
-  FlowStr, PerfStr, HdrStr, AllowFp16Str, OverridePresentStr, PreserveSwapchainStr, ConfFile, CachedTargetExe: string;
-  ConfIni: TIniFile;
+  FlowStr, PerfStr, HdrStr, AllowFp16Str, OverridePresentStr, PreserveSwapchainStr: string;
 begin
   Result := '';
   if FLsMultiplierTrackBar.Position <= 1 then Exit;
@@ -6460,37 +6536,13 @@ begin
     
     if Assigned(FForm) and (FForm is Tgoverlayform) and (Tgoverlayform(FForm).FActiveGameName <> '') then
     begin
-      ExeName := Tgoverlayform(FForm).FActiveGameName;
-      CachedTargetExe := '';
-      ConfFile := IncludeTrailingPathDelimiter(OutDir) + 'bgmod.conf';
-      if FileExists(ConfFile) then
-      begin
-        ConfIni := TIniFile.Create(ConfFile);
-        try
-          CachedTargetExe := ConfIni.ReadString('Config', 'TARGET_EXE', '');
-        finally
-          ConfIni.Free;
-        end;
-      end;
-      if (CachedTargetExe <> '') and (LowerCase(ExtractFileExt(CachedTargetExe)) <> '.exe') then
-        ExeName := CachedTargetExe;
-
+      ExeName := ResolveActiveGameExeName(OutDir);
       ProfileName := ChangeFileExt(ExtractFileName(ExeName), '');
       if ProfileName = '' then ProfileName := ExeName;
       Lines.Add('');
       Lines.Add('[[profile]]');
       Lines.Add('name = "' + ProfileName + '"');
-      if (LowerCase(ExtractFileExt(ExeName)) <> '.exe') then
-      begin
-        if ProfileName <> ExeName then
-          Lines.Add('active_in = ["' + ExeName + '", "' + ProfileName + '", "' + LowerCase(ProfileName) + '"]')
-        else if LowerCase(ProfileName) <> ProfileName then
-          Lines.Add('active_in = ["' + ExeName + '", "' + LowerCase(ProfileName) + '"]')
-        else
-          Lines.Add('active_in = ["' + ExeName + '"]');
-      end
-      else
-        Lines.Add('active_in = ["' + ExeName + '", "' + ProfileName + '", "' + ProfileName + '.exe", "' + ProfileName + '_dx12.exe", "' + ProfileName + '_dx11.exe", "' + LowerCase(ProfileName) + '_dx12.exe", "' + LowerCase(ProfileName) + '_dx11.exe", "wine64-preloader", "wine-preloader"]');
+      Lines.Add('active_in = ' + BuildActiveInArray(ExeName, ProfileName));
       Lines.Add('multiplier = ' + IntToStr(MultVal));
       Lines.Add('flow_scale = ' + FlowStr);
       Lines.Add('performance_mode = ' + PerfStr);
@@ -6541,7 +6593,7 @@ begin
     
     if Assigned(FForm) and (FForm is Tgoverlayform) and (Tgoverlayform(FForm).FActiveGameName <> '') then
     begin
-      ExeName := Tgoverlayform(FForm).FActiveGameName;
+      ExeName := ResolveActiveGameExeName(OutDir);
       LegacyLines.Add('');
       LegacyLines.Add('[[game]]');
       LegacyLines.Add('exe = "' + ExeName + '"');
@@ -6656,7 +6708,7 @@ begin
 
     if Assigned(FForm) and (FForm is Tgoverlayform) and (Tgoverlayform(FForm).FActiveGameName <> '') then
     begin
-      ExeName := Tgoverlayform(FForm).FActiveGameName;
+      ExeName := ResolveActiveGameExeName(OutDir);
       LegacyLines.Add('');
       LegacyLines.Add('[[game]]');
       LegacyLines.Add('exe = "' + ExeName + '"');

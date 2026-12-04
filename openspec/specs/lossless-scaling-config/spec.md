@@ -262,3 +262,32 @@ When MAKO is active, the `Options` card SHALL display `Overlay` (with its config
 #### Scenario: Canceling Spatial Upscaling modal preserves prior state
 - **WHEN** user modifies controls in the Spatial Upscaling modal and clicks Cancel or presses Escape
 - **THEN** prior spatial upscaling settings and the `Options` button caption remain unchanged.
+
+### Requirement: Automatic per-game executable detection from install path
+When generating per-game `conf.toml` or `lsfg.toml` profiles without a cached runtime executable, the system SHALL inspect the active game's install path to detect the real Windows PE (`.exe`), native Linux ELF, or `.AppImage` executable instead of assuming the folder name is the executable.
+
+#### Scenario: Game folder name differs from Windows executable name
+- **WHEN** a user selects a game whose folder name (`My Cool Game`) differs from its executable (`real_game.exe`) and saves `lsfg-vk` or `MAKO` settings
+- **THEN** `conf.toml` emits a `[[profile]]` whose `active_in` includes `real_game.exe` (alongside Wine preloader entries) and `lsfg.toml` emits `exe = "real_game.exe"` rather than `"My Cool Game"`.
+
+#### Scenario: Unreal Engine game with Shipping binary in subfolder
+- **WHEN** a user enables `lsfg-vk` or `MAKO` for an Unreal Engine game whose root contains a bootstrapper or helper alongside `<Project>/Binaries/Win64/<Project>-Win64-Shipping.exe`
+- **THEN** executable detection selects `<Project>-Win64-Shipping.exe` for `conf.toml` `active_in` and `lsfg.toml` `exe`.
+
+#### Scenario: Native Linux ELF or AppImage game in mismatched folder
+- **WHEN** a user enables `lsfg-vk` or `MAKO` for a native Linux game folder containing an ELF binary (e.g., `game.x86_64`) or an `.AppImage` path
+- **THEN** `conf.toml` `active_in` and `lsfg.toml` `exe` use the detected binary filename without adding `.exe` or Wine preloader entries.
+
+### Requirement: Cached TARGET_EXE precedence for Windows and Linux binaries
+When `bgmod.conf` already contains a non-empty `TARGET_EXE` under `[Config]`, Lossless Scaling configuration generators SHALL use that cached executable for both `.exe` and native Linux binaries, and GUI-only path detection SHALL NOT overwrite `TARGET_EXE` in `bgmod.conf`.
+
+#### Scenario: Regenerating conf.toml after bgmod recorded a Windows TARGET_EXE
+- **WHEN** `bgmod.conf` contains `TARGET_EXE=GameDX12.exe` and the user adjusts `lsfg-vk` or `MAKO` settings in GOverlay
+- **THEN** `conf.toml` and `lsfg.toml` preserve `GameDX12.exe` in `active_in` and `exe` instead of reverting to the game card name, and `TARGET_EXE` in `bgmod.conf` remains untouched.
+
+### Requirement: Graceful fallback when no executable is detectable
+If `TARGET_EXE` is absent and no Windows PE, native Linux ELF, or `.AppImage` executable can be detected under the active game path, the system SHALL fall back to the active game name.
+
+#### Scenario: Active game path is empty or inaccessible
+- **WHEN** a per-game profile is saved while `FActiveGamePath` is empty or does not exist on disk and `TARGET_EXE` is unset
+- **THEN** `conf.toml` and `lsfg.toml` fall back to `FActiveGameName` without failing.
