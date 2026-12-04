@@ -158,6 +158,7 @@ type
     procedure TestBgmodAndUninstallerCustomGameDirOverride;
     procedure TestBgmodWrappersOrderAndValidation;
     procedure TestBgmodPreAndPostLaunchHooks;
+    procedure TestBgmodHookMultiLineOutput;
   end;
 
   TReShadeLogicTests = class(TTestCase)
@@ -6194,6 +6195,100 @@ begin
     LogContent := Lines.Text;
     AssertTrue('PreLaunch failing exit code logged', Pos('[PreLaunch] Warning: Exited with code 1: false', LogContent) > 0);
     AssertTrue('PreLaunch timeout warning logged', Pos('[PreLaunch] Warning: Command timed out after 1s', LogContent) > 0);
+  finally
+    Lines.Free;
+  end;
+end;
+
+// Regression: a hook whose output arrives as several lines in one read
+// (like nvibrant) crashed bgmod with an access violation, because the line
+// flusher overwrote the string it was still iterating over.
+procedure TBgmodSupervisorTests.TestBgmodHookMultiLineOutput;
+var
+  Proc: TProcess;
+  TestGameDir, MockGameFile, HookScript, LogFile, LogContent: string;
+  F: TextFile;
+  Lines: TStringList;
+  EnvIdx, i: Integer;
+begin
+  EnsureBgmodBinary;
+  TestGameDir := IsolatedHome + '/.local/share/goverlay/gameconfig/HookOutputTestGame';
+  ForceDirectories(TestGameDir);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := FindTestHelperExecutable('cp');
+    Proc.Parameters.Add('-f');
+    Proc.Parameters.Add(GetBgmodBinaryPath);
+    Proc.Parameters.Add(TestGameDir + '/bgmod');
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    fpChmod(PChar(TestGameDir + '/bgmod'), &755);
+  finally
+    Proc.Free;
+  end;
+
+  MockGameFile := TestGameDir + '/mockgame.sh';
+  AssignFile(F, MockGameFile); Rewrite(F);
+  WriteLn(F, '#!' + FindTestHelperExecutable('sh'));
+  WriteLn(F, 'exit 42');
+  CloseFile(F);
+  fpChmod(PChar(MockGameFile), &755);
+
+  // Emits all lines with a single write. The short first line makes the
+  // freed read buffer get reused by the next log string, which reliably
+  // garbled the following lines before the fix. The second printf mimics
+  // nvibrant's output, which crashed bgmod for THE FINALS.
+  HookScript := TestGameDir + '/multiline_hook.sh';
+  AssignFile(F, HookScript); Rewrite(F);
+  WriteLn(F, '#!' + FindTestHelperExecutable('sh'));
+  WriteLn(F, 'printf ''AAAA\nline-one-x\nline-two-y\nline-thr-z\n''');
+  WriteLn(F, 'sleep 0.2');
+  Write(F, 'printf ''Driver version: (620.73.04)\n\nDisplay 0:\n');
+  for i := 0 to 39 do
+    Write(F, '- (' + IntToStr(i) + ', DP  ) - Set vibrance (  360) - line ' + IntToStr(i) + ' of hook output\n');
+  WriteLn(F, '''');
+  CloseFile(F);
+  fpChmod(PChar(HookScript), &755);
+
+  AssignFile(F, TestGameDir + '/bgmod.conf'); Rewrite(F);
+  WriteLn(F, '[Config]');
+  WriteLn(F, 'SHOW_LAUNCH_SPLASH=0');
+  WriteLn(F, '[PreLaunch]');
+  WriteLn(F, HookScript + '=1');
+  WriteLn(F, '[PostLaunch]');
+  WriteLn(F, HookScript + '=1');
+  CloseFile(F);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := TestGameDir + '/bgmod';
+    Proc.Parameters.Add(MockGameFile);
+    for EnvIdx := 1 to GetEnvironmentVariableCount do
+      Proc.Environment.Add(GetEnvironmentString(EnvIdx));
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    AssertEquals('bgmod must survive multi-line hook output and keep exit code 42', 42, Proc.ExitStatus);
+  finally
+    Proc.Free;
+  end;
+
+  LogFile := IsolatedHome + '/.local/share/goverlay/logs/HookOutputTestGame/bgmod.log';
+  AssertTrue('bgmod.log should exist', FileExists(LogFile));
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(LogFile);
+    LogContent := Lines.Text;
+    AssertTrue('PreLaunch short line logged', Pos('[PreLaunch] AAAA', LogContent) > 0);
+    AssertTrue('PreLaunch line-one-x logged', Pos('[PreLaunch] line-one-x', LogContent) > 0);
+    AssertTrue('PreLaunch line-two-y logged', Pos('[PreLaunch] line-two-y', LogContent) > 0);
+    AssertTrue('PreLaunch line-thr-z logged', Pos('[PreLaunch] line-thr-z', LogContent) > 0);
+    AssertTrue('PostLaunch line-thr-z logged', Pos('[PostLaunch] line-thr-z', LogContent) > 0);
+    AssertTrue('PreLaunch first line logged', Pos('[PreLaunch] Driver version: (620.73.04)', LogContent) > 0);
+    AssertTrue('PreLaunch last line logged', Pos('[PreLaunch] - (39, DP  ) - Set vibrance (  360) - line 39 of hook output', LogContent) > 0);
+    AssertTrue('PreLaunch completed', Pos('[PreLaunch] Completed (exit code 0)', LogContent) > 0);
+    AssertTrue('PostLaunch last line logged', Pos('[PostLaunch] - (39, DP  ) - Set vibrance (  360) - line 39 of hook output', LogContent) > 0);
+    AssertTrue('PostLaunch completed', Pos('[PostLaunch] Completed (exit code 0)', LogContent) > 0);
   finally
     Lines.Free;
   end;
