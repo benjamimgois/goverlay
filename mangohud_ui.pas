@@ -5677,6 +5677,13 @@ begin
       if TryStrToInt(AValue, IntValue) then
         vsyncComboBox.ItemIndex := IntValue;
     end
+    else if SameText(AKey, MANGO_KEY_PCI_DEV) then
+    begin
+      // Written by GOverlay since issue #499: select the GPU by PCI address
+      IntValue := FindGpuIndexByPciAddr(GPUPCIADDR, AValue);
+      if (IntValue >= 0) and (IntValue < pcidevComboBox.Items.Count) then
+        pcidevComboBox.ItemIndex := IntValue;
+    end
     else if SameText(AKey, MANGO_KEY_GPU_LIST) then
     begin
       if SameText(AValue, '0,1') then
@@ -5688,6 +5695,8 @@ begin
       end
       else if TryStrToInt(AValue, IntValue) then
       begin
+        // Older GOverlay versions wrote the combobox index here; keep that
+        // selection, the next save turns it into pci_dev
         if (IntValue >= 0) and (IntValue < pcidevComboBox.Items.Count) then
           pcidevComboBox.ItemIndex := IntValue;
       end;
@@ -5998,6 +6007,10 @@ begin
       Settings.PciDevText := pcidevComboBox.Items[pcidevComboBox.ItemIndex]
     else
       Settings.PciDevText := '';
+    Settings.PciDevAddr := '';
+    if Assigned(GPUPCIADDR) and (pcidevComboBox.ItemIndex >= 0) and
+       (pcidevComboBox.ItemIndex < GPUPCIADDR.Count) then
+      Settings.PciDevAddr := GPUPCIADDR[pcidevComboBox.ItemIndex];
 
     Settings.TableColumns := columvalueLabel.Caption;
 

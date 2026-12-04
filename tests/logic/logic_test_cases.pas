@@ -74,6 +74,10 @@ type
     procedure TestGpuListSinglePrimary;
     procedure TestGpuListSingleSecondary;
     procedure TestGpuListBothGpus;
+    procedure TestPciDevWrittenForSelectedGpu;
+    procedure TestBothGpusIgnoresPciDev;
+    procedure TestParseLspciGpuLine;
+    procedure TestFindGpuIndexByPciAddr;
   end;
 
   TMangoHudFlatpakIsolationTests = class(TTestCase)
@@ -1612,6 +1616,109 @@ begin
     AssertTrue('gpu_list=0,1 present', Lines.IndexOf('gpu_list=0,1') >= 0);
   finally
     Lines.Free;
+  end;
+end;
+
+// Issue #499: the GPU picked in GOverlay must be written as its PCI address.
+// gpu_list indexes follow MangoHud's render-node order, not lspci order.
+procedure TMangoHudGpuListTests.TestPciDevWrittenForSelectedGpu;
+var
+  Settings: TMangoHudSettings;
+  ErrMsg: string;
+  Lines: TStringList;
+  CfgPath: string;
+  i: Integer;
+begin
+  FillChar(Settings, SizeOf(Settings), 0);
+  Settings.Version := 'TEST';
+  Settings.Channel := 'stable';
+  Settings.PciDevIndex := 0;
+  Settings.PciDevText := 'GPU 0: NVIDIA GeForce RTX 5060 Ti';
+  Settings.PciDevAddr := '0000:01:00.0';
+  CfgPath := IsolatedHome + '/.config/MangoHud/MangoHud_testpcidev.conf';
+  Settings.MangoHudCfgFile := CfgPath;
+
+  AssertTrue('Save succeeds', SaveMangoHudConfigCore(Settings, nil, ErrMsg));
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(CfgPath);
+    AssertTrue('pci_dev=0000:01:00.0 present', Lines.IndexOf('pci_dev=0000:01:00.0') >= 0);
+    for i := 0 to Lines.Count - 1 do
+      AssertFalse('no gpu_list index when the PCI address is known: ' + Lines[i],
+        Pos('gpu_list=', Lines[i]) = 1);
+  finally
+    Lines.Free;
+  end;
+end;
+
+procedure TMangoHudGpuListTests.TestBothGpusIgnoresPciDev;
+var
+  Settings: TMangoHudSettings;
+  ErrMsg: string;
+  Lines: TStringList;
+  CfgPath: string;
+  i: Integer;
+begin
+  FillChar(Settings, SizeOf(Settings), 0);
+  Settings.Version := 'TEST';
+  Settings.Channel := 'stable';
+  Settings.PciDevIndex := 2;
+  Settings.PciDevText := MANGO_PCIDEV_BOTH_GPUS;
+  Settings.PciDevAddr := '';
+  CfgPath := IsolatedHome + '/.config/MangoHud/MangoHud_testboth_pcidev.conf';
+  Settings.MangoHudCfgFile := CfgPath;
+
+  AssertTrue('Save succeeds', SaveMangoHudConfigCore(Settings, nil, ErrMsg));
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(CfgPath);
+    AssertTrue('gpu_list=0,1 present', Lines.IndexOf('gpu_list=0,1') >= 0);
+    for i := 0 to Lines.Count - 1 do
+      AssertFalse('no pci_dev with both GPUs: ' + Lines[i], Pos('pci_dev=', Lines[i]) = 1);
+  finally
+    Lines.Free;
+  end;
+end;
+
+procedure TMangoHudGpuListTests.TestParseLspciGpuLine;
+var
+  Addr, Desc: string;
+begin
+  AssertTrue('lspci -D VGA line parsed', ParseLspciGpuLine(
+    '0000:01:00.0 VGA compatible controller: NVIDIA Corporation GB206 [GeForce RTX 5060 Ti] (rev a1)', Addr, Desc));
+  AssertEquals('address with domain', '0000:01:00.0', Addr);
+  AssertEquals('description after the device class', 'NVIDIA Corporation GB206 [GeForce RTX 5060 Ti] (rev a1)', Desc);
+
+  AssertTrue('line without domain parsed', ParseLspciGpuLine(
+    '79:00.0 Display controller: Advanced Micro Devices, Inc. [AMD/ATI] Granite Ridge [Radeon 610M] (rev cb)', Addr, Desc));
+  AssertEquals('domain 0000 added', '0000:79:00.0', Addr);
+  AssertEquals('description of display controller', 'Advanced Micro Devices, Inc. [AMD/ATI] Granite Ridge [Radeon 610M] (rev cb)', Desc);
+
+  AssertTrue('3D controller parsed', ParseLspciGpuLine('0001:c1:00.0 3D controller: NVIDIA Corporation GA107M', Addr, Desc));
+  AssertEquals('non-zero domain kept', '0001:c1:00.0', Addr);
+
+  AssertFalse('empty line rejected', ParseLspciGpuLine('', Addr, Desc));
+  AssertFalse('line without address rejected', ParseLspciGpuLine('garbage', Addr, Desc));
+end;
+
+procedure TMangoHudGpuListTests.TestFindGpuIndexByPciAddr;
+var
+  Addrs: TStringList;
+begin
+  Addrs := TStringList.Create;
+  try
+    Addrs.Add('0000:01:00.0');
+    Addrs.Add('0000:79:00.0');
+    Addrs.Add('');  // "Use both GPUs" has no address
+    AssertEquals('first GPU', 0, FindGpuIndexByPciAddr(Addrs, '0000:01:00.0'));
+    AssertEquals('second GPU', 1, FindGpuIndexByPciAddr(Addrs, '0000:79:00.0'));
+    AssertEquals('case-insensitive hex', 0, FindGpuIndexByPciAddr(Addrs, '0000:01:00.0 '));
+    AssertEquals('address without domain', 1, FindGpuIndexByPciAddr(Addrs, '79:00.0'));
+    AssertEquals('unknown address', -1, FindGpuIndexByPciAddr(Addrs, '0000:02:00.0'));
+    AssertEquals('empty address', -1, FindGpuIndexByPciAddr(Addrs, ''));
+    AssertEquals('nil list', -1, FindGpuIndexByPciAddr(nil, '0000:01:00.0'));
+  finally
+    Addrs.Free;
   end;
 end;
 
