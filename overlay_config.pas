@@ -330,7 +330,7 @@ function IsVkSumiAtDefaults(const Positions: array of Integer): Boolean;
 function IsVkBasaltBuiltInEffect(const AName: string): Boolean;
 function SaveVkBasaltConfig(const Settings: TVkBasaltSettings; out ErrMsg: string): Boolean;
 function SaveVkSumiConfig(const Settings: TVkSumiSettings; out ErrMsg: string): Boolean;
-function SaveOptiScalerConfigCore(var Settings: TOptiScalerSettings; const EnvGamemodeRun, LaunchCommandSuffix: string; GeneralCheckbox1Checked, ActiveGameIsNonSteam, ActiveGameIsNonSteamLocal: Boolean; out ErrMsg: string; out LaunchCommand: string; ARuntimeProfile: Boolean = False): Boolean;
+function SaveOptiScalerConfigCore(var Settings: TOptiScalerSettings; const EnvGamemodeRun, LaunchCommandSuffix: string; GeneralCheckbox1Checked, ActiveGameIsNonSteam, ActiveGameIsNonSteamLocal: Boolean; out ErrMsg: string; out LaunchCommand: string; ARuntimeProfile: Boolean = False; AToolEnabled: Boolean = True): Boolean;
 
 function LoadVkBasaltConfig(const CfgFile: string; const AvEffectsList, ActEffectsList: TStrings; out Settings: TVkBasaltSettings; const PipelineList: TStrings = nil): Boolean;
 function LoadVkSumiConfig(const CfgFile: string; out Settings: TVkSumiSettings): Boolean;
@@ -1354,7 +1354,7 @@ begin
   end;
 end;
 
-function SaveOptiScalerConfigCore(var Settings: TOptiScalerSettings; const EnvGamemodeRun, LaunchCommandSuffix: string; GeneralCheckbox1Checked, ActiveGameIsNonSteam, ActiveGameIsNonSteamLocal: Boolean; out ErrMsg: string; out LaunchCommand: string; ARuntimeProfile: Boolean = False): Boolean;
+function SaveOptiScalerConfigCore(var Settings: TOptiScalerSettings; const EnvGamemodeRun, LaunchCommandSuffix: string; GeneralCheckbox1Checked, ActiveGameIsNonSteam, ActiveGameIsNonSteamLocal: Boolean; out ErrMsg: string; out LaunchCommand: string; ARuntimeProfile: Boolean = False; AToolEnabled: Boolean = True): Boolean;
 var
   ResolvedArch: Integer;
   SelectedDllName, DllNameWithoutExt: string;
@@ -1421,10 +1421,10 @@ begin
   ForceDirectories(ExtractFilePath(FGModFilePath));
   Ini := TIniFile.Create(FGModFilePath);
   try
-    if Settings.UpscalerTypeItemIndex = 2 then
-      Ini.WriteString('Config', 'GOVERLAY_OPTISCALER', '0')
+    if AToolEnabled and (Settings.UpscalerTypeItemIndex <> 2) then
+      Ini.WriteString('Config', 'GOVERLAY_OPTISCALER', '1')
     else
-      Ini.WriteString('Config', 'GOVERLAY_OPTISCALER', '1');
+      Ini.WriteString('Config', 'GOVERLAY_OPTISCALER', '0');
     Ini.WriteString('Config', 'DLL', SelectedDllName);
     Ini.WriteString('Config', 'PRESERVE_INI', 'true');
     Ini.WriteInteger('Config', 'OPT_CHANNEL', Settings.OptVersionItemIndex);

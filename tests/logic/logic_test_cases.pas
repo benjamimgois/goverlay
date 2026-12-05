@@ -32,6 +32,7 @@ type
     procedure TestHelixSrConfigRoundTrip;
     procedure TestHelixSrIniGeneration;
     procedure TestParseOptiScalerManifestDlssEnabler;
+    procedure TestSaveOptiScalerConfigRespectsToolEnabled;
   end;
 
   TSandboxIsolationTests = class(TTestCase)
@@ -543,6 +544,42 @@ begin
     AssertTrue('SkinProtection = true present', Pos('SkinProtection = true', Lines.Text) > 0);
   finally
     Lines.Free;
+  end;
+end;
+
+procedure TOptiScalerIniTests.TestSaveOptiScalerConfigRespectsToolEnabled;
+var
+  Settings: TOptiScalerSettings;
+  ErrMsg, LaunchCommand, ConfPath: string;
+  Ini: TIniFile;
+begin
+  Settings := Default(TOptiScalerSettings);
+  Settings.ActiveGameName := 'TestOptiToolToggle';
+  Settings.Version := '1.0';
+  Settings.Channel := 'stable';
+  Settings.UpscalerTypeItemIndex := 0; // OptiScaler (not None)
+  ConfPath := GetGameConfigDir(Settings.ActiveGameName) + 'bgmod.conf';
+
+  AssertTrue('Save with AToolEnabled=False succeeds',
+    SaveOptiScalerConfigCore(Settings, '', '', False, False, False, ErrMsg, LaunchCommand, False, False));
+  Ini := TIniFile.Create(ConfPath);
+  try
+    AssertEquals('GOVERLAY_OPTISCALER stays 0 when tool is disabled', '0',
+      Ini.ReadString('Config', 'GOVERLAY_OPTISCALER', '1'));
+    AssertEquals('UPSCALER_TYPE is still persisted', 0,
+      Ini.ReadInteger('Config', 'UPSCALER_TYPE', -1));
+  finally
+    Ini.Free;
+  end;
+
+  AssertTrue('Save with AToolEnabled=True succeeds',
+    SaveOptiScalerConfigCore(Settings, '', '', False, False, False, ErrMsg, LaunchCommand, False, True));
+  Ini := TIniFile.Create(ConfPath);
+  try
+    AssertEquals('GOVERLAY_OPTISCALER is 1 when tool is enabled', '1',
+      Ini.ReadString('Config', 'GOVERLAY_OPTISCALER', '0'));
+  finally
+    Ini.Free;
   end;
 end;
 

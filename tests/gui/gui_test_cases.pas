@@ -203,6 +203,7 @@ type
     procedure TestOptiscalerToPostProcessingNavigation;
     procedure TestProfileSwitchAfmfToOptiscalerNoConflict;
     procedure TestSetGameToolEnabledUpscalerCoherence;
+    procedure TestSaveLosslessConfigRespectsToolEnabled;
     procedure TestCustomConfigCardMenuAndFileFlows;
     procedure TestMenuButtonSavePulse;
     procedure TestGlobalOptiScalerChannelAndReflexPersistence;
@@ -363,9 +364,12 @@ var
   DummyDll, TargetConfPath, TargetTomlPath: string;
   Ini: TIniFile;
   DummyFile: TFileStream;
+  PrevToolEnabled: Boolean;
 begin
   Helper := TLosslessScalingTabHelper(goverlayform.FLosslessScalingHelper);
   AssertTrue('Lossless helper is assigned', Assigned(Helper));
+  PrevToolEnabled := goverlayform.FNavToolEnabled[2];
+  goverlayform.FNavToolEnabled[2] := True;
   
   // Test invalid DLL path status label
   Helper.DllPathEdit.Text := '/nonexistent/path/Lossless.dll';
@@ -473,6 +477,7 @@ begin
       Free;
     end;
   finally
+    goverlayform.FNavToolEnabled[2] := PrevToolEnabled;
     if FileExists(DummyDll) then
       DeleteFile(DummyDll);
   end;
@@ -7234,6 +7239,7 @@ begin
   goverlayform.optiscalerLabelClick(nil);
   goverlayform.goverlayPageControl.ActivePage := goverlayform.losslessScalingTabSheet;
   goverlayform.losslessScalingTabSheetShow(nil);
+  goverlayform.FNavToolEnabled[2] := True;
   AssertTrue('FFADock visible on Lossless Scaling tab', Assigned(goverlayform.FFADock) and goverlayform.FFADock.Visible);
   AssertTrue('FFADock menu button visible on Lossless Scaling tab', goverlayform.FFADock.MenuVisible);
   goverlayform.popupBitBtnClick(nil);
@@ -7767,6 +7773,7 @@ begin
   goverlayform.optiscalerLabelClick(nil);
   goverlayform.goverlayPageControl.ActivePage := goverlayform.losslessScalingTabSheet;
   goverlayform.losslessScalingTabSheetShow(nil);
+  goverlayform.FNavToolEnabled[2] := True;
 
   Helper := TLosslessScalingTabHelper(goverlayform.FLosslessScalingHelper);
   AssertTrue('Lossless Scaling Helper is assigned', Assigned(Helper));
@@ -7846,6 +7853,7 @@ begin
   goverlayform.optiscalerLabelClick(nil);
   goverlayform.goverlayPageControl.ActivePage := goverlayform.losslessScalingTabSheet;
   goverlayform.losslessScalingTabSheetShow(nil);
+  goverlayform.FNavToolEnabled[2] := True;
 
   Helper := TLosslessScalingTabHelper(goverlayform.FLosslessScalingHelper);
   AssertTrue('Lossless Scaling Helper is assigned', Assigned(Helper));
@@ -7932,6 +7940,7 @@ begin
   goverlayform.optiscalerLabelClick(nil);
   goverlayform.goverlayPageControl.ActivePage := goverlayform.losslessScalingTabSheet;
   goverlayform.losslessScalingTabSheetShow(nil);
+  goverlayform.FNavToolEnabled[2] := True;
 
   Helper := TLosslessScalingTabHelper(goverlayform.FLosslessScalingHelper);
   AssertTrue('Lossless helper is assigned', Assigned(Helper));
@@ -8104,6 +8113,7 @@ begin
   goverlayform.optiscalerLabelClick(nil);
   goverlayform.goverlayPageControl.ActivePage := goverlayform.losslessScalingTabSheet;
   goverlayform.losslessScalingTabSheetShow(nil);
+  goverlayform.FNavToolEnabled[2] := True;
 
   Helper := TLosslessScalingTabHelper(goverlayform.FLosslessScalingHelper);
   AssertTrue('Helper assigned', Assigned(Helper));
@@ -10362,6 +10372,75 @@ begin
     end;
   finally
     goverlayform.FActiveGameName := '';
+    if DirectoryExists(GameDir) then
+      DeleteDirectory(GameDir, False);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestSaveLosslessConfigRespectsToolEnabled;
+var
+  Helper: TLosslessScalingTabHelper;
+  GameDir, ConfPath: string;
+  Ini: TIniFile;
+  PrevActiveGame: string;
+  PrevToolEnabled: Boolean;
+  PrevMethod: TInterpolationMethod;
+begin
+  goverlayform.losslessScalingTabSheetShow(nil);
+  Helper := TLosslessScalingTabHelper(goverlayform.FLosslessScalingHelper);
+  AssertNotNull('LosslessScalingHelper initialized', Helper);
+
+  PrevActiveGame := goverlayform.FActiveGameName;
+  PrevToolEnabled := goverlayform.FNavToolEnabled[2];
+  PrevMethod := Helper.InterpolationMethod;
+  GameDir := goverlayform.GetGameConfigDir('TestLosslessToolToggle');
+  ConfPath := GameDir + 'bgmod.conf';
+  try
+    goverlayform.FActiveGameName := 'TestLosslessToolToggle';
+    ForceDirectories(GameDir);
+
+    // 1. AFMF with Upscalers tool disabled must keep GOVERLAY_LOSSLESS=0
+    goverlayform.FNavToolEnabled[2] := False;
+    Helper.SetInterpolationMethod(imAfmf);
+    Helper.SaveLosslessConfig;
+    Ini := TIniFile.Create(ConfPath);
+    try
+      AssertEquals('INTERPOLATION_METHOD is afmf', 'afmf',
+        Ini.ReadString('Config', 'INTERPOLATION_METHOD', ''));
+      AssertEquals('GOVERLAY_LOSSLESS stays 0 for imAfmf when tool is disabled', '0',
+        Ini.ReadString('Config', 'GOVERLAY_LOSSLESS', '1'));
+    finally
+      Ini.Free;
+    end;
+
+    // 2. MAKO with Upscalers tool disabled must keep GOVERLAY_LOSSLESS=0
+    Helper.SetInterpolationMethod(imMako);
+    Helper.MultiplierTrackBar.Position := 2;
+    Helper.SaveLosslessConfig;
+    Ini := TIniFile.Create(ConfPath);
+    try
+      AssertEquals('INTERPOLATION_METHOD is mako', 'mako',
+        Ini.ReadString('Config', 'INTERPOLATION_METHOD', ''));
+      AssertEquals('GOVERLAY_LOSSLESS stays 0 for imMako when tool is disabled', '0',
+        Ini.ReadString('Config', 'GOVERLAY_LOSSLESS', '1'));
+    finally
+      Ini.Free;
+    end;
+
+    // 3. Re-enabling tool and saving writes GOVERLAY_LOSSLESS=1
+    goverlayform.FNavToolEnabled[2] := True;
+    Helper.SaveLosslessConfig;
+    Ini := TIniFile.Create(ConfPath);
+    try
+      AssertEquals('GOVERLAY_LOSSLESS is 1 when tool is enabled', '1',
+        Ini.ReadString('Config', 'GOVERLAY_LOSSLESS', '0'));
+    finally
+      Ini.Free;
+    end;
+  finally
+    Helper.SetInterpolationMethod(PrevMethod);
+    goverlayform.FNavToolEnabled[2] := PrevToolEnabled;
+    goverlayform.FActiveGameName := PrevActiveGame;
     if DirectoryExists(GameDir) then
       DeleteDirectory(GameDir, False);
   end;

@@ -7435,10 +7435,14 @@ procedure TLosslessScalingTabHelper.SaveLosslessConfig;
 var
   Ini: TIniFile;
   CfgPath, CfgDir, DllPath, MethodStr: string;
-  IsEnabled: Boolean;
+  IsEnabled, ToolEnabled: Boolean;
 begin
+  ToolEnabled := True;
   if Assigned(FForm) and (FForm is Tgoverlayform) then
+  begin
     Tgoverlayform(FForm).EnsureActiveGameProfilePromoted;
+    ToolEnabled := Tgoverlayform(FForm).FNavToolEnabled[2];
+  end;
   UpdateControlsEnabled;
   CfgPath := GetConfigFile;
   CfgDir := ExtractFilePath(CfgPath);
@@ -7485,7 +7489,10 @@ begin
 
     if FInterpolationMethod = imAfmf then
     begin
-      Ini.WriteString('Config', 'GOVERLAY_LOSSLESS', '1');
+      if ToolEnabled then
+        Ini.WriteString('Config', 'GOVERLAY_LOSSLESS', '1')
+      else
+        Ini.WriteString('Config', 'GOVERLAY_LOSSLESS', '0');
 
       // Performance Mode
       case FAfmfPerfModeComboBox.ItemIndex of
@@ -7590,7 +7597,10 @@ begin
 
     if IsEnabled and (FInterpolationMethod <> imAfmf) then
     begin
-      Ini.WriteString('Config', 'GOVERLAY_LOSSLESS', '1');
+      if ToolEnabled then
+        Ini.WriteString('Config', 'GOVERLAY_LOSSLESS', '1')
+      else
+        Ini.WriteString('Config', 'GOVERLAY_LOSSLESS', '0');
 
       // Prune redundant LS_* keys from [Config]
       Ini.DeleteKey('Config', 'LS_DLL_PATH');
