@@ -271,6 +271,7 @@ type
     procedure TestIdentityEnabledAndDisabledOverridesCachedGameDir;
     procedure TestWriteGamesIndexAtomicAndUpsert;
     procedure TestBuildGamesIndexEntriesMultiLauncher;
+    procedure TestParseSteamShortcutsVdfAndIndex;
   end;
 
   TBgmodUnifiedLauncherTests = class(TTestCase)
@@ -293,6 +294,7 @@ type
     procedure TestGlobalModeCreatesIsolatedBackups;
     procedure TestRuntimeProfileZeroOptOutAndLegacyExplicitPath;
     procedure TestConfigAppliedWrappersAndArgs;
+    procedure TestSteamShortcutAppIdAndExeSubdirFallback;
   end;
 
 implementation
@@ -8532,6 +8534,79 @@ begin
   AssertTrue('AppImage marked is_file=True', Entries[3].IsFile);
 end;
 
+procedure TGamesIndexAndIdentityTests.TestParseSteamShortcutsVdfAndIndex;
+var
+  VdfPath, StartDirPath: string;
+  FS: TFileStream;
+  Games: TGameDiscoveryArray;
+  Entries: TGameIndexArray;
+
+  procedure WriteByte(B: Byte);
+  begin
+    FS.WriteBuffer(B, 1);
+  end;
+
+  procedure WriteCStr(const S: string);
+  begin
+    if Length(S) > 0 then
+      FS.WriteBuffer(S[1], Length(S));
+    WriteByte(0);
+  end;
+
+  procedure WriteU32(V: UInt32);
+  var
+    Buf: array[0..3] of Byte;
+  begin
+    Buf[0] := V and $FF;
+    Buf[1] := (V shr 8) and $FF;
+    Buf[2] := (V shr 16) and $FF;
+    Buf[3] := (V shr 24) and $FF;
+    FS.WriteBuffer(Buf[0], 4);
+  end;
+begin
+  StartDirPath := IsolatedHome + '/Games/Freelancer HD Edition/EXE';
+  ForceDirectories(StartDirPath);
+  VdfPath := IsolatedHome + '/shortcuts.vdf';
+  FS := TFileStream.Create(VdfPath, fmCreate);
+  try
+    WriteByte($00); WriteCStr('shortcuts');
+      // Entry 0: Freelancer HD (with nested tags map)
+      WriteByte($00); WriteCStr('0');
+        WriteByte($02); WriteCStr('appid'); WriteU32(2624475506);
+        WriteByte($01); WriteCStr('AppName'); WriteCStr('Freelancer HD');
+        WriteByte($01); WriteCStr('Exe'); WriteCStr('"' + StartDirPath + '/Freelancer.exe"');
+        WriteByte($01); WriteCStr('StartDir'); WriteCStr('"' + StartDirPath + '/"');
+        WriteByte($00); WriteCStr('tags');
+          WriteByte($01); WriteCStr('0'); WriteCStr('Space');
+        WriteByte($08);
+      WriteByte($08);
+      // Entry 1: Goverlay own shortcut (must be excluded)
+      WriteByte($00); WriteCStr('1');
+        WriteByte($02); WriteCStr('appid'); WriteU32($80000001);
+        WriteByte($01); WriteCStr('AppName'); WriteCStr('Goverlay');
+        WriteByte($01); WriteCStr('Exe'); WriteCStr('"/usr/bin/goverlay"');
+        WriteByte($01); WriteCStr('StartDir'); WriteCStr('"/usr/bin"');
+      WriteByte($08);
+    WriteByte($08);
+    WriteByte($08);
+  finally
+    FS.Free;
+  end;
+
+  SetLength(Games, 0);
+  ParseSteamShortcutsVdf(VdfPath, Games);
+  AssertEquals('1 non-Goverlay shortcut parsed', 1, Length(Games));
+  AssertEquals('Shortcut source is gsSteamShortcut', Ord(gsSteamShortcut), Ord(Games[0].Source));
+  AssertEquals('Shortcut AppName matches', 'Freelancer HD', Games[0].Name);
+  AssertEquals('Shortcut uint32 appid matches', '2624475506', Games[0].AppID);
+  AssertEquals('Shortcut SubPath stripped quotes/slash', StartDirPath, Games[0].SubPath);
+
+  Entries := BuildGamesIndexEntries(Games);
+  AssertEquals('1 index entry built', 1, Length(Entries));
+  AssertEquals('Index source is steam-shortcut', 'steam-shortcut', Entries[0].Source);
+  AssertEquals('Index LauncherId is 2624475506', '2624475506', Entries[0].LauncherId);
+end;
+
 { TBgmodUnifiedLauncherTests }
 
 const
@@ -9047,6 +9122,67 @@ begin
   OutText := RunBgmodAt(DataRoot + 'bgmod/bgmod', Script, OutFile, []);
   AssertTrue('winedetectionenable=0 injects /WineDetectionEnabled:False without CLI suffix',
     Pos('/WineDetectionEnabled:False', OutText) > 0);
+end;
+
+procedure TBgmodUnifiedLauncherTests.TestSteamShortcutAppIdAndExeSubdirFallback;
+var
+  ExeDir, UnscannedDir, OutFile, Script, UnscannedScript, OutText, LogPath: string;
+  Entries: TGameIndexArray;
+  Proc: TProcess;
+  GameId64: QWord;
+  Lines: TStringList;
+begin
+  PrepareUnifiedBgmod('', []);
+  ExeDir := IsolatedHome + '/Games/Freelancer HD Edition/EXE';
+  OutFile := IsolatedHome + '/ul_shortcut_out.txt';
+  Script := CreateGameScript(ExeDir, OutFile);
+
+  SetLength(Entries, 1);
+  Entries[0] := Default(TGameIndexEntry);
+  Entries[0].GameKey := 'Freelancer HD';
+  Entries[0].DisplayName := 'Freelancer HD';
+  Entries[0].Source := 'steam-shortcut';
+  Entries[0].LauncherId := '2624475506';
+  Entries[0].InstallPath := ExeDir;
+  Entries[0].RealPath := ResolveRealPathSafe(ExeDir);
+  AssertTrue(WriteGamesIndex(GetGamesIndexPath, Entries));
+
+  // 1. Match via AppId=2624475506 CLI arg even when SteamAppId=0
+  if FileExists(OutFile) then DeleteFile(OutFile);
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := DataRoot + 'bgmod/bgmod';
+    Proc.Parameters.Add('SteamLaunch');
+    Proc.Parameters.Add('AppId=2624475506');
+    Proc.Parameters.Add('--');
+    Proc.Parameters.Add(Script);
+    Proc.Options := [poWaitOnExit];
+    Proc.Environment.Add('HOME=' + IsolatedHome);
+    Proc.Environment.Add('XDG_DATA_HOME=' + IsolatedHome + '/.local/share');
+    Proc.Environment.Add('XDG_CONFIG_HOME=' + IsolatedHome + '/.config');
+    Proc.Environment.Add('SteamAppId=0');
+    Proc.Execute;
+  finally
+    Proc.Free;
+  end;
+  LogPath := DataRoot + 'logs/Freelancer HD/bgmod.log';
+  AssertTrue('Shortcut AppId= arg resolves to Freelancer HD log', FileExists(LogPath));
+  DeleteFile(LogPath);
+
+  // 2. Match via 64-bit SteamGameId encoding 2624475506
+  GameId64 := (QWord(2624475506) shl 32) or QWord($02000000);
+  OutText := RunBgmodAt(DataRoot + 'bgmod/bgmod', Script, OutFile,
+    ['SteamAppId=0', 'SteamGameId=' + UIntToStr(GameId64)]);
+  AssertTrue('64-bit SteamGameId resolves to Freelancer HD log', FileExists(LogPath));
+
+  // 3. Unscanned game inside .../EXE/ falls back to parent game folder, not EXE
+  UnscannedDir := IsolatedHome + '/Games/Other Old Game/EXE';
+  UnscannedScript := CreateGameScript(UnscannedDir, OutFile);
+  RunBgmodAt(DataRoot + 'bgmod/bgmod', UnscannedScript, OutFile, []);
+  AssertTrue('Unscanned .../EXE/ resolves to Other Old Game log',
+    FileExists(DataRoot + 'logs/Other Old Game/bgmod.log'));
+  AssertFalse('Unscanned .../EXE/ does not create logs/EXE/bgmod.log',
+    FileExists(DataRoot + 'logs/EXE/bgmod.log'));
 end;
 
 initialization

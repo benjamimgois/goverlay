@@ -79,6 +79,7 @@ type
     
     procedure InitGamesTab;
     procedure DiscoverSteamGames(var AGames: TGameDiscoveryArray);
+    procedure DiscoverSteamShortcuts(var AGames: TGameDiscoveryArray);
     procedure DiscoverHeroicGames(var AGames: TGameDiscoveryArray);
     procedure DiscoverFaugusGames(var AGames: TGameDiscoveryArray);
     procedure DiscoverNonSteamGames(var AGames: TGameDiscoveryArray);
@@ -1977,6 +1978,59 @@ begin
   end;
 end;
 
+procedure TGamesTabHelper.DiscoverSteamShortcuts(var AGames: TGameDiscoveryArray);
+const
+  USERDATA_BASES: array[0..3] of string = (
+    '.local/share/Steam/userdata',
+    '.steam/steam/userdata',
+    '.steam/root/userdata',
+    '.var/app/com.valvesoftware.Steam/.local/share/Steam/userdata'
+  );
+var
+  HomeDir, BaseDir, CandidateVdf, ResolvedVdf: string;
+  Visited: TStringList;
+  SR: TSearchRec;
+  i: Integer;
+begin
+  if IsRunningInFlatpak then
+    HomeDir := IncludeTrailingPathDelimiter(GetUserDir)
+  else
+    HomeDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME'));
+  if Trim(HomeDir) = PathDelim then
+    HomeDir := IncludeTrailingPathDelimiter(GetUserDir);
+
+  Visited := TStringList.Create;
+  Visited.Sorted := True;
+  Visited.Duplicates := dupIgnore;
+  try
+    for i := Low(USERDATA_BASES) to High(USERDATA_BASES) do
+    begin
+      BaseDir := HomeDir + USERDATA_BASES[i];
+      if not DirectoryExists(BaseDir) then Continue;
+      if FindFirst(IncludeTrailingPathDelimiter(BaseDir) + '*', faDirectory, SR) = 0 then
+      begin
+        try
+          repeat
+            if (SR.Name = '.') or (SR.Name = '..') or ((SR.Attr and faDirectory) = 0) then
+              Continue;
+            CandidateVdf := IncludeTrailingPathDelimiter(BaseDir) + SR.Name + '/config/shortcuts.vdf';
+            if not FileExists(CandidateVdf) then Continue;
+            ResolvedVdf := ResolveRealPathSafe(CandidateVdf);
+            if ResolvedVdf = '' then ResolvedVdf := CandidateVdf;
+            if Visited.IndexOf(ResolvedVdf) >= 0 then Continue;
+            Visited.Add(ResolvedVdf);
+            ParseSteamShortcutsVdf(ResolvedVdf, AGames);
+          until FindNext(SR) <> 0;
+        finally
+          FindClose(SR);
+        end;
+      end;
+    end;
+  finally
+    Visited.Free;
+  end;
+end;
+
 procedure TGamesTabHelper.DiscoverHeroicGames(var AGames: TGameDiscoveryArray);
 var
   HomeDir: string;
@@ -2121,6 +2175,7 @@ begin
 
   SetLength(DiscoveredGames, 0);
   DiscoverSteamGames(DiscoveredGames);
+  DiscoverSteamShortcuts(DiscoveredGames);
   DiscoverHeroicGames(DiscoveredGames);
   DiscoverFaugusGames(DiscoveredGames);
   DiscoverNonSteamGames(DiscoveredGames);
@@ -2289,6 +2344,14 @@ begin
 
         IconPath := '';
         case DiscoveredGames[j].Source of
+          gsSteamShortcut:
+          begin
+            IconPath := GetAppBaseDir + 'assets/icons/steam-icon.png';
+            if DiscoveredGames[j].IsNativeLinux then
+              BdgImg.Hint := 'Steam Non-Steam Shortcut (Native Linux)'
+            else
+              BdgImg.Hint := 'Steam Non-Steam Shortcut';
+          end;
           gsHeroic:
           begin
             IconPath := GetAppBaseDir + 'assets/icons/heroic-icon.png';

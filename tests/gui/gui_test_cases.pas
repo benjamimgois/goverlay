@@ -212,6 +212,7 @@ type
     procedure TestTweaksInlineEditCopyAndGlobalFork;
     procedure TestLsfgAndMakoPerGameExeAutoDetection;
     procedure TestGameCardActionButtonAndRightClick;
+    procedure TestSteamNonSteamShortcutsCardAndIndex;
   end;
 
 implementation
@@ -11485,6 +11486,94 @@ begin
     if DirectoryExists(SteamAppsDir) then DeleteDirectory(SteamAppsDir, False);
     if DirectoryExists(SteamCacheDir) then DeleteDirectory(SteamCacheDir, False);
     if DirectoryExists(NonSteamCacheDir) then DeleteDirectory(NonSteamCacheDir, False);
+    GamesHelper.RefreshGameCards;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestSteamNonSteamShortcutsCardAndIndex;
+var
+  GamesHelper: TGamesTabHelper;
+  UserCfgDir, VdfPath, ExeDir, IndexPath: string;
+  FS: TFileStream;
+  Lines: TStringList;
+  FoundCard: Boolean;
+  i: Integer;
+
+  procedure WriteByte(B: Byte);
+  begin
+    FS.WriteBuffer(B, 1);
+  end;
+
+  procedure WriteCStr(const S: string);
+  begin
+    if Length(S) > 0 then
+      FS.WriteBuffer(S[1], Length(S));
+    WriteByte(0);
+  end;
+
+  procedure WriteU32(V: UInt32);
+  var
+    Buf: array[0..3] of Byte;
+  begin
+    Buf[0] := V and $FF;
+    Buf[1] := (V shr 8) and $FF;
+    Buf[2] := (V shr 16) and $FF;
+    Buf[3] := (V shr 24) and $FF;
+    FS.WriteBuffer(Buf[0], 4);
+  end;
+begin
+  goverlayform.gamesLabelClick(nil);
+  GamesHelper := TGamesTabHelper(goverlayform.FGamesHelper);
+  AssertNotNull('GamesHelper initialized', GamesHelper);
+
+  UserCfgDir := IsolatedHome + '/.local/share/Steam/userdata/12345/config';
+  ExeDir := IsolatedHome + '/Games/ShortcutTestGame/EXE';
+  VdfPath := UserCfgDir + '/shortcuts.vdf';
+  ForceDirectories(UserCfgDir);
+  ForceDirectories(ExeDir);
+
+  FS := TFileStream.Create(VdfPath, fmCreate);
+  try
+    WriteByte($00); WriteCStr('shortcuts');
+      WriteByte($00); WriteCStr('0');
+        WriteByte($02); WriteCStr('appid'); WriteU32(2624475506);
+        WriteByte($01); WriteCStr('AppName'); WriteCStr('ShortcutTestGame');
+        WriteByte($01); WriteCStr('Exe'); WriteCStr('"' + ExeDir + '/Game.exe"');
+        WriteByte($01); WriteCStr('StartDir'); WriteCStr('"' + ExeDir + '/"');
+      WriteByte($08);
+    WriteByte($08);
+    WriteByte($08);
+  finally
+    FS.Free;
+  end;
+
+  try
+    GamesHelper.RefreshGameCards;
+
+    FoundCard := False;
+    for i := 0 to goverlayform.FCardPanels.Count - 1 do
+      if Pos('ShortcutTestGame' + LineEnding + ExeDir, TPanel(goverlayform.FCardPanels[i]).Hint) = 1 then
+      begin
+        FoundCard := True;
+        Break;
+      end;
+    AssertTrue('ShortcutTestGame card was created in Games tab', FoundCard);
+
+    IndexPath := GetGamesIndexPath;
+    AssertTrue('games.index exists', FileExists(IndexPath));
+    Lines := TStringList.Create;
+    try
+      Lines.LoadFromFile(IndexPath);
+      AssertTrue('games.index contains steam-shortcut entry',
+        Pos('steam-shortcut' + #9 + '2624475506', Lines.Text) > 0);
+    finally
+      Lines.Free;
+    end;
+  finally
+    if DirectoryExists(IsolatedHome + '/.local/share/Steam') then
+      DeleteDirectory(IsolatedHome + '/.local/share/Steam', False);
+    if DirectoryExists(IsolatedHome + '/Games/ShortcutTestGame') then
+      DeleteDirectory(IsolatedHome + '/Games/ShortcutTestGame', False);
     GamesHelper.RefreshGameCards;
   end;
 end;

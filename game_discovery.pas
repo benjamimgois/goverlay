@@ -9,7 +9,7 @@ uses
 
 type
   TGameKind = (gkSteam, gkNonSteam);
-  TGameSource = (gsSteam, gsHeroic, gsFaugus, gsLocal);
+  TGameSource = (gsSteam, gsSteamShortcut, gsHeroic, gsFaugus, gsLocal);
 
   TGameDiscoveryItem = record
     Kind:          TGameKind;
@@ -76,6 +76,9 @@ procedure DiscoverHeroicGamesInDir(const AHeroicConfigDir: string;
 
 // Parse a Faugus Launcher games.json file into AGames.
 procedure ParseFaugusGamesJson(const AGamesJsonFile: string; var AGames: TGameDiscoveryArray);
+
+// Parse Steam binary userdata/*/config/shortcuts.vdf into AGames.
+procedure ParseSteamShortcutsVdf(const AVdfFile: string; var AGames: TGameDiscoveryArray);
 
 // Score a Steam Store search candidate title against a query title (-1000 = reject, >= 500 = match).
 function ScoreSteamSearchMatch(const AQuery, ACandidate: string): Integer;
@@ -1056,6 +1059,260 @@ begin
   finally
     CTokens.Free;
     QTokens.Free;
+  end;
+end;
+
+function StripVdfQuotes(const AValue: string): string;
+begin
+  Result := Trim(AValue);
+  if (Length(Result) >= 2) and (Result[1] = '"') and (Result[Length(Result)] = '"') then
+    Result := Copy(Result, 2, Length(Result) - 2);
+  Result := Trim(Result);
+end;
+
+function HasSteamShortcutId(const AGames: TGameDiscoveryArray; const AAppId: string): Boolean;
+var
+  i: Integer;
+begin
+  Result := False;
+  if AAppId = '' then Exit;
+  for i := 0 to High(AGames) do
+    if (AGames[i].Source = gsSteamShortcut) and (AGames[i].AppID = AAppId) then
+      Exit(True);
+end;
+
+procedure ParseSteamShortcutsVdf(const AVdfFile: string; var AGames: TGameDiscoveryArray);
+var
+  Stream: TFileStream;
+  Data: TBytes;
+  PosIdx, DataLen: SizeInt;
+
+  function ReadByte(out B: Byte): Boolean;
+  begin
+    if PosIdx >= DataLen then Exit(False);
+    B := Data[PosIdx];
+    Inc(PosIdx);
+    Result := True;
+  end;
+
+  function ReadCString(out S: string): Boolean;
+  var
+    StartIdx: SizeInt;
+  begin
+    S := '';
+    StartIdx := PosIdx;
+    while (PosIdx < DataLen) and (Data[PosIdx] <> 0) do
+      Inc(PosIdx);
+    if PosIdx >= DataLen then Exit(False);
+    if PosIdx > StartIdx then
+      SetString(S, PAnsiChar(@Data[StartIdx]), PosIdx - StartIdx);
+    Inc(PosIdx); // skip NUL
+    Result := True;
+  end;
+
+  function ReadUInt32LE(out V: UInt32): Boolean;
+  begin
+    V := 0;
+    if PosIdx + 4 > DataLen then Exit(False);
+    V := UInt32(Data[PosIdx]) or
+         (UInt32(Data[PosIdx + 1]) shl 8) or
+         (UInt32(Data[PosIdx + 2]) shl 16) or
+         (UInt32(Data[PosIdx + 3]) shl 24);
+    Inc(PosIdx, 4);
+    Result := True;
+  end;
+
+  function SkipBytes(ACount: SizeInt): Boolean;
+  begin
+    if PosIdx + ACount > DataLen then Exit(False);
+    Inc(PosIdx, ACount);
+    Result := True;
+  end;
+
+  function SkipVdfMap: Boolean;
+  var
+    Tag: Byte;
+    Key, DummyStr: string;
+  begin
+    while PosIdx < DataLen do
+    begin
+      if not ReadByte(Tag) then Exit(False);
+      if Tag = $08 then Exit(True);
+      if not ReadCString(Key) then Exit(False);
+      case Tag of
+        $00: if not SkipVdfMap then Exit(False);
+        $01: if not ReadCString(DummyStr) then Exit(False);
+        $02, $03: if not SkipBytes(4) then Exit(False);
+        $07, $0A: if not SkipBytes(8) then Exit(False);
+      else
+        Exit(False);
+      end;
+    end;
+    Result := False;
+  end;
+
+  function ReadShortcutEntry(out AppIdStr, AppName, ExePath, StartDir: string): Boolean;
+  var
+    Tag: Byte;
+    Key, ValStr: string;
+    ValU32: UInt32;
+    HasAppId: Boolean;
+  begin
+    AppIdStr := '';
+    AppName := '';
+    ExePath := '';
+    StartDir := '';
+    HasAppId := False;
+    while PosIdx < DataLen do
+    begin
+      if not ReadByte(Tag) then Exit(False);
+      if Tag = $08 then
+      begin
+        Result := HasAppId or (AppName <> '');
+        Exit;
+      end;
+      if not ReadCString(Key) then Exit(False);
+      case Tag of
+        $00:
+          if not SkipVdfMap then Exit(False);
+        $01:
+          begin
+            if not ReadCString(ValStr) then Exit(False);
+            if SameText(Key, 'AppName') then
+              AppName := Trim(ValStr)
+            else if SameText(Key, 'Exe') then
+              ExePath := StripVdfQuotes(ValStr)
+            else if SameText(Key, 'StartDir') then
+              StartDir := StripVdfQuotes(ValStr);
+          end;
+        $02:
+          begin
+            if not ReadUInt32LE(ValU32) then Exit(False);
+            if SameText(Key, 'appid') then
+            begin
+              AppIdStr := IntToStr(UInt64(ValU32));
+              HasAppId := True;
+            end;
+          end;
+        $03:
+          if not SkipBytes(4) then Exit(False);
+        $07, $0A:
+          if not SkipBytes(8) then Exit(False);
+      else
+        Exit(False);
+      end;
+    end;
+    Result := False;
+  end;
+
+var
+  Tag, EntryTag: Byte;
+  RootKey, EntryKey: string;
+  AppIdStr, AppName, ExePath, StartDir, SubPath, Ext: string;
+  Item: TGameDiscoveryItem;
+begin
+  if (AVdfFile = '') or (not FileExists(AVdfFile)) then Exit;
+  try
+    Stream := TFileStream.Create(AVdfFile, fmOpenRead or fmShareDenyNone);
+    try
+      DataLen := Stream.Size;
+      if DataLen <= 0 then Exit;
+      SetLength(Data, DataLen);
+      Stream.ReadBuffer(Data[0], DataLen);
+    finally
+      Stream.Free;
+    end;
+  except
+    Exit;
+  end;
+
+  PosIdx := 0;
+  while PosIdx < DataLen do
+  begin
+    if not ReadByte(Tag) then Exit;
+    if Tag = $08 then Exit;
+    if not ReadCString(RootKey) then Exit;
+    if Tag <> $00 then
+    begin
+      case Tag of
+        $01: if not ReadCString(EntryKey) then Exit;
+        $02, $03: if not SkipBytes(4) then Exit;
+        $07, $0A: if not SkipBytes(8) then Exit;
+      else
+        Exit;
+      end;
+      Continue;
+    end;
+
+    if not SameText(RootKey, 'shortcuts') then
+    begin
+      if not SkipVdfMap then Exit;
+      Continue;
+    end;
+
+    // Parse entries inside "shortcuts" map
+    while PosIdx < DataLen do
+    begin
+      if not ReadByte(EntryTag) then Exit;
+      if EntryTag = $08 then Break;
+      if not ReadCString(EntryKey) then Exit;
+      if EntryTag <> $00 then
+      begin
+        case EntryTag of
+          $01: if not ReadCString(RootKey) then Exit;
+          $02, $03: if not SkipBytes(4) then Exit;
+          $07, $0A: if not SkipBytes(8) then Exit;
+        else
+          Exit;
+        end;
+        Continue;
+      end;
+
+      if not ReadShortcutEntry(AppIdStr, AppName, ExePath, StartDir) then
+        Exit;
+
+      if (AppName = '') or (AppIdStr = '') then
+        Continue;
+      // Exclude GOverlay's own Steam shortcut
+      if SameText(AppName, 'Goverlay') or
+         (Pos('goverlay', LowerCase(ExtractFileName(ExePath))) = 1) then
+        Continue;
+      if HasSteamShortcutId(AGames, AppIdStr) then
+        Continue;
+
+      Ext := LowerCase(ExtractFileExt(ExePath));
+      SubPath := '';
+      if (StartDir <> '') and DirectoryExists(StartDir) then
+        SubPath := ExcludeTrailingPathDelimiter(StartDir)
+      else if ExePath <> '' then
+      begin
+        if Ext = '.appimage' then
+          SubPath := ExePath
+        else if ExtractFileDir(ExePath) <> '' then
+          SubPath := ExcludeTrailingPathDelimiter(ExtractFileDir(ExePath))
+        else
+          SubPath := ExePath;
+      end;
+
+      Item := Default(TGameDiscoveryItem);
+      Item.Kind := gkNonSteam;
+      Item.Source := gsSteamShortcut;
+      Item.Name := AppName;
+      Item.AppID := AppIdStr;
+      Item.SubPath := SubPath;
+      Item.IsAppImage := (Ext = '.appimage');
+      Item.IsNativeLinux := Item.IsAppImage or (Ext = '.sh') or
+        ((ExePath <> '') and (Ext <> '.exe') and (Ext <> '.bat') and (Ext <> '.msi') and
+         (Ext <> '.lnk') and FileExists(ExePath) and IsElfExecutable(ExePath));
+
+      if SubPath <> '' then
+        AddDiscoveredGameUnique(AGames, Item)
+      else
+      begin
+        SetLength(AGames, Length(AGames) + 1);
+        AGames[High(AGames)] := Item;
+      end;
+    end;
   end;
 end;
 

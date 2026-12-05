@@ -4257,10 +4257,10 @@ end;
 
 function IsGenericSubdirOrLib(const AFolderName: string): Boolean;
 const
-  GENERIC_DIRS: array[0..16] of string = (
+  GENERIC_DIRS: array[0..19] of string = (
     'bin', 'x64', 'x86', 'win64', 'win32', 'binaries', 'shipping',
     'retail', 'game', 'client', 'linux', 'engine', 'data',
-    'common', 'games', 'heroic', 'lutris'
+    'common', 'games', 'heroic', 'lutris', 'exe', 'system', 'program'
   );
 var
   i: Integer;
@@ -5147,6 +5147,7 @@ var
   GameConfigRoot, IdentityReason, SteamIdVal, HeroicIdVal, UmuIdVal, MatchedPath, CustomOverrideDir: string;
   GamesIndex: TBgmodGameIndexArray;
   IdxPos: Integer;
+  GameId64: QWord;
   HasGameModeConfig, HasWineDetectDisable: Boolean;
   RedirectedMangoPath: string;
 
@@ -5310,12 +5311,35 @@ begin
     IdentityReason := '';
     MatchedPath := '';
 
-    // Layer 1: Steam AppID
+    // Layer 1: Steam AppID (native/Proton or non-Steam shortcut AppId= / 64-bit SteamGameId)
     SteamIdVal := Trim(GetEnvironmentVariable('SteamAppId'));
     if (SteamIdVal = '') or (SteamIdVal = '0') then
       SteamIdVal := Trim(GetEnvironmentVariable('STEAM_COMPAT_APP_ID'));
     if (SteamIdVal = '') or (SteamIdVal = '0') then
+    begin
+      for IdxPos := 1 to ParamCount do
+      begin
+        TempStr := Trim(ParamStr(IdxPos));
+        if (Length(TempStr) > 6) and SameText(Copy(TempStr, 1, 6), 'AppId=') then
+        begin
+          TempStr := Trim(Copy(TempStr, 7, MaxInt));
+          if (TempStr <> '') and (TempStr <> '0') then
+          begin
+            SteamIdVal := TempStr;
+            Break;
+          end;
+        end;
+      end;
+    end;
+    if (SteamIdVal = '') or (SteamIdVal = '0') then
+    begin
       SteamIdVal := Trim(GetEnvironmentVariable('SteamGameId'));
+      if (SteamIdVal <> '') and TryStrToQWord(SteamIdVal, GameId64) then
+      begin
+        if (GameId64 and QWord($FFFFFFFF)) = QWord($02000000) then
+          SteamIdVal := IntToStr(GameId64 shr 32);
+      end;
+    end;
     if SteamIdVal = '0' then
       SteamIdVal := '';
 
@@ -5323,7 +5347,9 @@ begin
     begin
       for IdxPos := 0 to High(GamesIndex) do
       begin
-        if SameText(GamesIndex[IdxPos].Source, 'steam') and (GamesIndex[IdxPos].LauncherId = SteamIdVal) then
+        if (SameText(GamesIndex[IdxPos].Source, 'steam') or
+            SameText(GamesIndex[IdxPos].Source, 'steam-shortcut')) and
+           (GamesIndex[IdxPos].LauncherId = SteamIdVal) then
         begin
           GameKey := GamesIndex[IdxPos].GameKey;
           GameDisplayName := GamesIndex[IdxPos].DisplayName;

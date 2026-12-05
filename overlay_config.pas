@@ -707,9 +707,10 @@ end;
 function GameSourceToString(ASource: TGameSource): string;
 begin
   case ASource of
-    gsSteam:  Result := 'steam';
-    gsHeroic: Result := 'heroic';
-    gsFaugus: Result := 'faugus';
+    gsSteam:         Result := 'steam';
+    gsSteamShortcut: Result := 'steam-shortcut';
+    gsHeroic:        Result := 'heroic';
+    gsFaugus:        Result := 'faugus';
   else
     Result := 'local';
   end;
@@ -728,7 +729,7 @@ begin
     Result[i].GameKey := SanitizeFileName(AGames[i].Name);
     Result[i].Source := GameSourceToString(AGames[i].Source);
 
-    if AGames[i].Source in [gsSteam, gsHeroic] then
+    if AGames[i].Source in [gsSteam, gsSteamShortcut, gsHeroic] then
       Result[i].LauncherId := Trim(AGames[i].AppID)
     else
       Result[i].LauncherId := '';
