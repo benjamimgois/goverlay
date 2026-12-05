@@ -7987,13 +7987,13 @@ begin
       if GOverlayLossless then
       begin
         if InterpolationMethod = 'afmf' then
-          SplashItems.Add('AMD Fluid Motion Frames (AFMF)')
+          SplashItems.Add('Frame interpolation (AFMF)')
         else if InterpolationMethod = 'lsfg' then
-          SplashItems.Add('Lossless Scaling (lsfg-vk)')
+          SplashItems.Add('Frame interpolation (lsfg-vk)')
         else if InterpolationMethod = 'mako' then
-          SplashItems.Add('Lossless Scaling (Mako)')
+          SplashItems.Add('Frame interpolation (Mako)')
         else
-          SplashItems.Add('Lossless Scaling');
+          SplashItems.Add('Frame interpolation');
       end;
 
       if GOverlayVkBasalt then

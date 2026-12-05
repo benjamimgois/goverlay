@@ -25,15 +25,19 @@ The splash window SHALL render the Goverlay logo, an informative title displayin
 
 #### Scenario: Displaying only enabled modules
 - **WHEN** the splash window renders
-- **THEN** only modules configured as active (e.g. MangoHud, OptiScaler, Lossless Scaling, vkBasalt, ReShade, vkSumi, Tweaks/EnvVars) are displayed with a green checkmark indicator, omitting inactive modules.
+- **THEN** only modules configured as active (e.g. MangoHud, OptiScaler, Frame Interpolation, vkBasalt, ReShade, vkSumi, Tweaks/EnvVars) are displayed with a green checkmark indicator, omitting inactive modules.
 
 #### Scenario: Displaying ReShade post-processing
 - **WHEN** Post-Processing is enabled with Method set to ReShade (`GOVERLAY_RESHADE=1`)
 - **THEN** the checklist includes "ReShade" with a green checkmark indicator.
 
 #### Scenario: Displaying contextual details for active modules
-- **WHEN** a module has specific mode or upscaler information (e.g. OptiScaler with target upscaler or Lossless Scaling with interpolation method)
+- **WHEN** a module has specific mode or upscaler information (e.g. OptiScaler with target upscaler or Frame Interpolation with a selected engine)
 - **THEN** the module item displays its active method or type alongside the name.
+
+#### Scenario: Displaying the active frame interpolation method
+- **WHEN** Frame Interpolation is enabled (`GOVERLAY_LOSSLESS=1`) with a selected `INTERPOLATION_METHOD`
+- **THEN** the checklist displays `Frame interpolation (Mako)`, `Frame interpolation (lsfg-vk)`, or `Frame interpolation (AFMF)` according to the selected engine.
 
 #### Scenario: Accurate game profile title display
 - **WHEN** a game is launched from a per-game configuration profile

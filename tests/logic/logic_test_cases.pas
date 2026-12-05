@@ -132,6 +132,7 @@ type
     procedure TestSupervisorExitCodeFalse;
     procedure TestSupervisorStderrClosure;
     procedure TestBgmodLaunchSplashGameTitleAndReShade;
+    procedure TestBgmodLaunchSplashFrameInterpolationLabels;
     procedure TestBgmodLaunchSplashGlobalFallbackAndPerGameOverride;
     procedure TestBgmodInjectsLaunchArguments;
     procedure TestBgmodProtonArgsInjection;
@@ -2557,6 +2558,96 @@ begin
     Lines.Free;
   end;
 end;
+
+procedure TBgmodSupervisorTests.TestBgmodLaunchSplashFrameInterpolationLabels;
+const
+  METHODS: array[0..2] of string = ('mako', 'lsfg', 'afmf');
+  LABELS: array[0..2] of string = (
+    'Frame interpolation (Mako)',
+    'Frame interpolation (lsfg-vk)',
+    'Frame interpolation (AFMF)'
+  );
+var
+  Proc: TProcess;
+  TestGameDir, MockSplashFile, OutFile, Content: string;
+  F: TextFile;
+  Lines: TStringList;
+  i, WaitCount, EnvIndex: Integer;
+begin
+  EnsureBgmodBinary;
+  TestGameDir := IsolatedHome + '/.local/share/goverlay/gameconfig/Frame Interp Splash';
+  ForceDirectories(TestGameDir);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := FindTestHelperExecutable('cp');
+    Proc.Parameters.Add('-f');
+    Proc.Parameters.Add(GetBgmodBinaryPath);
+    Proc.Parameters.Add(TestGameDir + '/bgmod');
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    fpChmod(PChar(TestGameDir + '/bgmod'), &755);
+  finally
+    Proc.Free;
+  end;
+
+  MockSplashFile := TestGameDir + '/bgmod-splash';
+  OutFile := TestGameDir + '/splash_args.txt';
+  AssignFile(F, MockSplashFile);
+  Rewrite(F);
+  WriteLn(F, '#!' + FindTestHelperExecutable('sh'));
+  WriteLn(F, 'echo "$*" > "' + OutFile + '"');
+  CloseFile(F);
+  fpChmod(PChar(MockSplashFile), &755);
+
+  for i := Low(METHODS) to High(METHODS) do
+  begin
+    AssignFile(F, TestGameDir + '/bgmod.conf');
+    Rewrite(F);
+    WriteLn(F, '[Config]');
+    WriteLn(F, 'GOVERLAY_LOSSLESS=1');
+    WriteLn(F, 'INTERPOLATION_METHOD=' + METHODS[i]);
+    WriteLn(F, 'SHOW_LAUNCH_SPLASH=1');
+    CloseFile(F);
+
+    if FileExists(OutFile) then DeleteFile(OutFile);
+    Proc := TProcess.Create(nil);
+    try
+      Proc.Executable := TestGameDir + '/bgmod';
+      Proc.Parameters.Add(FindTestHelperExecutable('true'));
+      Proc.Options := [poWaitOnExit];
+      for EnvIndex := 1 to GetEnvironmentVariableCount do
+        Proc.Environment.Add(GetEnvironmentString(EnvIndex));
+      if (GetEnvironmentVariable('DISPLAY') = '') and (GetEnvironmentVariable('WAYLAND_DISPLAY') = '') then
+        Proc.Environment.Add('DISPLAY=:99');
+      Proc.Execute;
+      AssertEquals('bgmod should return 0 for ' + METHODS[i], 0, Proc.ExitStatus);
+    finally
+      Proc.Free;
+    end;
+
+    WaitCount := 0;
+    while not FileExists(OutFile) and (WaitCount < 30) do
+    begin
+      Sleep(100);
+      Inc(WaitCount);
+    end;
+    AssertTrue('Mock splash args file should exist for ' + METHODS[i], FileExists(OutFile));
+
+    Lines := TStringList.Create;
+    try
+      Lines.LoadFromFile(OutFile);
+      Content := Lines.Text;
+      AssertTrue('Splash must show ' + LABELS[i],
+        Pos('--item=' + LABELS[i], Content) > 0);
+      AssertFalse('Splash must not show the Lossless Scaling name for ' + METHODS[i],
+        Pos('--item=Lossless Scaling', Content) > 0);
+    finally
+      Lines.Free;
+    end;
+  end;
+end;
+
 
 procedure TBgmodSupervisorTests.TestBgmodLaunchSplashGlobalFallbackAndPerGameOverride;
 var
