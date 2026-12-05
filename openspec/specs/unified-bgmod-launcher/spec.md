@@ -106,3 +106,63 @@ Selecting a game card in GOverlay SHALL NOT create `gameconfig/<Game>/` or write
 #### Scenario: Pausing a custom profile returns game to Global without deleting settings
 - **WHEN** the user clicks `Use Global` (or unchecks "Use game-specific settings" in the card menu) on a game with a custom profile
 - **THEN** GOverlay writes `ENABLED=0` to `goverlay-profile.conf`, preserves the saved configuration files in `gameconfig/<Game>/`, updates `games.index`, and updates the card badge to reflect that custom settings are inactive
+
+### Requirement: Steam non-Steam shortcut discovery and indexing
+GOverlay SHALL parse Steam binary `userdata/*/config/shortcuts.vdf` files across native and Flatpak Steam userdata paths, surface valid non-Steam shortcuts as game cards in the Games tab (excluding GOverlay's own shortcut and deduplicating against already-discovered local entries), and record them in `gameconfig/games.index` with source `steam-shortcut`, their 32-bit `appid` as `LauncherId`, and their cleaned executable or start directory path.
+
+#### Scenario: Non-Steam shortcut in shortcuts.vdf is indexed and shown in Games tab
+- **WHEN** `userdata/<id>/config/shortcuts.vdf` contains a shortcut entry with `appid`, `AppName`, `Exe`, and `StartDir`
+- **THEN** GOverlay displays a game card for `AppName` in the Games tab
+- **THEN** `gameconfig/games.index` contains a `steam-shortcut` entry with `LauncherId=<appid>` and sanitized `GameKey`
+
+#### Scenario: GOverlay's own Steam shortcut is excluded from discovery
+- **WHEN** `shortcuts.vdf` contains an entry for `Goverlay` / `GOverlay`
+- **THEN** GOverlay excludes that entry from the Games tab and `games.index`
+
+### Requirement: Steam non-Steam shortcut AppId resolution at launch
+When `bgmod` is launched via the unified command for a Steam non-Steam shortcut, `bgmod` SHALL extract the 32-bit shortcut `AppId` from `SteamAppId`, `STEAM_COMPAT_APP_ID`, a `AppId=<id>` launch argument, or a 64-bit `SteamGameId` shortcut ID, and match `steam-shortcut` entries in `games.index` before falling back to path matching.
+
+#### Scenario: Shortcut launched with SteamLaunch AppId argument resolves by ID
+- **WHEN** `bgmod` is launched with `SteamAppId=0` and command-line argument `AppId=2624475506` matching a `steam-shortcut` entry in `games.index`
+- **THEN** `bgmod` resolves `GameKey` to that shortcut's `GameKey` without falling back to `DeriveFallbackGameKey`
+
+#### Scenario: Shortcut launched with 64-bit SteamGameId resolves by decoded 32-bit AppId
+- **WHEN** `bgmod` is launched with `SteamAppId=0` and `SteamGameId` encoding a 32-bit shortcut `appid` (`(SteamGameId shr 32)`) present in `games.index`
+- **THEN** `bgmod` resolves `GameKey` to that shortcut's `GameKey`
+
+### Requirement: Generic executable subdirectory fallback exclusion
+`DeriveFallbackGameKey` SHALL treat `exe`, `system`, and `program` (case-insensitively) as generic subdirectories so unscanned games whose executables live in those folders resolve to their parent game folder rather than colliding on generic keys.
+
+#### Scenario: Unscanned game inside EXE subdirectory resolves to parent folder
+- **WHEN** an unscanned game is launched from `.../Games/Freelancer HD Edition/EXE/Freelancer.exe`
+- **THEN** `DeriveFallbackGameKey` skips `EXE` and derives `GameKey` from `Freelancer HD Edition`
+
+### Requirement: Heroic Steam shortcut deduplication
+The system SHALL link a Steam non-Steam shortcut to a discovered Heroic game when the shortcut's launch options contain `heroic://launch?appName=<id>` for that game, show only one Games tab card for the pair, and keep the shortcut's AppId in `games.index` so launch-time identity resolution still succeeds.
+
+#### Scenario: Heroic-created shortcut with matching Heroic game
+- **WHEN** `shortcuts.vdf` contains a shortcut whose launch options reference a Heroic `appName` that Heroic discovery also found
+- **THEN** the Games tab shows a single card for that game
+- **AND** `games.index` still contains the `steam-shortcut` entry with the shortcut AppId, resolving to the same GameKey as the Heroic entry
+
+#### Scenario: Heroic shortcut whose game is not discovered by Heroic
+- **WHEN** a shortcut's launch options reference a Heroic `appName` that Heroic discovery did not find
+- **THEN** the shortcut is shown as a regular Steam shortcut card
+
+#### Scenario: Shortcut launched through Steam
+- **WHEN** the linked shortcut is launched and Steam passes its `AppId=`
+- **THEN** `bgmod` resolves the same GameKey as the Heroic entry
+
+### Requirement: Launcher shortcuts carry no install path
+The system SHALL NOT store an install path in `games.index` for a Steam shortcut whose `Exe` is a known game launcher (Heroic, Lutris, Steam, Flatpak).
+
+#### Scenario: Shortcut pointing to Heroic
+- **WHEN** a shortcut has `Exe=/usr/bin/heroic` and `StartDir=/usr/bin`
+- **THEN** its `games.index` entry has an empty install path and is matched only by its AppId
+
+### Requirement: System folders excluded from path-prefix matching
+The `bgmod` runtime path matching SHALL ignore `games.index` directory candidates that are system folders (`/usr`, `/usr/bin`, `/usr/games`, `/opt`, `/bin`, `/sbin`, `/etc`, `/var`, `/tmp`), in addition to `/` and the home directory.
+
+#### Scenario: Game launched under a system folder
+- **WHEN** an index entry has a system folder as its install path and a game is launched from a subfolder of it
+- **THEN** that entry is not used to resolve the game's profile

@@ -11494,10 +11494,13 @@ procedure TGoverlayGuiTests.TestSteamNonSteamShortcutsCardAndIndex;
 var
   GamesHelper: TGamesTabHelper;
   UserCfgDir, VdfPath, ExeDir, IndexPath: string;
+  HeroicDir, HeroicJsonPath: string;
   FS: TFileStream;
   Lines: TStringList;
   FoundCard: Boolean;
-  i: Integer;
+  i, CardCount, IndexCount, GameKeyCount: Integer;
+  Parts: TStringArray;
+  GameKey, EntrySource: string;
 
   procedure WriteByte(B: Byte);
   begin
@@ -11528,18 +11531,56 @@ begin
 
   UserCfgDir := IsolatedHome + '/.local/share/Steam/userdata/12345/config';
   ExeDir := IsolatedHome + '/Games/ShortcutTestGame/EXE';
+  HeroicDir := IsolatedHome + '/Games/HeroicLinkedGame';
+  HeroicJsonPath := IsolatedHome + '/.config/heroic/legendaryConfig/legendary/installed.json';
   VdfPath := UserCfgDir + '/shortcuts.vdf';
   ForceDirectories(UserCfgDir);
   ForceDirectories(ExeDir);
+  ForceDirectories(HeroicDir);
+  ForceDirectories(ExtractFileDir(HeroicJsonPath));
+
+  Lines := TStringList.Create;
+  try
+    Lines.Add('{');
+    Lines.Add('  "heroic-linked-id": {');
+    Lines.Add('    "title": "Heroic Linked Game",');
+    Lines.Add('    "install_path": "' + HeroicDir + '",');
+    Lines.Add('    "platform": "linux",');
+    Lines.Add('    "is_dlc": false');
+    Lines.Add('  }');
+    Lines.Add('}');
+    Lines.SaveToFile(HeroicJsonPath);
+  finally
+    Lines.Free;
+  end;
 
   FS := TFileStream.Create(VdfPath, fmCreate);
   try
     WriteByte($00); WriteCStr('shortcuts');
+      // Entry 0: ordinary non-Steam shortcut (must keep its card)
       WriteByte($00); WriteCStr('0');
         WriteByte($02); WriteCStr('appid'); WriteU32(2624475506);
         WriteByte($01); WriteCStr('AppName'); WriteCStr('ShortcutTestGame');
         WriteByte($01); WriteCStr('Exe'); WriteCStr('"' + ExeDir + '/Game.exe"');
         WriteByte($01); WriteCStr('StartDir'); WriteCStr('"' + ExeDir + '/"');
+      WriteByte($08);
+      // Entry 1: shortcut for a Heroic game discovered above (card suppressed)
+      WriteByte($00); WriteCStr('1');
+        WriteByte($02); WriteCStr('appid'); WriteU32(3234567890);
+        WriteByte($01); WriteCStr('AppName'); WriteCStr('Heroic Linked Game');
+        WriteByte($01); WriteCStr('Exe'); WriteCStr('"/usr/bin/heroic"');
+        WriteByte($01); WriteCStr('StartDir'); WriteCStr('"/usr/bin"');
+        WriteByte($01); WriteCStr('LaunchOptions');
+          WriteCStr('"heroic://launch?appName=heroic-linked-id"');
+      WriteByte($08);
+      // Entry 2: Heroic shortcut whose game was not discovered (card stays)
+      WriteByte($00); WriteCStr('2');
+        WriteByte($02); WriteCStr('appid'); WriteU32(3234567891);
+        WriteByte($01); WriteCStr('AppName'); WriteCStr('Heroic Missing Game');
+        WriteByte($01); WriteCStr('Exe'); WriteCStr('"/usr/bin/heroic"');
+        WriteByte($01); WriteCStr('StartDir'); WriteCStr('"/usr/bin"');
+        WriteByte($01); WriteCStr('LaunchOptions');
+          WriteCStr('"heroic://launch?appName=missing-id"');
       WriteByte($08);
     WriteByte($08);
     WriteByte($08);
@@ -11559,21 +11600,62 @@ begin
       end;
     AssertTrue('ShortcutTestGame card was created in Games tab', FoundCard);
 
+    CardCount := 0;
+    for i := 0 to goverlayform.FCardPanels.Count - 1 do
+      if Pos('Heroic Linked Game' + LineEnding, TPanel(goverlayform.FCardPanels[i]).Hint) = 1 then
+        Inc(CardCount);
+    AssertEquals('Linked Heroic shortcut shows exactly one card', 1, CardCount);
+
+    FoundCard := False;
+    for i := 0 to goverlayform.FCardPanels.Count - 1 do
+      if Pos('Heroic Missing Game' + LineEnding, TPanel(goverlayform.FCardPanels[i]).Hint) = 1 then
+      begin
+        FoundCard := True;
+        Break;
+      end;
+    AssertTrue('Unmatched Heroic shortcut still shown as regular card', FoundCard);
+
     IndexPath := GetGamesIndexPath;
     AssertTrue('games.index exists', FileExists(IndexPath));
     Lines := TStringList.Create;
     try
       Lines.LoadFromFile(IndexPath);
-      AssertTrue('games.index contains steam-shortcut entry',
+      AssertTrue('games.index contains plain steam-shortcut entry',
         Pos('steam-shortcut' + #9 + '2624475506', Lines.Text) > 0);
+
+      IndexCount := 0;
+      GameKey := '';
+      GameKeyCount := 0;
+      for i := 0 to Lines.Count - 1 do
+      begin
+        if (Lines[i] = '') or (Lines[i][1] = '#') then Continue;
+        Parts := Lines[i].Split([#9]);
+        if Length(Parts) < 4 then Continue;
+        if Parts[1] <> 'Heroic Linked Game' then Continue;
+        Inc(IndexCount);
+        EntrySource := Parts[2];
+        if (EntrySource = 'heroic') or (EntrySource = 'steam-shortcut') then
+        begin
+          if GameKey = '' then GameKey := Parts[0];
+          if Parts[0] = GameKey then Inc(GameKeyCount);
+        end;
+      end;
+      AssertEquals('games.index keeps heroic + steam-shortcut entries', 2, IndexCount);
+      AssertEquals('Both entries resolve to the same GameKey', 2, GameKeyCount);
+      AssertTrue('Heroic entry present', Pos('heroic' + #9 + 'heroic-linked-id', Lines.Text) > 0);
+      AssertTrue('Linked shortcut entry keeps AppId', Pos('steam-shortcut' + #9 + '3234567890', Lines.Text) > 0);
     finally
       Lines.Free;
     end;
   finally
     if DirectoryExists(IsolatedHome + '/.local/share/Steam') then
       DeleteDirectory(IsolatedHome + '/.local/share/Steam', False);
+    if DirectoryExists(IsolatedHome + '/.config/heroic') then
+      DeleteDirectory(IsolatedHome + '/.config/heroic', False);
     if DirectoryExists(IsolatedHome + '/Games/ShortcutTestGame') then
       DeleteDirectory(IsolatedHome + '/Games/ShortcutTestGame', False);
+    if DirectoryExists(IsolatedHome + '/Games/HeroicLinkedGame') then
+      DeleteDirectory(IsolatedHome + '/Games/HeroicLinkedGame', False);
     GamesHelper.RefreshGameCards;
   end;
 end;

@@ -298,6 +298,7 @@ type
     procedure TestRuntimeProfileZeroOptOutAndLegacyExplicitPath;
     procedure TestConfigAppliedWrappersAndArgs;
     procedure TestSteamShortcutAppIdAndExeSubdirFallback;
+    procedure TestSystemFolderCandidatesIgnoredInPathMatch;
   end;
 
 implementation
@@ -8663,6 +8664,16 @@ begin
         WriteByte($01); WriteCStr('Exe'); WriteCStr('"/usr/bin/goverlay"');
         WriteByte($01); WriteCStr('StartDir'); WriteCStr('"/usr/bin"');
       WriteByte($08);
+      // Entry 2: Heroic-created shortcut. Its launcher Exe must not become an
+      // install path, and LaunchOptions must expose the Heroic appName.
+      WriteByte($00); WriteCStr('2');
+        WriteByte($02); WriteCStr('appid'); WriteU32(3234567890);
+        WriteByte($01); WriteCStr('AppName'); WriteCStr('Heroic Linked Game');
+        WriteByte($01); WriteCStr('Exe'); WriteCStr('"/usr/bin/heroic"');
+        WriteByte($01); WriteCStr('StartDir'); WriteCStr('"/usr/bin"');
+        WriteByte($01); WriteCStr('LaunchOptions');
+          WriteCStr('"heroic://launch?appName=abc123&arg=1"');
+      WriteByte($08);
     WriteByte($08);
     WriteByte($08);
   finally
@@ -8671,16 +8682,27 @@ begin
 
   SetLength(Games, 0);
   ParseSteamShortcutsVdf(VdfPath, Games);
-  AssertEquals('1 non-Goverlay shortcut parsed', 1, Length(Games));
+  AssertEquals('2 non-Goverlay shortcuts parsed', 2, Length(Games));
   AssertEquals('Shortcut source is gsSteamShortcut', Ord(gsSteamShortcut), Ord(Games[0].Source));
   AssertEquals('Shortcut AppName matches', 'Freelancer HD', Games[0].Name);
   AssertEquals('Shortcut uint32 appid matches', '2624475506', Games[0].AppID);
   AssertEquals('Shortcut SubPath stripped quotes/slash', StartDirPath, Games[0].SubPath);
+  AssertEquals('Plain shortcut keeps no Heroic appName', '', Games[0].HeroicAppName);
+
+  AssertEquals('Heroic shortcut AppName matches', 'Heroic Linked Game', Games[1].Name);
+  AssertEquals('Heroic shortcut appid matches', '3234567890', Games[1].AppID);
+  AssertEquals('Heroic appName extracted from LaunchOptions', 'abc123', Games[1].HeroicAppName);
+  AssertEquals('Launcher Exe leaves SubPath empty', '', Games[1].SubPath);
+  AssertTrue('heroic binary is a known launcher', IsLauncherExecutablePath('/usr/bin/heroic'));
+  AssertFalse('regular game exe is not a launcher', IsLauncherExecutablePath('/opt/MyGame/game'));
 
   Entries := BuildGamesIndexEntries(Games);
-  AssertEquals('1 index entry built', 1, Length(Entries));
+  AssertEquals('2 index entries built', 2, Length(Entries));
   AssertEquals('Index source is steam-shortcut', 'steam-shortcut', Entries[0].Source);
   AssertEquals('Index LauncherId is 2624475506', '2624475506', Entries[0].LauncherId);
+  AssertEquals('Linked shortcut index source is steam-shortcut', 'steam-shortcut', Entries[1].Source);
+  AssertEquals('Linked shortcut LauncherId preserved', '3234567890', Entries[1].LauncherId);
+  AssertEquals('Linked shortcut has no install path', '', Entries[1].InstallPath);
 end;
 
 { TBgmodUnifiedLauncherTests }
@@ -9259,6 +9281,61 @@ begin
     FileExists(DataRoot + 'logs/Other Old Game/bgmod.log'));
   AssertFalse('Unscanned .../EXE/ does not create logs/EXE/bgmod.log',
     FileExists(DataRoot + 'logs/EXE/bgmod.log'));
+end;
+
+procedure TBgmodUnifiedLauncherTests.TestSystemFolderCandidatesIgnoredInPathMatch;
+var
+  Entries: TGameIndexArray;
+  GameDir, OutFile, Script, OutText: string;
+begin
+  PrepareUnifiedBgmod('', []);
+  GameDir := IsolatedHome + '/ul_games/SystemFolderPathGame';
+  OutFile := IsolatedHome + '/ul_sysfolder_out.txt';
+  Script := CreateGameScript(GameDir, OutFile);
+
+  // A stale launcher shortcut indexed /tmp as the install path. Even though
+  // the game lives below /tmp, that entry must not claim it.
+  SetLength(Entries, 1);
+  Entries[0] := Default(TGameIndexEntry);
+  Entries[0].GameKey := 'UL System Root';
+  Entries[0].DisplayName := 'UL System Root';
+  Entries[0].Source := 'local';
+  Entries[0].InstallPath := '/tmp';
+  Entries[0].RealPath := ResolveRealPathSafe('/tmp');
+  Entries[0].CustomEnabled := True;
+  AssertTrue(WriteGamesIndex(GetGamesIndexPath, Entries));
+
+  OutText := RunBgmodAt(DataRoot + 'bgmod/bgmod', Script, OutFile, []);
+  AssertFalse('System-folder entry must not select a profile',
+    Pos(UL_GAME_MARKER_PREFIX + 'UL System Root', OutText) = 1);
+  AssertTrue('Unmatched path falls back to the game folder name',
+    FileExists(DataRoot + 'logs/SystemFolderPathGame/bgmod.log'));
+  AssertFalse('System-folder entry did not claim the game',
+    FileExists(DataRoot + 'logs/UL System Root/bgmod.log'));
+
+  // A normal directory entry for the same launch still matches.
+  SetLength(Entries, 2);
+  Entries[0] := Default(TGameIndexEntry);
+  Entries[0].GameKey := 'UL System Root';
+  Entries[0].DisplayName := 'UL System Root';
+  Entries[0].Source := 'local';
+  Entries[0].InstallPath := '/tmp';
+  Entries[0].RealPath := ResolveRealPathSafe('/tmp');
+  Entries[0].CustomEnabled := True;
+
+  Entries[1] := Default(TGameIndexEntry);
+  Entries[1].GameKey := 'UL SystemPathGame';
+  Entries[1].DisplayName := 'UL SystemPathGame';
+  Entries[1].Source := 'local';
+  Entries[1].InstallPath := GameDir;
+  Entries[1].RealPath := ResolveRealPathSafe(GameDir);
+  Entries[1].CustomEnabled := True;
+  AssertTrue(WriteGamesIndex(GetGamesIndexPath, Entries));
+  PrepareCustomProfile('UL SystemPathGame', GameDir, '', True);
+
+  OutText := RunBgmodAt(DataRoot + 'bgmod/bgmod', Script, OutFile, []);
+  AssertTrue('Normal directory entry still matched',
+    Pos(UL_GAME_MARKER_PREFIX + 'UL SystemPathGame', OutText) = 1);
 end;
 
 initialization

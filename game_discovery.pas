@@ -22,6 +22,12 @@ type
     IsAppImage:    Boolean;
     IsNativeLinux: Boolean;
     CoverPath:     string;
+    // Heroic appName referenced by a Steam shortcut's LaunchOptions
+    // (heroic://launch?appName=<id>), when present.
+    HeroicAppName: string;
+    // True when this shortcut was linked to a discovered Heroic game and its
+    // duplicate Games tab card must be suppressed.
+    LinkedToHeroic: Boolean;
   end;
 
   TGameDiscoveryArray = array of TGameDiscoveryItem;
@@ -79,6 +85,18 @@ procedure ParseFaugusGamesJson(const AGamesJsonFile: string; var AGames: TGameDi
 
 // Parse Steam binary userdata/*/config/shortcuts.vdf into AGames.
 procedure ParseSteamShortcutsVdf(const AVdfFile: string; var AGames: TGameDiscoveryArray);
+
+// Extract the Heroic appName from shortcut LaunchOptions containing
+// heroic://launch?appName=<id>. Returns '' when absent.
+function ExtractHeroicAppNameFromLaunchOptions(const ALaunchOptions: string): string;
+
+// Return True when AExePath points at a known game launcher (Heroic, Lutris,
+// Steam, Flatpak). Such shortcuts must not be indexed with an install path.
+function IsLauncherExecutablePath(const AExePath: string): Boolean;
+
+// Mark Steam shortcuts that reference a discovered Heroic game as linked, so
+// the Games tab shows one card while games.index keeps both entries.
+procedure LinkSteamShortcutsToHeroic(var AGames: TGameDiscoveryArray);
 
 // Score a Steam Store search candidate title against a query title (-1000 = reject, >= 500 = match).
 function ScoreSteamSearchMatch(const AQuery, ACandidate: string): Integer;
@@ -1081,6 +1099,69 @@ begin
       Exit(True);
 end;
 
+function ExtractHeroicAppNameFromLaunchOptions(const ALaunchOptions: string): string;
+var
+  Value, LowerValue: string;
+  StartPos, EndPos: Integer;
+const
+  HEROIC_URL = 'heroic://launch';
+  APPNAME_KEY = 'appname=';
+begin
+  Result := '';
+  Value := Trim(ALaunchOptions);
+  if Value = '' then Exit;
+
+  LowerValue := LowerCase(Value);
+  StartPos := Pos(HEROIC_URL, LowerValue);
+  if StartPos = 0 then Exit;
+
+  StartPos := Pos(APPNAME_KEY, LowerValue, StartPos);
+  if StartPos = 0 then Exit;
+  StartPos := StartPos + Length(APPNAME_KEY);
+
+  EndPos := StartPos;
+  while (EndPos <= Length(Value)) and
+        not (Value[EndPos] in ['&', ' ', #9, #10, #13, '"', '''', '?', '#']) do
+    Inc(EndPos);
+
+  Result := Trim(Copy(Value, StartPos, EndPos - StartPos));
+end;
+
+function IsLauncherExecutablePath(const AExePath: string): Boolean;
+var
+  BaseName: string;
+begin
+  BaseName := LowerCase(Trim(ExtractFileName(AExePath)));
+  Result := (BaseName = 'heroic') or
+            (BaseName = 'heroic-bin') or
+            (BaseName = 'heroic.sh') or
+            (BaseName = 'lutris') or
+            (BaseName = 'steam') or
+            (BaseName = 'steam.sh') or
+            (BaseName = 'flatpak');
+end;
+
+procedure LinkSteamShortcutsToHeroic(var AGames: TGameDiscoveryArray);
+var
+  i, j: Integer;
+begin
+  for i := 0 to High(AGames) do
+  begin
+    if (AGames[i].Source <> gsSteamShortcut) or (AGames[i].LinkedToHeroic) then
+      Continue;
+    if Trim(AGames[i].HeroicAppName) = '' then
+      Continue;
+
+    for j := 0 to High(AGames) do
+      if (AGames[j].Source = gsHeroic) and
+         SameText(Trim(AGames[j].AppID), Trim(AGames[i].HeroicAppName)) then
+      begin
+        AGames[i].LinkedToHeroic := True;
+        Break;
+      end;
+  end;
+end;
+
 procedure ParseSteamShortcutsVdf(const AVdfFile: string; var AGames: TGameDiscoveryArray);
 var
   Stream: TFileStream;
@@ -1151,7 +1232,7 @@ var
     Result := False;
   end;
 
-  function ReadShortcutEntry(out AppIdStr, AppName, ExePath, StartDir: string): Boolean;
+  function ReadShortcutEntry(out AppIdStr, AppName, ExePath, StartDir, LaunchOptions: string): Boolean;
   var
     Tag: Byte;
     Key, ValStr: string;
@@ -1162,6 +1243,7 @@ var
     AppName := '';
     ExePath := '';
     StartDir := '';
+    LaunchOptions := '';
     HasAppId := False;
     while PosIdx < DataLen do
     begin
@@ -1183,7 +1265,9 @@ var
             else if SameText(Key, 'Exe') then
               ExePath := StripVdfQuotes(ValStr)
             else if SameText(Key, 'StartDir') then
-              StartDir := StripVdfQuotes(ValStr);
+              StartDir := StripVdfQuotes(ValStr)
+            else if SameText(Key, 'LaunchOptions') then
+              LaunchOptions := StripVdfQuotes(ValStr);
           end;
         $02:
           begin
@@ -1208,7 +1292,7 @@ var
 var
   Tag, EntryTag: Byte;
   RootKey, EntryKey: string;
-  AppIdStr, AppName, ExePath, StartDir, SubPath, Ext: string;
+  AppIdStr, AppName, ExePath, StartDir, LaunchOptions, SubPath, Ext: string;
   Item: TGameDiscoveryItem;
 begin
   if (AVdfFile = '') or (not FileExists(AVdfFile)) then Exit;
@@ -1268,7 +1352,7 @@ begin
         Continue;
       end;
 
-      if not ReadShortcutEntry(AppIdStr, AppName, ExePath, StartDir) then
+      if not ReadShortcutEntry(AppIdStr, AppName, ExePath, StartDir, LaunchOptions) then
         Exit;
 
       if (AppName = '') or (AppIdStr = '') then
@@ -1282,7 +1366,11 @@ begin
 
       Ext := LowerCase(ExtractFileExt(ExePath));
       SubPath := '';
-      if (StartDir <> '') and DirectoryExists(StartDir) then
+      if IsLauncherExecutablePath(ExePath) then
+        // Launcher shortcuts have no real game install path; matching by
+        // AppId must stay the only way bgmod identifies them.
+        SubPath := ''
+      else if (StartDir <> '') and DirectoryExists(StartDir) then
         SubPath := ExcludeTrailingPathDelimiter(StartDir)
       else if ExePath <> '' then
       begin
@@ -1300,6 +1388,8 @@ begin
       Item.Name := AppName;
       Item.AppID := AppIdStr;
       Item.SubPath := SubPath;
+      Item.HeroicAppName := ExtractHeroicAppNameFromLaunchOptions(LaunchOptions);
+      Item.LinkedToHeroic := False;
       Item.IsAppImage := (Ext = '.appimage');
       Item.IsNativeLinux := Item.IsAppImage or (Ext = '.sh') or
         ((ExePath <> '') and (Ext <> '.exe') and (Ext <> '.bat') and (Ext <> '.msi') and

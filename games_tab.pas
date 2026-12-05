@@ -2137,6 +2137,7 @@ end;
 procedure TGamesTabHelper.LoadSteamGames;
 var
   DiscoveredGames: TGameDiscoveryArray;
+  DisplayGames: TGameDiscoveryArray;
   PendingIDs: TStringList;
   PendingImages: TList;
   PendingItems: array of TNonSteamCoverItem;
@@ -2179,8 +2180,20 @@ begin
   DiscoverHeroicGames(DiscoveredGames);
   DiscoverFaugusGames(DiscoveredGames);
   DiscoverNonSteamGames(DiscoveredGames);
+  LinkSteamShortcutsToHeroic(DiscoveredGames);
   SortDiscoveredGames(DiscoveredGames);
+  // games.index keeps every entry (including linked shortcut AppIds); only the
+  // duplicate shortcut cards are suppressed from the visual grid.
   WriteGamesIndex(GetGamesIndexPath, BuildGamesIndexEntries(DiscoveredGames));
+
+  SetLength(DisplayGames, 0);
+  for j := 0 to High(DiscoveredGames) do
+    if not DiscoveredGames[j].LinkedToHeroic then
+    begin
+      SetLength(DisplayGames, Length(DisplayGames) + 1);
+      DisplayGames[High(DisplayGames)] := DiscoveredGames[j];
+    end;
+  DiscoveredGames := DisplayGames;
 
   if Length(DiscoveredGames) = 0 then
   begin

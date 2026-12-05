@@ -4347,6 +4347,23 @@ begin
   end;
 end;
 
+function IsSystemFolderCandidate(const APath: string): Boolean;
+const
+  SYSTEM_FOLDERS: array[0..8] of string = (
+    '/usr', '/usr/bin', '/usr/games', '/opt', '/bin', '/sbin', '/etc', '/var', '/tmp'
+  );
+var
+  NormPath: string;
+  i: Integer;
+begin
+  Result := False;
+  NormPath := NormalizeProfilePath(APath, False);
+  if NormPath = '' then Exit;
+  for i := Low(SYSTEM_FOLDERS) to High(SYSTEM_FOLDERS) do
+    if NormPath = SYSTEM_FOLDERS[i] then
+      Exit(True);
+end;
+
 function MatchIndexByPath(const AIndex: TBgmodGameIndexArray; const AGameDir, AExePath: string;
   out ADisplayName, AMatchedPath: string): string;
 var
@@ -4373,6 +4390,9 @@ begin
     CandIsDir := not AIndex[i].IsFile;
     if CandIsDir then
     begin
+      // Launcher shortcuts and stale entries may point at a system folder;
+      // a prefix match there would assign an unrelated profile.
+      if IsSystemFolderCandidate(CandPath) then Continue;
       CandPath := IncludeTrailingPathDelimiter(CandPath);
       if (CandPath = PathDelim) or (CandPath = HomeDir) then Continue;
       if Pos(CandPath, NormGameDir) = 1 then
