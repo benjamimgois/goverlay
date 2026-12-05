@@ -88,6 +88,18 @@ flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.f
 flatpak install flathub io.github.benjamimgois.goverlay
 ```
 
+##### Heroic wrapper permissions with Flatpak
+
+If both Goverlay and Heroic are installed as Flatpaks, Heroic may report `No such file or directory` or `Permission denied` for the wrapper until it is given access to Goverlay's wrapper directory. Open Flatseal, select **Heroic Games Launcher → Filesystem → Other files**, and add the directory containing the wrapper path shown by Goverlay's final setup dialog.
+
+For a default Flatpak data directory, that path is:
+
+```text
+~/.var/app/io.github.benjamimgois.goverlay/data/goverlay/bgmod
+```
+
+Restart Heroic after changing the permission. Older instructions may mention `~/fgmod` or `~/.var/app/io.github.benjamimgois.goverlay/fgmod`; use the parent directory from the current copied wrapper command instead, especially if `XDG_DATA_HOME` is customized. Native Heroic installations do not need this Flatpak permission step.
+
 ### Distributions
 
 - **Debian / Ubuntu:** Download the `.deb` package (`amd64` or `aarch64`) from [Releases](https://github.com/benjamimgois/goverlay/releases).
