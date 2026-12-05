@@ -7427,7 +7427,9 @@ var
 
 procedure Tgoverlayform.pcidevComboBoxChange(Sender: TObject);
 begin
-  // Legacy handler kept for LCL event binding compatibility
+  // Bound in overlayunit.lfm, so WireAutoSaveEvents skips this combobox:
+  // start the autosave here, like every other MangoHud control (#500)
+  GenericControlChange(Sender);
 end;
 
 procedure Tgoverlayform.optversionComboBoxChange(Sender: TObject);

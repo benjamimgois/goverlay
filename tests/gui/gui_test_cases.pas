@@ -79,6 +79,7 @@ type
     procedure TestMangoKeybindCapturePersistsAcrossMenuSwitch;
     procedure TestOptiScalerToggleNvidiaReEnableState;
     procedure TestGlobalOptiScalerToggleSync;
+    procedure TestPciDevComboChangeStartsAutoSave;
     procedure TestCommandPanelRightMarginConsistency;
     procedure TestFloatingActionDockAndFinishDialog;
     procedure TestPasCubeAutoLaunchHiddenAndLowercaseUpscalers;
@@ -3303,6 +3304,19 @@ begin
 
   // Assert global profile OptiScaler.ini is created immediately
   AssertTrue('OptiScaler.ini created in global profile on toggle ON', FileExists(GlobalDir + 'OptiScaler.ini'));
+end;
+
+procedure TGoverlayGuiTests.TestPciDevComboChangeStartsAutoSave;
+begin
+  goverlayform.FLoadingConfig := False;
+  goverlayform.autoSaveTimer.Enabled := False;
+  if goverlayform.pcidevComboBox.Items.Count = 0 then
+    goverlayform.pcidevComboBox.Items.Add('GPU 0: Test GPU');
+  goverlayform.pcidevComboBox.ItemIndex := 0;
+  AssertTrue('pcidevComboBox has an OnChange handler', Assigned(goverlayform.pcidevComboBox.OnChange));
+  goverlayform.pcidevComboBox.OnChange(goverlayform.pcidevComboBox);
+  AssertTrue('Changing the active GPU schedules an autosave', goverlayform.autoSaveTimer.Enabled);
+  goverlayform.autoSaveTimer.Enabled := False;
 end;
 
 procedure TGoverlayGuiTests.TestCommandPanelRightMarginConsistency;
