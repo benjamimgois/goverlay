@@ -41,6 +41,14 @@ begin
   setenv(PChar(Name), PChar(Value), 1);
 end;
 
+function EnvSetState(const AName: string): string;
+begin
+  if GetEnvironmentVariable(AName) <> '' then
+    Result := 'set'
+  else
+    Result := 'unset';
+end;
+
 procedure SetEnvVarInList(EnvStrings: TStringList; const AKey, AVal: string);
 var
   idx: Integer;
@@ -5163,6 +5171,7 @@ end;
 {$endif}
 
 begin
+  try
   FpSignal(SIGTERM, SignalHandler(@SupervisorSigHandler));
   FpSignal(SIGINT, SignalHandler(@SupervisorSigHandler));
   FpSignal(SIGHUP, SignalHandler(@SupervisorSigHandler));
@@ -5253,6 +5262,11 @@ begin
   end;
   
   Log('Executing bgmod v' + BGMOD_VERSION + ': ' + ParamStr(0));
+  // Early diagnostic breadcrumbs (arguments are only counted, never printed)
+  Log('Startup: ParamCount=' + IntToStr(ParamCount) +
+    ', BGMOD_UPDATED=' + GetEnvironmentVariable('BGMOD_UPDATED') +
+    ', TZ=' + EnvSetState('TZ') +
+    ', LD_PRELOAD=' + EnvSetState('LD_PRELOAD'));
   
   // Runtime wrapper self-update check
   if (GetEnvironmentVariable('BGMOD_UPDATED') <> '1') and (BgmodPath <> '') then
@@ -8145,5 +8159,19 @@ begin
     OrigEnvStrings.Free;
     EnvStrings.Free;
     Halt(1);
+  end;
+  except
+    on E: Exception do
+    begin
+      // Top-level crash diagnostics: class, message and backtrace go to stderr,
+      // /tmp/bgmod.log and the central log (when resolved).
+      Log('FATAL: unhandled ' + E.ClassName + ': ' + E.Message);
+      Log('  at ' + BackTraceStrFunc(ExceptAddr));
+      for k := 0 to ExceptFrameCount - 1 do
+        Log('  at ' + BackTraceStrFunc(ExceptFrames[k]));
+      if (CentralLogFile <> '') and (StartupLogBuffer <> nil) then
+        FlushStartupLogToCentral;
+      Halt(1);
+    end;
   end;
 end.

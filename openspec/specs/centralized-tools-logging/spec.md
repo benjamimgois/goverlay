@@ -132,3 +132,17 @@ When `bgmod` resolves a game's `GameKey` while applying the Global configuration
 #### Scenario: Global MangoHud default output_folder redirected per game
 - **WHEN** a game uses `gameconfig/global/MangoHud.conf` whose `output_folder` points to the default global logs directory
 - **THEN** the `MangoHud.conf` deployed for that game launch redirects `output_folder` to `~/.local/share/goverlay/logs/<GameKey>/` while preserving any user-customized non-default `output_folder`
+
+### Requirement: Top-level exception and crash diagnostics in bgmod
+The `bgmod` launcher SHALL wrap its main execution in a top-level exception handler that logs any unhandled exception class, message, and stack backtrace to `stderr`, `/tmp/bgmod.log`, and `CentralLogFile` (when resolved) before exiting with a non-zero status.
+
+#### Scenario: Unhandled exception during bgmod execution
+- **WHEN** an unhandled Pascal exception occurs during `bgmod` execution
+- **THEN** `bgmod` writes the exception class, message, and backtrace (along with any buffered early logs) to `stderr` and `/tmp/bgmod.log`, and exits with a non-zero code
+
+### Requirement: Early startup diagnostic breadcrumbs in bgmod
+The `bgmod` launcher SHALL record early startup breadcrumbs (binary path, redacted argument count/summary, `BGMOD_UPDATED` state, and `TZ`/`LD_PRELOAD` presence) to `/tmp/bgmod.log` and compile with line-info symbols (`-gl`) so runtime errors report actionable diagnostics even before `CentralLogDir` is resolved.
+
+#### Scenario: Early failure before central log directory resolution
+- **WHEN** `bgmod` fails or aborts after entering main execution and before `CentralLogDir` is created
+- **THEN** `/tmp/bgmod.log` contains the early startup breadcrumbs and any buffered log entries up to the point of failure

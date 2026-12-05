@@ -99,6 +99,9 @@ type
     procedure TestPreserveNonEmptyBackups;
     procedure TestPruneEmptyBackupsAndDirectories;
     procedure TestMultipleGamesMixed;
+    procedure TestRemovesDanglingSymlink;
+    procedure TestRemovesValidAndDirectorySymlinks;
+    procedure TestSymlinkDoesNotTouchTargetOrBackups;
   end;
 
   TMakoLogicTests = class(TTestCase)
@@ -1838,6 +1841,79 @@ begin
   AssertFalse('Empty backups folder removed', DirectoryExists(BackupDir));
   AssertFalse('Game folder removed', DirectoryExists(GameDir));
   AssertFalse('Base folder removed', DirectoryExists(BaseDir));
+end;
+
+procedure TClearConfigTests.TestRemovesDanglingSymlink;
+var
+  BaseDir, BgmodDir: string;
+  F: TextFile;
+begin
+  BaseDir := IsolatedHome + '/.local/share/goverlay_test_dangling';
+  BgmodDir := BaseDir + '/bgmod';
+  ForceDirectories(BgmodDir);
+
+  AssignFile(F, BgmodDir + '/bgmod');
+  Rewrite(F);
+  WriteLn(F, 'x');
+  CloseFile(F);
+  AssertEquals('fgmod symlink created', 0, fpSymlink(PChar('bgmod'), PChar(BgmodDir + '/fgmod')));
+
+  AssertTrue('CleanDirectoryPreservingBackups succeeds with fgmod -> bgmod', CleanDirectoryPreservingBackups(BaseDir));
+  AssertFalse('bgmod dir removed', DirectoryExists(BgmodDir));
+  AssertFalse('base dir removed', DirectoryExists(BaseDir));
+end;
+
+procedure TClearConfigTests.TestRemovesValidAndDirectorySymlinks;
+var
+  BaseDir, RealDir, LinkDir: string;
+  F: TextFile;
+begin
+  BaseDir := IsolatedHome + '/.local/share/goverlay_test_symlinks';
+  LinkDir := BaseDir + '/cfg';
+  RealDir := IsolatedHome + '/.local/share/goverlay_test_symlink_target';
+  ForceDirectories(LinkDir);
+  ForceDirectories(RealDir);
+
+  AssignFile(F, RealDir + '/keep.txt');
+  Rewrite(F);
+  WriteLn(F, 'keep');
+  CloseFile(F);
+
+  AssertEquals('dir symlink created', 0, fpSymlink(PChar(RealDir), PChar(LinkDir + '/dirlink')));
+  AssertEquals('file symlink created', 0, fpSymlink(PChar(RealDir + '/keep.txt'), PChar(LinkDir + '/filelink')));
+
+  try
+    AssertTrue('Clean succeeds with valid symlinks', CleanDirectoryPreservingBackups(BaseDir));
+    AssertFalse('Base dir removed', DirectoryExists(BaseDir));
+    AssertTrue('Symlink target dir untouched', DirectoryExists(RealDir));
+    AssertTrue('Symlink target file untouched', FileExists(RealDir + '/keep.txt'));
+  finally
+    DeleteFile(RealDir + '/keep.txt');
+    RemoveDir(RealDir);
+  end;
+end;
+
+procedure TClearConfigTests.TestSymlinkDoesNotTouchTargetOrBackups;
+var
+  BaseDir, GameDir: string;
+  F: TextFile;
+begin
+  BaseDir := IsolatedHome + '/.local/share/goverlay_test_symlink_backups';
+  GameDir := BaseDir + '/gameconfig/Game';
+  ForceDirectories(GameDir + '/backups');
+
+  AssignFile(F, GameDir + '/backups/orig.dll');
+  Rewrite(F);
+  WriteLn(F, 'dll');
+  CloseFile(F);
+  AssertEquals('dangling symlink created', 0, fpSymlink(PChar('missing-target'), PChar(GameDir + '/fgmod')));
+
+  AssertTrue('Clean succeeds', CleanDirectoryPreservingBackups(BaseDir));
+  AssertTrue('Non-empty backups preserved', FileExists(GameDir + '/backups/orig.dll'));
+  AssertEquals('dangling symlink removed', '', fpReadLink(GameDir + '/fgmod'));
+
+  DeleteFile(GameDir + '/backups/orig.dll');
+  CleanDirectoryPreservingBackups(BaseDir);
 end;
 
 procedure TClearConfigTests.TestMultipleGamesMixed;

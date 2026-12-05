@@ -20,13 +20,13 @@ bgmod-splash: bgmod_splash_src/bgmod_splash.lpi bgmod_splash_src/bgmod_splash.lp
 	cp bgmod-splash data/bgmod/bgmod-splash
 
 bgmod: bgmod.lpr
-	fpc -O3 bgmod.lpr
+	fpc -O3 -gl bgmod.lpr
 	mkdir -p data/bgmod
 	cp bgmod data/bgmod/bgmod
 	cp bgmod.conf data/bgmod/bgmod.conf
 
 bgmod-uninstaller: bgmod-uninstaller.lpr
-	fpc -O3 bgmod-uninstaller.lpr
+	fpc -O3 -gl bgmod-uninstaller.lpr
 	mkdir -p data/bgmod
 	cp bgmod-uninstaller data/bgmod/bgmod-uninstaller
 

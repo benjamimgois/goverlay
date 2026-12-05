@@ -892,13 +892,22 @@ begin
   Result := WriteGamesIndex(IndexPath, Entries);
 end;
 
+// True when APath is a symbolic link itself (valid, dangling, or pointing to a
+// directory). Never follows the link.
+function IsSymLinkPath(const APath: string): Boolean;
+var
+  St: Stat;
+begin
+  Result := (fpLstat(PChar(APath), St) = 0) and fpS_ISLNK(St.st_mode);
+end;
+
 function IsDirectoryEmpty(const ADir: string): Boolean;
 var
   SearchRec: TSearchRec;
 begin
   Result := True;
   if not DirectoryExists(ADir) then Exit;
-  if FindFirst(IncludeTrailingPathDelimiter(ADir) + '*', faAnyFile, SearchRec) = 0 then
+  if FindFirst(IncludeTrailingPathDelimiter(ADir) + '*', faAnyFile or faSymLink, SearchRec) = 0 then
   begin
     try
       repeat
@@ -932,7 +941,7 @@ begin
     Exit;
   end;
 
-  if FindFirst(IncludeTrailingPathDelimiter(ADir) + '*', faAnyFile, SearchRec) = 0 then
+  if FindFirst(IncludeTrailingPathDelimiter(ADir) + '*', faAnyFile or faSymLink, SearchRec) = 0 then
   begin
     try
       repeat
@@ -941,14 +950,27 @@ begin
 
         ItemPath := IncludeTrailingPathDelimiter(ADir) + SearchRec.Name;
 
-        if (SearchRec.Attr and faDirectory) <> 0 then
+        // Symbolic links (including dangling ones such as fgmod -> bgmod) are
+        // unlinked, never followed, whatever their target is.
+        if IsSymLinkPath(ItemPath) then
+        begin
+          if fpUnlink(PChar(ItemPath)) <> 0 then
+          begin
+            WriteLn('[ClearConfig] Failed to remove: ', ItemPath);
+            Result := False;
+          end;
+        end
+        else if (SearchRec.Attr and faDirectory) <> 0 then
         begin
           if SameText(SearchRec.Name, 'backups') then
           begin
             if IsDirectoryEmpty(ItemPath) then
             begin
               if not RemoveDir(ItemPath) then
+              begin
+                WriteLn('[ClearConfig] Failed to remove: ', ItemPath);
                 Result := False;
+              end;
             end;
             // If non-empty, do nothing: preserve the backups folder and its contents intact!
           end
@@ -959,7 +981,10 @@ begin
             if DirectoryExists(ItemPath) and IsDirectoryEmpty(ItemPath) then
             begin
               if not RemoveDir(ItemPath) then
+              begin
+                WriteLn('[ClearConfig] Failed to remove: ', ItemPath);
                 Result := False;
+              end;
             end;
           end;
         end
@@ -967,7 +992,10 @@ begin
         begin
           // Ordinary file outside a backups folder: delete it
           if not DeleteFile(ItemPath) then
+          begin
+            WriteLn('[ClearConfig] Failed to remove: ', ItemPath);
             Result := False;
+          end;
         end;
       until FindNext(SearchRec) <> 0;
     finally
@@ -979,7 +1007,10 @@ begin
   if DirectoryExists(ADir) and IsDirectoryEmpty(ADir) then
   begin
     if not RemoveDir(ADir) then
+    begin
+      WriteLn('[ClearConfig] Failed to remove: ', ADir);
       Result := False;
+    end;
   end;
 end;
 
