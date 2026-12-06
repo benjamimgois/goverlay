@@ -86,6 +86,12 @@ type
     procedure TestPerGameSaveDoesNotOverwriteSteamFlatpak;
     procedure TestPerGameFpsOnlyDoesNotOverwriteSteamFlatpak;
     procedure TestGlobalSaveMirrorsToSteamFlatpak;
+    procedure TestSensorSelectionsKeepOrderAndVisibility;
+    procedure TestExtendedSensorLayoutAndStatisticsSettings;
+    procedure TestTransparencyAndVisualOptionsSave;
+    procedure TestShowSensorsAndResetFpsMetricsPersistence;
+    procedure TestMangoHudNextPolishRoundTrip;
+    procedure TestMangoHudColorModesAndFpsMetricsPersistence;
   end;
 
   TMangoHudColorParsingTests = class(TTestCase)
@@ -8101,6 +8107,117 @@ begin
   end;
 end;
 
+procedure TMangoHudFlatpakIsolationTests.TestSensorSelectionsKeepOrderAndVisibility;
+var
+  Settings: TMangoHudSettings;
+  ErrMsg: string;
+  Lines, Sensors: TStringList;
+  First, Hidden, Last: Integer;
+  FpsOnly: Boolean;
+begin
+  Lines := TStringList.Create;
+  Sensors := TStringList.Create;
+  try
+    Sensors.Add('sensor=ram/available|Available RAM');
+    Sensors.Add('# sensor=swap/used');
+    Sensors.Add('sensor=ram/total');
+    Settings := Default(TMangoHudSettings);
+    Settings.Version := 'TEST';
+    Settings.Channel := 'stable';
+    Settings.ActiveGameName := 'Sensor profile';
+    Settings.MangoHudCfgFile := GetGameConfigDir(Settings.ActiveGameName) + 'MangoHud.conf';
+    Settings.HardwareSensorLines := Sensors;
+    Settings.SensorDiagnostics := True;
+    Settings.FpsAvg := True;
+    Settings.FpsMetricOptions := 'avg,min,max,0.01,0.001,ft_min,ft_max';
+    ForceDirectories(ExtractFilePath(Settings.MangoHudCfgFile));
+
+    for FpsOnly in [False, True] do
+    begin
+      Settings.FpsOnly := FpsOnly;
+      AssertTrue('Profile save succeeds', SaveMangoHudConfigCore(Settings, nil, ErrMsg));
+      Lines.LoadFromFile(Settings.MangoHudCfgFile);
+      First := Lines.IndexOf(Sensors[0]);
+      Hidden := Lines.IndexOf(Sensors[1]);
+      Last := Lines.IndexOf(Sensors[2]);
+      AssertTrue('Active, inactive and named entries retain their order',
+        (First >= 0) and (First < Hidden) and (Hidden < Last));
+      AssertEquals('Hidden sensor remains inactive', -1, Lines.IndexOf('sensor=swap/used'));
+      if not FpsOnly then
+      begin
+    AssertTrue('Enabled diagnosis is written', Lines.IndexOf('sensor_diagnostics=1') >= 0);
+        AssertTrue('All FPS metrics are preserved',
+          Lines.IndexOf('fps_metrics=' + Settings.FpsMetricOptions) >= 0);
+      end;
+    end;
+  finally
+    Sensors.Free;
+    Lines.Free;
+  end;
+end;
+
+procedure TMangoHudFlatpakIsolationTests.TestExtendedSensorLayoutAndStatisticsSettings;
+var
+  Settings: TMangoHudSettings;
+  ErrMsg: string;
+  Lines, Sensors: TStringList;
+begin
+  Lines := TStringList.Create;
+  Sensors := TStringList.Create;
+  try
+    Sensors.Add('sensor=hwmon4/fan1|CPU Fan|@cur=1;min=1;max=1;avg=1;window=5000;graph=1');
+    Sensors.Add('sensor=hwmon4/fan4|Unassigned Fan');
+    Settings := Default(TMangoHudSettings);
+    Settings.Version := 'TEST';
+    Settings.Channel := 'stable';
+    Settings.ActiveGameName := 'Sensor layout profile';
+    Settings.MangoHudCfgFile := GetGameConfigDir(Settings.ActiveGameName) + 'MangoHud.conf';
+    Settings.HardwareSensorLines := Sensors;
+    Settings.SensorMaxRows := 4096;
+    Settings.SensorMaxRowsConfigured := True;
+    Settings.SensorLayout := 'table';
+    Settings.SensorColumns := 2;
+    Settings.SensorShowCurrentConfigured := True;
+    Settings.SensorShowCurrent := True;
+    Settings.SensorShowMin := True;
+    Settings.SensorShowMax := True;
+    Settings.SensorShowAvg := True;
+    Settings.SensorAvgWindowMs := 5000;
+    Settings.SensorShowLimits := False; // Must remain off by default
+    Settings.SensorShowAlarms := True;
+    Settings.SensorShowUnavailable := False;
+    Settings.SensorShowUnverified := False;
+    Settings.ResetSensorMetricsKey := 'Shift_R+F8';
+    ForceDirectories(ExtractFilePath(Settings.MangoHudCfgFile));
+
+    AssertTrue('Extended sensor profile save succeeds', SaveMangoHudConfigCore(Settings, nil, ErrMsg));
+    Lines.LoadFromFile(Settings.MangoHudCfgFile);
+    AssertTrue('sensor_max_rows=4096 written', Lines.IndexOf('sensor_max_rows=4096') >= 0);
+    AssertTrue('sensor_layout=table written', Lines.IndexOf('sensor_layout=table') >= 0);
+    AssertTrue('sensor_columns=2 written', Lines.IndexOf('sensor_columns=2') >= 0);
+    AssertEquals('sensor_show_current=0 not written when true', -1, Lines.IndexOf('sensor_show_current=0'));
+    AssertTrue('sensor_show_min=1 written', Lines.IndexOf('sensor_show_min=1') >= 0);
+    AssertTrue('sensor_show_max=1 written', Lines.IndexOf('sensor_show_max=1') >= 0);
+    AssertTrue('sensor_show_avg=1 written', Lines.IndexOf('sensor_show_avg=1') >= 0);
+    AssertTrue('sensor_avg_window_ms=5000 written', Lines.IndexOf('sensor_avg_window_ms=5000') >= 0);
+    AssertEquals('sensor_show_limits=1 NOT written when false', -1, Lines.IndexOf('sensor_show_limits=1'));
+    AssertTrue('sensor_show_alarms=1 written', Lines.IndexOf('sensor_show_alarms=1') >= 0);
+    AssertTrue('reset_sensor_metrics=Shift_R+F8 written', Lines.IndexOf('reset_sensor_metrics=Shift_R+F8') >= 0);
+    AssertTrue('Per-sensor extended line preserved', Lines.IndexOf(Sensors[0]) >= 0);
+
+    // Explicitly enable limits and hide current
+    Settings.SensorShowLimits := True;
+    Settings.SensorShowCurrent := False;
+    AssertTrue('Explicit limits profile save succeeds', SaveMangoHudConfigCore(Settings, nil, ErrMsg));
+    Lines.LoadFromFile(Settings.MangoHudCfgFile);
+    AssertTrue('sensor_show_limits=1 written when true', Lines.IndexOf('sensor_show_limits=1') >= 0);
+    AssertTrue('sensor_show_current=0 written when false', Lines.IndexOf('sensor_show_current=0') >= 0);
+  finally
+    Sensors.Free;
+    Lines.Free;
+  end;
+end;
+
 procedure TMangoHudFlatpakIsolationTests.TestGlobalSaveMirrorsToSteamFlatpak;
 var
   Settings: TMangoHudSettings;
@@ -8127,6 +8244,318 @@ begin
     Lines.LoadFromFile(FlatpakFile);
     AssertTrue('Steam Flatpak global config updated with global output_folder',
       Pos('output_folder=' + Settings.LogFolder, Lines.Text) > 0);
+  finally
+    Lines.Free;
+  end;
+end;
+
+procedure TMangoHudFlatpakIsolationTests.TestTransparencyAndVisualOptionsSave;
+var
+  Settings: TMangoHudSettings;
+  ErrMsg: string;
+  Lines: TStringList;
+begin
+  Lines := TStringList.Create;
+  try
+    Settings := Default(TMangoHudSettings);
+    Settings.Version := 'TEST';
+    Settings.Channel := 'stable';
+    Settings.ActiveGameName := 'Visual transparency profile';
+    Settings.MangoHudCfgFile := GetGameConfigDir(Settings.ActiveGameName) + 'MangoHud.conf';
+    Settings.TranspPercentConfigured := True;
+    Settings.TranspPercent := 0;
+    Settings.SensorBgAlphaEnabled := True;
+    Settings.SensorBgAlphaPercent := 65;
+    Settings.TextAlphaConfigured := True;
+    Settings.TextAlphaPercent := 85;
+    Settings.TextShadow := True;
+    Settings.TextOutlineConfigured := True;
+    Settings.TextOutline := False;
+    Settings.SensorFontSize := 15;
+    Settings.SensorSpacingConfigured := True;
+    Settings.SensorRowSpacing := 3;
+    Settings.SensorColSpacing := 14;
+    Settings.SensorGroupSpacing := 8;
+    ForceDirectories(ExtractFilePath(Settings.MangoHudCfgFile));
+
+    AssertTrue('Transparent visual profile save succeeds', SaveMangoHudConfigCore(Settings, nil, ErrMsg));
+    Lines.LoadFromFile(Settings.MangoHudCfgFile);
+    AssertTrue('background_alpha=0.0 written', Lines.IndexOf('background_alpha=0.0') >= 0);
+    AssertTrue('sensor_background_alpha=0.65 written', Lines.IndexOf('sensor_background_alpha=0.65') >= 0);
+    AssertTrue('alpha=0.85 written', Lines.IndexOf('alpha=0.85') >= 0);
+    AssertTrue('text_shadow written', Lines.IndexOf('text_shadow') >= 0);
+    AssertTrue('text_outline=0 written when explicitly disabled', Lines.IndexOf('text_outline=0') >= 0);
+    AssertTrue('sensor_font_size=15 written', Lines.IndexOf('sensor_font_size=15') >= 0);
+    AssertTrue('sensor_row_spacing=3 written', Lines.IndexOf('sensor_row_spacing=3') >= 0);
+    AssertTrue('sensor_col_spacing=14 written', Lines.IndexOf('sensor_col_spacing=14') >= 0);
+    AssertTrue('sensor_group_spacing=8 written', Lines.IndexOf('sensor_group_spacing=8') >= 0);
+
+    // Non-multiple-of-10 background alpha + enabled text outline with custom color/thickness
+    Settings.TranspPercent := 45;
+    Settings.TextOutline := True;
+    Settings.TextOutlineColorConfigured := True;
+    Settings.TextOutlineColor := $00332211;
+    Settings.TextOutlineThicknessConfigured := True;
+    Settings.TextOutlineThickness := 2.5;
+    AssertTrue('Custom outline visual profile save succeeds', SaveMangoHudConfigCore(Settings, nil, ErrMsg));
+    Lines.LoadFromFile(Settings.MangoHudCfgFile);
+    AssertTrue('background_alpha=0.45 written', Lines.IndexOf('background_alpha=0.45') >= 0);
+    AssertTrue('text_outline written', Lines.IndexOf('text_outline') >= 0);
+    AssertEquals('text_outline=0 removed when enabled', -1, Lines.IndexOf('text_outline=0'));
+    AssertTrue('text_outline_color=112233 written', Lines.IndexOf('text_outline_color=112233') >= 0);
+    AssertTrue('text_outline_thickness=2.5 written', Lines.IndexOf('text_outline_thickness=2.5') >= 0);
+  finally
+    Lines.Free;
+  end;
+end;
+
+procedure TMangoHudFlatpakIsolationTests.TestShowSensorsAndResetFpsMetricsPersistence;
+var
+  Settings: TMangoHudSettings;
+  ErrMsg: string;
+  Lines, Sensors: TStringList;
+begin
+  Lines := TStringList.Create;
+  Sensors := TStringList.Create;
+  try
+    Sensors.Add('sensor=cpu_package_temp|CPU Package|@cur=1;min=1;max=1;avg=1');
+    Settings := Default(TMangoHudSettings);
+    Settings.Version := 'TEST';
+    Settings.Channel := 'stable';
+    Settings.ActiveGameName := 'Sensor visibility and reset test';
+    Settings.MangoHudCfgFile := GetGameConfigDir(Settings.ActiveGameName) + 'MangoHud.conf';
+    Settings.HardwareSensorLines := Sensors;
+    Settings.ShowSensorsConfigured := True;
+    Settings.ShowSensors := False;
+    Settings.ResetSensorMetricsKey := 'Shift_R+F8';
+    Settings.ResetFpsMetricsKey := 'Shift_R+F9';
+    ForceDirectories(ExtractFilePath(Settings.MangoHudCfgFile));
+
+    AssertTrue('Save with show_sensors=0 succeeds', SaveMangoHudConfigCore(Settings, nil, ErrMsg));
+    Lines.LoadFromFile(Settings.MangoHudCfgFile);
+    AssertTrue('show_sensors=0 written', Lines.IndexOf('show_sensors=0') >= 0);
+    AssertTrue('reset_sensor_metrics=Shift_R+F8 written', Lines.IndexOf('reset_sensor_metrics=Shift_R+F8') >= 0);
+    AssertTrue('reset_fps_metrics=Shift_R+F9 written', Lines.IndexOf('reset_fps_metrics=Shift_R+F9') >= 0);
+    AssertTrue('sensor= line preserved when show_sensors=0', Lines.IndexOf(Sensors[0]) >= 0);
+
+    Settings.ShowSensors := True;
+    AssertTrue('Save with show_sensors=1 succeeds', SaveMangoHudConfigCore(Settings, nil, ErrMsg));
+    Lines.LoadFromFile(Settings.MangoHudCfgFile);
+    AssertTrue('show_sensors=1 written', Lines.IndexOf('show_sensors=1') >= 0);
+    AssertEquals('show_sensors=0 removed', -1, Lines.IndexOf('show_sensors=0'));
+  finally
+    Sensors.Free;
+    Lines.Free;
+  end;
+end;
+
+procedure TMangoHudFlatpakIsolationTests.TestMangoHudNextPolishRoundTrip;
+var
+  Settings: TMangoHudSettings;
+  ErrMsg: string;
+  Lines: TStringList;
+begin
+  Lines := TStringList.Create;
+  try
+    Settings := Default(TMangoHudSettings);
+    Settings.Version := 'TEST';
+    Settings.Channel := 'stable';
+    Settings.ActiveGameName := 'MangoHud-next polish test';
+    Settings.MangoHudCfgFile := GetGameConfigDir(Settings.ActiveGameName) + 'MangoHud.conf';
+    ForceDirectories(ExtractFilePath(Settings.MangoHudCfgFile));
+
+    Settings.FontSize := 16;
+    Settings.FontScaleConfigured := True;
+    Settings.FontScale := 0.85;
+    Settings.FontSizeSecondary := 11;
+    Settings.HudDpiScale := True;
+    Settings.SensorFontSize := 9;
+    Settings.SensorGroupFontSize := 12;
+    Settings.SensorHeaderFontSize := 10;
+    Settings.GraphFontSize := 9;
+    Settings.SensorHeaderMode := 'block';
+    Settings.SensorUnitMode := 'column';
+    Settings.Fps := True;
+    Settings.FpsDisplayMode := 'both';
+    Settings.FrametimeGraph := True;
+    Settings.FrametimeWidth := 320;
+    Settings.FrametimeHeight := 64;
+    Settings.FrametimeLineWidthConfigured := True;
+    Settings.FrametimeLineWidth := 2.2;
+    Settings.FrametimeBgAlphaConfigured := True;
+    Settings.FrametimeBgAlphaPercent := 25;
+    Settings.FrametimeAxisConfigured := True;
+    Settings.FrametimeAxis := True;
+    Settings.FrametimeScaleMinConfigured := True;
+    Settings.FrametimeScaleMin := 4.0;
+    Settings.FrametimeScaleMaxConfigured := True;
+    Settings.FrametimeScaleMax := 33.3;
+    Settings.FrametimeSamplesConfigured := True;
+    Settings.FrametimeSamples := 120;
+    Settings.BottomInfoVisibleConfigured := True;
+    Settings.BottomInfoVisible := False;
+    Settings.SessionDuration := True;
+    Settings.StatsPaused := True;
+    Settings.ResetStatsKey := 'Control_L+Shift_L+F12';
+    Settings.ToggleStatsPauseKey := 'Shift_R+F7';
+    Settings.ResetNotification := True;
+    Settings.ToggleHudPositionKey := 'Shift_R+F6';
+    Settings.TextShadow := True;
+    Settings.TextShadowColorConfigured := True;
+    Settings.TextShadowColor := $00332211;
+    Settings.HasSensorGroupColor := True;
+    Settings.SensorGroupColor := $0044AAFF;
+    Settings.HasSensorHeaderColor := True;
+    Settings.SensorHeaderColor := $00B8A89A;
+    Settings.HasSensorLabelColor := True;
+    Settings.SensorLabelColor := $00EDE6E0;
+    Settings.HasSensorCurColor := True;
+    Settings.SensorCurColor := $00FFFFFF;
+    Settings.HasSensorMinColor := True;
+    Settings.SensorMinColor := $00E6E15C;
+    Settings.HasSensorMaxColor := True;
+    Settings.SensorMaxColor := $00727BFF;
+    Settings.HasSensorAvgColor := True;
+    Settings.SensorAvgColor := $0060CCF2;
+    Settings.HasFpsValueColor := True;
+    Settings.FpsValueColor := $008CE87C;
+    Settings.HasFrametimeValueColor := True;
+    Settings.FrametimeValueColor := $00FFD264;
+    Settings.StatusColorConfigured := True;
+    Settings.StatusColor := $008CE87C;
+
+    AssertTrue('MangoHud-next polish save succeeds', SaveMangoHudConfigCore(Settings, nil, ErrMsg));
+    Lines.LoadFromFile(Settings.MangoHudCfgFile);
+
+    AssertTrue('font_scale=0.85 written', Lines.IndexOf('font_scale=0.85') >= 0);
+    AssertTrue('font_size_secondary=11 written', Lines.IndexOf('font_size_secondary=11') >= 0);
+    AssertTrue('hud_dpi_scale=1 written', Lines.IndexOf('hud_dpi_scale=1') >= 0);
+    AssertTrue('sensor_group_font_size=12 written', Lines.IndexOf('sensor_group_font_size=12') >= 0);
+    AssertTrue('sensor_header_font_size=10 written', Lines.IndexOf('sensor_header_font_size=10') >= 0);
+    AssertTrue('graph_font_size=9 written', Lines.IndexOf('graph_font_size=9') >= 0);
+    AssertTrue('sensor_header_mode=block written', Lines.IndexOf('sensor_header_mode=block') >= 0);
+    AssertTrue('sensor_unit_mode=column written', Lines.IndexOf('sensor_unit_mode=column') >= 0);
+    AssertTrue('fps_display_mode=both written', Lines.IndexOf('fps_display_mode=both') >= 0);
+    AssertTrue('frametime_width=320 written', Lines.IndexOf('frametime_width=320') >= 0);
+    AssertTrue('frametime_height=64 written', Lines.IndexOf('frametime_height=64') >= 0);
+    AssertTrue('frametime_line_width=2.2 written', Lines.IndexOf('frametime_line_width=2.2') >= 0);
+    AssertTrue('frametime_bg_alpha=0.25 written', Lines.IndexOf('frametime_bg_alpha=0.25') >= 0);
+    AssertTrue('frametime_axis=1 written', Lines.IndexOf('frametime_axis=1') >= 0);
+    AssertTrue('frametime_scale_min=4.0 written', Lines.IndexOf('frametime_scale_min=4.0') >= 0);
+    AssertTrue('frametime_scale_max=33.3 written', Lines.IndexOf('frametime_scale_max=33.3') >= 0);
+    AssertTrue('frametime_samples=120 written', Lines.IndexOf('frametime_samples=120') >= 0);
+    AssertTrue('bottom_info_visible=0 written', Lines.IndexOf('bottom_info_visible=0') >= 0);
+    AssertTrue('duration=1 written', Lines.IndexOf('duration=1') >= 0);
+    AssertTrue('stats_paused=1 written', Lines.IndexOf('stats_paused=1') >= 0);
+    AssertTrue('reset_stats=Control_L+Shift_L+F12 written', Lines.IndexOf('reset_stats=Control_L+Shift_L+F12') >= 0);
+    AssertTrue('toggle_stats_pause=Shift_R+F7 written', Lines.IndexOf('toggle_stats_pause=Shift_R+F7') >= 0);
+    AssertTrue('reset_notification=1 written', Lines.IndexOf('reset_notification=1') >= 0);
+    AssertTrue('toggle_hud_position=Shift_R+F6 written', Lines.IndexOf('toggle_hud_position=Shift_R+F6') >= 0);
+    AssertTrue('sensor_group_color=FFAA44 written', Lines.IndexOf('sensor_group_color=FFAA44') >= 0);
+    AssertTrue('sensor_header_color=9AA8B8 written', Lines.IndexOf('sensor_header_color=9AA8B8') >= 0);
+    AssertTrue('sensor_label_color=E0E6ED written', Lines.IndexOf('sensor_label_color=E0E6ED') >= 0);
+    AssertTrue('sensor_cur_color=FFFFFF written', Lines.IndexOf('sensor_cur_color=FFFFFF') >= 0);
+    AssertTrue('sensor_min_color=5CE1E6 written', Lines.IndexOf('sensor_min_color=5CE1E6') >= 0);
+    AssertTrue('sensor_max_color=FF7B72 written', Lines.IndexOf('sensor_max_color=FF7B72') >= 0);
+    AssertTrue('sensor_avg_color=F2CC60 written', Lines.IndexOf('sensor_avg_color=F2CC60') >= 0);
+    AssertTrue('fps_value_color=7CE88C written', Lines.IndexOf('fps_value_color=7CE88C') >= 0);
+    AssertTrue('frametime_value_color=64D2FF written', Lines.IndexOf('frametime_value_color=64D2FF') >= 0);
+    AssertTrue('status_color=7CE88C written', Lines.IndexOf('status_color=7CE88C') >= 0);
+    AssertTrue('text_shadow_color=112233 written', Lines.IndexOf('text_shadow_color=112233') >= 0);
+
+    // Uniform mode omits all granular color overrides
+    Settings.HasSensorGroupColor := False;
+    Settings.HasSensorHeaderColor := False;
+    Settings.HasSensorLabelColor := False;
+    Settings.HasSensorCurColor := False;
+    Settings.HasSensorMinColor := False;
+    Settings.HasSensorMaxColor := False;
+    Settings.HasSensorAvgColor := False;
+    Settings.HasFpsValueColor := False;
+    Settings.HasFrametimeValueColor := False;
+    Settings.StatusColorConfigured := False;
+    Settings.TextShadowColorConfigured := False;
+    AssertTrue('Uniform polish save succeeds', SaveMangoHudConfigCore(Settings, nil, ErrMsg));
+    Lines.LoadFromFile(Settings.MangoHudCfgFile);
+    AssertEquals('Uniform omits sensor_group_color', 0, Pos('sensor_group_color=', Lines.Text));
+    AssertEquals('Uniform omits sensor_cur_color', 0, Pos('sensor_cur_color=', Lines.Text));
+    AssertEquals('Uniform omits fps_value_color', 0, Pos('fps_value_color=', Lines.Text));
+    AssertEquals('Uniform omits text_shadow_color', 0, Pos('text_shadow_color=', Lines.Text));
+  finally
+    Lines.Free;
+  end;
+end;
+
+procedure TMangoHudFlatpakIsolationTests.TestMangoHudColorModesAndFpsMetricsPersistence;
+var
+  Settings: TMangoHudSettings;
+  Lines: TStringList;
+  ErrMsg: string;
+begin
+  Lines := TStringList.Create;
+  try
+    Settings := Default(TMangoHudSettings);
+    Settings.Version := 'TEST';
+    Settings.Channel := 'stable';
+    Settings.ActiveGameName := 'MangoHud color modes test';
+    Settings.MangoHudCfgFile := GetGameConfigDir(Settings.ActiveGameName) + 'MangoHud.conf';
+    ForceDirectories(ExtractFilePath(Settings.MangoHudCfgFile));
+    Settings.ShowSensorsConfigured := True;
+    Settings.ShowSensors := True;
+    Settings.GpuAvgLoad := True;
+    Settings.CpuAvgLoad := True;
+    Settings.TranspPercentConfigured := True;
+    Settings.TranspPercent := 0;
+    Settings.TextAlphaConfigured := True;
+    Settings.TextAlphaPercent := 100;
+    Settings.FontColor := $0022AAEE; // #EEAA22 in RGB
+    Settings.GpuColor := $0022AAEE;
+    Settings.CpuColor := $0022AAEE;
+    Settings.VramColor := $0022AAEE;
+    Settings.RamColor := $0022AAEE;
+    Settings.IoColor := $0022AAEE;
+    Settings.WineColor := $0022AAEE;
+    Settings.EngineColor := $0022AAEE;
+    Settings.BatteryColor := $0022AAEE;
+    Settings.MediaColor := $0022AAEE;
+    Settings.FrametimeGraphColor := $0000FF00;
+    Settings.TextOutlineConfigured := True;
+    Settings.TextOutline := True;
+    Settings.TextOutlineColorConfigured := True;
+    Settings.TextOutlineColor := $00101010;
+    Settings.TextOutlineThicknessConfigured := True;
+    Settings.TextOutlineThickness := 1.5;
+    Settings.TextShadow := True;
+    Settings.TextShadowColorConfigured := True;
+    Settings.TextShadowColor := $00050505;
+    Settings.Fps := True;
+    Settings.FpsAvg := True;
+    Settings.FpsDisplayMode := 'both';
+    Settings.FpsMetricOptions := 'avg,min,max,0.01,0.001,ft_min,ft_max,ft_avg';
+
+    AssertTrue('Uniform monochrome config save succeeds', SaveMangoHudConfigCore(Settings, nil, ErrMsg));
+    Lines.LoadFromFile(Settings.MangoHudCfgFile);
+    AssertTrue('background_alpha=0.0 written', Lines.IndexOf('background_alpha=0.0') >= 0);
+    AssertTrue('text_color=EEAA22 written', Lines.IndexOf('text_color=EEAA22') >= 0);
+    AssertTrue('gpu_color=EEAA22 written', Lines.IndexOf('gpu_color=EEAA22') >= 0);
+    AssertTrue('engine_color=EEAA22 written', Lines.IndexOf('engine_color=EEAA22') >= 0);
+    AssertTrue('text_outline_color=101010 written', Lines.IndexOf('text_outline_color=101010') >= 0);
+    AssertTrue('text_shadow_color=050505 written', Lines.IndexOf('text_shadow_color=050505') >= 0);
+    AssertTrue('fps_metrics full written', Lines.IndexOf('fps_metrics=avg,min,max,0.01,0.001,ft_min,ft_max,ft_avg') >= 0);
+    AssertEquals('No sensor_group_color override in uniform mode', 0, Pos('sensor_group_color=', Lines.Text));
+    AssertEquals('No sensor_header_color override in uniform mode', 0, Pos('sensor_header_color=', Lines.Text));
+
+    Settings.HasSensorGroupColor := True;
+    Settings.SensorGroupColor := $0066D1FF; // #FFD166
+    Settings.HasSensorHeaderColor := True;
+    Settings.SensorHeaderColor := $00FDC593; // #93C5FD
+    Settings.HasFpsValueColor := True;
+    Settings.FpsValueColor := $008CE87C;
+    AssertTrue('Custom granular color save succeeds', SaveMangoHudConfigCore(Settings, nil, ErrMsg));
+    Lines.LoadFromFile(Settings.MangoHudCfgFile);
+    AssertTrue('sensor_group_color=FFD166 written', Lines.IndexOf('sensor_group_color=FFD166') >= 0);
+    AssertTrue('sensor_header_color=93C5FD written', Lines.IndexOf('sensor_header_color=93C5FD') >= 0);
+    AssertTrue('fps_value_color=7CE88C written', Lines.IndexOf('fps_value_color=7CE88C') >= 0);
   finally
     Lines.Free;
   end;
