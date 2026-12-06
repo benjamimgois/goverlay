@@ -188,6 +188,27 @@ type
     procedure TestSyncPreservesMultipleGameDirectories;
   end;
 
+  TTzGuardTests = class(TTestCase)
+  published
+    procedure TestResolveTzAbsolute;
+    procedure TestResolveTzRelative;
+    procedure TestResolveIgnoresNonColonTz;
+    procedure TestResolveEtcTimezoneName;
+    procedure TestResolveEtcTimezoneAbsolutePath;
+    procedure TestResolveSkipsEtcTimezoneDirectory;
+    procedure TestResolveLocaltimeSymlink;
+    procedure TestValidateAcceptsValidMsk;
+    procedure TestValidateAcceptsValidUtc;
+    procedure TestValidateRejectsBadMagic;
+    procedure TestValidateRejectsTruncated;
+    procedure TestValidateRejectsIsdst2;
+    procedure TestValidateRejectsIsdst200;
+    procedure TestValidateRejectsDirectory;
+    procedure TestFallbackPrefersValidCandidate;
+    procedure TestFallbackWritesEmbeddedUtc;
+    procedure TestFallbackSafeSkipWhenUnwritable;
+  end;
+
   TBgmodSelfUpdateTests = class(TTestCase)
   published
     procedure TestFindMasterBGModDir;
@@ -305,7 +326,7 @@ type
 implementation
 
 uses
-  themeunit, configfile, configkeys, test_isolation, overlay_config, overlay_utils, configmanager, IniFiles, optiscaler_update, apputils, bgmod_resources, Process, BaseUnix, systemdetector, mangohud_ui, lossless_scaling_tab, Graphics, FileUtil, constants, game_discovery;
+  themeunit, configfile, configkeys, test_isolation, overlay_config, overlay_utils, configmanager, IniFiles, optiscaler_update, apputils, bgmod_resources, Process, BaseUnix, systemdetector, mangohud_ui, lossless_scaling_tab, Graphics, FileUtil, constants, game_discovery, tzguard;
 
 procedure TDriverPreferenceTests.TestRoundTrip;
 begin
@@ -9429,6 +9450,285 @@ begin
     Pos(UL_GAME_MARKER_PREFIX + 'UL SystemPathGame', OutText) = 1);
 end;
 
+function TzFixtureDir: string;
+var
+  Candidates: array[0..2] of string;
+  Index: Integer;
+begin
+  Candidates[0] := IncludeTrailingPathDelimiter(GetCurrentDir) + 'tests/logic/fixtures/tz/';
+  Candidates[1] := IncludeTrailingPathDelimiter(ExtractFileDir(ExpandFileName(ParamStr(0)))) + 'fixtures/tz/';
+  Candidates[2] := IncludeTrailingPathDelimiter(GetCurrentDir) + 'fixtures/tz/';
+  for Index := 0 to High(Candidates) do
+    if DirectoryExists(Candidates[Index]) then
+      Exit(Candidates[Index]);
+  raise Exception.Create('tzguard fixtures directory not found');
+end;
+
+function TzFixture(const AName: string): string;
+begin
+  Result := TzFixtureDir + AName;
+end;
+
+function TzTestDir: string;
+begin
+  Result := IncludeTrailingPathDelimiter(IsolatedHome) + 'tzguard_tests/';
+  ForceDirectories(Result);
+end;
+
+procedure TzWriteText(const APath, AText: string);
+var
+  Output: TextFile;
+begin
+  AssignFile(Output, APath);
+  Rewrite(Output);
+  Write(Output, AText);
+  CloseFile(Output);
+end;
+
+procedure TTzGuardTests.TestResolveTzAbsolute;
+var
+  Env: TTzProbeEnv;
+  Path, Origin: string;
+begin
+  Env := TzDefaultProbeEnv;
+  Env.HasTz := True;
+  Env.TzValue := ':/tmp/tzguard-zone';
+  AssertTrue('absolute TZ path resolves', TzResolveSource(Env, Path, Origin));
+  AssertEquals('/tmp/tzguard-zone', Path);
+  AssertEquals('TZ', Origin);
+end;
+
+procedure TTzGuardTests.TestResolveTzRelative;
+var
+  Env: TTzProbeEnv;
+  Path, Origin: string;
+begin
+  Env := TzDefaultProbeEnv;
+  Env.HasTz := True;
+  Env.TzValue := ':Europe/Moscow';
+  Env.ZoneInfoDir := '/usr/share/zoneinfo';
+  AssertTrue('relative TZ name resolves', TzResolveSource(Env, Path, Origin));
+  AssertEquals('/usr/share/zoneinfo/Europe/Moscow', Path);
+  AssertEquals('TZ', Origin);
+end;
+
+procedure TTzGuardTests.TestResolveIgnoresNonColonTz;
+var
+  Env: TTzProbeEnv;
+  Path, Origin: string;
+  Dir, ZoneFile: string;
+begin
+  Dir := TzTestDir;
+  ZoneFile := Dir + 'timezone';
+  TzWriteText(ZoneFile, 'Europe/Moscow' + #10);
+
+  Env := TzDefaultProbeEnv;
+  Env.HasTz := True;
+  Env.TzValue := 'UTC0';                 // POSIX rule string, not a file name
+  Env.EtcTimezonePath := ZoneFile;
+  Env.EtcLocaltimePath := '';
+  Env.AltLocaltimePath := '';
+  Env.ZoneInfoDir := '/usr/share/zoneinfo';
+
+  AssertTrue('non-colon TZ is ignored', TzResolveSource(Env, Path, Origin));
+  AssertEquals('/usr/share/zoneinfo/Europe/Moscow', Path);
+  AssertEquals(ZoneFile, Origin);
+end;
+
+procedure TTzGuardTests.TestResolveEtcTimezoneName;
+var
+  Env: TTzProbeEnv;
+  Path, Origin, ZoneFile: string;
+begin
+  ZoneFile := TzTestDir + 'timezone-name';
+  TzWriteText(ZoneFile, 'America/New_York' + #10);
+
+  Env := TzDefaultProbeEnv;
+  Env.EtcTimezonePath := ZoneFile;
+  Env.EtcLocaltimePath := '';
+  Env.AltLocaltimePath := '';
+  Env.ZoneInfoDir := '/usr/share/zoneinfo';
+
+  AssertTrue('zone name from /etc/timezone resolves', TzResolveSource(Env, Path, Origin));
+  AssertEquals('/usr/share/zoneinfo/America/New_York', Path);
+  AssertEquals(ZoneFile, Origin);
+end;
+
+procedure TTzGuardTests.TestResolveEtcTimezoneAbsolutePath;
+var
+  Env: TTzProbeEnv;
+  Path, Origin, ZoneFile: string;
+begin
+  ZoneFile := TzTestDir + 'timezone-absolute';
+  TzWriteText(ZoneFile, '/tmp/custom-zone' + #10);
+
+  Env := TzDefaultProbeEnv;
+  Env.EtcTimezonePath := ZoneFile;
+  Env.EtcLocaltimePath := '';
+  Env.AltLocaltimePath := '';
+
+  AssertTrue('absolute zone path resolves', TzResolveSource(Env, Path, Origin));
+  AssertEquals('/tmp/custom-zone', Path);
+end;
+
+procedure TTzGuardTests.TestResolveSkipsEtcTimezoneDirectory;
+var
+  Env: TTzProbeEnv;
+  Path, Origin, Dir, Target, Link: string;
+  LinkOk: Boolean;
+begin
+  Dir := TzTestDir;
+  Target := Dir + 'localtime-target';
+  Link := Dir + 'localtime-link';
+  ForceDirectories(Dir + 'timezone-dir');
+  TzWriteText(Target, 'not used');
+  if FileExists(Link) then
+    DeleteFile(Link);
+  LinkOk := fpSymlink(PChar(Target), PChar(Link)) = 0;
+  AssertTrue('symlink created', LinkOk);
+
+  Env := TzDefaultProbeEnv;
+  Env.EtcTimezonePath := Dir + 'timezone-dir';   // directory, as on some distros
+  Env.EtcLocaltimePath := Link;
+  Env.AltLocaltimePath := '';
+
+  AssertTrue('/etc/timezone directory falls through', TzResolveSource(Env, Path, Origin));
+  AssertEquals(Target, Path);
+  AssertEquals(Link, Origin);
+end;
+
+procedure TTzGuardTests.TestResolveLocaltimeSymlink;
+var
+  Env: TTzProbeEnv;
+  Path, Origin, Dir, Target, Link: string;
+  LinkOk: Boolean;
+begin
+  Dir := TzTestDir;
+  Target := Dir + 'zone-target';
+  Link := Dir + 'localtime-only-link';
+  ForceDirectories(Dir);
+  TzWriteText(Target, 'not used');
+  if FileExists(Link) then
+    DeleteFile(Link);
+  LinkOk := fpSymlink(PChar(Target), PChar(Link)) = 0;
+  AssertTrue('symlink created', LinkOk);
+
+  Env := TzDefaultProbeEnv;
+  Env.EtcTimezonePath := '';
+  Env.EtcLocaltimePath := Link;
+  Env.AltLocaltimePath := '';
+
+  AssertTrue('/etc/localtime resolves', TzResolveSource(Env, Path, Origin));
+  AssertEquals(Target, Path);
+  AssertEquals(Link, Origin);
+end;
+
+procedure TTzGuardTests.TestValidateAcceptsValidMsk;
+var
+  Reason: string;
+  Ok: Boolean;
+begin
+  Ok := TzValidateFile(TzFixture('valid_msk.tzif'), Reason);
+  AssertTrue('valid Europe/Moscow-style TZif accepted: ' + Reason, Ok);
+end;
+
+procedure TTzGuardTests.TestValidateAcceptsValidUtc;
+var
+  Reason: string;
+  Ok: Boolean;
+begin
+  Ok := TzValidateFile(TzFixture('valid_utc.tzif'), Reason);
+  AssertTrue('valid UTC TZif accepted: ' + Reason, Ok);
+end;
+
+procedure TTzGuardTests.TestValidateRejectsBadMagic;
+var
+  Reason: string;
+begin
+  AssertFalse('bad magic rejected', TzValidateFile(TzFixture('bad_magic.txt'), Reason));
+  AssertTrue('reason mentions magic: ' + Reason, Pos('magic', Reason) > 0);
+end;
+
+procedure TTzGuardTests.TestValidateRejectsTruncated;
+var
+  Reason: string;
+begin
+  AssertFalse('truncated block rejected', TzValidateFile(TzFixture('truncated.tzif'), Reason));
+  AssertTrue('reason mentions truncation: ' + Reason, Pos('truncated', Reason) > 0);
+end;
+
+procedure TTzGuardTests.TestValidateRejectsIsdst2;
+var
+  Reason: string;
+begin
+  AssertFalse('isdst 2 rejected', TzValidateFile(TzFixture('isdst_2.tzif'), Reason));
+  AssertTrue('reason mentions isdst: ' + Reason, Pos('isdst', Reason) > 0);
+end;
+
+procedure TTzGuardTests.TestValidateRejectsIsdst200;
+var
+  Reason: string;
+begin
+  AssertFalse('isdst 200 rejected', TzValidateFile(TzFixture('isdst_200.tzif'), Reason));
+  AssertTrue('reason mentions isdst: ' + Reason, Pos('isdst', Reason) > 0);
+end;
+
+procedure TTzGuardTests.TestValidateRejectsDirectory;
+var
+  Reason: string;
+  Dir: string;
+begin
+  Dir := TzTestDir + 'validate-dir';
+  ForceDirectories(Dir);
+  AssertFalse('directory rejected', TzValidateFile(Dir, Reason));
+  AssertTrue('reason mentions regular file: ' + Reason, Pos('regular file', Reason) > 0);
+end;
+
+procedure TTzGuardTests.TestFallbackPrefersValidCandidate;
+var
+  Candidates: TTzStringArray;
+  Path, Reason: string;
+begin
+  SetLength(Candidates, 2);
+  Candidates[0] := '/nonexistent/tzguard-utc';
+  Candidates[1] := TzFixture('valid_msk.tzif');
+  AssertTrue('fallback finds a valid candidate',
+    TzSelectFallback(Candidates, TzTestDir + 'unused.tzif', Path, Reason));
+  AssertEquals(TzFixture('valid_msk.tzif'), Path);
+end;
+
+procedure TTzGuardTests.TestFallbackWritesEmbeddedUtc;
+var
+  Candidates: TTzStringArray;
+  Path, Reason, TempPath: string;
+begin
+  SetLength(Candidates, 1);
+  Candidates[0] := '/nonexistent/tzguard-utc';
+  TempPath := TzTestDir + 'embedded-utc.tzif';
+  if FileExists(TempPath) then
+    DeleteFile(TempPath);
+
+  AssertTrue('fallback writes the embedded UTC file',
+    TzSelectFallback(Candidates, TempPath, Path, Reason));
+  AssertEquals(TempPath, Path);
+  AssertTrue('embedded fallback validates', TzValidateFile(Path, Reason));
+  AssertTrue('embedded TZif is 51 bytes: ' + IntToStr(FileSize(TempPath)),
+    FileSize(TempPath) = 51);
+end;
+
+procedure TTzGuardTests.TestFallbackSafeSkipWhenUnwritable;
+var
+  Candidates: TTzStringArray;
+  Path, Reason: string;
+begin
+  SetLength(Candidates, 1);
+  Candidates[0] := '/nonexistent/tzguard-utc';
+  AssertTrue('fallback still succeeds',
+    TzSelectFallback(Candidates, '/nonexistent-tzguard-dir/embedded.tzif', Path, Reason));
+  AssertEquals(TzSafeSkipPath, Path);
+  AssertTrue('reason mentions safe skip: ' + Reason, Pos('safe skip', Reason) > 0);
+end;
+
 initialization
   RegisterTest(TDriverPreferenceTests);
   RegisterTest(TOptiScalerIniTests);
@@ -9456,5 +9756,6 @@ initialization
   RegisterTest(TFlatpakPathAlignmentTests);
   RegisterTest(TGamesIndexAndIdentityTests);
   RegisterTest(TBgmodUnifiedLauncherTests);
+  RegisterTest(TTzGuardTests);
 
 end.

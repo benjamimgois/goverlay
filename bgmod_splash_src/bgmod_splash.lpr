@@ -3,6 +3,7 @@ program bgmod_splash;
 {$mode objfpc}{$H+}
 
 uses
+  tzguard,
   {$IFDEF UNIX}
   cthreads,
   {$ENDIF}

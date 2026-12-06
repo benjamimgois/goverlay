@@ -3,7 +3,7 @@ program bgmod;
 {$mode objfpc}{$H+}
 
 uses
-  Classes, SysUtils, IniFiles, Process, BaseUnix, Unix, pe_utils;
+  tzguard, Classes, SysUtils, IniFiles, Process, BaseUnix, Unix, pe_utils;
 
 function CopyFile(const Src, Dst: string): Boolean;
 var
@@ -81,6 +81,33 @@ begin
     end;
   end;
   Result := '';
+end;
+
+// tzguard rewrites TZ before the RTL parses the timezone file. When the
+// variable was already present, glibc can update the startup envp entry in
+// place, so an env snapshot taken after the guard may carry the guard's path.
+// Restore the value the game would have seen without GOverlay.
+procedure RestoreTimezoneEnv(AEnv: TStringList);
+var
+  idx: Integer;
+begin
+  for idx := AEnv.Count - 1 downto 0 do
+  begin
+    if Pos('TZ=', AEnv[idx]) = 1 then
+    begin
+      if TzGuardHadTz then
+        AEnv[idx] := 'TZ=' + TzGuardOriginalTz
+      else
+        AEnv.Delete(idx);
+    end
+    else if Pos('TZDIR=', AEnv[idx]) = 1 then
+    begin
+      if TzGuardHadTzDir then
+        AEnv[idx] := 'TZDIR=' + TzGuardOriginalTzDir
+      else
+        AEnv.Delete(idx);
+    end;
+  end;
 end;
 
 procedure SplitCommandLineArgs(const AStr: string; AList: TStrings);
@@ -5203,6 +5230,7 @@ begin
     OrigEnvStrings.Add(StrPas(envp[EnvCount]));
     Inc(EnvCount);
   end;
+  RestoreTimezoneEnv(OrigEnvStrings);
 
   BgmodPath := ExtractFilePath(ParamStr(0));
   ProfileDir := BgmodPath;
@@ -6744,6 +6772,7 @@ begin
     EnvStrings.Add(StrPas(envp[EnvCount]));
     Inc(EnvCount);
   end;
+  RestoreTimezoneEnv(EnvStrings);
 
   // Guarantee PATH is present in EnvStrings for subprocesses and detached helpers
   if GetEnvVarFromList(EnvStrings, 'PATH') = '' then

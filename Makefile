@@ -13,19 +13,19 @@ pascube: pascube_src/pascube.lpi pascube_src/pascube.lpr $(wildcard pascube_src/
 	lazbuild -B pascube_src/pascube.lpi $(LAZBUILDOPTS)
 	cp --remove-destination pascube_src/pascube ./pascube
 
-bgmod-splash: bgmod_splash_src/bgmod_splash.lpi bgmod_splash_src/bgmod_splash.lpr bgmod_splash_src/splash_form.pas
+bgmod-splash: bgmod_splash_src/bgmod_splash.lpi bgmod_splash_src/bgmod_splash.lpr bgmod_splash_src/splash_form.pas tzguard.pas
 	lazbuild -B bgmod_splash_src/bgmod_splash.lpi $(LAZBUILDOPTS)
 	cp bgmod_splash_src/bgmod-splash ./bgmod-splash
 	mkdir -p data/bgmod
 	cp bgmod-splash data/bgmod/bgmod-splash
 
-bgmod: bgmod.lpr
+bgmod: bgmod.lpr tzguard.pas
 	fpc -O3 -gl bgmod.lpr
 	mkdir -p data/bgmod
 	cp bgmod data/bgmod/bgmod
 	cp bgmod.conf data/bgmod/bgmod.conf
 
-bgmod-uninstaller: bgmod-uninstaller.lpr
+bgmod-uninstaller: bgmod-uninstaller.lpr tzguard.pas
 	fpc -O3 -gl bgmod-uninstaller.lpr
 	mkdir -p data/bgmod
 	cp bgmod-uninstaller data/bgmod/bgmod-uninstaller
@@ -103,7 +103,10 @@ tests:
 	appstreamcli validate --pedantic data/io.github.benjamimgois.goverlay.metainfo.xml
 	desktop-file-validate data/io.github.benjamimgois.goverlay.desktop
 
-test: test-logic test-gui
+test: test-tzguard test-logic test-gui
+
+test-tzguard:
+	sh tests/tzguard/run.sh
 
 test-logic: bgmod bgmod-uninstaller bgmod-splash
 	lazbuild tests/logic/logic_tests.lpi $(LAZBUILDOPTS)
@@ -116,4 +119,4 @@ test-gui:
 tarball: goverlay start_goverlay.sh
 	tar -cJf goverlay_${VERSION}.tar.xz goverlay start_goverlay.sh
 
-.PHONY: all data/goverlay.sh start_goverlay.sh clean install uninstall tests test test-logic test-gui tarball
+.PHONY: all data/goverlay.sh start_goverlay.sh clean install uninstall tests test test-tzguard test-logic test-gui tarball

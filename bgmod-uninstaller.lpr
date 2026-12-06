@@ -3,7 +3,7 @@ program bgmod_uninstaller;
 {$mode objfpc}{$H+}
 
 uses
-  Classes, SysUtils, IniFiles, Process, BaseUnix, Unix, pe_utils;
+  tzguard, Classes, SysUtils, IniFiles, Process, BaseUnix, Unix, pe_utils;
 
 function GetBGModPath: string; forward;
 

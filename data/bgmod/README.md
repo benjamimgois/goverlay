@@ -61,6 +61,46 @@ The uninstaller `bgmod-uninstaller` resolves the game directory, and:
 
 ---
 
+## Timezone Guard (`tzguard.pas`)
+
+The Free Pascal runtime parses the system timezone file from the `Unix` unit's
+initialization section, before the program's `begin` block. FPC 3.2.2 does not
+validate that file: a non-TZif or truncated source can abort the wrapper at
+startup with `Runtime error 216`/`203`, before any GOverlay code or log line
+runs (issue #501). `bgmod`, `bgmod-uninstaller` and `bgmod-splash` therefore
+list `tzguard` as their **first** unit, so it runs before the runtime parser.
+
+What the guard does:
+
+1. **Resolve** the effective source, mirroring the runtime order: a `TZ` value
+   starting with `:` (absolute, or relative to `TZDIR`/`/usr/share/zoneinfo`),
+   then the first line of `/etc/timezone`, then `/etc/localtime`, then
+   `/usr/lib/zoneinfo/localtime`. A `TZ` value without `:` is a POSIX rule
+   string that the runtime ignores, so the guard ignores it too.
+2. **Validate** the candidate as a TZif file: 44-byte header, `TZif` magic,
+   header counts bounded by the real file size, every `isdst` byte `0` or `1`,
+   and no `ttisstdcnt`/`ttisgmtcnt` larger than `typecnt` (FPC writes those
+   arrays past `types` otherwise).
+3. **Substitute** a safe source when validation fails, in order:
+   `/usr/share/zoneinfo/UTC`, `/usr/share/zoneinfo/Etc/UTC`,
+   `/usr/lib/zoneinfo/UTC`, the 51-byte embedded minimal UTC TZif written to
+   `$TMPDIR/goverlay-utc.tzif`, and finally the non-existent path
+   `/nonexistent/goverlay-timezone` (a failed open makes the runtime bail out
+   safely instead of reading the original file).
+4. **Set `TZ`** to `:<absolute chosen path>` so the runtime reads exactly the
+   file that was validated, and append one line to `/tmp/bgmod.log` (or the
+   matching uninstaller/splash log): `tzguard: source=<origin>:<path>
+   accepted` or `... rejected=<reason> fallback=<path>`.
+
+When the original source is valid, local log timestamps are preserved. When a
+fallback is used, timestamps are in the fallback zone (UTC) — startup safety
+wins over timestamp accuracy.
+
+`bgmod` restores the original `TZ`/`TZDIR` in the environment it passes to the
+game, so the guard never changes the game's timezone.
+
+---
+
 ## Logging
 Execution logs are written to:
 1. `/tmp/bgmod.log` (wrapper) and `/tmp/bgmod-uninstaller.log` (uninstaller).
