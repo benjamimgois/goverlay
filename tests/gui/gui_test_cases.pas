@@ -86,6 +86,7 @@ type
     procedure TestLaunchSplashSettingsMenuItem;
     procedure TestRuntimeProfileSettingAndStaticShortCommand;
     procedure TestGameCardClickNonPollutionAndAutoPromotion;
+    procedure TestGameProfilePillBidirectionalThemeAndVisibility;
     procedure TestFinishDialogShortBgmodQuoting;
     procedure TestLaunchSplashPropagatesToAllGameConfigs;
     procedure TestBootSplashFullBrandingLogo;
@@ -218,7 +219,7 @@ type
 implementation
 
 uses
-  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys;
+  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys, profile_pill;
 
 const
   // State the MangoHud toggle buttons already carry: the click handlers switch
@@ -3654,9 +3655,9 @@ begin
     AssertFalse('Card click does not create gameconfig/<Game> directory', DirectoryExists(GameCfgDir));
     AssertFalse('Card click does not create bgmod.conf', FileExists(GameCfgDir + 'bgmod.conf'));
     AssertFalse('Card click does not enable custom profile', IsGameProfileEnabled(GameCfgDir));
-    AssertTrue('Status indicator visible', goverlayform.FGameProfileStatusPanel.Visible);
-    AssertEquals('Status indicator shows Global Settings', 'Global Settings', goverlayform.FGameProfileStatusLbl.Caption);
-    AssertFalse('Use Global button hidden in Global mode', goverlayform.FUseGlobalBtn.Visible);
+    AssertTrue('Status pill visible', goverlayform.FGameProfilePill.Visible);
+    AssertTrue('Status pill shows psGlobal in Global mode', goverlayform.FGameProfilePill.State = psGlobal);
+    AssertFalse('IsCustomActive false in Global mode', goverlayform.FGameProfilePill.IsCustomActive);
     AssertEquals('MANGOHUDCFGFILE points to Global while unconfigured', GlobalMangoFile, MANGOHUDCFGFILE);
     AssertTrue('Preview launch env points to Global MangoHud.conf while unconfigured',
       Pos('MANGOHUD_CONFIGFILE="' + GlobalMangoFile + '"', goverlayform.GetMangoHudLaunchEnv) > 0);
@@ -3668,8 +3669,8 @@ begin
     goverlayform.saveBitBtnClick(nil);
     AssertTrue('Explicit save promotes game to custom profile', IsGameProfileEnabled(GameCfgDir));
     AssertTrue('Promoted profile has bgmod.conf', FileExists(GameCfgDir + 'bgmod.conf'));
-    AssertEquals('Status indicator shows Custom Profile', 'Custom Profile', goverlayform.FGameProfileStatusLbl.Caption);
-    AssertTrue('Use Global button visible in Custom Profile mode', goverlayform.FUseGlobalBtn.Visible);
+    AssertTrue('Status pill shows psCustom after promotion', goverlayform.FGameProfilePill.State = psCustom);
+    AssertTrue('IsCustomActive true in Custom Profile mode', goverlayform.FGameProfilePill.IsCustomActive);
     AssertEquals('MANGOHUDCFGFILE points to promoted game after edit', GameCfgDir + 'MangoHud.conf', MANGOHUDCFGFILE);
     AssertTrue('Preview launch env points to custom MangoHud.conf after promotion',
       Pos('MANGOHUD_CONFIGFILE="' + GameCfgDir + 'MangoHud.conf"', goverlayform.GetMangoHudLaunchEnv) > 0);
@@ -3692,13 +3693,13 @@ begin
       Ini.Free;
     end;
 
-    // 3. Clicking Use Global pauses profile (ENABLED=0), keeps custom files,
+    // 3. Clicking Global on the pill pauses profile (ENABLED=0), keeps custom files,
     //    and reverts UI + PasCube Preview back to Global settings.
-    goverlayform.UseGlobalBtnClick(nil);
+    goverlayform.FGameProfilePill.PerformGlobalClick;
     AssertFalse('Use Global sets ENABLED=0', IsGameProfileEnabled(GameCfgDir));
     AssertTrue('Use Global preserves bgmod.conf', FileExists(GameCfgDir + 'bgmod.conf'));
     AssertTrue('Use Global preserves custom MangoHud.conf', FileExists(GameCfgDir + 'MangoHud.conf'));
-    AssertEquals('Status indicator returns to Global Settings', 'Global Settings', goverlayform.FGameProfileStatusLbl.Caption);
+    AssertTrue('Status pill switches to psPausedCustom', goverlayform.FGameProfilePill.State = psPausedCustom);
     AssertEquals('MANGOHUDCFGFILE reverts to Global on Use Global', GlobalMangoFile, MANGOHUDCFGFILE);
     AssertTrue('Preview launch env reverts to Global MangoHud.conf on Use Global',
       Pos('MANGOHUD_CONFIGFILE="' + GlobalMangoFile + '"', goverlayform.GetMangoHudLaunchEnv) > 0);
@@ -3708,6 +3709,141 @@ begin
     Panel.Free;
     if DirectoryExists(GameCfgDir) then
       DeleteDirectory(GameCfgDir, False);
+    if BackupGlobalMango <> '' then
+    begin
+      SL := TStringList.Create;
+      try
+        SL.Text := BackupGlobalMango;
+        SL.SaveToFile(GlobalMangoFile);
+      finally
+        SL.Free;
+      end;
+    end;
+    goverlayform.gamesLabelClick(nil);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestGameProfilePillBidirectionalThemeAndVisibility;
+var
+  Panel, FreshPanel: TPanel;
+  GameDir, FreshDir, GameCfgDir, FreshCfgDir: string;
+  GlobalConf, GlobalMangoFile, BackupGlobalMango: string;
+  Ini: TIniFile;
+  SL: TStringList;
+  OrigTheme: TThemeMode;
+begin
+  goverlayform.gamesLabelClick(nil);
+  GameDir := IsolatedHome + '/pill_games/PausedResumeGame';
+  FreshDir := IsolatedHome + '/pill_games/FreshCustomGame';
+  ForceDirectories(GameDir);
+  ForceDirectories(FreshDir);
+  GameCfgDir := IncludeTrailingPathDelimiter(goverlayform.GetGameConfigDir('PausedResumeGame'));
+  FreshCfgDir := IncludeTrailingPathDelimiter(goverlayform.GetGameConfigDir('FreshCustomGame'));
+  if DirectoryExists(GameCfgDir) then DeleteDirectory(GameCfgDir, False);
+  if DirectoryExists(FreshCfgDir) then DeleteDirectory(FreshCfgDir, False);
+
+  GlobalConf := goverlayform.GetGameConfigDir('') + 'bgmod.conf';
+  ForceDirectories(ExtractFilePath(GlobalConf));
+  Ini := TIniFile.Create(GlobalConf);
+  try
+    Ini.WriteString('Config', 'TARGET_EXE', '/tmp/global_target.exe');
+    Ini.WriteString('Config', 'GAME_DIR', '/tmp/global_dir');
+  finally
+    Ini.Free;
+  end;
+
+  GlobalMangoFile := goverlayform.GetGameConfigDir('') + 'MangoHud.conf';
+  if FileExists(GlobalMangoFile) then
+  begin
+    SL := TStringList.Create;
+    try
+      SL.LoadFromFile(GlobalMangoFile);
+      BackupGlobalMango := SL.Text;
+    finally
+      SL.Free;
+    end;
+  end
+  else
+    BackupGlobalMango := '';
+
+  SL := TStringList.Create;
+  try
+    SL.Add('ram');
+    SL.Add('gpu_temp');
+    SL.SaveToFile(GlobalMangoFile);
+  finally
+    SL.Free;
+  end;
+
+  OrigTheme := CurrentTheme;
+  Panel := TPanel.Create(nil);
+  FreshPanel := TPanel.Create(nil);
+  try
+    Panel.Hint := '(889900) PausedResumeGame' + LineEnding + GameDir;
+    FreshPanel.Hint := '(889901) FreshCustomGame' + LineEnding + FreshDir;
+    goverlayform.FCardPanels.Add(Panel);
+    goverlayform.FCardPanels.Add(FreshPanel);
+
+    // (a) Promote, customize ram=False, pause to Global, then resume via PerformCustomClick
+    goverlayform.GameCardClick(Panel);
+    goverlayform.ramusageCheckBox.Checked := False;
+    goverlayform.saveBitBtnClick(nil);
+    AssertTrue('Initial promotion sets psCustom', goverlayform.FGameProfilePill.State = psCustom);
+
+    goverlayform.FGameProfilePill.PerformGlobalClick;
+    AssertTrue('Pausing sets psPausedCustom', goverlayform.FGameProfilePill.State = psPausedCustom);
+    AssertTrue('Global ram=True loaded while paused', goverlayform.ramusageCheckBox.Checked);
+
+    goverlayform.FGameProfilePill.PerformCustomClick;
+    AssertTrue('Resuming sets ENABLED=1', IsGameProfileEnabled(GameCfgDir));
+    AssertTrue('Pill returns to psCustom on resume', goverlayform.FGameProfilePill.State = psCustom);
+    AssertEquals('MANGOHUDCFGFILE points to resumed custom MangoHud.conf', GameCfgDir + 'MangoHud.conf', MANGOHUDCFGFILE);
+    AssertTrue('Preview launch env points to resumed custom MangoHud.conf',
+      Pos('MANGOHUD_CONFIGFILE="' + GameCfgDir + 'MangoHud.conf"', goverlayform.GetMangoHudLaunchEnv) > 0);
+    AssertFalse('Resumed custom profile preserves ram=False without overwriting from Global',
+      goverlayform.ramusageCheckBox.Checked);
+
+    // (b) Clicking Custom on an unconfigured game (psGlobal) clones Global and activates psCustom
+    goverlayform.gamesLabelClick(nil);
+    goverlayform.GameCardClick(FreshPanel);
+    AssertTrue('Fresh game starts at psGlobal', goverlayform.FGameProfilePill.State = psGlobal);
+    goverlayform.FGameProfilePill.PerformCustomClick;
+    AssertTrue('PerformCustomClick on psGlobal enables custom profile', IsGameProfileEnabled(FreshCfgDir));
+    AssertTrue('Fresh game pill transitions to psCustom', goverlayform.FGameProfilePill.State = psCustom);
+    Ini := TIniFile.Create(FreshCfgDir + 'bgmod.conf');
+    try
+      AssertEquals('Clone strips global TARGET_EXE on PerformCustomClick', '', Ini.ReadString('Config', 'TARGET_EXE', ''));
+      AssertEquals('Clone strips global GAME_DIR on PerformCustomClick', '', Ini.ReadString('Config', 'GAME_DIR', ''));
+    finally
+      Ini.Free;
+    end;
+
+    // (c) Visibility: hidden on gamesTabSheet and FHomeTabSheet, visible on MangoHud tab
+    AssertTrue('Pill visible on MangoHud tab', goverlayform.FGameProfilePill.Visible);
+    goverlayform.goverlayPageControl.ActivePage := goverlayform.FHomeTabSheet;
+    goverlayform.UpdateGameProfileStatusUI;
+    AssertFalse('Pill hidden on FHomeTabSheet', goverlayform.FGameProfilePill.Visible);
+    goverlayform.goverlayPageControl.ActivePage := goverlayform.gamesTabSheet;
+    goverlayform.UpdateGameProfileStatusUI;
+    AssertFalse('Pill hidden on gamesTabSheet', goverlayform.FGameProfilePill.Visible);
+    goverlayform.goverlayPageControl.ActivePage := goverlayform.presetTabSheet;
+    goverlayform.UpdateGameProfileStatusUI;
+    AssertTrue('Pill visible again on MangoHud tab', goverlayform.FGameProfilePill.Visible);
+
+    // (d) Live theme switch keeps Tag=9999 and preserves pill visibility/state
+    goverlayform.themeMenuItemClick(nil);
+    AssertEquals('Pill container keeps Tag=9999 after theme switch', 9999, goverlayform.FGameProfilePill.ContainerPanel.Tag);
+    AssertTrue('Pill remains visible after theme switch', goverlayform.FGameProfilePill.Visible);
+    AssertTrue('Pill keeps psCustom state after theme switch', goverlayform.FGameProfilePill.State = psCustom);
+  finally
+    if CurrentTheme <> OrigTheme then
+      goverlayform.themeMenuItemClick(nil);
+    goverlayform.FCardPanels.Remove(Panel);
+    goverlayform.FCardPanels.Remove(FreshPanel);
+    Panel.Free;
+    FreshPanel.Free;
+    if DirectoryExists(GameCfgDir) then DeleteDirectory(GameCfgDir, False);
+    if DirectoryExists(FreshCfgDir) then DeleteDirectory(FreshCfgDir, False);
     if BackupGlobalMango <> '' then
     begin
       SL := TStringList.Create;

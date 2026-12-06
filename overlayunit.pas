@@ -18,7 +18,7 @@ uses
   qtwidgets, fpreadjpeg, configmanager, IntfGraphics, GraphType, FPImage, Grids,
   configkeys, configfile, uihelpers, apputils, overlay_config, overlay_utils,
   goverlay_strings, toggle_switch,
-  floating_dock, finish_dialog, floating_overlay, pasplot_form, first_run_dialog;
+  floating_dock, finish_dialog, floating_overlay, pasplot_form, first_run_dialog, profile_pill;
 
 
 
@@ -1364,9 +1364,7 @@ type
     FReshadeMissingBanner:  TPanel;
     FVkSumiMissingBanner: TPanel;
     FTweaksMissingBanner: TPanel;
-    FGameProfileStatusPanel: TPanel;
-    FGameProfileStatusLbl: TLabel;
-    FUseGlobalBtn: TSpeedButton;
+    FGameProfilePill: TGameProfilePill;
     FRuntimeProfileItem: TMenuItem;
     FRuntimeProfile: Boolean;
     FGameSpecificMenuItem: TMenuItem;
@@ -1387,6 +1385,7 @@ type
     procedure LoadRuntimeProfileConfig;
     procedure SaveRuntimeProfileConfig;
     procedure UseGlobalBtnClick(Sender: TObject);
+    procedure UseCustomProfileClick(Sender: TObject);
     procedure UpdateGameProfileStatusUI;
     procedure EnsureActiveGameProfilePromoted;
     procedure ShowBootSplash(const AStatus: string);
@@ -3317,6 +3316,8 @@ end;
 
 destructor Tgoverlayform.Destroy;
 begin
+  if Assigned(FGameProfilePill) then
+    FreeAndNil(FGameProfilePill);
   if Assigned(FCachedMissingDeps) then
     FreeAndNil(FCachedMissingDeps);
   inherited Destroy;
@@ -3379,39 +3380,10 @@ begin
   FFloatingToast    := TFloatingToast.Create(goverlayPanel);
   FFloatingProgress := TFloatingProgressBanner.Create(goverlayPanel);
 
-  // Compact status indicator for active game mode (Global Settings vs Custom Profile)
-  FGameProfileStatusPanel := TPanel.Create(goverlayPanel);
-  FGameProfileStatusPanel.Parent := goverlayPanel;
-  FGameProfileStatusPanel.BevelOuter := bvNone;
-  FGameProfileStatusPanel.ParentBackground := False;
-  FGameProfileStatusPanel.Color := RGBToColor(32, 38, 56);
-  FGameProfileStatusPanel.Height := 24;
-  FGameProfileStatusPanel.Width := 230;
-  FGameProfileStatusPanel.Top := 4;
-  FGameProfileStatusPanel.Left := Max(8, goverlayPanel.ClientWidth - FGameProfileStatusPanel.Width - 10);
-  FGameProfileStatusPanel.Anchors := [akTop, akRight];
-  FGameProfileStatusPanel.Visible := False;
-
-  FGameProfileStatusLbl := TLabel.Create(FGameProfileStatusPanel);
-  FGameProfileStatusLbl.Parent := FGameProfileStatusPanel;
-  FGameProfileStatusLbl.Align := alClient;
-  FGameProfileStatusLbl.Layout := tlCenter;
-  FGameProfileStatusLbl.BorderSpacing.Left := 8;
-  FGameProfileStatusLbl.Font.Size := 8;
-  FGameProfileStatusLbl.Font.Style := [fsBold];
-  FGameProfileStatusLbl.Font.Color := RGBToColor(180, 190, 210);
-  FGameProfileStatusLbl.Caption := 'Global Settings';
-
-  FUseGlobalBtn := TSpeedButton.Create(FGameProfileStatusPanel);
-  FUseGlobalBtn.Parent := FGameProfileStatusPanel;
-  FUseGlobalBtn.Align := alRight;
-  FUseGlobalBtn.Width := 82;
-  FUseGlobalBtn.Caption := 'Use Global';
-  FUseGlobalBtn.Flat := True;
-  FUseGlobalBtn.Font.Size := 8;
-  FUseGlobalBtn.Font.Color := clWhite;
-  FUseGlobalBtn.Visible := False;
-  FUseGlobalBtn.OnClick := @UseGlobalBtnClick;
+  // Compact segmented pill for active game mode (Global vs Custom Profile)
+  FGameProfilePill := TGameProfilePill.Create(goverlayPanel);
+  FGameProfilePill.OnSelectGlobal := @UseGlobalBtnClick;
+  FGameProfilePill.OnSelectCustom := @UseCustomProfileClick;
 end;
 
 // Dock: Preview button — forwards to the existing pascube / vkcube launch logic
@@ -4302,6 +4274,9 @@ begin
 
   // Apply per-control theme overrides for dynamically created controls
   ApplyCustomEnvTheme;
+
+  if Assigned(FGameProfilePill) then
+    FGameProfilePill.RefreshTheme;
 
   themeMenuItem.Visible := False;
 
@@ -8396,6 +8371,9 @@ begin
   // Apply per-control theme overrides for dynamically created controls
   ApplyCustomEnvTheme;
 
+  if Assigned(FGameProfilePill) then
+    FGameProfilePill.RefreshTheme;
+
   // Re-apply transparent Qt stylesheet to status bar (theme change overrides it)
   TQtWidget(statusBar.Handle).StyleSheet :=
     'QStatusBar {' +
@@ -9182,6 +9160,12 @@ begin
 
   // Keep floating overlays visible and repositioned after every resize
   if Assigned(FFADock) then FFADock.BringToFront;
+  if Assigned(FGameProfilePill) then
+  begin
+    FGameProfilePill.Reposition;
+    if FGameProfilePill.Visible then
+      FGameProfilePill.BringToFront;
+  end;
   if Assigned(FFloatingToast) then
   begin
     FFloatingToast.Reposition;
@@ -11732,33 +11716,30 @@ end;
 
 procedure Tgoverlayform.UpdateGameProfileStatusUI;
 var
-  IsCustom: Boolean;
+  GameCfgDir: string;
+  PillState: TGameProfilePillState;
 begin
-  if not Assigned(FGameProfileStatusPanel) then Exit;
+  if not Assigned(FGameProfilePill) then Exit;
   if (FActiveGameName = '') or (not FRuntimeProfile) or
-     (goverlayPageControl.ActivePage = gamesTabSheet) then
+     (goverlayPageControl.ActivePage = gamesTabSheet) or
+     (goverlayPageControl.ActivePage = FHomeTabSheet) then
   begin
-    FGameProfileStatusPanel.Visible := False;
+    FGameProfilePill.Visible := False;
     Exit;
   end;
 
-  IsCustom := IsGameProfileEnabled(GetGameConfigDir(FActiveGameName));
-  if IsCustom then
-  begin
-    FGameProfileStatusPanel.Color := RGBToColor(30, 74, 56);
-    FGameProfileStatusLbl.Caption := 'Custom Profile';
-    FGameProfileStatusLbl.Font.Color := RGBToColor(145, 240, 195);
-    FUseGlobalBtn.Visible := True;
-  end
+  GameCfgDir := IncludeTrailingPathDelimiter(GetGameConfigDir(FActiveGameName));
+  if IsGameProfileEnabled(GameCfgDir) then
+    PillState := psCustom
+  else if FileExists(GameCfgDir + 'bgmod.conf') then
+    PillState := psPausedCustom
   else
-  begin
-    FGameProfileStatusPanel.Color := RGBToColor(36, 42, 62);
-    FGameProfileStatusLbl.Caption := 'Global Settings';
-    FGameProfileStatusLbl.Font.Color := RGBToColor(180, 190, 210);
-    FUseGlobalBtn.Visible := False;
-  end;
-  FGameProfileStatusPanel.Visible := True;
-  FGameProfileStatusPanel.BringToFront;
+    PillState := psGlobal;
+
+  FGameProfilePill.UpdateState(PillState, FActiveGameName);
+  FGameProfilePill.Reposition;
+  FGameProfilePill.Visible := True;
+  FGameProfilePill.BringToFront;
 end;
 
 procedure Tgoverlayform.UseGlobalBtnClick(Sender: TObject);
@@ -11776,6 +11757,47 @@ begin
   UpdateGameCardBadge(FActiveGameName);
   ReloadActiveProfileUI;
   SendNotification('Goverlay', FActiveGameName + ' now uses the global settings at launch', GetIconFile);
+end;
+
+procedure Tgoverlayform.UseCustomProfileClick(Sender: TObject);
+var
+  GameCfgDir, LauncherId: string;
+  Marker: TStringList;
+begin
+  if FActiveGameName = '' then Exit;
+  GameCfgDir := IncludeTrailingPathDelimiter(GetGameConfigDir(FActiveGameName));
+  if IsGameProfileEnabled(GameCfgDir) then Exit;
+
+  LauncherId := '';
+  if not FActiveGameIsNonSteam then
+    LauncherId := FActiveGameAppId;
+
+  if not FileExists(GameCfgDir + 'bgmod.conf') then
+  begin
+    if Assigned(FGamesHelper) then
+      TGamesTabHelper(FGamesHelper).CloneGlobalConfigToGame(FActiveGameName, FActiveGamePath);
+    if not FileExists(GameCfgDir + 'bgmod.conf') then
+    begin
+      ForceDirectories(GameCfgDir);
+      Marker := TStringList.Create;
+      try
+        Marker.Add('[Config]');
+        Marker.SaveToFile(GameCfgDir + 'bgmod.conf');
+      finally
+        Marker.Free;
+      end;
+    end;
+  end;
+
+  WriteGameProfileIdentity(GameCfgDir, FActiveGameName, FActiveGamePath, True, LauncherId);
+  UpsertGamesIndexProfileState(FActiveGameName, FActiveGamePath,
+    IfThen(FActiveGameIsNonSteam, '', 'steam'), LauncherId, '', False, True);
+  SyncActiveConfigFilePaths;
+  if Assigned(FOptiscalerUpdate) then
+    FOptiscalerUpdate.FGModPath := GameCfgDir;
+  UpdateGameCardBadge(FActiveGameName);
+  ReloadActiveProfileUI;
+  SendNotification('Goverlay', FActiveGameName + ' now uses its game-specific settings at launch', GetIconFile);
 end;
 
 procedure Tgoverlayform.EnsureActiveGameProfilePromoted;
