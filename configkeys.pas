@@ -246,10 +246,18 @@ const
 const
   MANGO_KEY_CUSTOM_TEXT        = 'custom_text_center';
   MANGO_KEY_BG_ALPHA           = 'background_alpha';
+  MANGO_KEY_ALPHA              = 'alpha';
+  MANGO_KEY_SENSOR_BG_ALPHA    = 'sensor_background_alpha';
   MANGO_KEY_ROUND_CORNERS      = 'round_corners';
   MANGO_KEY_BG_COLOR           = 'background_color';
   MANGO_KEY_FONT_SIZE          = 'font_size';
+  MANGO_KEY_SENSOR_FONT_SIZE   = 'sensor_font_size';
   MANGO_KEY_TEXT_COLOR         = 'text_color';
+  MANGO_KEY_TEXT_OUTLINE_COLOR = 'text_outline_color';
+  MANGO_KEY_TEXT_OUTLINE_THICK = 'text_outline_thickness';
+  MANGO_KEY_SENSOR_ROW_SPACING = 'sensor_row_spacing';
+  MANGO_KEY_SENSOR_COL_SPACING = 'sensor_col_spacing';
+  MANGO_KEY_SENSOR_GRP_SPACING = 'sensor_group_spacing';
   MANGO_KEY_FONT_FILE          = 'font_file';
   MANGO_KEY_POSITION           = 'position';
   MANGO_KEY_OFFSET_X           = 'offset_x';
@@ -295,6 +303,41 @@ const
   MANGO_KEY_CPU_LOAD_VALUE     = 'cpu_load_value';
   MANGO_KEY_GRAPHS             = 'graphs';
   MANGO_KEY_TIME_FORMAT        = 'time_format';
+  MANGO_KEY_SENSOR_LAYOUT      = 'sensor_layout';
+  MANGO_KEY_SENSOR_COLUMNS     = 'sensor_columns';
+  MANGO_KEY_SENSOR_MAX_ROWS    = 'sensor_max_rows';
+  MANGO_KEY_SENSOR_AVG_WINDOW  = 'sensor_avg_window_ms';
+  MANGO_KEY_RESET_SENSOR_METRICS = 'reset_sensor_metrics';
+  MANGO_KEY_RESET_FPS_METRICS  = 'reset_fps_metrics';
+  MANGO_KEY_FONT_SCALE         = 'font_scale';
+  MANGO_KEY_FONT_SIZE_SECONDARY = 'font_size_secondary';
+  MANGO_KEY_SENSOR_GROUP_FONT_SIZE = 'sensor_group_font_size';
+  MANGO_KEY_SENSOR_HEADER_FONT_SIZE = 'sensor_header_font_size';
+  MANGO_KEY_GRAPH_FONT_SIZE    = 'graph_font_size';
+  MANGO_KEY_SENSOR_HEADER_MODE = 'sensor_header_mode';
+  MANGO_KEY_SENSOR_UNIT_MODE   = 'sensor_unit_mode';
+  MANGO_KEY_FPS_DISPLAY_MODE   = 'fps_display_mode';
+  MANGO_KEY_FRAMETIME_WIDTH    = 'frametime_width';
+  MANGO_KEY_FRAMETIME_HEIGHT   = 'frametime_height';
+  MANGO_KEY_FRAMETIME_LINE_WIDTH = 'frametime_line_width';
+  MANGO_KEY_FRAMETIME_BG_ALPHA = 'frametime_bg_alpha';
+  MANGO_KEY_FRAMETIME_SCALE_MIN = 'frametime_scale_min';
+  MANGO_KEY_FRAMETIME_SCALE_MAX = 'frametime_scale_max';
+  MANGO_KEY_FRAMETIME_SAMPLES  = 'frametime_samples';
+  MANGO_KEY_RESET_STATS        = 'reset_stats';
+  MANGO_KEY_TOGGLE_STATS_PAUSE = 'toggle_stats_pause';
+  MANGO_KEY_TOGGLE_HUD_POSITION = 'toggle_hud_position';
+  MANGO_KEY_SENSOR_GROUP_COLOR = 'sensor_group_color';
+  MANGO_KEY_SENSOR_LABEL_COLOR = 'sensor_label_color';
+  MANGO_KEY_SENSOR_HEADER_COLOR = 'sensor_header_color';
+  MANGO_KEY_SENSOR_CUR_COLOR   = 'sensor_cur_color';
+  MANGO_KEY_SENSOR_MIN_COLOR   = 'sensor_min_color';
+  MANGO_KEY_SENSOR_MAX_COLOR   = 'sensor_max_color';
+  MANGO_KEY_SENSOR_AVG_COLOR   = 'sensor_avg_color';
+  MANGO_KEY_FPS_VALUE_COLOR    = 'fps_value_color';
+  MANGO_KEY_FRAMETIME_VALUE_COLOR = 'frametime_value_color';
+  MANGO_KEY_STATUS_COLOR       = 'status_color';
+  MANGO_KEY_TEXT_SHADOW_COLOR  = 'text_shadow_color';
 
   // Boolean flags
   MANGO_FLAG_HORIZONTAL        = 'horizontal';
@@ -362,6 +405,7 @@ const
   MANGO_FLAG_PRESENT_MODE      = 'present_mode';
   MANGO_FLAG_DX_API            = 'dx_api';
   MANGO_FLAG_TEXT_OUTLINE      = 'text_outline';
+  MANGO_FLAG_TEXT_SHADOW       = 'text_shadow';
   MANGO_FLAG_LOG_VERSIONING    = 'log_versioning';
   MANGO_FLAG_UPLOAD_LOGS       = 'upload_logs';
   MANGO_FLAG_FPS_COLOR_CHANGE  = 'fps_color_change';
@@ -371,6 +415,23 @@ const
   MANGO_FLAG_DISPLAY_SERVER    = 'display_server';
   MANGO_FLAG_TIME              = 'time';
   MANGO_FLAG_VERSION           = 'version';
+  MANGO_FLAG_SENSOR_DIAGNOSTICS     = 'sensor_diagnostics';
+  MANGO_FLAG_SHOW_SENSORS           = 'show_sensors';
+  MANGO_FLAG_SENSOR_TABLE           = 'sensor_table';
+  MANGO_FLAG_SENSOR_SHOW_CURRENT    = 'sensor_show_current';
+  MANGO_FLAG_SENSOR_SHOW_MIN        = 'sensor_show_min';
+  MANGO_FLAG_SENSOR_SHOW_MAX        = 'sensor_show_max';
+  MANGO_FLAG_SENSOR_SHOW_AVG        = 'sensor_show_avg';
+  MANGO_FLAG_SENSOR_SHOW_LIMITS     = 'sensor_show_limits';
+  MANGO_FLAG_SENSOR_SHOW_ALARMS     = 'sensor_show_alarms';
+  MANGO_FLAG_SENSOR_SHOW_UNAVAILABLE = 'sensor_show_unavailable';
+  MANGO_FLAG_SENSOR_SHOW_UNVERIFIED = 'sensor_show_unverified';
+  MANGO_FLAG_HUD_DPI_SCALE          = 'hud_dpi_scale';
+  MANGO_FLAG_FRAMETIME_AXIS         = 'frametime_axis';
+  MANGO_FLAG_BOTTOM_INFO_VISIBLE    = 'bottom_info_visible';
+  MANGO_FLAG_DURATION               = 'duration';
+  MANGO_FLAG_STATS_PAUSED           = 'stats_paused';
+  MANGO_FLAG_RESET_NOTIFICATION     = 'reset_notification';
 
   // Position values
   MANGO_POS_TOP_LEFT           = 'top-left';

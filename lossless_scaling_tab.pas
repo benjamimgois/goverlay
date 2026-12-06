@@ -5147,7 +5147,8 @@ end;
 
 procedure TLosslessScalingTabHelper.UpdateEngineStatus;
 var
-  InstalledVer, MakoLib, SS: string;
+  InstalledVer, MakoLib: string;
+  SS: WideString;
   HasLib, IsDark: Boolean;
 begin
   if not Assigned(FLsEngineStatusLabel) then Exit;

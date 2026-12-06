@@ -1143,8 +1143,8 @@ type
     FPerfScrollBox: TScrollBox;
     FPerfBgPanel:   TPanel;
     FPerfCards:   array[0..3] of TPanel;
-    FPerfLeftLbl: array[0..2] of TLabel;  // left-section title labels
-    FPerfRightLbl:array[0..2] of TLabel;  // right-section title labels
+    FPerfLeftLbl: array[0..3] of TLabel;  // left-section title labels
+    FPerfRightLbl:array[0..3] of TLabel;  // right-section title labels
     FVsyncRows:   array[0..1] of TPanel;  // Vulkan/OpenGL row chips
     FPerfInfoSec: TPanel;
     FPerfVsyncSec: TPanel;
@@ -1152,6 +1152,8 @@ type
     FPerfFrametimeSec: TPanel;
     FVkNemuSec: TPanel;
     FPerfFiltersSec: TPanel;
+    FFrametimeAdvSec: TPanel;
+    FStatsCtrlSec: TPanel;
     FFpsPresetChips: array[0..3] of TBitBtn;
     // FPS Limit custom input (replaces chip grid)
     FFpsLimitEdit:   TEdit;              // comma-separated FPS values
@@ -1875,7 +1877,7 @@ begin
   // Exclude optiscalertabsheet, vkbasalttabsheet, and tweakstabsheet
   for i := 0 to ComponentCount - 1 do
   begin
-    if Components[i] is TCheckBox then
+    if (Components[i] is TCheckBox) and ((Components[i] as TCheckBox).Tag <> 99) then
     begin
       // Get the parent control hierarchy to check if this checkbox is in a MangoHud tab
       ParentControl := (Components[i] as TCheckBox).Parent;
@@ -7017,7 +7019,10 @@ begin
  end;
 
   if Assigned(FMangoHelper) then
+  begin
+    TMangoHudUiHelper(FMangoHelper).SyncFpsMetricChecksFromQuickPill;
     TMangoHudUiHelper(FMangoHelper).RefreshFormatPills;
+  end;
   GenericControlChange(Sender);
 end;
 
@@ -8386,7 +8391,10 @@ end;
 procedure Tgoverlayform.transpTrackBarChange(Sender: TObject);
 begin
   //Display new values and trackbar changes
-  alphavalueLabel.Caption:= FormatFloat('#0.0', transpTrackbar.Position/10);
+  if Assigned(FMangoHelper) then
+    TMangoHudUiHelper(FMangoHelper).HandleBgTrackBarChange
+  else
+    alphavalueLabel.Caption:= FormatFloat('#0.0', transpTrackbar.Position/10);
   StartAutoSaveTimer;
 end;
 
@@ -9552,9 +9560,11 @@ begin
     else if FCaptureBtn.Tag = 2 then fpslimtoggleComboBox.Text := FinalStr
     else if FCaptureBtn.Tag = 3 then logtoggleComboBox.Text    := FinalStr
     else if FCaptureBtn.Tag = 4 then vkbtogglekeyCombobox.Text := FinalStr
-    else if FCaptureBtn.Tag = 6 then FVsToggleEdit.Text        := FinalStr;
+    else if FCaptureBtn.Tag = 6 then FVsToggleEdit.Text        := FinalStr
+    else if (FCaptureBtn.Tag in [8, 9, 10, 11, 12]) and Assigned(FMangoHelper) then
+      TMangoHudUiHelper(FMangoHelper).ApplyCapturedResetKey(FCaptureBtn.Tag, FinalStr);
 
-    if (FCaptureBtn.Tag in [1, 2, 3, 4, 6]) and not FLoadingConfig then
+    if (FCaptureBtn.Tag in [1, 2, 3, 4, 6, 8, 9, 10, 11, 12]) and not FLoadingConfig then
     begin
       if Assigned(autoSaveTimer) then
         autoSaveTimer.Enabled := False;

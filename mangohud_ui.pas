@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, process, Forms, Controls, Graphics, Dialogs, ExtCtrls, Math,
-  StdCtrls, Buttons, Menus, LCLtype, Types, Grids, Spin,
+  StdCtrls, Buttons, Menus, LCLtype, Types, Grids, Spin, CheckLst,
   themeunit, constants, hintsunit, apputils, overlayunit, overlay_config, systemdetector, ComCtrls, overlay_utils,
   {$IFDEF LCLqt6}
   qt6,
@@ -39,12 +39,106 @@ type
     function GetFormatString: string;
   end;
 
+  TSensorDialogEntry = record
+    RawSelection: string;
+    Id: string;
+    CustomLabel: string;
+    OptionsStr: string;
+    DefaultLabel: string;
+    SensorUnit: string;
+    StatusText: string;
+    ValueText: string;
+    AlarmText: string;
+    KindText: string;
+    GroupName: string;
+    StatusCode: string;
+    RawValue: string;
+    SourcePath: string;
+    ErrnoStr: string;
+    Checked: Boolean;
+    WasSaved: Boolean;
+    InCatalog: Boolean;
+  end;
+
+  THardwareSensorDialog = class(TForm)
+  private
+    FItems: array of TSensorDialogEntry;
+    FVisibleIndices: array of Integer;
+    FCatalogAvailable: Boolean;
+    FStatusLabel: TLabel;
+    FSearchEdit: TEdit;
+    FCategoryCombo: TComboBox;
+    FStatusCombo: TComboBox;
+    FPresetCombo: TComboBox;
+    FGrid: TStringGrid;
+    FCurCheck, FMinCheck, FMaxCheck, FAvgCheck: TCheckBox;
+    FAvgWindowCombo: TComboBox;
+    FShowLimitsCheck, FShowAlarmsCheck, FShowUnavailCheck, FShowUnverifiedCheck, FDiagnosticsCheck: TCheckBox;
+    FLayoutCombo: TComboBox;
+    FColumnsSpin, FRowsSpin: TSpinEdit;
+    FFpsEdit, FResetKeyEdit: TEdit;
+    procedure ParseRawSelection(const ARaw: string; out AId, ALabel, AOptions: string);
+    function BuildRawSelection(const AId, ALabel, AOptions: string): string;
+    function ResolveSensorListExe: string;
+    procedure LoadCatalogAndMerge(ASensorLines: TStrings; APreserveCurrent: Boolean);
+    procedure PopulateCategoryCombo;
+    function MatchesFilters(const Entry: TSensorDialogEntry): Boolean;
+    procedure RebuildGrid(const ASelectId: string = '');
+    procedure UpdateSummaryLabel;
+    function SelectedMasterIndex: Integer;
+    procedure SearchOrFilterChange(Sender: TObject);
+    procedure RefreshClick(Sender: TObject);
+    procedure PresetClick(Sender: TObject);
+    procedure SelectVisibleClick(Sender: TObject);
+    procedure GridMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure GridDblClick(Sender: TObject);
+    procedure MoveClick(Sender: TObject);
+    procedure RenameClick(Sender: TObject);
+    procedure FormatClick(Sender: TObject);
+    procedure FormResizeHandler(Sender: TObject);
+  public
+    constructor CreateDialog(AOwner: TComponent; ASensorLines: TStrings;
+      ADiagnostics: Boolean; AMaxRows: Integer; const ALayout: string; AColumns: Integer;
+      AShowCur, AShowMin, AShowMax, AShowAvg: Boolean; AAvgWindowMs: Integer;
+      AShowLimits, AShowAlarms, AShowUnavail, AShowUnverified: Boolean;
+      const AResetKey, AFpsOptions: string);
+    procedure ExportTo(ASensorLines: TStrings; out ADiagnostics: Boolean;
+      out AMaxRows: Integer; out ALayout: string; out AColumns: Integer;
+      out AShowCur, AShowMin, AShowMax, AShowAvg: Boolean; out AAvgWindowMs: Integer;
+      out AShowLimits, AShowAlarms, AShowUnavail, AShowUnverified: Boolean;
+      out AResetKey, AFpsOptions: string);
+    function ItemCount: Integer;
+    function FindItemIndex(const AId: string): Integer;
+    procedure SetItemChecked(AIndex: Integer; AChecked: Boolean);
+    procedure ApplyPresetIndex(AIndex: Integer);
+    property CatalogAvailable: Boolean read FCatalogAvailable;
+  end;
+
   TMangoHudUiHelper = class
   private
     FForm: Tgoverlayform;
     FVisualToggles: TFPList;
     FPerfToggles: TFPList;
     FMetricsToggles: TFPList;
+    FSensorLines: TStringList;
+    FSensorDiagnostics: Boolean;
+    FSensorMaxRows: Integer;
+    FSensorLayout: string;
+    FSensorColumns: Integer;
+    FSensorShowCurrent: Boolean;
+    FSensorShowMin: Boolean;
+    FSensorShowMax: Boolean;
+    FSensorShowAvg: Boolean;
+    FSensorAvgWindowMs: Integer;
+    FSensorShowLimits: Boolean;
+    FSensorShowAlarms: Boolean;
+    FSensorShowUnavailable: Boolean;
+    FSensorShowUnverified: Boolean;
+    FSensorShowTable: Boolean;
+    FResetSensorMetricsKey: string;
+    FResetFpsMetricsKey: string;
+    FFpsMetricOptions: string;
+    FSensorButton: TButton;
     FExtrasToggles: TFPList;
     FVisMonitorPaintBox: TPaintBox;
     FVisHoverAnchor: Integer;
@@ -53,6 +147,84 @@ type
     // When True, the active MangoHud config is the fps_only preset.
     // Any user control interaction (GenericControlChange/Click) clears this.
     FFpsOnly: Boolean;
+    FBgAlphaPct: Integer;
+    FLastNonZeroBgAlphaPct: Integer;
+    FSyncingAlphaControls: Boolean;
+    FTextAlphaPct: Integer;
+    FSensorBgAlphaEnabled: Boolean;
+    FSensorBgAlphaPct: Integer;
+    FSyncingPosition: Boolean;
+    FSyncingPreset: Boolean;
+    FSyncingSectionControls: Boolean;
+    FSyncingQuickStats: Boolean;
+    FSyncingColors: Boolean;
+    FSyncingPerfAdv: Boolean;
+    // MangoHud-next state fields
+    FSensorHeaderMode: string;
+    FSensorUnitMode: string;
+    FFpsDisplayMode: string;
+    FFontScale: Double;
+    FFontSizeSecondary: Integer;
+    FHudDpiScale: Boolean;
+    FSensorGroupFontSize: Integer;
+    FSensorHeaderFontSize: Integer;
+    FGraphFontSize: Integer;
+    FBottomInfoVisible: Boolean;
+    FSessionDuration: Boolean;
+    FStatsPaused: Boolean;
+    FResetStatsKey: string;
+    FToggleStatsPauseKey: string;
+    FToggleHudPositionKey: string;
+    FResetNotification: Boolean;
+    FFrametimeWidth: Integer;
+    FFrametimeHeight: Integer;
+    FFrametimeLineWidth: Double;
+    FFrametimeBgAlphaPct: Integer;
+    FFrametimeAxis: Boolean;
+    FFrametimeAxisConfigured: Boolean;
+    FFrametimeScaleMin: Double;
+    FFrametimeScaleMax: Double;
+    FFrametimeSamples: Integer;
+    FHasSensorGroupColor, FHasSensorLabelColor, FHasSensorHeaderColor: Boolean;
+    FHasSensorCurColor, FHasSensorMinColor, FHasSensorMaxColor, FHasSensorAvgColor: Boolean;
+    FHasFpsValueColor, FHasFrametimeValueColor: Boolean;
+    FStatusColorConfigured, FTextShadowColorConfigured: Boolean;
+    procedure SetBgAlphaPercent(APct: Integer; AFromTrackBar: Boolean);
+    procedure BgAlphaSpinChange(Sender: TObject);
+    procedure TransparentBgToggleChange(Sender: TObject);
+    procedure SepSensorBgToggleChange(Sender: TObject);
+    procedure SensorBgAlphaSpinChange(Sender: TObject);
+    procedure TextAlphaSpinChange(Sender: TObject);
+    procedure PositionComboChange(Sender: TObject);
+    procedure SyncPositionCombo;
+    procedure LayoutPresetComboChange(Sender: TObject);
+    procedure SensorStyleSpinChange(Sender: TObject);
+    procedure HudCompactToggleChange(Sender: TObject);
+    procedure SyncLayoutPresetCombo;
+    procedure ColorPresetComboChange(Sender: TObject);
+    procedure SyncColorPresetCombo;
+    procedure ApplyUniformColorToSwatches(BaseTxt: TColor);
+    procedure FontColorButtonChanged(Sender: TObject);
+    procedure ColorSwatchChanged(Sender: TObject);
+    procedure OpenColorPaletteDialog(Sender: TObject);
+    procedure SensorHeaderModeComboChange(Sender: TObject);
+    procedure SensorUnitModeComboChange(Sender: TObject);
+    procedure FpsDisplayModeComboChange(Sender: TObject);
+    procedure FpsMetricCheckChange(Sender: TObject);
+    procedure SyncFpsMetricChecks;
+    procedure FrametimeAdvControlChange(Sender: TObject);
+    procedure StatsCtrlChange(Sender: TObject);
+    procedure SensorDiagToggleChange(Sender: TObject);
+    procedure SessionTimerToggleChange(Sender: TObject);
+    procedure ShowSensorsToggleChange(Sender: TObject);
+    procedure SensorQuickStatCheckChange(Sender: TObject);
+    procedure ResetSensorEditChange(Sender: TObject);
+    procedure ResetFpsEditChange(Sender: TObject);
+    procedure SyncSensorQuickControls;
+    procedure HudSectionToggleChange(Sender: TObject);
+    procedure SyncHudSectionToggles;
+    procedure ResetSensorState;
+    procedure EditHardwareSensors(Sender: TObject);
     procedure ApplyTimeFormat(const AFormat: string);
     function GetActiveScreenAnchor: Integer;
     procedure SetActiveScreenAnchor(AAnchor: Integer);
@@ -65,6 +237,7 @@ type
     // Visual Tab Toggles
     FhudcompactToggle, FhorizontalstrechToggle, FhidehudToggle: TToggleSwitch;
     FtextoutlineToggle: TToggleSwitch;
+    FtextshadowToggle, FTransparentBgToggle, FSepSensorBgToggle: TToggleSwitch;
     textoutlineCheckBox: TCheckBox;
 
     // Visual Tab Modular Layout (two columns)
@@ -76,32 +249,96 @@ type
     FVisTypoSubLbl, FVisCanvasSubLbl: TLabel;
     FVisScreenSubLbl, FVisFlowSubLbl, FVisSystemSubLbl: TLabel;
     FVisHudTitleLbl, FVisFontFamilyLbl, FVisFontColorLbl, FVisFontSizeLbl: TLabel;
+    FVisTextAlphaLbl, FVisTextAlphaPctLbl: TLabel;
+    FVisTextShadowLbl, FVisOutlineStyleLbl, FVisOutlineThickLbl: TLabel;
+    FVisSensorFontLbl, FSensorFontHintLbl: TLabel;
+    FOutlineColorButton: TColorButton;
+    FOutlineThickSpin: TFloatSpinEdit;
+    FTextAlphaSpin, FSensorFontSizeSpin: TSpinEdit;
     FVisBgColorLbl, FVisBorderPillLbl, FVisAlphaLbl: TLabel;
+    FVisTransparentBgLbl, FVisSepSensorBgLbl, FVisSensorBgPctLbl: TLabel;
+    FBgAlphaSpin, FSensorBgAlphaSpin: TSpinEdit;
     FVisRadiusLbl, FVisNoMarginLbl: TLabel;
     FroundradiusvalueLabel: TLabel;
     FroundradiusTrackBar: TTrackBar;
     FhudnomarginToggle: TToggleSwitch;
     FVisOffsetXSubLbl, FVisOffsetYSubLbl: TLabel;
     FVisOrientPillLbl, FVisColumnsSubLbl: TLabel;
+    FVisSensorSpacingLbl, FVisRowSpLbl, FVisColSpLbl, FVisGrpSpLbl: TLabel;
+    FSensorRowSpSpin, FSensorColSpSpin, FSensorGrpSpSpin: TSpinEdit;
     FVisGpuBarLbl, FVisShortcutLbl: TLabel;
     FVisOrientPillBtn, FVisBorderPillBtn: TBitBtn;
+    FVisPresetLbl, FVisPosLbl: TLabel;
+    FLayoutPresetCombo, FPositionCombo: TComboBox;
     FColumnsMinusBtn, FColumnsPlusBtn: TBitBtn;
     FVisColumnsPaintBox: TPaintBox;
     FVisOutlineLbl, FVisStretchLbl, FVisCompactLbl, FVisHideLbl: TLabel;
+    // Visual Tab MangoHud-next controls (granular fonts, DPI, header mode, pos key, colors)
+    FVisColorPresetLbl: TLabel;
+    FColorPresetCombo: TComboBox;
+    FColorPaletteBtn: TBitBtn;
+    FHudDpiScaleLbl: TLabel;
+    FHudDpiScaleToggle: TToggleSwitch;
+    FTextShadowColorBtn: TColorButton;
+    FFontScaleLbl, FFontSizeSecLbl, FGraphFontLbl, FSensorGrpFontLbl, FSensorHdrFontLbl: TLabel;
+    FFontScaleSpin: TFloatSpinEdit;
+    FFontSizeSecSpin, FGraphFontSizeSpin, FSensorGrpFontSizeSpin, FSensorHdrFontSizeSpin: TSpinEdit;
+    FVisHdrModeLbl, FVisUnitModeLbl: TLabel;
+    FSensorHeaderModeCombo, FSensorUnitModeCombo: TComboBox;
+    FVisPosToggleLbl: TLabel;
+    FPosToggleCaptureBtn: TBitBtn;
+    FSensorGroupColorLbl, FSensorHeaderColorLbl, FSensorLabelColorLbl: TLabel;
+    FSensorCurColorLbl, FSensorMinColorLbl, FSensorMaxColorLbl, FSensorAvgColorLbl: TLabel;
+    FFpsValueColorLbl, FFrametimeValueColorLbl, FStatusColorLbl: TLabel;
+    FSensorGroupColorBtn, FSensorHeaderColorBtn, FSensorLabelColorBtn: TColorButton;
+    FSensorCurColorBtn, FSensorMinColorBtn, FSensorMaxColorBtn, FSensorAvgColorBtn: TColorButton;
+    FFpsValueColorBtn, FFrametimeValueColorBtn, FStatusColorBtn: TColorButton;
 
-    // Performance Tab Toggles
+    // Performance Tab Toggles & Reset
     FfpsToggle, FfpsavgToggle, FshowfpslimToggle: TToggleSwitch;
     FframetimegraphToggle, FframetimedetailedToggle: TToggleSwitch;
     FvpsToggle, FftraceToggle, FframecountToggle, FfpscolorToggle: TToggleSwitch;
+    FResetFpsLbl: TLabel;
+    FResetFpsEdit: TEdit;
+    FResetFpsCaptureBtn: TBitBtn;
+    FFpsDisplayModeLbl: TLabel;
+    FFpsDisplayModeCombo: TComboBox;
+    FFpsMetricChecks: array[0..7] of TCheckBox;
+    // Card 3: Frametime Graph Settings & Live Statistics Control
+    FFtWidthLbl, FFtHeightLbl, FFtSamplesLbl, FFtLineWidthLbl, FFtBgAlphaLbl: TLabel;
+    FFtScaleMinLbl, FFtScaleMaxLbl, FFtAxisLbl: TLabel;
+    FFtWidthSpin, FFtHeightSpin, FFtSamplesSpin, FFtBgAlphaSpin: TSpinEdit;
+    FFtLineWidthSpin, FFtScaleMinSpin, FFtScaleMaxSpin: TFloatSpinEdit;
+    FFtAxisCheck: TCheckBox;
+    FFtAxisToggle: TToggleSwitch;
+    FResetStatsLbl, FToggleStatsPauseLbl: TLabel;
+    FResetStatsEdit, FToggleStatsPauseEdit: TEdit;
+    FResetStatsCaptureBtn, FToggleStatsPauseCaptureBtn: TBitBtn;
+    FStatsPausedCheck, FResetNotifCheck: TCheckBox;
+    FStatsPausedToggle, FResetNotifToggle: TToggleSwitch;
 
-    // Metrics Tab Sub-Cards
+    // Metrics Tab Sub-Cards & Sensor Controls
     FGpuCoreSec, FGpuThermalSec, FGpuPowerSec, FGpuInfoSec: TPanel;
     FCpuCoreSec, FCpuThermalSec, FCpuMemSec: TPanel;
-    FCpuStorageSec: TPanel;
-    FStorageLabel: TLabel;
+    FCpuStorageSec, FSensorControlSec: TPanel;
+    FStorageLabel, FSensorControlTitleLbl: TLabel;
     FGpuTitleLbl, FCpuTitleLbl, FMemTitleLbl: TLabel;
+    FShowSensorsCheck: TCheckBox;
+    FShowSensorsToggle: TToggleSwitch;
+    FSensorDiagCheck: TCheckBox;
+    FSensorDiagToggle: TToggleSwitch;
+    FSensorCurQuickCheck, FSensorMinQuickCheck, FSensorMaxQuickCheck, FSensorAvgQuickCheck: TCheckBox;
+    FResetSensorLbl: TLabel;
+    FResetSensorEdit: TEdit;
+    FResetSensorCaptureBtn: TBitBtn;
 
-    // Extras Tab Sub-Cards
+    // Extras Tab Sub-Cards & HUD Section Bar
+    FExtHudSectionsSec: TPanel;
+    FExtHudSectionsLbl: TLabel;
+    FSectionClassicCheck, FSectionSensorsCheck, FSectionFpsCheck, FSectionFrametimeCheck, FSectionBottomInfoCheck: TCheckBox;
+    FSectionClassicToggle, FSectionSensorsToggle, FSectionFpsToggle, FSectionFrametimeToggle, FSectionBottomInfoToggle: TToggleSwitch;
+    FSessionTimerCheck: TCheckBox;
+    FSessionTimerToggle: TToggleSwitch;
     FExtPlatformSec, FExtWineSec, FExtGamingSec, FExtSessionSec: TPanel;
     FExtLogTimingsSec, FExtLogToolsSec: TPanel;
     FExtSysTitleLbl, FExtLogTitleLbl: TLabel;
@@ -159,6 +396,7 @@ type
     procedure InitVisualTab;
     procedure ReflowVisualTab(AContentW, AContentH: Integer);
     procedure SyncVisualToggles;
+    procedure HandleBgTrackBarChange;
     procedure VisToggleLabelClick(Sender: TObject);
     procedure VisOrientPillBtnClick(Sender: TObject);
     procedure VisBorderPillBtnClick(Sender: TObject);
@@ -194,6 +432,8 @@ type
     procedure LoadMangoHudKeyValue(const AKey, AValue: string);
     procedure SaveMangoHudConfig;
     procedure MetricGraphClick(Sender: TObject);
+    procedure ApplyCapturedResetKey(ATag: Integer; const AKeyStr: string);
+    procedure SyncFpsMetricChecksFromQuickPill;
   end;
 
 function HexToColor(const HexValue: string): TColor;
@@ -458,8 +698,1112 @@ begin
   FVisualToggles  := TFPList.Create;
   FPerfToggles    := TFPList.Create;
   FMetricsToggles := TFPList.Create;
+  FSensorLines := TStringList.Create;
   FExtrasToggles  := TFPList.Create;
   FTimeFormat     := '%T';
+  FBgAlphaPct     := 60;
+  FLastNonZeroBgAlphaPct := 60;
+  FSyncingAlphaControls := False;
+  FTextAlphaPct   := 100;
+  FSensorBgAlphaEnabled := False;
+  FSensorBgAlphaPct := 50;
+  FSyncingPosition := False;
+  FSyncingPreset := False;
+  FSyncingSectionControls := False;
+  FSyncingQuickStats := False;
+  FSyncingColors := False;
+  FSyncingPerfAdv := False;
+  ResetSensorState;
+end;
+
+procedure TMangoHudUiHelper.SetBgAlphaPercent(APct: Integer; AFromTrackBar: Boolean);
+var
+  FS: TFormatSettings;
+begin
+  if FSyncingAlphaControls then Exit;
+  FSyncingAlphaControls := True;
+  try
+    APct := EnsureRange(APct, 0, 100);
+    FBgAlphaPct := APct;
+    if APct > 0 then
+      FLastNonZeroBgAlphaPct := APct;
+    FS := DefaultFormatSettings;
+    FS.DecimalSeparator := '.';
+    with FForm do
+    begin
+      if not AFromTrackBar then
+        transpTrackBar.Position := EnsureRange(Round(APct / 10.0), 0, 10);
+      if (APct mod 10) = 0 then
+        alphavalueLabel.Caption := FormatFloat('0.0', APct / 100.0, FS)
+      else
+        alphavalueLabel.Caption := FormatFloat('0.00', APct / 100.0, FS);
+    end;
+    if Assigned(FBgAlphaSpin) and (FBgAlphaSpin.Value <> APct) then
+      FBgAlphaSpin.Value := APct;
+    if Assigned(FTransparentBgToggle) and (FTransparentBgToggle.Checked <> (APct = 0)) then
+      FTransparentBgToggle.Checked := (APct = 0);
+  finally
+    FSyncingAlphaControls := False;
+  end;
+end;
+
+procedure TMangoHudUiHelper.HandleBgTrackBarChange;
+begin
+  if FSyncingAlphaControls then Exit;
+  SetBgAlphaPercent(FForm.transpTrackBar.Position * 10, True);
+end;
+
+procedure TMangoHudUiHelper.BgAlphaSpinChange(Sender: TObject);
+begin
+  if FSyncingAlphaControls or not Assigned(FBgAlphaSpin) then Exit;
+  SetBgAlphaPercent(FBgAlphaSpin.Value, False);
+  if not FForm.FLoadingConfig then
+    FForm.GenericControlChange(Sender);
+end;
+
+procedure TMangoHudUiHelper.TransparentBgToggleChange(Sender: TObject);
+begin
+  if FSyncingAlphaControls or not Assigned(FTransparentBgToggle) then Exit;
+  if FTransparentBgToggle.Checked then
+    SetBgAlphaPercent(0, False)
+  else if FLastNonZeroBgAlphaPct > 0 then
+    SetBgAlphaPercent(FLastNonZeroBgAlphaPct, False)
+  else
+    SetBgAlphaPercent(60, False);
+  if not FForm.FLoadingConfig then
+    FForm.GenericControlChange(Sender);
+end;
+
+procedure TMangoHudUiHelper.SepSensorBgToggleChange(Sender: TObject);
+begin
+  if not Assigned(FSepSensorBgToggle) then Exit;
+  FSensorBgAlphaEnabled := FSepSensorBgToggle.Checked;
+  if Assigned(FSensorBgAlphaSpin) then
+    FSensorBgAlphaSpin.Enabled := FSensorBgAlphaEnabled;
+  if not FForm.FLoadingConfig then
+    FForm.GenericControlChange(Sender);
+end;
+
+procedure TMangoHudUiHelper.SensorBgAlphaSpinChange(Sender: TObject);
+begin
+  if not Assigned(FSensorBgAlphaSpin) then Exit;
+  FSensorBgAlphaPct := EnsureRange(FSensorBgAlphaSpin.Value, 0, 100);
+  if not FForm.FLoadingConfig then
+    FForm.GenericControlChange(Sender);
+end;
+
+procedure TMangoHudUiHelper.TextAlphaSpinChange(Sender: TObject);
+begin
+  if not Assigned(FTextAlphaSpin) then Exit;
+  FTextAlphaPct := EnsureRange(FTextAlphaSpin.Value, 0, 100);
+  if not FForm.FLoadingConfig then
+    FForm.GenericControlChange(Sender);
+end;
+
+procedure TMangoHudUiHelper.SyncPositionCombo;
+begin
+  if FSyncingPosition or not Assigned(FPositionCombo) then Exit;
+  FSyncingPosition := True;
+  try
+    FPositionCombo.ItemIndex := EnsureRange(GetActiveScreenAnchor, 0, FPositionCombo.Items.Count - 1);
+  finally
+    FSyncingPosition := False;
+  end;
+end;
+
+procedure TMangoHudUiHelper.PositionComboChange(Sender: TObject);
+begin
+  if FSyncingPosition or not Assigned(FPositionCombo) then Exit;
+  if FPositionCombo.ItemIndex >= 0 then
+    SetActiveScreenAnchor(FPositionCombo.ItemIndex);
+end;
+
+procedure TMangoHudUiHelper.SyncLayoutPresetCombo;
+var
+  FontVal, HudFontVal, RowVal, ColVal, GrpVal: Integer;
+  ScaleVal: Double;
+  IsCompact: Boolean;
+begin
+  if FSyncingPreset or not Assigned(FLayoutPresetCombo) then Exit;
+  if not (Assigned(FSensorFontSizeSpin) and Assigned(FSensorRowSpSpin) and
+          Assigned(FSensorColSpSpin) and Assigned(FSensorGrpSpSpin)) then Exit;
+  FSyncingPreset := True;
+  try
+    HudFontVal := FForm.fontsizeTrackBar.Position;
+    FontVal := FSensorFontSizeSpin.Value;
+    RowVal  := FSensorRowSpSpin.Value;
+    ColVal  := FSensorColSpSpin.Value;
+    GrpVal  := FSensorGrpSpSpin.Value;
+    IsCompact := FForm.hudcompactCheckBox.Checked;
+    ScaleVal := FFontScale;
+    if (HudFontVal = 12) and (FontVal = 9) and (Abs(ScaleVal - 0.90) < 0.03) and
+       (RowVal = 0) and (ColVal = 6) and (GrpVal = 2) and IsCompact and
+       SameText(FSensorHeaderMode, 'block') and (not FBottomInfoVisible) then
+      FLayoutPresetCombo.ItemIndex := 1 // Very Compact
+    else if (HudFontVal = 13) and ((FontVal = 10) or (FontVal = 11)) and (RowVal <= 1) and
+            (ColVal <= 8) and (GrpVal <= 4) and IsCompact then
+      FLayoutPresetCombo.ItemIndex := 2 // Compact
+    else if (HudFontVal = 24) and (FontVal = 13) and (RowVal = 2) and (ColVal = 12) and
+            (GrpVal = 6) and (not IsCompact) then
+      FLayoutPresetCombo.ItemIndex := 3 // Normal
+    else if (HudFontVal >= 26) and (FontVal = 16) and (RowVal = 4) and (ColVal = 18) and
+            (GrpVal = 10) and (not IsCompact) then
+      FLayoutPresetCombo.ItemIndex := 4 // Large
+    else
+      FLayoutPresetCombo.ItemIndex := 0; // Custom
+  finally
+    FSyncingPreset := False;
+  end;
+end;
+
+procedure TMangoHudUiHelper.LayoutPresetComboChange(Sender: TObject);
+begin
+  if FSyncingPreset or FForm.FLoadingConfig or FForm.FClosing or not Assigned(FLayoutPresetCombo) then Exit;
+  FSyncingPreset := True;
+  try
+    case FLayoutPresetCombo.ItemIndex of
+      1: // Very Compact
+        begin
+          FForm.fontsizeTrackBar.Position := 12;
+          FForm.fontsizevalueLabel.Caption := '12px';
+          FFontScale := 0.90;
+          if Assigned(FFontScaleSpin) then FFontScaleSpin.Value := 0.90;
+          if Assigned(FSensorFontSizeSpin) then FSensorFontSizeSpin.Value := 9;
+          if Assigned(FSensorGrpFontSizeSpin) then FSensorGrpFontSizeSpin.Value := 0;
+          if Assigned(FSensorHdrFontSizeSpin) then FSensorHdrFontSizeSpin.Value := 0;
+          if Assigned(FGraphFontSizeSpin) then FGraphFontSizeSpin.Value := 0;
+          FSensorGroupFontSize := 0; FSensorHeaderFontSize := 0; FGraphFontSize := 0;
+          if Assigned(FSensorRowSpSpin) then FSensorRowSpSpin.Value := 0;
+          if Assigned(FSensorColSpSpin) then FSensorColSpSpin.Value := 6;
+          if Assigned(FSensorGrpSpSpin) then FSensorGrpSpSpin.Value := 2;
+          FForm.hudcompactCheckBox.Checked := True;
+          if Assigned(FhudcompactToggle) then FhudcompactToggle.SyncFromLinked;
+          FSensorHeaderMode := 'block';
+          if Assigned(FSensorHeaderModeCombo) then FSensorHeaderModeCombo.ItemIndex := 1;
+          FSensorUnitMode := 'label';
+          if Assigned(FSensorUnitModeCombo) then FSensorUnitModeCombo.ItemIndex := 0;
+          FBottomInfoVisible := False;
+          SyncHudSectionToggles;
+        end;
+      2: // Compact
+        begin
+          FForm.fontsizeTrackBar.Position := 13;
+          FForm.fontsizevalueLabel.Caption := '13px';
+          FFontScale := 0.95;
+          if Assigned(FFontScaleSpin) then FFontScaleSpin.Value := 0.95;
+          if Assigned(FSensorFontSizeSpin) then FSensorFontSizeSpin.Value := 10;
+          if Assigned(FSensorGrpFontSizeSpin) then FSensorGrpFontSizeSpin.Value := 0;
+          if Assigned(FSensorHdrFontSizeSpin) then FSensorHdrFontSizeSpin.Value := 0;
+          if Assigned(FGraphFontSizeSpin) then FGraphFontSizeSpin.Value := 0;
+          FSensorGroupFontSize := 0; FSensorHeaderFontSize := 0; FGraphFontSize := 0;
+          if Assigned(FSensorRowSpSpin) then FSensorRowSpSpin.Value := 1;
+          if Assigned(FSensorColSpSpin) then FSensorColSpSpin.Value := 8;
+          if Assigned(FSensorGrpSpSpin) then FSensorGrpSpSpin.Value := 3;
+          FForm.hudcompactCheckBox.Checked := True;
+          if Assigned(FhudcompactToggle) then FhudcompactToggle.SyncFromLinked;
+          FSensorHeaderMode := 'block';
+          if Assigned(FSensorHeaderModeCombo) then FSensorHeaderModeCombo.ItemIndex := 1;
+          FSensorUnitMode := 'label';
+          if Assigned(FSensorUnitModeCombo) then FSensorUnitModeCombo.ItemIndex := 0;
+          FBottomInfoVisible := False;
+          SyncHudSectionToggles;
+        end;
+      3: // Normal
+        begin
+          FForm.fontsizeTrackBar.Position := 24;
+          FForm.fontsizevalueLabel.Caption := '24px';
+          FFontScale := 1.0;
+          if Assigned(FFontScaleSpin) then FFontScaleSpin.Value := 1.0;
+          if Assigned(FSensorFontSizeSpin) then FSensorFontSizeSpin.Value := 13;
+          if Assigned(FSensorGrpFontSizeSpin) then FSensorGrpFontSizeSpin.Value := 0;
+          if Assigned(FSensorHdrFontSizeSpin) then FSensorHdrFontSizeSpin.Value := 0;
+          if Assigned(FGraphFontSizeSpin) then FGraphFontSizeSpin.Value := 0;
+          FSensorGroupFontSize := 0; FSensorHeaderFontSize := 0; FGraphFontSize := 0;
+          if Assigned(FSensorRowSpSpin) then FSensorRowSpSpin.Value := 2;
+          if Assigned(FSensorColSpSpin) then FSensorColSpSpin.Value := 12;
+          if Assigned(FSensorGrpSpSpin) then FSensorGrpSpSpin.Value := 6;
+          FForm.hudcompactCheckBox.Checked := False;
+          if Assigned(FhudcompactToggle) then FhudcompactToggle.SyncFromLinked;
+          FSensorHeaderMode := 'group';
+          if Assigned(FSensorHeaderModeCombo) then FSensorHeaderModeCombo.ItemIndex := 0;
+          FBottomInfoVisible := True;
+          SyncHudSectionToggles;
+        end;
+      4: // Large
+        begin
+          FForm.fontsizeTrackBar.Position := 28;
+          FForm.fontsizevalueLabel.Caption := '28px';
+          FFontScale := 1.15;
+          if Assigned(FFontScaleSpin) then FFontScaleSpin.Value := 1.15;
+          if Assigned(FSensorFontSizeSpin) then FSensorFontSizeSpin.Value := 16;
+          if Assigned(FSensorGrpFontSizeSpin) then FSensorGrpFontSizeSpin.Value := 0;
+          if Assigned(FSensorHdrFontSizeSpin) then FSensorHdrFontSizeSpin.Value := 0;
+          if Assigned(FGraphFontSizeSpin) then FGraphFontSizeSpin.Value := 0;
+          FSensorGroupFontSize := 0; FSensorHeaderFontSize := 0; FGraphFontSize := 0;
+          if Assigned(FSensorRowSpSpin) then FSensorRowSpSpin.Value := 4;
+          if Assigned(FSensorColSpSpin) then FSensorColSpSpin.Value := 18;
+          if Assigned(FSensorGrpSpSpin) then FSensorGrpSpSpin.Value := 10;
+          FForm.hudcompactCheckBox.Checked := False;
+          if Assigned(FhudcompactToggle) then FhudcompactToggle.SyncFromLinked;
+          FSensorHeaderMode := 'group';
+          if Assigned(FSensorHeaderModeCombo) then FSensorHeaderModeCombo.ItemIndex := 0;
+          FBottomInfoVisible := True;
+          SyncHudSectionToggles;
+        end;
+    else
+      Exit;
+    end;
+  finally
+    FSyncingPreset := False;
+  end;
+  FForm.GenericControlChange(Sender);
+end;
+
+procedure TMangoHudUiHelper.SensorStyleSpinChange(Sender: TObject);
+begin
+  if FSyncingPreset then Exit;
+  if Assigned(FFontScaleSpin) then FFontScale := EnsureRange(FFontScaleSpin.Value, 0.5, 3.0);
+  if Assigned(FFontSizeSecSpin) then FFontSizeSecondary := FFontSizeSecSpin.Value;
+  if Assigned(FSensorGrpFontSizeSpin) then FSensorGroupFontSize := FSensorGrpFontSizeSpin.Value;
+  if Assigned(FSensorHdrFontSizeSpin) then FSensorHeaderFontSize := FSensorHdrFontSizeSpin.Value;
+  if Assigned(FGraphFontSizeSpin) then FGraphFontSize := FGraphFontSizeSpin.Value;
+  if Assigned(FHudDpiScaleToggle) then FHudDpiScale := FHudDpiScaleToggle.Checked;
+  SyncLayoutPresetCombo;
+  if not (FForm.FLoadingConfig or FForm.FClosing) then
+    FForm.GenericControlChange(Sender);
+end;
+
+procedure TMangoHudUiHelper.HudCompactToggleChange(Sender: TObject);
+begin
+  if FSyncingPreset then Exit;
+  SyncLayoutPresetCombo;
+  if not (FForm.FLoadingConfig or FForm.FClosing) then
+    FForm.GenericControlChange(Sender);
+end;
+
+procedure TMangoHudUiHelper.SyncColorPresetCombo;
+var
+  AnyOverride, AllCoded: Boolean;
+begin
+  if FSyncingColors or not Assigned(FColorPresetCombo) then Exit;
+  FSyncingColors := True;
+  try
+    AnyOverride := FHasSensorGroupColor or FHasSensorHeaderColor or FHasSensorLabelColor or
+      FHasSensorCurColor or FHasSensorMinColor or FHasSensorMaxColor or FHasSensorAvgColor or
+      FHasFpsValueColor or FHasFrametimeValueColor;
+    AllCoded := FHasSensorGroupColor and FHasSensorHeaderColor and FHasSensorLabelColor and
+      FHasSensorCurColor and FHasSensorMinColor and FHasSensorMaxColor and FHasSensorAvgColor and
+      FHasFpsValueColor and FHasFrametimeValueColor and
+      Assigned(FSensorCurColorBtn) and Assigned(FSensorMinColorBtn) and Assigned(FSensorMaxColorBtn) and
+      (FSensorCurColorBtn.ButtonColor = TColor($00FFFFFF)) and
+      (FSensorMinColorBtn.ButtonColor = TColor($00E6E15C)) and
+      (FSensorMaxColorBtn.ButtonColor = TColor($00727BFF));
+    if not AnyOverride then
+      FColorPresetCombo.ItemIndex := 2 // Uniform (Inherit)
+    else if AllCoded then
+      FColorPresetCombo.ItemIndex := 1 // Color-Coded Stats
+    else
+      FColorPresetCombo.ItemIndex := 0; // Custom
+  finally
+    FSyncingColors := False;
+  end;
+end;
+
+procedure TMangoHudUiHelper.ApplyUniformColorToSwatches(BaseTxt: TColor);
+begin
+  if Assigned(FSensorGroupColorBtn) then FSensorGroupColorBtn.ButtonColor := BaseTxt;
+  if Assigned(FSensorHeaderColorBtn) then FSensorHeaderColorBtn.ButtonColor := BaseTxt;
+  if Assigned(FSensorLabelColorBtn) then FSensorLabelColorBtn.ButtonColor := BaseTxt;
+  if Assigned(FSensorCurColorBtn) then FSensorCurColorBtn.ButtonColor := BaseTxt;
+  if Assigned(FSensorMinColorBtn) then FSensorMinColorBtn.ButtonColor := BaseTxt;
+  if Assigned(FSensorMaxColorBtn) then FSensorMaxColorBtn.ButtonColor := BaseTxt;
+  if Assigned(FSensorAvgColorBtn) then FSensorAvgColorBtn.ButtonColor := BaseTxt;
+  if Assigned(FFpsValueColorBtn) then FFpsValueColorBtn.ButtonColor := BaseTxt;
+  if Assigned(FFrametimeValueColorBtn) then FFrametimeValueColorBtn.ButtonColor := BaseTxt;
+  if Assigned(FForm.gpuColorButton) then FForm.gpuColorButton.ButtonColor := BaseTxt;
+  if Assigned(FForm.cpuColorButton) then FForm.cpuColorButton.ButtonColor := BaseTxt;
+  if Assigned(FForm.vramColorButton) then FForm.vramColorButton.ButtonColor := BaseTxt;
+  if Assigned(FForm.ramColorButton) then FForm.ramColorButton.ButtonColor := BaseTxt;
+  if Assigned(FForm.iordrwColorButton) then FForm.iordrwColorButton.ButtonColor := BaseTxt;
+  if Assigned(FForm.wineColorButton) then FForm.wineColorButton.ButtonColor := BaseTxt;
+  if Assigned(FForm.engineColorButton) then FForm.engineColorButton.ButtonColor := BaseTxt;
+  if Assigned(FForm.batteryColorButton) then FForm.batteryColorButton.ButtonColor := BaseTxt;
+  if Assigned(FForm.mediaColorButton) then FForm.mediaColorButton.ButtonColor := BaseTxt;
+end;
+
+procedure TMangoHudUiHelper.FontColorButtonChanged(Sender: TObject);
+begin
+  if FSyncingColors or FForm.FLoadingConfig or FForm.FClosing then Exit;
+  if Assigned(FColorPresetCombo) and (FColorPresetCombo.ItemIndex = 2) then
+  begin
+    FSyncingColors := True;
+    try
+      ApplyUniformColorToSwatches(FForm.fontColorButton.ButtonColor);
+    finally
+      FSyncingColors := False;
+    end;
+  end;
+  FForm.GenericControlClick(Sender);
+end;
+
+procedure TMangoHudUiHelper.ColorPresetComboChange(Sender: TObject);
+begin
+  if FSyncingColors or FForm.FLoadingConfig or FForm.FClosing or not Assigned(FColorPresetCombo) then Exit;
+  FSyncingColors := True;
+  try
+    case FColorPresetCombo.ItemIndex of
+      1: // Color-Coded Stats
+        begin
+          FHasSensorGroupColor := True;
+          FHasSensorHeaderColor := True;
+          FHasSensorLabelColor := True;
+          FHasSensorCurColor := True;
+          FHasSensorMinColor := True;
+          FHasSensorMaxColor := True;
+          FHasSensorAvgColor := True;
+          FHasFpsValueColor := True;
+          FHasFrametimeValueColor := True;
+          FStatusColorConfigured := True;
+          FTextShadowColorConfigured := True;
+          if Assigned(FSensorGroupColorBtn) then FSensorGroupColorBtn.ButtonColor := $0044AAFF; // #FFAA44
+          if Assigned(FSensorHeaderColorBtn) then FSensorHeaderColorBtn.ButtonColor := $00B8A89A; // #9AA8B8
+          if Assigned(FSensorLabelColorBtn) then FSensorLabelColorBtn.ButtonColor := $00EDE6E0; // #E0E6ED
+          if Assigned(FSensorCurColorBtn) then FSensorCurColorBtn.ButtonColor := $00FFFFFF; // #FFFFFF
+          if Assigned(FSensorMinColorBtn) then FSensorMinColorBtn.ButtonColor := $00E6E15C; // #5CE1E6
+          if Assigned(FSensorMaxColorBtn) then FSensorMaxColorBtn.ButtonColor := $00727BFF; // #FF7B72
+          if Assigned(FSensorAvgColorBtn) then FSensorAvgColorBtn.ButtonColor := $0060CCF2; // #F2CC60
+          if Assigned(FFpsValueColorBtn) then FFpsValueColorBtn.ButtonColor := $008CE87C; // #7CE88C
+          if Assigned(FFrametimeValueColorBtn) then FFrametimeValueColorBtn.ButtonColor := $00FFD264; // #64D2FF
+          if Assigned(FStatusColorBtn) then FStatusColorBtn.ButtonColor := $008CE87C; // #7CE88C
+          if Assigned(FTextShadowColorBtn) then FTextShadowColorBtn.ButtonColor := clBlack;
+        end;
+      2: // Uniform (Inherit)
+        begin
+          FHasSensorGroupColor := False;
+          FHasSensorHeaderColor := False;
+          FHasSensorLabelColor := False;
+          FHasSensorCurColor := False;
+          FHasSensorMinColor := False;
+          FHasSensorMaxColor := False;
+          FHasSensorAvgColor := False;
+          FHasFpsValueColor := False;
+          FHasFrametimeValueColor := False;
+          FStatusColorConfigured := False;
+          FTextShadowColorConfigured := False;
+          ApplyUniformColorToSwatches(FForm.fontColorButton.ButtonColor);
+          if Assigned(FStatusColorBtn) then FStatusColorBtn.ButtonColor := $008CE87C;
+          if Assigned(FTextShadowColorBtn) then FTextShadowColorBtn.ButtonColor := clBlack;
+        end;
+    else
+      Exit;
+    end;
+  finally
+    FSyncingColors := False;
+  end;
+  FForm.GenericControlClick(Sender);
+end;
+
+procedure TMangoHudUiHelper.ColorSwatchChanged(Sender: TObject);
+begin
+  if FSyncingColors or FForm.FLoadingConfig or FForm.FClosing then Exit;
+  if Sender = FSensorGroupColorBtn then FHasSensorGroupColor := True
+  else if Sender = FSensorHeaderColorBtn then FHasSensorHeaderColor := True
+  else if Sender = FSensorLabelColorBtn then FHasSensorLabelColor := True
+  else if Sender = FSensorCurColorBtn then FHasSensorCurColor := True
+  else if Sender = FSensorMinColorBtn then FHasSensorMinColor := True
+  else if Sender = FSensorMaxColorBtn then FHasSensorMaxColor := True
+  else if Sender = FSensorAvgColorBtn then FHasSensorAvgColor := True
+  else if Sender = FFpsValueColorBtn then FHasFpsValueColor := True
+  else if Sender = FFrametimeValueColorBtn then FHasFrametimeValueColor := True
+  else if Sender = FStatusColorBtn then FStatusColorConfigured := True
+  else if Sender = FTextShadowColorBtn then FTextShadowColorConfigured := True;
+  SyncColorPresetCombo;
+  FForm.GenericControlClick(Sender);
+end;
+
+procedure TMangoHudUiHelper.OpenColorPaletteDialog(Sender: TObject);
+var
+  Dlg: TForm;
+  IsLight: Boolean;
+  Checks: array[0..14] of TCheckBox;
+  Swatches: array[0..14] of TColorButton;
+  Labels: array[0..14] of string;
+  CodedBtn, UniformBtn, OkBtn: TButton;
+  i, RowY: Integer;
+begin
+  Labels[0]  := 'Base HUD Text Color (text_color)';
+  Labels[1]  := 'Text Outline (text_outline_color)';
+  Labels[2]  := 'Frametime Graph Line (frametime_color)';
+  Labels[3]  := 'Engine / API Label (engine_color)';
+  Labels[4]  := 'Sensor Group Titles (sensor_group_color)';
+  Labels[5]  := 'Sensor Table Headers (sensor_header_color)';
+  Labels[6]  := 'Sensor Labels (sensor_label_color)';
+  Labels[7]  := 'Current Values (sensor_cur_color)';
+  Labels[8]  := 'Minimum Values (sensor_min_color)';
+  Labels[9]  := 'Maximum Values (sensor_max_color)';
+  Labels[10] := 'Average Values (sensor_avg_color)';
+  Labels[11] := 'FPS Value (fps_value_color)';
+  Labels[12] := 'Frametime Value (frametime_value_color)';
+  Labels[13] := 'Status / Reset Toast (status_color)';
+  Labels[14] := 'Text Shadow (text_shadow_color)';
+
+  IsLight := CurrentTheme = tmLight;
+  Dlg := TForm.CreateNew(FForm);
+  try
+    Dlg.Position := poMainFormCenter;
+    Dlg.Width := 470;
+    Dlg.Height := 488;
+    Dlg.BorderStyle := bsDialog;
+    Dlg.Caption := 'MangoHud Colors & Granular Overrides';
+    Dlg.Color := IfThen(IsLight, clWhite, RGBToColor(22, 26, 40));
+
+    for i := 0 to 14 do
+    begin
+      RowY := 12 + i * 28;
+      Checks[i] := TCheckBox.Create(Dlg);
+      Checks[i].Parent := Dlg;
+      Checks[i].Left := 14;
+      Checks[i].Top := RowY + 2;
+      Checks[i].Width := 375;
+      Checks[i].Caption := Labels[i];
+      Checks[i].Font.Color := IfThen(IsLight, clBlack, clWhite);
+      Swatches[i] := TColorButton.Create(Dlg);
+      Swatches[i].Parent := Dlg;
+      Swatches[i].SetBounds(410, RowY, 36, 22);
+      Swatches[i].BorderWidth := 2;
+      Swatches[i].ButtonColorSize := 16;
+    end;
+
+    Checks[0].Checked := True;
+    Checks[0].Enabled := False;
+    Swatches[0].ButtonColor := FForm.fontColorButton.ButtonColor;
+    Checks[1].Checked := Assigned(textoutlineCheckBox) and textoutlineCheckBox.Checked;
+    if Assigned(FOutlineColorButton) then Swatches[1].ButtonColor := FOutlineColorButton.ButtonColor;
+    Checks[2].Checked := True;
+    Checks[2].Enabled := False;
+    Swatches[2].ButtonColor := FForm.frametimegraphColorButton.ButtonColor;
+    Checks[3].Checked := True;
+    Checks[3].Enabled := False;
+    Swatches[3].ButtonColor := FForm.engineColorButton.ButtonColor;
+
+    Checks[4].Checked := FHasSensorGroupColor;
+    if Assigned(FSensorGroupColorBtn) then Swatches[4].ButtonColor := FSensorGroupColorBtn.ButtonColor;
+    Checks[5].Checked := FHasSensorHeaderColor;
+    if Assigned(FSensorHeaderColorBtn) then Swatches[5].ButtonColor := FSensorHeaderColorBtn.ButtonColor;
+    Checks[6].Checked := FHasSensorLabelColor;
+    if Assigned(FSensorLabelColorBtn) then Swatches[6].ButtonColor := FSensorLabelColorBtn.ButtonColor;
+    Checks[7].Checked := FHasSensorCurColor;
+    if Assigned(FSensorCurColorBtn) then Swatches[7].ButtonColor := FSensorCurColorBtn.ButtonColor;
+    Checks[8].Checked := FHasSensorMinColor;
+    if Assigned(FSensorMinColorBtn) then Swatches[8].ButtonColor := FSensorMinColorBtn.ButtonColor;
+    Checks[9].Checked := FHasSensorMaxColor;
+    if Assigned(FSensorMaxColorBtn) then Swatches[9].ButtonColor := FSensorMaxColorBtn.ButtonColor;
+    Checks[10].Checked := FHasSensorAvgColor;
+    if Assigned(FSensorAvgColorBtn) then Swatches[10].ButtonColor := FSensorAvgColorBtn.ButtonColor;
+    Checks[11].Checked := FHasFpsValueColor;
+    if Assigned(FFpsValueColorBtn) then Swatches[11].ButtonColor := FFpsValueColorBtn.ButtonColor;
+    Checks[12].Checked := FHasFrametimeValueColor;
+    if Assigned(FFrametimeValueColorBtn) then Swatches[12].ButtonColor := FFrametimeValueColorBtn.ButtonColor;
+    Checks[13].Checked := FStatusColorConfigured;
+    if Assigned(FStatusColorBtn) then Swatches[13].ButtonColor := FStatusColorBtn.ButtonColor;
+    Checks[14].Checked := FTextShadowColorConfigured;
+    if Assigned(FTextShadowColorBtn) then Swatches[14].ButtonColor := FTextShadowColorBtn.ButtonColor;
+
+    CodedBtn := TButton.Create(Dlg);
+    CodedBtn.Parent := Dlg;
+    CodedBtn.Caption := 'Color-Coded';
+    CodedBtn.SetBounds(14, 442, 110, 30);
+    CodedBtn.ModalResult := mrYes;
+
+    UniformBtn := TButton.Create(Dlg);
+    UniformBtn.Parent := Dlg;
+    UniformBtn.Caption := 'Uniform (Inherit)';
+    UniformBtn.SetBounds(132, 442, 130, 30);
+    UniformBtn.ModalResult := mrNo;
+
+    OkBtn := TButton.Create(Dlg);
+    OkBtn.Parent := Dlg;
+    OkBtn.Caption := 'Apply';
+    OkBtn.Default := True;
+    OkBtn.SetBounds(356, 442, 90, 30);
+    OkBtn.ModalResult := mrOK;
+
+    case Dlg.ShowModal of
+      mrYes:
+        begin
+          FForm.fontColorButton.ButtonColor := Swatches[0].ButtonColor;
+          if Assigned(FColorPresetCombo) then
+          begin
+            FColorPresetCombo.ItemIndex := 1;
+            ColorPresetComboChange(FColorPresetCombo);
+          end;
+        end;
+      mrNo:
+        begin
+          FForm.fontColorButton.ButtonColor := Swatches[0].ButtonColor;
+          if Assigned(FColorPresetCombo) then
+          begin
+            FColorPresetCombo.ItemIndex := 2;
+            ColorPresetComboChange(FColorPresetCombo);
+          end;
+        end;
+      mrOK:
+        begin
+          FSyncingColors := True;
+          try
+            FForm.fontColorButton.ButtonColor := Swatches[0].ButtonColor;
+            if Assigned(textoutlineCheckBox) then textoutlineCheckBox.Checked := Checks[1].Checked;
+            if Assigned(FOutlineColorButton) then FOutlineColorButton.ButtonColor := Swatches[1].ButtonColor;
+            FForm.frametimegraphColorButton.ButtonColor := Swatches[2].ButtonColor;
+            FForm.engineColorButton.ButtonColor := Swatches[3].ButtonColor;
+            FHasSensorGroupColor := Checks[4].Checked;
+            if Assigned(FSensorGroupColorBtn) then FSensorGroupColorBtn.ButtonColor := Swatches[4].ButtonColor;
+            FHasSensorHeaderColor := Checks[5].Checked;
+            if Assigned(FSensorHeaderColorBtn) then FSensorHeaderColorBtn.ButtonColor := Swatches[5].ButtonColor;
+            FHasSensorLabelColor := Checks[6].Checked;
+            if Assigned(FSensorLabelColorBtn) then FSensorLabelColorBtn.ButtonColor := Swatches[6].ButtonColor;
+            FHasSensorCurColor := Checks[7].Checked;
+            if Assigned(FSensorCurColorBtn) then FSensorCurColorBtn.ButtonColor := Swatches[7].ButtonColor;
+            FHasSensorMinColor := Checks[8].Checked;
+            if Assigned(FSensorMinColorBtn) then FSensorMinColorBtn.ButtonColor := Swatches[8].ButtonColor;
+            FHasSensorMaxColor := Checks[9].Checked;
+            if Assigned(FSensorMaxColorBtn) then FSensorMaxColorBtn.ButtonColor := Swatches[9].ButtonColor;
+            FHasSensorAvgColor := Checks[10].Checked;
+            if Assigned(FSensorAvgColorBtn) then FSensorAvgColorBtn.ButtonColor := Swatches[10].ButtonColor;
+            FHasFpsValueColor := Checks[11].Checked;
+            if Assigned(FFpsValueColorBtn) then FFpsValueColorBtn.ButtonColor := Swatches[11].ButtonColor;
+            FHasFrametimeValueColor := Checks[12].Checked;
+            if Assigned(FFrametimeValueColorBtn) then FFrametimeValueColorBtn.ButtonColor := Swatches[12].ButtonColor;
+            FStatusColorConfigured := Checks[13].Checked;
+            if Assigned(FStatusColorBtn) then FStatusColorBtn.ButtonColor := Swatches[13].ButtonColor;
+            FTextShadowColorConfigured := Checks[14].Checked;
+            if Assigned(FTextShadowColorBtn) then FTextShadowColorBtn.ButtonColor := Swatches[14].ButtonColor;
+          finally
+            FSyncingColors := False;
+          end;
+          SyncColorPresetCombo;
+          FForm.GenericControlClick(Sender);
+        end;
+    end;
+  finally
+    Dlg.Free;
+  end;
+end;
+
+procedure TMangoHudUiHelper.SensorHeaderModeComboChange(Sender: TObject);
+begin
+  if FSyncingPreset or FForm.FLoadingConfig or FForm.FClosing or not Assigned(FSensorHeaderModeCombo) then Exit;
+  case FSensorHeaderModeCombo.ItemIndex of
+    1: FSensorHeaderMode := 'block';
+    2: FSensorHeaderMode := 'none';
+  else
+    FSensorHeaderMode := 'group';
+  end;
+  SyncLayoutPresetCombo;
+  FForm.GenericControlChange(Sender);
+end;
+
+procedure TMangoHudUiHelper.SensorUnitModeComboChange(Sender: TObject);
+begin
+  if FSyncingPreset or FForm.FLoadingConfig or FForm.FClosing or not Assigned(FSensorUnitModeCombo) then Exit;
+  case FSensorUnitModeCombo.ItemIndex of
+    1: FSensorUnitMode := 'column';
+    2: FSensorUnitMode := 'value';
+  else
+    FSensorUnitMode := 'label';
+  end;
+  FForm.GenericControlChange(Sender);
+end;
+
+procedure TMangoHudUiHelper.FpsDisplayModeComboChange(Sender: TObject);
+begin
+  if FSyncingPerfAdv or FForm.FLoadingConfig or FForm.FClosing or not Assigned(FFpsDisplayModeCombo) then Exit;
+  case FFpsDisplayModeCombo.ItemIndex of
+    1: FFpsDisplayMode := 'table';
+    2: FFpsDisplayMode := 'both';
+  else
+    FFpsDisplayMode := 'classic';
+  end;
+  FForm.GenericControlChange(Sender);
+end;
+
+procedure TMangoHudUiHelper.SyncFpsMetricChecks;
+const
+  Tokens: array[0..7] of string = ('AVG', 'MIN', 'MAX', '0.01', '0.001', 'FT_MIN', 'FT_MAX', 'FT_AVG');
+var
+  SL: TStringList;
+  i, j: Integer;
+  Src, Tok: string;
+begin
+  if FSyncingPerfAdv then Exit;
+  FSyncingPerfAdv := True;
+  try
+    for i := 0 to 7 do
+      if Assigned(FFpsMetricChecks[i]) then
+        FFpsMetricChecks[i].Checked := False;
+    Src := Trim(FFpsMetricOptions);
+    if (Src = '') and FForm.fpsavgCheckBox.Checked then
+    begin
+      if FForm.fpsavgBitBtn.ImageIndex = 10 then
+        Src := 'avg,0.001'
+      else
+        Src := 'avg,0.01';
+    end;
+    if Src <> '' then
+    begin
+      SL := TStringList.Create;
+      try
+        SL.Delimiter := ',';
+        SL.StrictDelimiter := True;
+        SL.DelimitedText := Src;
+        for j := 0 to SL.Count - 1 do
+        begin
+          Tok := UpperCase(Trim(SL[j]));
+          if Tok = 'FRAMETIME_AVG' then Tok := 'FT_AVG';
+          for i := 0 to 7 do
+            if (Tok = Tokens[i]) and Assigned(FFpsMetricChecks[i]) then
+              FFpsMetricChecks[i].Checked := True;
+        end;
+      finally
+        SL.Free;
+      end;
+    end;
+  finally
+    FSyncingPerfAdv := False;
+  end;
+end;
+
+procedure TMangoHudUiHelper.SyncFpsMetricChecksFromQuickPill;
+begin
+  FFpsMetricOptions := '';
+  SyncFpsMetricChecks;
+end;
+
+procedure TMangoHudUiHelper.FpsMetricCheckChange(Sender: TObject);
+const
+  Tokens: array[0..7] of string = ('avg', 'min', 'max', '0.01', '0.001', 'ft_min', 'ft_max', 'ft_avg');
+var
+  SL: TStringList;
+  i: Integer;
+begin
+  if FSyncingPerfAdv or FForm.FLoadingConfig or FForm.FClosing then Exit;
+  SL := TStringList.Create;
+  try
+    SL.Delimiter := ',';
+    SL.StrictDelimiter := True;
+    for i := 0 to 7 do
+      if Assigned(FFpsMetricChecks[i]) and FFpsMetricChecks[i].Checked then
+        SL.Add(Tokens[i]);
+    if SL.Count > 0 then
+    begin
+      FFpsMetricOptions := SL.DelimitedText;
+      FForm.fpsavgCheckBox.Checked := True;
+      if Assigned(FfpsavgToggle) then FfpsavgToggle.SyncFromLinked;
+    end
+    else
+    begin
+      FFpsMetricOptions := '';
+      FForm.fpsavgCheckBox.Checked := False;
+      if Assigned(FfpsavgToggle) then FfpsavgToggle.SyncFromLinked;
+    end;
+  finally
+    SL.Free;
+  end;
+  FForm.GenericControlChange(Sender);
+end;
+
+procedure TMangoHudUiHelper.FrametimeAdvControlChange(Sender: TObject);
+begin
+  if FSyncingPerfAdv then Exit;
+  if Assigned(FFtWidthSpin) then FFrametimeWidth := FFtWidthSpin.Value;
+  if Assigned(FFtHeightSpin) then FFrametimeHeight := FFtHeightSpin.Value;
+  if Assigned(FFtSamplesSpin) then FFrametimeSamples := FFtSamplesSpin.Value;
+  if Assigned(FFtLineWidthSpin) then FFrametimeLineWidth := FFtLineWidthSpin.Value;
+  if Assigned(FFtBgAlphaSpin) then FFrametimeBgAlphaPct := FFtBgAlphaSpin.Value;
+  if Assigned(FFtScaleMinSpin) then FFrametimeScaleMin := FFtScaleMinSpin.Value;
+  if Assigned(FFtScaleMaxSpin) then FFrametimeScaleMax := FFtScaleMaxSpin.Value;
+  if Sender = FFtAxisToggle then
+  begin
+    FFrametimeAxisConfigured := True;
+    FFrametimeAxis := FFtAxisToggle.Checked;
+  end;
+  if not (FForm.FLoadingConfig or FForm.FClosing) then
+    FForm.GenericControlChange(Sender);
+end;
+
+procedure TMangoHudUiHelper.StatsCtrlChange(Sender: TObject);
+begin
+  if FSyncingPerfAdv then Exit;
+  if Assigned(FResetStatsEdit) then
+  begin
+    FResetStatsKey := Trim(FResetStatsEdit.Text);
+    if Assigned(FResetStatsCaptureBtn) then
+    begin
+      if FResetStatsKey <> '' then
+        FResetStatsCaptureBtn.Caption := '⌨ ' + FResetStatsKey
+      else
+        FResetStatsCaptureBtn.Caption := '⌨ Default';
+    end;
+  end;
+  if Assigned(FToggleStatsPauseEdit) then
+  begin
+    FToggleStatsPauseKey := Trim(FToggleStatsPauseEdit.Text);
+    if Assigned(FToggleStatsPauseCaptureBtn) then
+    begin
+      if FToggleStatsPauseKey <> '' then
+        FToggleStatsPauseCaptureBtn.Caption := '⌨ ' + FToggleStatsPauseKey
+      else
+        FToggleStatsPauseCaptureBtn.Caption := '⌨ None';
+    end;
+  end;
+  if Assigned(FStatsPausedToggle) then FStatsPaused := FStatsPausedToggle.Checked;
+  if Assigned(FResetNotifToggle) then FResetNotification := FResetNotifToggle.Checked;
+  if not (FForm.FLoadingConfig or FForm.FClosing) then
+    FForm.GenericControlChange(Sender);
+end;
+
+procedure TMangoHudUiHelper.SensorDiagToggleChange(Sender: TObject);
+begin
+  if FSyncingQuickStats then Exit;
+  if Assigned(FSensorDiagToggle) then
+    FSensorDiagnostics := FSensorDiagToggle.Checked;
+  if not (FForm.FLoadingConfig or FForm.FClosing) then
+    FForm.GenericControlChange(Sender);
+end;
+
+procedure TMangoHudUiHelper.SessionTimerToggleChange(Sender: TObject);
+begin
+  if FSyncingSectionControls then Exit;
+  if Assigned(FSessionTimerToggle) then
+    FSessionDuration := FSessionTimerToggle.Checked;
+  if not (FForm.FLoadingConfig or FForm.FClosing) then
+    FForm.GenericControlChange(Sender);
+end;
+
+procedure TMangoHudUiHelper.SyncSensorQuickControls;
+begin
+  if FSyncingQuickStats then Exit;
+  FSyncingQuickStats := True;
+  try
+    if Assigned(FShowSensorsCheck) then
+      FShowSensorsCheck.Checked := FSensorShowTable;
+    if Assigned(FShowSensorsToggle) then
+      FShowSensorsToggle.SyncFromLinked;
+    if Assigned(FSensorDiagCheck) then
+      FSensorDiagCheck.Checked := FSensorDiagnostics;
+    if Assigned(FSensorDiagToggle) then
+      FSensorDiagToggle.SyncFromLinked;
+    if Assigned(FSensorCurQuickCheck) then
+      FSensorCurQuickCheck.Checked := FSensorShowCurrent;
+    if Assigned(FSensorMinQuickCheck) then
+      FSensorMinQuickCheck.Checked := FSensorShowMin;
+    if Assigned(FSensorMaxQuickCheck) then
+      FSensorMaxQuickCheck.Checked := FSensorShowMax;
+    if Assigned(FSensorAvgQuickCheck) then
+      FSensorAvgQuickCheck.Checked := FSensorShowAvg;
+    if Assigned(FResetSensorEdit) and (FResetSensorEdit.Text <> FResetSensorMetricsKey) then
+      FResetSensorEdit.Text := FResetSensorMetricsKey;
+    if Assigned(FResetSensorCaptureBtn) then
+    begin
+      if Trim(FResetSensorMetricsKey) <> '' then
+        FResetSensorCaptureBtn.Caption := '⌨ ' + Trim(FResetSensorMetricsKey)
+      else
+        FResetSensorCaptureBtn.Caption := '⌨ None';
+    end;
+    if Assigned(FResetFpsEdit) and (FResetFpsEdit.Text <> FResetFpsMetricsKey) then
+      FResetFpsEdit.Text := FResetFpsMetricsKey;
+    if Assigned(FResetFpsCaptureBtn) then
+    begin
+      if Trim(FResetFpsMetricsKey) <> '' then
+        FResetFpsCaptureBtn.Caption := '⌨ ' + Trim(FResetFpsMetricsKey)
+      else
+        FResetFpsCaptureBtn.Caption := '⌨ None';
+    end;
+  finally
+    FSyncingQuickStats := False;
+  end;
+end;
+
+procedure TMangoHudUiHelper.ShowSensorsToggleChange(Sender: TObject);
+begin
+  if FSyncingQuickStats then Exit;
+  if Assigned(FShowSensorsToggle) then
+    FSensorShowTable := FShowSensorsToggle.Checked;
+  SyncHudSectionToggles;
+  if not (FForm.FLoadingConfig or FForm.FClosing) then
+    FForm.GenericControlChange(Sender);
+end;
+
+procedure TMangoHudUiHelper.SensorQuickStatCheckChange(Sender: TObject);
+begin
+  if FSyncingQuickStats then Exit;
+  if Assigned(FSensorCurQuickCheck) then FSensorShowCurrent := FSensorCurQuickCheck.Checked;
+  if Assigned(FSensorMinQuickCheck) then FSensorShowMin := FSensorMinQuickCheck.Checked;
+  if Assigned(FSensorMaxQuickCheck) then FSensorShowMax := FSensorMaxQuickCheck.Checked;
+  if Assigned(FSensorAvgQuickCheck) then FSensorShowAvg := FSensorAvgQuickCheck.Checked;
+  if not (FForm.FLoadingConfig or FForm.FClosing) then
+    FForm.GenericControlChange(Sender);
+end;
+
+procedure TMangoHudUiHelper.ResetSensorEditChange(Sender: TObject);
+begin
+  if FSyncingQuickStats or not Assigned(FResetSensorEdit) then Exit;
+  FResetSensorMetricsKey := Trim(FResetSensorEdit.Text);
+  if Assigned(FResetSensorCaptureBtn) then
+  begin
+    if FResetSensorMetricsKey <> '' then
+      FResetSensorCaptureBtn.Caption := '⌨ ' + FResetSensorMetricsKey
+    else
+      FResetSensorCaptureBtn.Caption := '⌨ None';
+  end;
+  if not (FForm.FLoadingConfig or FForm.FClosing) then
+    FForm.GenericControlChange(Sender);
+end;
+
+procedure TMangoHudUiHelper.ResetFpsEditChange(Sender: TObject);
+begin
+  if FSyncingQuickStats or not Assigned(FResetFpsEdit) then Exit;
+  FResetFpsMetricsKey := Trim(FResetFpsEdit.Text);
+  if Assigned(FResetFpsCaptureBtn) then
+  begin
+    if FResetFpsMetricsKey <> '' then
+      FResetFpsCaptureBtn.Caption := '⌨ ' + FResetFpsMetricsKey
+    else
+      FResetFpsCaptureBtn.Caption := '⌨ None';
+  end;
+  if not (FForm.FLoadingConfig or FForm.FClosing) then
+    FForm.GenericControlChange(Sender);
+end;
+
+procedure TMangoHudUiHelper.ApplyCapturedResetKey(ATag: Integer; const AKeyStr: string);
+var
+  KeyVal: string;
+begin
+  KeyVal := Trim(AKeyStr);
+  FSyncingQuickStats := True;
+  FSyncingPerfAdv := True;
+  try
+    if ATag = 8 then
+    begin
+      FResetSensorMetricsKey := KeyVal;
+      if Assigned(FResetSensorEdit) then
+        FResetSensorEdit.Text := KeyVal;
+      if Assigned(FResetSensorCaptureBtn) then
+        FResetSensorCaptureBtn.Caption := '⌨ ' + KeyVal;
+    end
+    else if ATag = 9 then
+    begin
+      FResetFpsMetricsKey := KeyVal;
+      if Assigned(FResetFpsEdit) then
+        FResetFpsEdit.Text := KeyVal;
+      if Assigned(FResetFpsCaptureBtn) then
+        FResetFpsCaptureBtn.Caption := '⌨ ' + KeyVal;
+    end
+    else if ATag = 10 then
+    begin
+      FResetStatsKey := KeyVal;
+      if Assigned(FResetStatsEdit) then
+        FResetStatsEdit.Text := KeyVal;
+      if Assigned(FResetStatsCaptureBtn) then
+        FResetStatsCaptureBtn.Caption := '⌨ ' + KeyVal;
+    end
+    else if ATag = 11 then
+    begin
+      FToggleStatsPauseKey := KeyVal;
+      if Assigned(FToggleStatsPauseEdit) then
+        FToggleStatsPauseEdit.Text := KeyVal;
+      if Assigned(FToggleStatsPauseCaptureBtn) then
+        FToggleStatsPauseCaptureBtn.Caption := '⌨ ' + KeyVal;
+    end
+    else if ATag = 12 then
+    begin
+      FToggleHudPositionKey := KeyVal;
+      if Assigned(FPosToggleCaptureBtn) then
+        FPosToggleCaptureBtn.Caption := '⌨ ' + KeyVal;
+    end;
+  finally
+    FSyncingQuickStats := False;
+    FSyncingPerfAdv := False;
+  end;
+end;
+
+procedure TMangoHudUiHelper.SyncHudSectionToggles;
+var
+  HasClassic: Boolean;
+begin
+  if FSyncingSectionControls then Exit;
+  FSyncingSectionControls := True;
+  try
+    with FForm do
+    begin
+      HasClassic := gpuavgloadCheckBox.Checked or vramusageCheckBox.Checked or
+        gpufreqCheckBox.Checked or gpumemfreqCheckBox.Checked or gputempCheckBox.Checked or
+        gpumemtempCheckBox.Checked or gpujunctempCheckBox.Checked or gpufanCheckBox.Checked or
+        gpupowerCheckBox.Checked or gpupowerlimitCheckBox.Checked or gpuefficiencyCheckBox.Checked or
+        gpuvoltageCheckBox.Checked or gputhrottlingCheckBox.Checked or gputhrottlinggraphCheckBox.Checked or
+        gpumodelCheckBox.Checked or vulkandriverCheckBox.Checked or procvramCheckBox.Checked or
+        cpuavgloadCheckBox.Checked or cpuloadcoreCheckBox.Checked or cpufreqCheckBox.Checked or
+        cpucoretypeCheckBox.Checked or cputempCheckBox.Checked or cpupowerCheckBox.Checked or
+        cpuefficiencyCheckBox.Checked or ramtempCheckBox.Checked or ramusageCheckBox.Checked or
+        diskioCheckBox.Checked or procmemCheckBox.Checked or swapusageCheckBox.Checked;
+
+      if Assigned(FSectionClassicCheck) then FSectionClassicCheck.Checked := HasClassic;
+      if Assigned(FSectionSensorsCheck) then FSectionSensorsCheck.Checked := FSensorShowTable;
+      if Assigned(FSectionFpsCheck) then FSectionFpsCheck.Checked := fpsCheckBox.Checked;
+      if Assigned(FSectionFrametimeCheck) then FSectionFrametimeCheck.Checked := frametimegraphCheckBox.Checked;
+      if Assigned(FSectionBottomInfoCheck) then FSectionBottomInfoCheck.Checked := FBottomInfoVisible;
+
+      if Assigned(FSectionClassicToggle) then FSectionClassicToggle.SyncFromLinked;
+      if Assigned(FSectionSensorsToggle) then FSectionSensorsToggle.SyncFromLinked;
+      if Assigned(FSectionFpsToggle) then FSectionFpsToggle.SyncFromLinked;
+      if Assigned(FSectionFrametimeToggle) then FSectionFrametimeToggle.SyncFromLinked;
+      if Assigned(FSectionBottomInfoToggle) then FSectionBottomInfoToggle.SyncFromLinked;
+    end;
+  finally
+    FSyncingSectionControls := False;
+  end;
+end;
+
+procedure TMangoHudUiHelper.HudSectionToggleChange(Sender: TObject);
+var
+  EnableState: Boolean;
+begin
+  if FSyncingSectionControls or FForm.FLoadingConfig or FForm.FClosing then Exit;
+  FSyncingSectionControls := True;
+  try
+    with FForm do
+    begin
+      if Sender = FSectionClassicToggle then
+      begin
+        EnableState := FSectionClassicToggle.Checked;
+        if not EnableState then
+        begin
+          gpuavgloadCheckBox.Checked := False;
+          gpuloadcolorCheckBox.Checked := False;
+          vramusageCheckBox.Checked := False;
+          gpufreqCheckBox.Checked := False;
+          gpumemfreqCheckBox.Checked := False;
+          gputempCheckBox.Checked := False;
+          gpumemtempCheckBox.Checked := False;
+          gpujunctempCheckBox.Checked := False;
+          gpufanCheckBox.Checked := False;
+          gpupowerCheckBox.Checked := False;
+          gpupowerlimitCheckBox.Checked := False;
+          gpuefficiencyCheckBox.Checked := False;
+          gpuvoltageCheckBox.Checked := False;
+          gputhrottlingCheckBox.Checked := False;
+          gputhrottlinggraphCheckBox.Checked := False;
+          gpumodelCheckBox.Checked := False;
+          vulkandriverCheckBox.Checked := False;
+          procvramCheckBox.Checked := False;
+          cpuavgloadCheckBox.Checked := False;
+          cpuloadcolorCheckBox.Checked := False;
+          cpuloadcoreCheckBox.Checked := False;
+          cpufreqCheckBox.Checked := False;
+          cpucoretypeCheckBox.Checked := False;
+          cputempCheckBox.Checked := False;
+          cpupowerCheckBox.Checked := False;
+          cpuefficiencyCheckBox.Checked := False;
+          ramtempCheckBox.Checked := False;
+          ramusageCheckBox.Checked := False;
+          diskioCheckBox.Checked := False;
+          procmemCheckBox.Checked := False;
+          swapusageCheckBox.Checked := False;
+        end
+        else
+        begin
+          gpumodelCheckBox.Checked := True;
+          vulkandriverCheckBox.Checked := True;
+          cpuavgloadCheckBox.Checked := True;
+          cpuloadcoreCheckBox.Checked := True;
+          diskioCheckBox.Checked := True;
+          procmemCheckBox.Checked := True;
+          procvramCheckBox.Checked := True;
+        end;
+        SyncMetricsToggles;
+      end
+      else if Sender = FSectionSensorsToggle then
+      begin
+        FSensorShowTable := FSectionSensorsToggle.Checked;
+        SyncSensorQuickControls;
+      end
+      else if Sender = FSectionFpsToggle then
+      begin
+        fpsCheckBox.Checked := FSectionFpsToggle.Checked;
+        if Assigned(FfpsToggle) then FfpsToggle.SyncFromLinked;
+      end
+      else if Sender = FSectionFrametimeToggle then
+      begin
+        frametimegraphCheckBox.Checked := FSectionFrametimeToggle.Checked;
+        if Assigned(FframetimegraphToggle) then FframetimegraphToggle.SyncFromLinked;
+      end
+      else if Sender = FSectionBottomInfoToggle then
+      begin
+        // Non-destructive bottom_info_visible toggle (preserves child checkboxes)
+        FBottomInfoVisible := FSectionBottomInfoToggle.Checked;
+        SyncLayoutPresetCombo;
+      end;
+    end;
+  finally
+    FSyncingSectionControls := False;
+  end;
+  FForm.GenericControlChange(Sender);
+end;
+
+procedure TMangoHudUiHelper.ResetSensorState;
+begin
+  FSensorDiagnostics := False;
+  FSensorMaxRows := 16;
+  FSensorLayout := 'list';
+  FSensorColumns := 1;
+  FSensorShowCurrent := True;
+  FSensorShowMin := False;
+  FSensorShowMax := False;
+  FSensorShowAvg := False;
+  FSensorAvgWindowMs := 0;
+  FSensorShowLimits := False;
+  FSensorShowAlarms := False;
+  FSensorShowUnavailable := False;
+  FSensorShowUnverified := False;
+  FSensorShowTable := True;
+  FResetSensorMetricsKey := '';
+  FResetFpsMetricsKey := '';
+  FSensorHeaderMode := 'group';
+  FSensorUnitMode := 'label';
+  FFpsDisplayMode := 'classic';
+  FFontScale := 1.0;
+  FFontSizeSecondary := 0;
+  FHudDpiScale := False;
+  FSensorGroupFontSize := 0;
+  FSensorHeaderFontSize := 0;
+  FGraphFontSize := 0;
+  FBottomInfoVisible := True;
+  FSessionDuration := False;
+  FStatsPaused := False;
+  FResetStatsKey := '';
+  FToggleStatsPauseKey := '';
+  FToggleHudPositionKey := '';
+  FResetNotification := False;
+  FFrametimeWidth := 0;
+  FFrametimeHeight := 0;
+  FFrametimeLineWidth := 1.5;
+  FFrametimeBgAlphaPct := -1;
+  FFrametimeAxis := False;
+  FFrametimeAxisConfigured := False;
+  FFrametimeScaleMin := -1.0;
+  FFrametimeScaleMax := -1.0;
+  FFrametimeSamples := 200;
+  FHasSensorGroupColor := False;
+  FHasSensorLabelColor := False;
+  FHasSensorHeaderColor := False;
+  FHasSensorCurColor := False;
+  FHasSensorMinColor := False;
+  FHasSensorMaxColor := False;
+  FHasSensorAvgColor := False;
+  FHasFpsValueColor := False;
+  FHasFrametimeValueColor := False;
+  FStatusColorConfigured := False;
+  FTextShadowColorConfigured := False;
 end;
 
 procedure TMangoHudUiHelper.TimeToggleChanged(Sender: TObject);
@@ -527,6 +1871,7 @@ begin
   FreeAndNil(FVisualToggles);
   FreeAndNil(FPerfToggles);
   FreeAndNil(FMetricsToggles);
+  FreeAndNil(FSensorLines);
   FreeAndNil(FExtrasToggles);
   inherited Destroy;
 end;
@@ -1315,18 +2660,40 @@ begin
   hudonoffComboBox.Visible    := False;
 
   // ── Controls: Appearance Card ────────────────────────────────────────────
-  // HUD Title
+  // HUD Title & Color Palette Preset
   FVisHudTitleLbl := TLabel.Create(FVisTitleSec);
   FVisHudTitleLbl.Parent      := FVisTitleSec;
   FVisHudTitleLbl.Caption     := 'HUD Title:';
   FVisHudTitleLbl.Font.Color  := TextColor;
   FVisHudTitleLbl.Transparent := True;
-  Place(hudtitleEdit, FVisTitleSec, 12, 42);
+  Place(hudtitleEdit, FVisTitleSec, 12, 30);
   hudtitleEdit.Parent      := FVisTitleSec;
   hudtitleEdit.Color       := BarBg;
   hudtitleEdit.Font.Color  := TextColor;
   hudtitleEdit.BorderStyle := bsSingle;
-  hudtitleEdit.Height      := 28;
+  hudtitleEdit.Height      := 26;
+
+  FVisColorPresetLbl := TLabel.Create(FVisTitleSec);
+  FVisColorPresetLbl.Parent      := FVisTitleSec;
+  FVisColorPresetLbl.Caption     := 'Palette:';
+  FVisColorPresetLbl.Font.Color  := TextColor;
+  FVisColorPresetLbl.Transparent := True;
+
+  FColorPresetCombo := TComboBox.Create(FVisTitleSec);
+  FColorPresetCombo.Parent   := FVisTitleSec;
+  FColorPresetCombo.Style    := csDropDownList;
+  FColorPresetCombo.Height   := 26;
+  FColorPresetCombo.Width    := 138;
+  FColorPresetCombo.Items.Add('Custom');
+  FColorPresetCombo.Items.Add('Color-Coded Stats');
+  FColorPresetCombo.Items.Add('Uniform (Inherit)');
+  FColorPresetCombo.ItemIndex := 2;
+  FColorPresetCombo.ShowHint := True;
+  FColorPresetCombo.Hint     := 'Color scheme for native sensor table and FPS/frametime values';
+  FColorPresetCombo.OnChange := @ColorPresetComboChange;
+  SS := GetComboBoxStyleSheet(CurrentTheme = tmDark);
+  if FColorPresetCombo.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FColorPresetCombo.Handle).Widget, @SS);
 
   // Typography Sub-Panel controls
   FVisFontFamilyLbl := TLabel.Create(FVisTypographySec);
@@ -1345,11 +2712,83 @@ begin
   Place(FontcolorButton, FVisTypographySec, 50, 72);
   FontcolorButton.Color := BarBg;
   FontcolorButton.SetBounds(50, 72, 28, 24);
+  FontcolorButton.OnColorChanged := @FontColorButtonChanged;
   fontcolorLabel.Visible := False;
+
+  FVisTextAlphaLbl := TLabel.Create(FVisTypographySec);
+  FVisTextAlphaLbl.Parent      := FVisTypographySec;
+  FVisTextAlphaLbl.Caption     := 'Alpha:';
+  FVisTextAlphaLbl.Font.Color  := TextColor;
+  FVisTextAlphaLbl.Transparent := True;
+
+  FTextAlphaSpin := TSpinEdit.Create(FVisTypographySec);
+  FTextAlphaSpin.Parent   := FVisTypographySec;
+  FTextAlphaSpin.MinValue := 0;
+  FTextAlphaSpin.MaxValue := 100;
+  FTextAlphaSpin.Value    := 100;
+  FTextAlphaSpin.Width    := 52;
+  FTextAlphaSpin.Height   := 24;
+  FTextAlphaSpin.ShowHint := True;
+  FTextAlphaSpin.Hint     := 'Text and gauge opacity (0 to 100%)';
+  FTextAlphaSpin.OnChange := @TextAlphaSpinChange;
+
+  FVisTextAlphaPctLbl := TLabel.Create(FVisTypographySec);
+  FVisTextAlphaPctLbl.Parent      := FVisTypographySec;
+  FVisTextAlphaPctLbl.Caption     := '%';
+  FVisTextAlphaPctLbl.Font.Color  := TextColor;
+  FVisTextAlphaPctLbl.Transparent := True;
+
+  FHudDpiScaleToggle := TToggleSwitch.Create(FForm);
+  FHudDpiScaleToggle.Parent   := FVisTypographySec;
+  FHudDpiScaleToggle.Caption  := '';
+  FHudDpiScaleToggle.Height   := 20;
+  FHudDpiScaleToggle.Width    := FHudDpiScaleToggle.GetOptimalWidth;
+  FHudDpiScaleToggle.ShowHint := True;
+  FHudDpiScaleToggle.Hint     := 'Scale HUD automatically with display DPI (hud_dpi_scale)';
+  FHudDpiScaleToggle.OnChange := @SensorStyleSpinChange;
+  FVisualToggles.Add(FHudDpiScaleToggle);
+
+  FHudDpiScaleLbl := TLabel.Create(FVisTypographySec);
+  FHudDpiScaleLbl.Parent      := FVisTypographySec;
+  FHudDpiScaleLbl.Caption     := 'DPI';
+  FHudDpiScaleLbl.Font.Color  := TextColor;
+  FHudDpiScaleLbl.Transparent := True;
+  FHudDpiScaleLbl.Cursor      := crHandPoint;
+  FHudDpiScaleLbl.OnClick     := @VisToggleLabelClick;
+
+  FVisTextShadowLbl := TLabel.Create(FVisTypographySec);
+  FVisTextShadowLbl.Parent      := FVisTypographySec;
+  FVisTextShadowLbl.Caption     := 'Shadow';
+  FVisTextShadowLbl.Font.Color  := TextColor;
+  FVisTextShadowLbl.Transparent := True;
+  FVisTextShadowLbl.Cursor      := crHandPoint;
+  FVisTextShadowLbl.OnClick     := @VisToggleLabelClick;
+
+  FtextshadowToggle := TToggleSwitch.Create(FForm);
+  FtextshadowToggle.Parent   := FVisTypographySec;
+  FtextshadowToggle.Caption  := '';
+  FtextshadowToggle.Height   := 20;
+  FtextshadowToggle.Width    := FtextshadowToggle.GetOptimalWidth;
+  FtextshadowToggle.ShowHint := True;
+  FtextshadowToggle.Hint     := 'Subtle drop shadow under HUD text for contrast on transparent backgrounds';
+  FtextshadowToggle.OnChange := @FForm.GenericControlChange;
+  FVisualToggles.Add(FtextshadowToggle);
+
+  FTextShadowColorBtn := TColorButton.Create(FVisTypographySec);
+  FTextShadowColorBtn.Parent          := FVisTypographySec;
+  FTextShadowColorBtn.BorderWidth     := 2;
+  FTextShadowColorBtn.ButtonColorSize := 16;
+  FTextShadowColorBtn.ButtonColor     := clBlack;
+  FTextShadowColorBtn.Color           := clDefault;
+  FTextShadowColorBtn.Flat            := True;
+  FTextShadowColorBtn.SetBounds(90, 90, 24, 24);
+  FTextShadowColorBtn.ShowHint        := True;
+  FTextShadowColorBtn.Hint            := 'Text shadow color (text_shadow_color)';
+  FTextShadowColorBtn.OnColorChanged  := @ColorSwatchChanged;
 
   FVisOutlineLbl := TLabel.Create(FVisTypographySec);
   FVisOutlineLbl.Parent      := FVisTypographySec;
-  FVisOutlineLbl.Caption     := 'Text outline';
+  FVisOutlineLbl.Caption     := 'Outline';
   FVisOutlineLbl.Font.Color  := TextColor;
   FVisOutlineLbl.Transparent := True;
   FVisOutlineLbl.Cursor      := crHandPoint;
@@ -1363,6 +2802,7 @@ begin
     textoutlineCheckBox.Caption := 'Text outline';
     textoutlineCheckBox.Visible := False;
   end;
+  textoutlineCheckBox.Checked := True;
   textoutlineCheckBox.Hint := 'Text outline' + LineEnding + 'Renders high-contrast outline around text';
   textoutlineCheckBox.ShowHint := True;
   FtextoutlineToggle := TToggleSwitch.Create(FForm);
@@ -1373,6 +2813,41 @@ begin
   FtextoutlineToggle.Width  := FtextoutlineToggle.GetOptimalWidth;
   FVisualToggles.Add(FtextoutlineToggle);
 
+  FVisOutlineStyleLbl := TLabel.Create(FVisTypographySec);
+  FVisOutlineStyleLbl.Parent      := FVisTypographySec;
+  FVisOutlineStyleLbl.Caption     := 'Outline:';
+  FVisOutlineStyleLbl.Visible     := False;
+
+  FOutlineColorButton := TColorButton.Create(FVisTypographySec);
+  FOutlineColorButton.Parent          := FVisTypographySec;
+  FOutlineColorButton.BorderWidth     := 2;
+  FOutlineColorButton.ButtonColorSize := 16;
+  FOutlineColorButton.ButtonColor     := clBlack;
+  FOutlineColorButton.Color           := clDefault;
+  FOutlineColorButton.Flat            := True;
+  FOutlineColorButton.SetBounds(70, 90, 24, 24);
+  FOutlineColorButton.ShowHint        := True;
+  FOutlineColorButton.Hint            := 'Text outline color';
+  FOutlineColorButton.OnColorChanged  := @FForm.GenericControlClick;
+
+  FVisOutlineThickLbl := TLabel.Create(FVisTypographySec);
+  FVisOutlineThickLbl.Parent      := FVisTypographySec;
+  FVisOutlineThickLbl.Caption     := 'Width:';
+  FVisOutlineThickLbl.Visible     := False;
+
+  FOutlineThickSpin := TFloatSpinEdit.Create(FVisTypographySec);
+  FOutlineThickSpin.Parent        := FVisTypographySec;
+  FOutlineThickSpin.MinValue      := 0.5;
+  FOutlineThickSpin.MaxValue      := 5.0;
+  FOutlineThickSpin.Increment     := 0.5;
+  FOutlineThickSpin.DecimalPlaces := 1;
+  FOutlineThickSpin.Value         := 1.5;
+  FOutlineThickSpin.Width         := 52;
+  FOutlineThickSpin.Height        := 24;
+  FOutlineThickSpin.ShowHint      := True;
+  FOutlineThickSpin.Hint          := 'Text outline thickness (px)';
+  FOutlineThickSpin.OnChange      := @FForm.GenericControlChange;
+
   FVisFontSizeLbl := TLabel.Create(FVisTypographySec);
   FVisFontSizeLbl.Parent      := FVisTypographySec;
   FVisFontSizeLbl.Caption     := 'Size:';
@@ -1380,15 +2855,184 @@ begin
   FVisFontSizeLbl.Transparent := True;
   fontLabel.Visible := False;
 
-  Place(fontsizeTrackBar, FVisTypographySec, 50, 106);
+  Place(fontsizeTrackBar, FVisTypographySec, 50, 117);
   fontsizeTrackBar.Color := BarBg;
   fontsizeTrackBar.ParentColor := False;
   fontsizeTrackBar.TickStyle := tsNone;
 
-  Place(fontsizevalueLabel, FVisTypographySec, 200, 108);
+  Place(fontsizevalueLabel, FVisTypographySec, 200, 119);
   fontsizevalueLabel.Font.Color   := CLR_TEXT_ACCENT;
   fontsizevalueLabel.Font.Style   := [fsBold];
   fontsizevalueLabel.Transparent := True;
+
+  FFontScaleLbl := TLabel.Create(FVisTypographySec);
+  FFontScaleLbl.Parent      := FVisTypographySec;
+  FFontScaleLbl.Caption     := 'Scale:';
+  FFontScaleLbl.Font.Color  := TextColor;
+  FFontScaleLbl.Transparent := True;
+
+  FFontScaleSpin := TFloatSpinEdit.Create(FVisTypographySec);
+  FFontScaleSpin.Parent        := FVisTypographySec;
+  FFontScaleSpin.MinValue      := 0.50;
+  FFontScaleSpin.MaxValue      := 2.50;
+  FFontScaleSpin.Increment     := 0.05;
+  FFontScaleSpin.DecimalPlaces := 2;
+  FFontScaleSpin.Value         := 1.00;
+  FFontScaleSpin.Width         := 60;
+  FFontScaleSpin.Height        := 24;
+  FFontScaleSpin.ShowHint      := True;
+  FFontScaleSpin.Hint          := 'Global HUD font scale multiplier (font_scale)';
+  FFontScaleSpin.OnChange      := @SensorStyleSpinChange;
+
+  FFontSizeSecLbl := TLabel.Create(FVisTypographySec);
+  FFontSizeSecLbl.Parent      := FVisTypographySec;
+  FFontSizeSecLbl.Caption     := 'Sec:';
+  FFontSizeSecLbl.Font.Color  := TextColor;
+  FFontSizeSecLbl.Transparent := True;
+
+  FFontSizeSecSpin := TSpinEdit.Create(FVisTypographySec);
+  FFontSizeSecSpin.Parent   := FVisTypographySec;
+  FFontSizeSecSpin.MinValue := 0;
+  FFontSizeSecSpin.MaxValue := 96;
+  FFontSizeSecSpin.Value    := 0;
+  FFontSizeSecSpin.Width    := 52;
+  FFontSizeSecSpin.Height   := 24;
+  FFontSizeSecSpin.ShowHint := True;
+  FFontSizeSecSpin.Hint     := 'Secondary HUD font size (font_size_secondary, 0 = Auto)';
+  FFontSizeSecSpin.OnChange := @SensorStyleSpinChange;
+
+  FVisSensorFontLbl := TLabel.Create(FVisTypographySec);
+  FVisSensorFontLbl.Parent      := FVisTypographySec;
+  FVisSensorFontLbl.Caption     := 'Sensor:';
+  FVisSensorFontLbl.Font.Color  := TextColor;
+  FVisSensorFontLbl.Transparent := True;
+
+  FSensorFontSizeSpin := TSpinEdit.Create(FVisTypographySec);
+  FSensorFontSizeSpin.Parent   := FVisTypographySec;
+  FSensorFontSizeSpin.MinValue := 0;
+  FSensorFontSizeSpin.MaxValue := 96;
+  FSensorFontSizeSpin.Value    := 0;
+  FSensorFontSizeSpin.Width    := 52;
+  FSensorFontSizeSpin.Height   := 24;
+  FSensorFontSizeSpin.ShowHint := True;
+  FSensorFontSizeSpin.Hint     := 'Independent font size for the sensor table (0 = Auto)';
+  FSensorFontSizeSpin.OnChange := @SensorStyleSpinChange;
+
+  FSensorFontHintLbl := TLabel.Create(FVisTypographySec);
+  FSensorFontHintLbl.Parent      := FVisTypographySec;
+  FSensorFontHintLbl.Caption     := 'px (0 = Auto)';
+  FSensorFontHintLbl.Visible     := False;
+
+  FGraphFontLbl := TLabel.Create(FVisTypographySec);
+  FGraphFontLbl.Parent      := FVisTypographySec;
+  FGraphFontLbl.Caption     := 'Graph:';
+  FGraphFontLbl.Font.Color  := TextColor;
+  FGraphFontLbl.Transparent := True;
+
+  FGraphFontSizeSpin := TSpinEdit.Create(FVisTypographySec);
+  FGraphFontSizeSpin.Parent   := FVisTypographySec;
+  FGraphFontSizeSpin.MinValue := 0;
+  FGraphFontSizeSpin.MaxValue := 96;
+  FGraphFontSizeSpin.Value    := 0;
+  FGraphFontSizeSpin.Width    := 52;
+  FGraphFontSizeSpin.Height   := 24;
+  FGraphFontSizeSpin.ShowHint := True;
+  FGraphFontSizeSpin.Hint     := 'Font size for frametime axis and graph labels (graph_font_size, 0 = Auto)';
+  FGraphFontSizeSpin.OnChange := @SensorStyleSpinChange;
+
+  FSensorGrpFontLbl := TLabel.Create(FVisTypographySec);
+  FSensorGrpFontLbl.Parent      := FVisTypographySec;
+  FSensorGrpFontLbl.Caption     := 'Grp font:';
+  FSensorGrpFontLbl.Font.Color  := TextColor;
+  FSensorGrpFontLbl.Transparent := True;
+
+  FSensorGrpFontSizeSpin := TSpinEdit.Create(FVisTypographySec);
+  FSensorGrpFontSizeSpin.Parent   := FVisTypographySec;
+  FSensorGrpFontSizeSpin.MinValue := 0;
+  FSensorGrpFontSizeSpin.MaxValue := 96;
+  FSensorGrpFontSizeSpin.Value    := 0;
+  FSensorGrpFontSizeSpin.Width    := 52;
+  FSensorGrpFontSizeSpin.Height   := 24;
+  FSensorGrpFontSizeSpin.ShowHint := True;
+  FSensorGrpFontSizeSpin.Hint     := 'Sensor group heading font size (sensor_group_font_size, 0 = Auto)';
+  FSensorGrpFontSizeSpin.OnChange := @SensorStyleSpinChange;
+
+  FSensorHdrFontLbl := TLabel.Create(FVisTypographySec);
+  FSensorHdrFontLbl.Parent      := FVisTypographySec;
+  FSensorHdrFontLbl.Caption     := 'Hdr font:';
+  FSensorHdrFontLbl.Font.Color  := TextColor;
+  FSensorHdrFontLbl.Transparent := True;
+
+  FSensorHdrFontSizeSpin := TSpinEdit.Create(FVisTypographySec);
+  FSensorHdrFontSizeSpin.Parent   := FVisTypographySec;
+  FSensorHdrFontSizeSpin.MinValue := 0;
+  FSensorHdrFontSizeSpin.MaxValue := 96;
+  FSensorHdrFontSizeSpin.Value    := 0;
+  FSensorHdrFontSizeSpin.Width    := 52;
+  FSensorHdrFontSizeSpin.Height   := 24;
+  FSensorHdrFontSizeSpin.ShowHint := True;
+  FSensorHdrFontSizeSpin.Hint     := 'Sensor column header font size (sensor_header_font_size, 0 = Auto)';
+  FSensorHdrFontSizeSpin.OnChange := @SensorStyleSpinChange;
+
+  // Compact granular color swatches inside Typography card
+  FSensorGroupColorLbl := TLabel.Create(FVisTypographySec);
+  FSensorGroupColorLbl.Parent := FVisTypographySec; FSensorGroupColorLbl.Caption := 'Grp:'; FSensorGroupColorLbl.Font.Color := TextColor; FSensorGroupColorLbl.Transparent := True; FSensorGroupColorLbl.AutoSize := False;
+  FSensorGroupColorBtn := TColorButton.Create(FVisTypographySec);
+  FSensorGroupColorBtn.Parent := FVisTypographySec; FSensorGroupColorBtn.BorderWidth := 2; FSensorGroupColorBtn.ButtonColorSize := 14; FSensorGroupColorBtn.ButtonColor := $0044AAFF; FSensorGroupColorBtn.Flat := True; FSensorGroupColorBtn.ShowHint := True; FSensorGroupColorBtn.Hint := 'Sensor Group Color (sensor_group_color)'; FSensorGroupColorBtn.OnColorChanged := @ColorSwatchChanged;
+
+  FSensorHeaderColorLbl := TLabel.Create(FVisTypographySec);
+  FSensorHeaderColorLbl.Parent := FVisTypographySec; FSensorHeaderColorLbl.Caption := 'Hdr:'; FSensorHeaderColorLbl.Font.Color := TextColor; FSensorHeaderColorLbl.Transparent := True; FSensorHeaderColorLbl.AutoSize := False;
+  FSensorHeaderColorBtn := TColorButton.Create(FVisTypographySec);
+  FSensorHeaderColorBtn.Parent := FVisTypographySec; FSensorHeaderColorBtn.BorderWidth := 2; FSensorHeaderColorBtn.ButtonColorSize := 14; FSensorHeaderColorBtn.ButtonColor := $00B8A89A; FSensorHeaderColorBtn.Flat := True; FSensorHeaderColorBtn.ShowHint := True; FSensorHeaderColorBtn.Hint := 'Sensor Table Header Color (sensor_header_color)'; FSensorHeaderColorBtn.OnColorChanged := @ColorSwatchChanged;
+
+  FSensorLabelColorLbl := TLabel.Create(FVisTypographySec);
+  FSensorLabelColorLbl.Parent := FVisTypographySec; FSensorLabelColorLbl.Caption := 'Lbl:'; FSensorLabelColorLbl.Font.Color := TextColor; FSensorLabelColorLbl.Transparent := True; FSensorLabelColorLbl.AutoSize := False;
+  FSensorLabelColorBtn := TColorButton.Create(FVisTypographySec);
+  FSensorLabelColorBtn.Parent := FVisTypographySec; FSensorLabelColorBtn.BorderWidth := 2; FSensorLabelColorBtn.ButtonColorSize := 14; FSensorLabelColorBtn.ButtonColor := $00EDE6E0; FSensorLabelColorBtn.Flat := True; FSensorLabelColorBtn.ShowHint := True; FSensorLabelColorBtn.Hint := 'Sensor Label Color (sensor_label_color)'; FSensorLabelColorBtn.OnColorChanged := @ColorSwatchChanged;
+
+  FSensorCurColorLbl := TLabel.Create(FVisTypographySec);
+  FSensorCurColorLbl.Parent := FVisTypographySec; FSensorCurColorLbl.Caption := 'Cur:'; FSensorCurColorLbl.Font.Color := TextColor; FSensorCurColorLbl.Transparent := True; FSensorCurColorLbl.AutoSize := False;
+  FSensorCurColorBtn := TColorButton.Create(FVisTypographySec);
+  FSensorCurColorBtn.Parent := FVisTypographySec; FSensorCurColorBtn.BorderWidth := 2; FSensorCurColorBtn.ButtonColorSize := 14; FSensorCurColorBtn.ButtonColor := $00FFFFFF; FSensorCurColorBtn.Flat := True; FSensorCurColorBtn.ShowHint := True; FSensorCurColorBtn.Hint := 'Current Value Color (sensor_cur_color)'; FSensorCurColorBtn.OnColorChanged := @ColorSwatchChanged;
+
+  FSensorMinColorLbl := TLabel.Create(FVisTypographySec);
+  FSensorMinColorLbl.Parent := FVisTypographySec; FSensorMinColorLbl.Caption := 'Min:'; FSensorMinColorLbl.Font.Color := TextColor; FSensorMinColorLbl.Transparent := True; FSensorMinColorLbl.AutoSize := False;
+  FSensorMinColorBtn := TColorButton.Create(FVisTypographySec);
+  FSensorMinColorBtn.Parent := FVisTypographySec; FSensorMinColorBtn.BorderWidth := 2; FSensorMinColorBtn.ButtonColorSize := 14; FSensorMinColorBtn.ButtonColor := $00E6E15C; FSensorMinColorBtn.Flat := True; FSensorMinColorBtn.ShowHint := True; FSensorMinColorBtn.Hint := 'Min Value Color (sensor_min_color)'; FSensorMinColorBtn.OnColorChanged := @ColorSwatchChanged;
+
+  FSensorMaxColorLbl := TLabel.Create(FVisTypographySec);
+  FSensorMaxColorLbl.Parent := FVisTypographySec; FSensorMaxColorLbl.Caption := 'Max:'; FSensorMaxColorLbl.Font.Color := TextColor; FSensorMaxColorLbl.Transparent := True; FSensorMaxColorLbl.AutoSize := False;
+  FSensorMaxColorBtn := TColorButton.Create(FVisTypographySec);
+  FSensorMaxColorBtn.Parent := FVisTypographySec; FSensorMaxColorBtn.BorderWidth := 2; FSensorMaxColorBtn.ButtonColorSize := 14; FSensorMaxColorBtn.ButtonColor := $00727BFF; FSensorMaxColorBtn.Flat := True; FSensorMaxColorBtn.ShowHint := True; FSensorMaxColorBtn.Hint := 'Max Value Color (sensor_max_color)'; FSensorMaxColorBtn.OnColorChanged := @ColorSwatchChanged;
+
+  FSensorAvgColorLbl := TLabel.Create(FVisTypographySec);
+  FSensorAvgColorLbl.Parent := FVisTypographySec; FSensorAvgColorLbl.Caption := 'Avg:'; FSensorAvgColorLbl.Font.Color := TextColor; FSensorAvgColorLbl.Transparent := True; FSensorAvgColorLbl.AutoSize := False;
+  FSensorAvgColorBtn := TColorButton.Create(FVisTypographySec);
+  FSensorAvgColorBtn.Parent := FVisTypographySec; FSensorAvgColorBtn.BorderWidth := 2; FSensorAvgColorBtn.ButtonColorSize := 14; FSensorAvgColorBtn.ButtonColor := $0060CCF2; FSensorAvgColorBtn.Flat := True; FSensorAvgColorBtn.ShowHint := True; FSensorAvgColorBtn.Hint := 'Avg Value Color (sensor_avg_color)'; FSensorAvgColorBtn.OnColorChanged := @ColorSwatchChanged;
+
+  FFpsValueColorLbl := TLabel.Create(FVisTypographySec);
+  FFpsValueColorLbl.Parent := FVisTypographySec; FFpsValueColorLbl.Caption := 'FPS:'; FFpsValueColorLbl.Font.Color := TextColor; FFpsValueColorLbl.Transparent := True; FFpsValueColorLbl.AutoSize := False;
+  FFpsValueColorBtn := TColorButton.Create(FVisTypographySec);
+  FFpsValueColorBtn.Parent := FVisTypographySec; FFpsValueColorBtn.BorderWidth := 2; FFpsValueColorBtn.ButtonColorSize := 14; FFpsValueColorBtn.ButtonColor := $008CE87C; FFpsValueColorBtn.Flat := True; FFpsValueColorBtn.ShowHint := True; FFpsValueColorBtn.Hint := 'FPS Value Color (fps_value_color)'; FFpsValueColorBtn.OnColorChanged := @ColorSwatchChanged;
+
+  FFrametimeValueColorLbl := TLabel.Create(FVisTypographySec);
+  FFrametimeValueColorLbl.Parent := FVisTypographySec; FFrametimeValueColorLbl.Caption := 'FT:'; FFrametimeValueColorLbl.Font.Color := TextColor; FFrametimeValueColorLbl.Transparent := True; FFrametimeValueColorLbl.AutoSize := False;
+  FFrametimeValueColorBtn := TColorButton.Create(FVisTypographySec);
+  FFrametimeValueColorBtn.Parent := FVisTypographySec; FFrametimeValueColorBtn.BorderWidth := 2; FFrametimeValueColorBtn.ButtonColorSize := 14; FFrametimeValueColorBtn.ButtonColor := $00FFD264; FFrametimeValueColorBtn.Flat := True; FFrametimeValueColorBtn.ShowHint := True; FFrametimeValueColorBtn.Hint := 'Frametime Value Color (frametime_value_color)'; FFrametimeValueColorBtn.OnColorChanged := @ColorSwatchChanged;
+
+  FStatusColorLbl := TLabel.Create(FVisTypographySec);
+  FStatusColorLbl.Parent := FVisTypographySec; FStatusColorLbl.Caption := 'Sts:'; FStatusColorLbl.Font.Color := TextColor; FStatusColorLbl.Transparent := True; FStatusColorLbl.AutoSize := False;
+  FStatusColorBtn := TColorButton.Create(FVisTypographySec);
+  FStatusColorBtn.Parent := FVisTypographySec; FStatusColorBtn.BorderWidth := 2; FStatusColorBtn.ButtonColorSize := 14; FStatusColorBtn.ButtonColor := $008CE87C; FStatusColorBtn.Flat := True; FStatusColorBtn.ShowHint := True; FStatusColorBtn.Hint := 'Status / Reset Toast Color (status_color)'; FStatusColorBtn.OnColorChanged := @ColorSwatchChanged;
+
+  FColorPaletteBtn := TBitBtn.Create(FVisTypographySec);
+  FColorPaletteBtn.Parent := FVisTypographySec;
+  FColorPaletteBtn.Caption := 'All Colors...';
+  FColorPaletteBtn.Cursor := crHandPoint;
+  FColorPaletteBtn.ShowHint := True;
+  FColorPaletteBtn.Hint := 'Configure base text, outline, frametime, engine, sensor, FPS and shadow colors';
+  FColorPaletteBtn.OnClick := @OpenColorPaletteDialog;
+  StyleBitBtnTheme(FColorPaletteBtn, TextColor, BarBg);
 
   // Canvas & Frame Sub-Panel controls
   FVisBgColorLbl := TLabel.Create(FVisCanvasSec);
@@ -1397,9 +3041,27 @@ begin
   FVisBgColorLbl.Font.Color  := TextColor;
   FVisBgColorLbl.Transparent := True;
   backgroundLabel.Visible := False;
-  Place(hudbackgroundColorButton, FVisCanvasSec, 130, 30);
+  Place(hudbackgroundColorButton, FVisCanvasSec, 130, 100);
   hudbackgroundColorButton.Color := BarBg;
-  hudbackgroundColorButton.SetBounds(130, 30, 28, 24);
+  hudbackgroundColorButton.SetBounds(130, 100, 28, 24);
+
+  FVisTransparentBgLbl := TLabel.Create(FVisCanvasSec);
+  FVisTransparentBgLbl.Parent      := FVisCanvasSec;
+  FVisTransparentBgLbl.Caption     := '0% Transparent';
+  FVisTransparentBgLbl.Font.Color  := TextColor;
+  FVisTransparentBgLbl.Transparent := True;
+  FVisTransparentBgLbl.Cursor      := crHandPoint;
+  FVisTransparentBgLbl.OnClick     := @VisToggleLabelClick;
+
+  FTransparentBgToggle := TToggleSwitch.Create(FForm);
+  FTransparentBgToggle.Parent   := FVisCanvasSec;
+  FTransparentBgToggle.Caption  := '';
+  FTransparentBgToggle.Height   := 20;
+  FTransparentBgToggle.Width    := FTransparentBgToggle.GetOptimalWidth;
+  FTransparentBgToggle.ShowHint := True;
+  FTransparentBgToggle.Hint     := 'Completely transparent overlay background (0% opacity across all HUD panels and plots)';
+  FTransparentBgToggle.OnChange := @TransparentBgToggleChange;
+  FVisualToggles.Add(FTransparentBgToggle);
 
   FVisBorderPillLbl := TLabel.Create(FVisCanvasSec);
   FVisBorderPillLbl.Parent      := FVisCanvasSec;
@@ -1419,15 +3081,62 @@ begin
   FVisAlphaLbl.Transparent := True;
   transparencyLabel.Visible := False;
 
-  Place(transpTrackBar, FVisCanvasSec, 66, 68);
+  Place(transpTrackBar, FVisCanvasSec, 66, 134);
   transpTrackBar.Color := BarBg;
   transpTrackBar.ParentColor := False;
   transpTrackBar.TickStyle := tsNone;
 
-  Place(alphavalueLabel, FVisCanvasSec, 200, 70);
+  FBgAlphaSpin := TSpinEdit.Create(FVisCanvasSec);
+  FBgAlphaSpin.Parent   := FVisCanvasSec;
+  FBgAlphaSpin.MinValue := 0;
+  FBgAlphaSpin.MaxValue := 100;
+  FBgAlphaSpin.Value    := 60;
+  FBgAlphaSpin.Width    := 56;
+  FBgAlphaSpin.Height   := 24;
+  FBgAlphaSpin.ShowHint := True;
+  FBgAlphaSpin.Hint     := 'Background opacity percentage (0 to 100%)';
+  FBgAlphaSpin.OnChange := @BgAlphaSpinChange;
+
+  Place(alphavalueLabel, FVisCanvasSec, 200, 136);
   alphavalueLabel.Font.Color   := CLR_TEXT_ACCENT;
   alphavalueLabel.Font.Style   := [fsBold];
   alphavalueLabel.Transparent := True;
+
+  FVisSepSensorBgLbl := TLabel.Create(FVisCanvasSec);
+  FVisSepSensorBgLbl.Parent      := FVisCanvasSec;
+  FVisSepSensorBgLbl.Caption     := 'Sensor table bg:';
+  FVisSepSensorBgLbl.Font.Color  := TextColor;
+  FVisSepSensorBgLbl.Transparent := True;
+  FVisSepSensorBgLbl.Cursor      := crHandPoint;
+  FVisSepSensorBgLbl.OnClick     := @VisToggleLabelClick;
+
+  FSepSensorBgToggle := TToggleSwitch.Create(FForm);
+  FSepSensorBgToggle.Parent   := FVisCanvasSec;
+  FSepSensorBgToggle.Caption  := '';
+  FSepSensorBgToggle.Height   := 20;
+  FSepSensorBgToggle.Width    := FSepSensorBgToggle.GetOptimalWidth;
+  FSepSensorBgToggle.ShowHint := True;
+  FSepSensorBgToggle.Hint     := 'Override background opacity separately for the native sensor table';
+  FSepSensorBgToggle.OnChange := @SepSensorBgToggleChange;
+  FVisualToggles.Add(FSepSensorBgToggle);
+
+  FSensorBgAlphaSpin := TSpinEdit.Create(FVisCanvasSec);
+  FSensorBgAlphaSpin.Parent   := FVisCanvasSec;
+  FSensorBgAlphaSpin.MinValue := 0;
+  FSensorBgAlphaSpin.MaxValue := 100;
+  FSensorBgAlphaSpin.Value    := 50;
+  FSensorBgAlphaSpin.Enabled  := False;
+  FSensorBgAlphaSpin.Width    := 56;
+  FSensorBgAlphaSpin.Height   := 24;
+  FSensorBgAlphaSpin.ShowHint := True;
+  FSensorBgAlphaSpin.Hint     := 'Separate sensor table background opacity (0 to 100%)';
+  FSensorBgAlphaSpin.OnChange := @SensorBgAlphaSpinChange;
+
+  FVisSensorBgPctLbl := TLabel.Create(FVisCanvasSec);
+  FVisSensorBgPctLbl.Parent      := FVisCanvasSec;
+  FVisSensorBgPctLbl.Caption     := '%';
+  FVisSensorBgPctLbl.Font.Color  := TextColor;
+  FVisSensorBgPctLbl.Transparent := True;
 
   FVisRadiusLbl := TLabel.Create(FVisCanvasSec);
   FVisRadiusLbl.Parent      := FVisCanvasSec;
@@ -1524,6 +3233,72 @@ begin
   FVisOrientPillBtn.Cursor  := crHandPoint;
   FVisOrientPillBtn.OnClick := @VisOrientPillBtnClick;
 
+  FVisPresetLbl := TLabel.Create(FVisFlowSec);
+  FVisPresetLbl.Parent      := FVisFlowSec;
+  FVisPresetLbl.Caption     := 'Preset:';
+  FVisPresetLbl.Font.Color  := TextColor;
+  FVisPresetLbl.Transparent := True;
+
+  FLayoutPresetCombo := TComboBox.Create(FVisFlowSec);
+  FLayoutPresetCombo.Parent  := FVisFlowSec;
+  FLayoutPresetCombo.Style   := csDropDownList;
+  FLayoutPresetCombo.Height  := 26;
+  FLayoutPresetCombo.Width   := 118;
+  FLayoutPresetCombo.Items.Add('Custom');
+  FLayoutPresetCombo.Items.Add('Very Compact');
+  FLayoutPresetCombo.Items.Add('Compact');
+  FLayoutPresetCombo.Items.Add('Normal');
+  FLayoutPresetCombo.Items.Add('Large');
+  FLayoutPresetCombo.ItemIndex := 0;
+  FLayoutPresetCombo.ShowHint := True;
+  FLayoutPresetCombo.Hint := 'Sensor layout preset (Very Compact / Compact / Normal / Large / Custom)';
+  FLayoutPresetCombo.OnChange := @LayoutPresetComboChange;
+  SS := GetComboBoxStyleSheet(CurrentTheme = tmDark);
+  if FLayoutPresetCombo.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FLayoutPresetCombo.Handle).Widget, @SS);
+
+  FVisHdrModeLbl := TLabel.Create(FVisFlowSec);
+  FVisHdrModeLbl.Parent      := FVisFlowSec;
+  FVisHdrModeLbl.Caption     := 'Headers:';
+  FVisHdrModeLbl.Font.Color  := TextColor;
+  FVisHdrModeLbl.Transparent := True;
+
+  FSensorHeaderModeCombo := TComboBox.Create(FVisFlowSec);
+  FSensorHeaderModeCombo.Parent   := FVisFlowSec;
+  FSensorHeaderModeCombo.Style    := csDropDownList;
+  FSensorHeaderModeCombo.Height   := 26;
+  FSensorHeaderModeCombo.Width    := 174;
+  FSensorHeaderModeCombo.Items.Add('Per Group (group)');
+  FSensorHeaderModeCombo.Items.Add('Once per Block (block)');
+  FSensorHeaderModeCombo.Items.Add('Hidden (none)');
+  FSensorHeaderModeCombo.ItemIndex := 0;
+  FSensorHeaderModeCombo.ShowHint := True;
+  FSensorHeaderModeCombo.Hint     := 'Sensor table Cur/Min/Max/Avg column header display mode (sensor_header_mode)';
+  FSensorHeaderModeCombo.OnChange := @SensorHeaderModeComboChange;
+  if FSensorHeaderModeCombo.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FSensorHeaderModeCombo.Handle).Widget, @SS);
+
+  FVisUnitModeLbl := TLabel.Create(FVisFlowSec);
+  FVisUnitModeLbl.Parent      := FVisFlowSec;
+  FVisUnitModeLbl.Caption     := 'Units:';
+  FVisUnitModeLbl.Font.Color  := TextColor;
+  FVisUnitModeLbl.Transparent := True;
+
+  FSensorUnitModeCombo := TComboBox.Create(FVisFlowSec);
+  FSensorUnitModeCombo.Parent   := FVisFlowSec;
+  FSensorUnitModeCombo.Style    := csDropDownList;
+  FSensorUnitModeCombo.Height   := 26;
+  FSensorUnitModeCombo.Width    := 140;
+  FSensorUnitModeCombo.Items.Add('Row Label (label)');
+  FSensorUnitModeCombo.Items.Add('Column (column)');
+  FSensorUnitModeCombo.Items.Add('Inline Value (value)');
+  FSensorUnitModeCombo.ItemIndex := 0;
+  FSensorUnitModeCombo.ShowHint := True;
+  FSensorUnitModeCombo.Hint     := 'Sensor unit presentation: once in row label, dedicated column, or inline value (sensor_unit_mode)';
+  FSensorUnitModeCombo.OnChange := @SensorUnitModeComboChange;
+  if FSensorUnitModeCombo.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FSensorUnitModeCombo.Handle).Widget, @SS);
+
   FVisColumnsSubLbl := TLabel.Create(FVisFlowSec);
   FVisColumnsSubLbl.Parent      := FVisFlowSec;
   FVisColumnsSubLbl.Caption     := 'Columns:';
@@ -1595,6 +3370,63 @@ begin
   FhorizontalstrechToggle.Width  := FhorizontalstrechToggle.GetOptimalWidth;
   FVisualToggles.Add(FhorizontalstrechToggle);
 
+  FVisSensorSpacingLbl := TLabel.Create(FVisFlowSec);
+  FVisSensorSpacingLbl.Parent      := FVisFlowSec;
+  FVisSensorSpacingLbl.Caption     := 'Sensor gap:';
+  FVisSensorSpacingLbl.Font.Color  := TextColor;
+  FVisSensorSpacingLbl.Transparent := True;
+
+  FVisRowSpLbl := TLabel.Create(FVisFlowSec);
+  FVisRowSpLbl.Parent      := FVisFlowSec;
+  FVisRowSpLbl.Caption     := 'R:';
+  FVisRowSpLbl.Font.Color  := TextColor;
+  FVisRowSpLbl.Transparent := True;
+
+  FSensorRowSpSpin := TSpinEdit.Create(FVisFlowSec);
+  FSensorRowSpSpin.Parent   := FVisFlowSec;
+  FSensorRowSpSpin.MinValue := 0;
+  FSensorRowSpSpin.MaxValue := 32;
+  FSensorRowSpSpin.Value    := 2;
+  FSensorRowSpSpin.Width    := 52;
+  FSensorRowSpSpin.Height   := 24;
+  FSensorRowSpSpin.ShowHint := True;
+  FSensorRowSpSpin.Hint     := 'Sensor table vertical row spacing (0 to 32 px)';
+  FSensorRowSpSpin.OnChange := @SensorStyleSpinChange;
+
+  FVisColSpLbl := TLabel.Create(FVisFlowSec);
+  FVisColSpLbl.Parent      := FVisFlowSec;
+  FVisColSpLbl.Caption     := 'C:';
+  FVisColSpLbl.Font.Color  := TextColor;
+  FVisColSpLbl.Transparent := True;
+
+  FSensorColSpSpin := TSpinEdit.Create(FVisFlowSec);
+  FSensorColSpSpin.Parent   := FVisFlowSec;
+  FSensorColSpSpin.MinValue := 2;
+  FSensorColSpSpin.MaxValue := 64;
+  FSensorColSpSpin.Value    := 12;
+  FSensorColSpSpin.Width    := 52;
+  FSensorColSpSpin.Height   := 24;
+  FSensorColSpSpin.ShowHint := True;
+  FSensorColSpSpin.Hint     := 'Sensor table horizontal column spacing (2 to 64 px)';
+  FSensorColSpSpin.OnChange := @SensorStyleSpinChange;
+
+  FVisGrpSpLbl := TLabel.Create(FVisFlowSec);
+  FVisGrpSpLbl.Parent      := FVisFlowSec;
+  FVisGrpSpLbl.Caption     := 'G:';
+  FVisGrpSpLbl.Font.Color  := TextColor;
+  FVisGrpSpLbl.Transparent := True;
+
+  FSensorGrpSpSpin := TSpinEdit.Create(FVisFlowSec);
+  FSensorGrpSpSpin.Parent   := FVisFlowSec;
+  FSensorGrpSpSpin.MinValue := 0;
+  FSensorGrpSpSpin.MaxValue := 48;
+  FSensorGrpSpSpin.Value    := 6;
+  FSensorGrpSpSpin.Width    := 52;
+  FSensorGrpSpSpin.Height   := 24;
+  FSensorGrpSpSpin.ShowHint := True;
+  FSensorGrpSpSpin.Hint     := 'Spacing between sensor groups (0 to 48 px)';
+  FSensorGrpSpSpin.OnChange := @SensorStyleSpinChange;
+
   // ── Controls: System & Hotkey Sub-Card ───────────────────────────────────
   FVisShortcutLbl := TLabel.Create(FVisSystemSec);
   FVisShortcutLbl.Parent      := FVisSystemSec;
@@ -1614,6 +3446,24 @@ begin
   else
     FVisualCaptureBtn.Caption := '⌨ Capture';
   StyleBitBtnTheme(FVisualCaptureBtn, TextColor, BarBg);
+
+  FVisPosToggleLbl := TLabel.Create(FVisSystemSec);
+  FVisPosToggleLbl.Parent      := FVisSystemSec;
+  FVisPosToggleLbl.Caption     := 'Pos Key:';
+  FVisPosToggleLbl.Font.Color  := TextColor;
+  FVisPosToggleLbl.Transparent := True;
+
+  FPosToggleCaptureBtn := TBitBtn.Create(FVisSystemSec);
+  FPosToggleCaptureBtn.Parent  := FVisSystemSec;
+  FPosToggleCaptureBtn.Tag     := 12;
+  FPosToggleCaptureBtn.SetBounds(280, 64, 120, 26);
+  FPosToggleCaptureBtn.OnClick := @FForm.CaptureBtnClick;
+  FPosToggleCaptureBtn.Cursor  := crHandPoint;
+  FPosToggleCaptureBtn.Font.Color := TextColor;
+  FPosToggleCaptureBtn.Caption := '⌨ Default';
+  FPosToggleCaptureBtn.ShowHint := True;
+  FPosToggleCaptureBtn.Hint    := 'Hotkey to cycle HUD screen corners at runtime (toggle_hud_position)';
+  StyleBitBtnTheme(FPosToggleCaptureBtn, TextColor, BarBg);
 
   FVisCompactLbl := TLabel.Create(FVisCanvasSec);
   FVisCompactLbl.Parent      := FVisCanvasSec;
@@ -1637,6 +3487,7 @@ begin
   FhudcompactToggle.Caption := '';
   FhudcompactToggle.Height := 20;
   FhudcompactToggle.Width  := FhudcompactToggle.GetOptimalWidth;
+  FhudcompactToggle.OnChange := @HudCompactToggleChange;
   FVisualToggles.Add(FhudcompactToggle);
 
   FhudnomarginToggle := TToggleSwitch.Create(FForm);
@@ -1646,6 +3497,33 @@ begin
   FhudnomarginToggle.Width  := FhudnomarginToggle.GetOptimalWidth;
   FhudnomarginToggle.OnChange := @FForm.GenericControlChange;
   FVisualToggles.Add(FhudnomarginToggle);
+
+  FVisPosLbl := TLabel.Create(FVisScreenSec);
+  FVisPosLbl.Parent      := FVisScreenSec;
+  FVisPosLbl.Caption     := 'Position:';
+  FVisPosLbl.Font.Color  := TextColor;
+  FVisPosLbl.Transparent := True;
+
+  FPositionCombo := TComboBox.Create(FVisScreenSec);
+  FPositionCombo.Parent := FVisScreenSec;
+  FPositionCombo.Style := csDropDownList;
+  FPositionCombo.Height := 24;
+  FPositionCombo.Width := 140;
+  FPositionCombo.Items.Add(MANGO_POS_TOP_LEFT);
+  FPositionCombo.Items.Add(MANGO_POS_TOP_CENTER);
+  FPositionCombo.Items.Add(MANGO_POS_TOP_RIGHT);
+  FPositionCombo.Items.Add(MANGO_POS_MIDDLE_LEFT);
+  FPositionCombo.Items.Add(MANGO_POS_MIDDLE_RIGHT);
+  FPositionCombo.Items.Add(MANGO_POS_BOTTOM_LEFT);
+  FPositionCombo.Items.Add(MANGO_POS_BOTTOM_CENTER);
+  FPositionCombo.Items.Add(MANGO_POS_BOTTOM_RIGHT);
+  FPositionCombo.ItemIndex := 0;
+  FPositionCombo.ShowHint := True;
+  FPositionCombo.Hint := 'HUD screen corner / anchor position';
+  FPositionCombo.OnChange := @PositionComboChange;
+  SS := GetComboBoxStyleSheet(CurrentTheme = tmDark);
+  if FPositionCombo.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FPositionCombo.Handle).Widget, @SS);
 
   FVisHideLbl := TLabel.Create(FVisSystemSec);
   FVisHideLbl.Parent      := FVisSystemSec;
@@ -1693,9 +3571,9 @@ const
   TABBAR_H   = 35;
 var
   W, ColW, RightColW, TabH, ActiveCardsH, InnerW: Integer;
-  LeftTop3, LeftH3, RightH3: Integer;
+  LeftTop3, LeftH3, RightTop3, RightH3: Integer;
   CY, StartLeft, MonH: Integer;
-  LblW, CtrlX, ValW, ToggleW, RightX, LblXW, LblYW, SpinW, PairW: Integer;
+  LblW, LblW2, CtrlX, ValW, ToggleW, RightX, LblXW, LblYW, SpinW, PairW: Integer;
 begin
   with FForm do
   begin
@@ -1708,62 +3586,153 @@ begin
   ActiveCardsH := Max(520, TabH - 2 * MARGIN);
   ColW := (W - GAP) div 2;
   RightColW := W - ColW - GAP;
-  LeftTop3 := MARGIN + 260 + 2 * GAP;
-  LeftH3 := Max(130, ActiveCardsH - LeftTop3 + MARGIN);
-  RightH3 := LeftH3;
+  LeftTop3 := MARGIN + 64 + GAP + 282 + GAP;
+  LeftH3 := Max(232, ActiveCardsH - LeftTop3 + MARGIN);
+  RightTop3 := MARGIN + 164 + GAP + 142 + GAP;
+  RightH3 := Max(220, ActiveCardsH - RightTop3 + MARGIN);
 
   // ── Left column: Title, Typography, Canvas ──────────────────────────────
   if Assigned(FVisTitleSec) then
-    FVisTitleSec.SetBounds(MARGIN, MARGIN, ColW, 95);
+    FVisTitleSec.SetBounds(MARGIN, MARGIN, ColW, 64);
   if Assigned(FVisTypographySec) then
-    FVisTypographySec.SetBounds(MARGIN, MARGIN + 95 + GAP, ColW, 165);
+    FVisTypographySec.SetBounds(MARGIN, MARGIN + 64 + GAP, ColW, 282);
   if Assigned(FVisCanvasSec) then
     FVisCanvasSec.SetBounds(MARGIN, LeftTop3, ColW, LeftH3);
 
   // ── Right column: Flow, System, Screen ──────────────────────────────────
   if Assigned(FVisFlowSec) then
-    FVisFlowSec.SetBounds(MARGIN + ColW + GAP, MARGIN, RightColW, 95);
+    FVisFlowSec.SetBounds(MARGIN + ColW + GAP, MARGIN, RightColW, 164);
   if Assigned(FVisSystemSec) then
-    FVisSystemSec.SetBounds(MARGIN + ColW + GAP, MARGIN + 95 + GAP, RightColW, 165);
+    FVisSystemSec.SetBounds(MARGIN + ColW + GAP, MARGIN + 164 + GAP, RightColW, 142);
   if Assigned(FVisScreenSec) then
-    FVisScreenSec.SetBounds(MARGIN + ColW + GAP, LeftTop3, RightColW, RightH3);
+    FVisScreenSec.SetBounds(MARGIN + ColW + GAP, RightTop3, RightColW, RightH3);
 
   // ── Card 1: HUD Header & Title ──────────────────────────────────────────
   InnerW := ColW - 16;
   if Assigned(FVisTitleSec) then
   begin
-    LblW := MeasureLabelWidth(FVisHudTitleLbl, 70);
-    if Assigned(FVisHudTitleLbl) then FVisHudTitleLbl.SetBounds(12, 36, LblW, 20);
+    LblW := MeasureLabelWidth(FVisHudTitleLbl, 66);
+    if Assigned(FVisHudTitleLbl) then FVisHudTitleLbl.SetBounds(12, 33, LblW, 20);
+    LblW2 := MeasureLabelWidth(FVisColorPresetLbl, 46);
+    SpinW := 138;
+    RightX := ColW - 10 - (LblW2 + 6 + SpinW);
+    if Assigned(FVisColorPresetLbl) then FVisColorPresetLbl.SetBounds(RightX, 33, LblW2, 20);
+    if Assigned(FColorPresetCombo) then FColorPresetCombo.SetBounds(RightX + LblW2 + 6, 30, SpinW, 26);
     CtrlX := 12 + LblW + 6;
-    hudtitleEdit.SetBounds(CtrlX, 32, Max(80, ColW - 12 - CtrlX), 26);
+    hudtitleEdit.SetBounds(CtrlX, 30, Max(70, RightX - 8 - CtrlX), 26);
   end;
 
   // ── Card 2: Typography ──────────────────────────────────────────────────
   if Assigned(FVisTypographySec) then
   begin
+    // Row 1: Font family
     LblW := MeasureLabelWidth(FVisFontFamilyLbl, 70);
     if Assigned(FVisFontFamilyLbl) then FVisFontFamilyLbl.SetBounds(10, 34, LblW, 20);
     CtrlX := 10 + LblW + 6;
-    fontComboBox.SetBounds(CtrlX, 32, Max(60, ColW - 10 - CtrlX), 26);
+    fontComboBox.SetBounds(CtrlX, 31, Max(60, ColW - 10 - CtrlX), 26);
 
+    // Row 2: Text color | Alpha % | DPI scale
     LblW := MeasureLabelWidth(FVisFontColorLbl, 40);
-    if Assigned(FVisFontColorLbl) then FVisFontColorLbl.SetBounds(10, 74, LblW, 20);
-    FontcolorButton.SetBounds(10 + LblW + 6, 72, 28, 24);
+    if Assigned(FVisFontColorLbl) then FVisFontColorLbl.SetBounds(10, 63, LblW, 20);
+    FontcolorButton.SetBounds(10 + LblW + 6, 61, 26, 24);
 
     ToggleW := 30;
-    LblW := MeasureLabelWidth(FVisOutlineLbl, 70);
-    RightX := Max(FontcolorButton.Left + FontcolorButton.Width + 12, ColW - 10 - (ToggleW + 6 + LblW));
-    if Assigned(FtextoutlineToggle) then FtextoutlineToggle.SetBounds(RightX, 72, ToggleW, 20);
-    if Assigned(FVisOutlineLbl) then
-      FVisOutlineLbl.SetBounds(RightX + ToggleW + 6, 74, LblW, 20);
+    LblW2 := MeasureLabelWidth(FHudDpiScaleLbl, 24);
+    RightX := ColW - 10 - (ToggleW + 4 + LblW2);
+    if Assigned(FHudDpiScaleToggle) then FHudDpiScaleToggle.SetBounds(RightX, 63, ToggleW, 20);
+    if Assigned(FHudDpiScaleLbl) then FHudDpiScaleLbl.SetBounds(RightX + ToggleW + 4, 63, LblW2, 20);
 
-    LblW := MeasureLabelWidth(FVisFontSizeLbl, 44);
-    if Assigned(FVisFontSizeLbl) then FVisFontSizeLbl.SetBounds(10, 118, LblW, 20);
-    ValW := MeasureLabelWidth(fontsizevalueLabel, 38, 4);
-    RightX := ColW - 10 - ValW;
+    LblW2 := MeasureLabelWidth(FVisTextAlphaLbl, 42);
+    ValW := MeasureLabelWidth(FVisTextAlphaPctLbl, 14, 2);
+    SpinW := 52;
+    CtrlX := FontcolorButton.Left + FontcolorButton.Width + 10;
+    if CtrlX + LblW2 + 4 + SpinW + 4 + ValW < RightX - 8 then
+      CtrlX := (CtrlX + RightX - 8 - (LblW2 + 4 + SpinW + 4 + ValW)) div 2 + CtrlX - CtrlX div 2;
+    CtrlX := Max(FontcolorButton.Left + FontcolorButton.Width + 10, RightX - 10 - (LblW2 + 4 + SpinW + 4 + ValW));
+    if Assigned(FVisTextAlphaLbl) then FVisTextAlphaLbl.SetBounds(CtrlX, 63, LblW2, 20);
+    if Assigned(FTextAlphaSpin) then FTextAlphaSpin.SetBounds(CtrlX + LblW2 + 4, 61, SpinW, 24);
+    if Assigned(FVisTextAlphaPctLbl) then FVisTextAlphaPctLbl.SetBounds(CtrlX + LblW2 + 4 + SpinW + 4, 63, ValW, 20);
+
+    // Row 3: Shadow toggle + color | Outline toggle + color + width
+    if Assigned(FtextshadowToggle) then FtextshadowToggle.SetBounds(10, 91, ToggleW, 20);
+    LblW := MeasureLabelWidth(FVisTextShadowLbl, 50);
+    if Assigned(FVisTextShadowLbl) then FVisTextShadowLbl.SetBounds(10 + ToggleW + 5, 91, LblW, 20);
+    if Assigned(FTextShadowColorBtn) then FTextShadowColorBtn.SetBounds(10 + ToggleW + 5 + LblW + 4, 89, 24, 24);
+
+    LblW2 := MeasureLabelWidth(FVisOutlineLbl, 46);
+    SpinW := 52;
+    RightX := Max(10 + ToggleW + 5 + LblW + 4 + 24 + 10, ColW - 10 - (ToggleW + 5 + LblW2 + 4 + 24 + 4 + SpinW));
+    if Assigned(FtextoutlineToggle) then FtextoutlineToggle.SetBounds(RightX, 91, ToggleW, 20);
+    if Assigned(FVisOutlineLbl) then FVisOutlineLbl.SetBounds(RightX + ToggleW + 5, 91, LblW2, 20);
+    if Assigned(FOutlineColorButton) then FOutlineColorButton.SetBounds(RightX + ToggleW + 5 + LblW2 + 4, 89, 24, 24);
+    if Assigned(FOutlineThickSpin) then FOutlineThickSpin.SetBounds(RightX + ToggleW + 5 + LblW2 + 4 + 24 + 4, 89, SpinW, 24);
+
+    // Row 4: Classic HUD font size slider + Global Font Scale spin
+    LblW := MeasureLabelWidth(FVisFontSizeLbl, 34);
+    if Assigned(FVisFontSizeLbl) then FVisFontSizeLbl.SetBounds(10, 119, LblW, 20);
+    ValW := MeasureLabelWidth(fontsizevalueLabel, 36, 4);
+    LblW2 := MeasureLabelWidth(FFontScaleLbl, 38);
+    SpinW := 60;
+    RightX := ColW - 10 - SpinW;
+    if Assigned(FFontScaleSpin) then FFontScaleSpin.SetBounds(RightX, 117, SpinW, 24);
+    if Assigned(FFontScaleLbl) then FFontScaleLbl.SetBounds(RightX - 4 - LblW2, 119, LblW2, 20);
+    RightX := RightX - 4 - LblW2 - 8 - ValW;
     CtrlX := 10 + LblW + 6;
-    fontsizeTrackBar.SetBounds(CtrlX, 116, Max(30, RightX - 6 - CtrlX), 24);
-    fontsizevalueLabel.SetBounds(RightX, 118, ValW, 20);
+    fontsizeTrackBar.SetBounds(CtrlX, 117, Max(30, RightX - 6 - CtrlX), 24);
+    fontsizevalueLabel.SetBounds(RightX, 119, ValW, 20);
+
+    // Row 5: Sec font size | Sensor font size | Graph font size
+    SpinW := 52;
+    CtrlX := 10;
+    LblW := MeasureLabelWidth(FFontSizeSecLbl, 28);
+    if Assigned(FFontSizeSecLbl) then FFontSizeSecLbl.SetBounds(CtrlX, 148, LblW, 20);
+    if Assigned(FFontSizeSecSpin) then FFontSizeSecSpin.SetBounds(CtrlX + LblW + 4, 146, SpinW, 24);
+
+    LblW2 := MeasureLabelWidth(FVisSensorFontLbl, 46);
+    RightX := Max(CtrlX + LblW + 4 + SpinW + 10, (ColW - (LblW2 + 4 + SpinW)) div 2);
+    if Assigned(FVisSensorFontLbl) then FVisSensorFontLbl.SetBounds(RightX, 148, LblW2, 20);
+    if Assigned(FSensorFontSizeSpin) then FSensorFontSizeSpin.SetBounds(RightX + LblW2 + 4, 146, SpinW, 24);
+
+    LblW2 := MeasureLabelWidth(FGraphFontLbl, 42);
+    RightX := ColW - 10 - (LblW2 + 4 + SpinW);
+    if Assigned(FGraphFontLbl) then FGraphFontLbl.SetBounds(RightX, 148, LblW2, 20);
+    if Assigned(FGraphFontSizeSpin) then FGraphFontSizeSpin.SetBounds(RightX + LblW2 + 4, 146, SpinW, 24);
+
+    // Row 6: Sensor group font size | Sensor header font size
+    LblW := MeasureLabelWidth(FSensorGrpFontLbl, 56);
+    if Assigned(FSensorGrpFontLbl) then FSensorGrpFontLbl.SetBounds(10, 177, LblW, 20);
+    if Assigned(FSensorGrpFontSizeSpin) then FSensorGrpFontSizeSpin.SetBounds(10 + LblW + 4, 175, SpinW, 24);
+
+    LblW2 := MeasureLabelWidth(FSensorHdrFontLbl, 56);
+    RightX := Max(10 + LblW + 4 + SpinW + 14, ColW - 10 - (LblW2 + 4 + SpinW));
+    if Assigned(FSensorHdrFontLbl) then FSensorHdrFontLbl.SetBounds(RightX, 177, LblW2, 20);
+    if Assigned(FSensorHdrFontSizeSpin) then FSensorHdrFontSizeSpin.SetBounds(RightX + LblW2 + 4, 175, SpinW, 24);
+
+    // Row 7: 6 granular color swatches (Grp, Hdr, Lbl, Cur, Min, Max)
+    SpinW := Max(58, (ColW - 20) div 6);
+    if Assigned(FSensorGroupColorLbl) then FSensorGroupColorLbl.SetBounds(10 + 0 * SpinW, 208, 28, 18);
+    if Assigned(FSensorGroupColorBtn) then FSensorGroupColorBtn.SetBounds(10 + 0 * SpinW + 30, 206, 22, 22);
+    if Assigned(FSensorHeaderColorLbl) then FSensorHeaderColorLbl.SetBounds(10 + 1 * SpinW, 208, 28, 18);
+    if Assigned(FSensorHeaderColorBtn) then FSensorHeaderColorBtn.SetBounds(10 + 1 * SpinW + 30, 206, 22, 22);
+    if Assigned(FSensorLabelColorLbl) then FSensorLabelColorLbl.SetBounds(10 + 2 * SpinW, 208, 28, 18);
+    if Assigned(FSensorLabelColorBtn) then FSensorLabelColorBtn.SetBounds(10 + 2 * SpinW + 30, 206, 22, 22);
+    if Assigned(FSensorCurColorLbl) then FSensorCurColorLbl.SetBounds(10 + 3 * SpinW, 208, 28, 18);
+    if Assigned(FSensorCurColorBtn) then FSensorCurColorBtn.SetBounds(10 + 3 * SpinW + 30, 206, 22, 22);
+    if Assigned(FSensorMinColorLbl) then FSensorMinColorLbl.SetBounds(10 + 4 * SpinW, 208, 28, 18);
+    if Assigned(FSensorMinColorBtn) then FSensorMinColorBtn.SetBounds(10 + 4 * SpinW + 30, 206, 22, 22);
+    if Assigned(FSensorMaxColorLbl) then FSensorMaxColorLbl.SetBounds(10 + 5 * SpinW, 208, 28, 18);
+    if Assigned(FSensorMaxColorBtn) then FSensorMaxColorBtn.SetBounds(10 + 5 * SpinW + 30, 206, 22, 22);
+
+    // Row 8: 4 granular color swatches (Avg, FPS, FT, Sts) + All Colors dialog button
+    if Assigned(FSensorAvgColorLbl) then FSensorAvgColorLbl.SetBounds(10 + 0 * SpinW, 236, 28, 18);
+    if Assigned(FSensorAvgColorBtn) then FSensorAvgColorBtn.SetBounds(10 + 0 * SpinW + 30, 234, 22, 22);
+    if Assigned(FFpsValueColorLbl) then FFpsValueColorLbl.SetBounds(10 + 1 * SpinW, 236, 28, 18);
+    if Assigned(FFpsValueColorBtn) then FFpsValueColorBtn.SetBounds(10 + 1 * SpinW + 30, 234, 22, 22);
+    if Assigned(FFrametimeValueColorLbl) then FFrametimeValueColorLbl.SetBounds(10 + 2 * SpinW, 236, 28, 18);
+    if Assigned(FFrametimeValueColorBtn) then FFrametimeValueColorBtn.SetBounds(10 + 2 * SpinW + 30, 234, 22, 22);
+    if Assigned(FStatusColorLbl) then FStatusColorLbl.SetBounds(10 + 3 * SpinW, 236, 28, 18);
+    if Assigned(FStatusColorBtn) then FStatusColorBtn.SetBounds(10 + 3 * SpinW + 30, 234, 22, 22);
+    if Assigned(FColorPaletteBtn) then FColorPaletteBtn.SetBounds(ColW - 10 - 94, 234, 94, 24);
   end;
 
   // ── Card 3: Canvas & Frame ──────────────────────────────────────────────
@@ -1777,42 +3746,67 @@ begin
 
     // Row 2: corner radius
     LblW := MeasureLabelWidth(FVisRadiusLbl, 80);
-    if Assigned(FVisRadiusLbl) then FVisRadiusLbl.SetBounds(10, 74, LblW, 20);
+    if Assigned(FVisRadiusLbl) then FVisRadiusLbl.SetBounds(10, 68, LblW, 20);
     ValW := MeasureLabelWidth(FroundradiusvalueLabel, 38, 4);
     RightX := ColW - 10 - ValW;
     CtrlX := 10 + LblW + 6;
     if Assigned(FroundradiusTrackBar) then
-      FroundradiusTrackBar.SetBounds(CtrlX, 72, Max(30, RightX - 6 - CtrlX), 24);
+      FroundradiusTrackBar.SetBounds(CtrlX, 66, Max(30, RightX - 6 - CtrlX), 24);
     if Assigned(FroundradiusvalueLabel) then
-      FroundradiusvalueLabel.SetBounds(RightX, 74, ValW, 20);
+      FroundradiusvalueLabel.SetBounds(RightX, 68, ValW, 20);
 
-    // Row 3: background color
+    // Row 3: background color | 0% Transparent toggle
     LblW := MeasureLabelWidth(FVisBgColorLbl, 100);
-    if Assigned(FVisBgColorLbl) then FVisBgColorLbl.SetBounds(10, 116, LblW, 20);
-    hudbackgroundColorButton.SetBounds(10 + LblW + 8, 114, 28, 24);
+    if Assigned(FVisBgColorLbl) then FVisBgColorLbl.SetBounds(10, 102, LblW, 20);
+    hudbackgroundColorButton.SetBounds(10 + LblW + 8, 100, 28, 24);
 
-    // Row 4: opacity
-    LblW := MeasureLabelWidth(FVisAlphaLbl, 50);
-    if Assigned(FVisAlphaLbl) then FVisAlphaLbl.SetBounds(10, 156, LblW, 20);
-    ValW := MeasureLabelWidth(alphavalueLabel, 38, 4);
-    RightX := ColW - 10 - ValW;
-    CtrlX := 10 + LblW + 6;
-    transpTrackBar.SetBounds(CtrlX, 154, Max(30, RightX - 6 - CtrlX), 24);
-    alphavalueLabel.SetBounds(RightX, 156, ValW, 20);
-
-    // Row 5: compact & no outer margins (toggle + text)
     ToggleW := 30;
-    if Assigned(FhudcompactToggle) then FhudcompactToggle.SetBounds(10, 194, ToggleW, 20);
+    LblW2 := MeasureLabelWidth(FVisTransparentBgLbl, 90);
+    RightX := Max(hudbackgroundColorButton.Left + hudbackgroundColorButton.Width + 10, ColW - 10 - (ToggleW + 6 + LblW2));
+    if Assigned(FTransparentBgToggle) then
+      FTransparentBgToggle.SetBounds(RightX, 102, ToggleW, 20);
+    if Assigned(FVisTransparentBgLbl) then
+      FVisTransparentBgLbl.SetBounds(RightX + ToggleW + 6, 102, LblW2, 20);
+
+    // Row 4: background opacity (slider + 0..100% spin + normalized 0.00 label)
+    LblW := MeasureLabelWidth(FVisAlphaLbl, 50);
+    if Assigned(FVisAlphaLbl) then FVisAlphaLbl.SetBounds(10, 136, LblW, 20);
+    ValW := Max(38, MeasureLabelWidth(alphavalueLabel, 38, 4));
+    SpinW := 56;
+    RightX := ColW - 10 - ValW;
+    if Assigned(FBgAlphaSpin) then
+      FBgAlphaSpin.SetBounds(RightX - 6 - SpinW, 134, SpinW, 24);
+    CtrlX := 10 + LblW + 6;
+    if Assigned(FBgAlphaSpin) then
+      transpTrackBar.SetBounds(CtrlX, 134, Max(30, FBgAlphaSpin.Left - 6 - CtrlX), 24)
+    else
+      transpTrackBar.SetBounds(CtrlX, 134, Max(30, RightX - 6 - CtrlX), 24);
+    alphavalueLabel.SetBounds(RightX, 136, ValW, 20);
+
+    // Row 5: optional separate sensor table background opacity
+    if Assigned(FSepSensorBgToggle) then
+      FSepSensorBgToggle.SetBounds(10, 170, ToggleW, 20);
+    LblW := MeasureLabelWidth(FVisSepSensorBgLbl, 96);
+    if Assigned(FVisSepSensorBgLbl) then
+      FVisSepSensorBgLbl.SetBounds(10 + ToggleW + 6, 170, LblW, 20);
+    CtrlX := 10 + ToggleW + 6 + LblW + 8;
+    if Assigned(FSensorBgAlphaSpin) then
+      FSensorBgAlphaSpin.SetBounds(CtrlX, 168, 56, 24);
+    if Assigned(FVisSensorBgPctLbl) then
+      FVisSensorBgPctLbl.SetBounds(CtrlX + 60, 170, 16, 20);
+
+    // Row 6: compact & no outer margins (toggle + text)
+    if Assigned(FhudcompactToggle) then FhudcompactToggle.SetBounds(10, 204, ToggleW, 20);
     LblW := MeasureLabelWidth(FVisCompactLbl, 54);
-    if Assigned(FVisCompactLbl) then FVisCompactLbl.SetBounds(10 + ToggleW + 6, 196, LblW, 20);
+    if Assigned(FVisCompactLbl) then FVisCompactLbl.SetBounds(10 + ToggleW + 6, 206, LblW, 20);
     CtrlX := 10 + ToggleW + 6 + LblW;
 
     LblW := MeasureLabelWidth(FVisNoMarginLbl, 96);
     RightX := Max(CtrlX + 12, ColW - 10 - (ToggleW + 6 + LblW));
     if Assigned(FhudnomarginToggle) then
-      FhudnomarginToggle.SetBounds(RightX, 194, ToggleW, 20);
+      FhudnomarginToggle.SetBounds(RightX, 204, ToggleW, 20);
     if Assigned(FVisNoMarginLbl) then
-      FVisNoMarginLbl.SetBounds(RightX + ToggleW + 6, 196, LblW, 20);
+      FVisNoMarginLbl.SetBounds(RightX + ToggleW + 6, 206, LblW, 20);
   end;
 
   // ── Card 4: Flow & Grid ─────────────────────────────────────────────────
@@ -1823,6 +3817,14 @@ begin
     LblW := MeasureLabelWidth(FVisOrientPillLbl, 74);
     if Assigned(FVisOrientPillLbl) then FVisOrientPillLbl.SetBounds(12, 34, LblW, 20);
     if Assigned(FVisOrientPillBtn) then FVisOrientPillBtn.SetBounds(12 + LblW + 6, 30, FVisOrientPillBtn.Width, 26);
+
+    LblW2 := MeasureLabelWidth(FVisPresetLbl, 42);
+    SpinW := 118;
+    RightX := RightColW - 12 - (LblW2 + 6 + SpinW);
+    if Assigned(FVisOrientPillBtn) then
+      RightX := Max(FVisOrientPillBtn.Left + FVisOrientPillBtn.Width + 10, RightX);
+    if Assigned(FVisPresetLbl) then FVisPresetLbl.SetBounds(RightX, 34, LblW2, 20);
+    if Assigned(FLayoutPresetCombo) then FLayoutPresetCombo.SetBounds(RightX + LblW2 + 6, 30, SpinW, 26);
 
     LblW := MeasureLabelWidth(FVisColumnsSubLbl, 54);
     if Assigned(FVisColumnsSubLbl) then FVisColumnsSubLbl.SetBounds(12, 64, LblW, 20);
@@ -1841,6 +3843,41 @@ begin
     LblW := MeasureLabelWidth(FVisStretchLbl, 108);
     if Assigned(FVisStretchLbl) then FVisStretchLbl.SetBounds(12 + ToggleW + 6, 64, LblW, 20);
 
+    // Row 3: Sensor table spacing (Row, Column, Group)
+    LblW := MeasureLabelWidth(FVisSensorSpacingLbl, 72);
+    if Assigned(FVisSensorSpacingLbl) then FVisSensorSpacingLbl.SetBounds(12, 94, LblW, 20);
+    CtrlX := 12 + LblW + 8;
+    SpinW := 52;
+
+    LblW2 := MeasureLabelWidth(FVisRowSpLbl, 14, 2);
+    if Assigned(FVisRowSpLbl) then FVisRowSpLbl.SetBounds(CtrlX, 94, LblW2, 20);
+    if Assigned(FSensorRowSpSpin) then FSensorRowSpSpin.SetBounds(CtrlX + LblW2 + 2, 92, SpinW, 24);
+    CtrlX := CtrlX + LblW2 + 2 + SpinW + 8;
+
+    LblW2 := MeasureLabelWidth(FVisColSpLbl, 14, 2);
+    if Assigned(FVisColSpLbl) then FVisColSpLbl.SetBounds(CtrlX, 94, LblW2, 20);
+    if Assigned(FSensorColSpSpin) then FSensorColSpSpin.SetBounds(CtrlX + LblW2 + 2, 92, SpinW, 24);
+    CtrlX := CtrlX + LblW2 + 2 + SpinW + 8;
+
+    LblW2 := MeasureLabelWidth(FVisGrpSpLbl, 14, 2);
+    if Assigned(FVisGrpSpLbl) then FVisGrpSpLbl.SetBounds(CtrlX, 94, LblW2, 20);
+    if Assigned(FSensorGrpSpSpin) then FSensorGrpSpSpin.SetBounds(CtrlX + LblW2 + 2, 92, SpinW, 24);
+
+    // Row 4: Sensor Header Mode & Unit Mode
+    LblW := MeasureLabelWidth(FVisHdrModeLbl, 56);
+    LblW2 := MeasureLabelWidth(FVisUnitModeLbl, 38);
+    if Assigned(FVisHdrModeLbl) then FVisHdrModeLbl.SetBounds(12, 127, LblW, 20);
+    if Assigned(FSensorHeaderModeCombo) and Assigned(FVisUnitModeLbl) and Assigned(FSensorUnitModeCombo) then
+    begin
+      SpinW := Max(115, (RightColW - 24 - LblW - 6 - 10 - LblW2 - 6) div 2);
+      FSensorHeaderModeCombo.SetBounds(12 + LblW + 6, 124, SpinW, 26);
+      RightX := FSensorHeaderModeCombo.Left + FSensorHeaderModeCombo.Width + 10;
+      FVisUnitModeLbl.SetBounds(RightX, 127, LblW2, 20);
+      FSensorUnitModeCombo.SetBounds(RightX + LblW2 + 6, 124, Max(110, RightColW - 12 - (RightX + LblW2 + 6)), 26);
+    end
+    else if Assigned(FSensorHeaderModeCombo) then
+      FSensorHeaderModeCombo.SetBounds(12 + LblW + 6, 124, Max(140, RightColW - 24 - LblW - 6), 26);
+
     SyncFlowGridVisibility;
   end;
 
@@ -1849,40 +3886,55 @@ begin
   begin
     if Assigned(FVisSystemSubLbl) then FVisSystemSubLbl.SetBounds(12, 8, 200, 22);
     LblW := MeasureLabelWidth(FVisGpuBarLbl, 70);
-    if Assigned(FVisGpuBarLbl) then FVisGpuBarLbl.SetBounds(12, 36, LblW, 20);
+    if Assigned(FVisGpuBarLbl) then FVisGpuBarLbl.SetBounds(12, 34, LblW, 20);
     CtrlX := 12 + LblW + 6;
-    pcidevComboBox.SetBounds(CtrlX, 32, Max(80, RightColW - 12 - CtrlX), 26);
+    pcidevComboBox.SetBounds(CtrlX, 30, Max(80, RightColW - 12 - CtrlX), 26);
     pcidevComboBox.Visible := True;
 
     LblW := MeasureLabelWidth(FVisShortcutLbl, 70);
-    if Assigned(FVisShortcutLbl) then FVisShortcutLbl.SetBounds(12, 74, LblW, 20);
-    FVisualCaptureBtn.SetBounds(12 + LblW + 6, 70, 140, 28);
+    if Assigned(FVisShortcutLbl) then FVisShortcutLbl.SetBounds(12, 66, LblW, 20);
+    FVisualCaptureBtn.SetBounds(12 + LblW + 6, 62, 114, 26);
+
+    LblW2 := MeasureLabelWidth(FVisPosToggleLbl, 52);
+    RightX := Max(12 + LblW + 6 + 114 + 10, RightColW - 12 - (LblW2 + 6 + 114));
+    if Assigned(FVisPosToggleLbl) then FVisPosToggleLbl.SetBounds(RightX, 66, LblW2, 20);
+    if Assigned(FPosToggleCaptureBtn) then FPosToggleCaptureBtn.SetBounds(RightX + LblW2 + 6, 62, 114, 26);
 
     ToggleW := 30;
-    if Assigned(FhidehudToggle) then FhidehudToggle.SetBounds(12, 112, ToggleW, 20);
+    if Assigned(FhidehudToggle) then FhidehudToggle.SetBounds(12, 100, ToggleW, 20);
     LblW := MeasureLabelWidth(FVisHideLbl, 96);
-    if Assigned(FVisHideLbl) then FVisHideLbl.SetBounds(12 + ToggleW + 6, 114, LblW, 20);
+    if Assigned(FVisHideLbl) then FVisHideLbl.SetBounds(12 + ToggleW + 6, 102, LblW, 20);
   end;
 
   // ── Card 6: Screen Placement ────────────────────────────────────────────
   if Assigned(FVisScreenSec) then
   begin
     if Assigned(FVisScreenSubLbl) then FVisScreenSubLbl.SetBounds(12, 8, 200, 22);
-    MonH := Min(205, Max(165, RightH3 - 130));
+    MonH := Min(184, Max(118, RightH3 - 108));
     if Assigned(FVisMonitorPaintBox) then
-      FVisMonitorPaintBox.SetBounds(8, 26, RightColW - 16, MonH);
+      FVisMonitorPaintBox.SetBounds(8, 31, RightColW - 16, MonH);
 
-    CY := 26 + MonH + 4;
+    CY := 31 + MonH + 6;
+    LblW := MeasureLabelWidth(FVisPosLbl, 52);
+    SpinW := 142;
+    StartLeft := Max(10, (RightColW - (LblW + 6 + SpinW)) div 2);
+    if Assigned(FVisPosLbl) then FVisPosLbl.SetBounds(StartLeft, CY + 2, LblW, 20);
+    if Assigned(FPositionCombo) then FPositionCombo.SetBounds(StartLeft + LblW + 6, CY, SpinW, 24);
+
+    if Assigned(FPositionCombo) then
+      CY := FPositionCombo.Top + Max(24, FPositionCombo.Height) + 6
+    else
+      CY := CY + 30;
     LblXW := MeasureLabelWidth(FVisOffsetXSubLbl, 50);
     LblYW := MeasureLabelWidth(FVisOffsetYSubLbl, 50);
     SpinW := 65;
     PairW := LblXW + 4 + SpinW + 14 + LblYW + 4 + SpinW;
     StartLeft := Max(10, (RightColW - PairW) div 2);
     if Assigned(FVisOffsetXSubLbl) then FVisOffsetXSubLbl.SetBounds(StartLeft, CY + 2, LblXW, 20);
-    offsetxSpinEdit.SetBounds(StartLeft + LblXW + 4, CY, SpinW, 26);
+    offsetxSpinEdit.SetBounds(StartLeft + LblXW + 4, CY, SpinW, 22);
 
     if Assigned(FVisOffsetYSubLbl) then FVisOffsetYSubLbl.SetBounds(StartLeft + LblXW + 4 + SpinW + 14, CY + 2, LblYW, 20);
-    offsetySpinEdit.SetBounds(StartLeft + LblXW + 4 + SpinW + 14 + LblYW + 4, CY, SpinW, 26);
+    offsetySpinEdit.SetBounds(StartLeft + LblXW + 4 + SpinW + 14 + LblYW + 4, CY, SpinW, 22);
   end;
   end;
 end;
@@ -1903,6 +3955,8 @@ begin
         Tgl.Width := Tgl.GetOptimalWidth;
       end;
     end;
+  SyncLayoutPresetCombo;
+  SyncPositionCombo;
 end;
 
 procedure TMangoHudUiHelper.VisToggleLabelClick(Sender: TObject);
@@ -1911,6 +3965,10 @@ var
 begin
   Tgl := nil;
   if Sender = FVisOutlineLbl then Tgl := FtextoutlineToggle
+  else if Sender = FVisTextShadowLbl then Tgl := FtextshadowToggle
+  else if Sender = FHudDpiScaleLbl then Tgl := FHudDpiScaleToggle
+  else if Sender = FVisTransparentBgLbl then Tgl := FTransparentBgToggle
+  else if Sender = FVisSepSensorBgLbl then Tgl := FSepSensorBgToggle
   else if Sender = FVisCompactLbl then Tgl := FhudcompactToggle
   else if Sender = FVisNoMarginLbl then Tgl := FhudnomarginToggle
   else if Sender = FVisStretchLbl then Tgl := FhorizontalstrechToggle
@@ -2088,6 +4146,7 @@ end;
 
 procedure TMangoHudUiHelper.UpdateMonitorVisuals;
 begin
+  SyncPositionCombo;
   if Assigned(FVisMonitorPaintBox) then
     FVisMonitorPaintBox.Invalidate;
 end;
@@ -2453,6 +4512,22 @@ begin
 
   if Assigned(FVisualCaptureBtn) then
     StyleBitBtnTheme(FVisualCaptureBtn, TextColor, CardBg);
+  if Assigned(FPosToggleCaptureBtn) then
+    StyleBitBtnTheme(FPosToggleCaptureBtn, TextColor, CardBg);
+  if Assigned(FColorPaletteBtn) then
+    StyleBitBtnTheme(FColorPaletteBtn, TextColor, CardBg);
+
+  SS := GetComboBoxStyleSheet(CurrentTheme = tmDark);
+  if Assigned(FColorPresetCombo) and FColorPresetCombo.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FColorPresetCombo.Handle).Widget, @SS);
+  if Assigned(FLayoutPresetCombo) and FLayoutPresetCombo.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FLayoutPresetCombo.Handle).Widget, @SS);
+  if Assigned(FSensorHeaderModeCombo) and FSensorHeaderModeCombo.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FSensorHeaderModeCombo.Handle).Widget, @SS);
+  if Assigned(FSensorUnitModeCombo) and FSensorUnitModeCombo.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FSensorUnitModeCombo.Handle).Widget, @SS);
+  if Assigned(FPositionCombo) and FPositionCombo.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FPositionCombo.Handle).Widget, @SS);
 
   if Assigned(offsetxSpinEdit) and offsetxSpinEdit.HandleAllocated then
   begin
@@ -2510,6 +4585,36 @@ begin
   columvalueLabel.Font.Style    := [fsBold];
   columvalueLabel.Transparent   := True;
   columvalueLabel.Alignment     := taCenter;
+  if Assigned(FSensorFontHintLbl) then
+    FSensorFontHintLbl.Font.Color := IfThen(CurrentTheme = tmLight, $00606875, $00B8A89E);
+
+  SS := GetSpinBoxStyleSheet(CurrentTheme = tmDark);
+  if Assigned(FTextAlphaSpin) and FTextAlphaSpin.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FTextAlphaSpin.Handle).Widget, @SS);
+  if Assigned(FOutlineThickSpin) and FOutlineThickSpin.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FOutlineThickSpin.Handle).Widget, @SS);
+  if Assigned(FFontScaleSpin) and FFontScaleSpin.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FFontScaleSpin.Handle).Widget, @SS);
+  if Assigned(FFontSizeSecSpin) and FFontSizeSecSpin.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FFontSizeSecSpin.Handle).Widget, @SS);
+  if Assigned(FSensorFontSizeSpin) and FSensorFontSizeSpin.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FSensorFontSizeSpin.Handle).Widget, @SS);
+  if Assigned(FGraphFontSizeSpin) and FGraphFontSizeSpin.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FGraphFontSizeSpin.Handle).Widget, @SS);
+  if Assigned(FSensorGrpFontSizeSpin) and FSensorGrpFontSizeSpin.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FSensorGrpFontSizeSpin.Handle).Widget, @SS);
+  if Assigned(FSensorHdrFontSizeSpin) and FSensorHdrFontSizeSpin.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FSensorHdrFontSizeSpin.Handle).Widget, @SS);
+  if Assigned(FBgAlphaSpin) and FBgAlphaSpin.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FBgAlphaSpin.Handle).Widget, @SS);
+  if Assigned(FSensorBgAlphaSpin) and FSensorBgAlphaSpin.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FSensorBgAlphaSpin.Handle).Widget, @SS);
+  if Assigned(FSensorRowSpSpin) and FSensorRowSpSpin.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FSensorRowSpSpin.Handle).Widget, @SS);
+  if Assigned(FSensorColSpSpin) and FSensorColSpSpin.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FSensorColSpSpin.Handle).Widget, @SS);
+  if Assigned(FSensorGrpSpSpin) and FSensorGrpSpSpin.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FSensorGrpSpSpin.Handle).Widget, @SS);
 
   UpdateColumnsIndicator;
   SyncVisualPills;
@@ -2690,13 +4795,15 @@ const
   IMARGIN   = 6;
   IGAP      = 8;
 
-  // Vertical layout: 3 stacked master cards
+  // Vertical layout: 4 stacked master cards
   CARD0_TOP = 4;
   CARD0_H   = 185;
   CARD1_TOP = CARD0_TOP + CARD0_H + 8;
-  CARD1_H   = 170;
+  CARD1_H   = 236;
   CARD2_TOP = CARD1_TOP + CARD1_H + 8;
   CARD2_H   = 250;
+  CARD3_TOP = CARD2_TOP + CARD2_H + 8;
+  CARD3_H   = 188;
 
   procedure MakePerfCard(AIndex, ATop, AHeight: Integer;
                          const ATitle1, ATitle2: string;
@@ -2846,11 +4953,13 @@ begin
   FPerfBgPanel.Width      := FPerfScrollBox.ClientWidth;
   FPerfBgPanel.Height     := 700;
 
-  // Three master cards: Rate Control & Sync, Telemetry, Energy & Visual.
+  // Four master cards: Rate Control & Sync, Telemetry, Energy & Visual, Frametime & Stats Control.
   MakePerfCard(0, CARD0_TOP, CARD0_H, 'Rate Control', 'VSYNC', FPerfLimitSec, FPerfVsyncSec);
   MakePerfCard(1, CARD1_TOP, CARD1_H, 'Frame Rate', 'Frame Timing', FPerfInfoSec, FPerfFrametimeSec);
   MakePerfCard(2, CARD2_TOP, CARD2_H, 'Idle Limiter (vkNemu)', 'Filters & LOD', FVkNemuSec, FPerfFiltersSec);
-  FPerfCards[3] := nil;
+  MakePerfCard(3, CARD3_TOP, CARD3_H, 'Frametime Graph Settings', 'Statistics && Session Control', FFrametimeAdvSec, FStatsCtrlSec);
+  FForm.FFrametimeAdvSec := FFrametimeAdvSec;
+  FForm.FStatsCtrlSec := FStatsCtrlSec;
 
   // ── Card 0: FPS Limiter toggle-key capture button ───────────────────────
   fpslimtoggleComboBox.Visible := False;
@@ -2910,13 +5019,142 @@ begin
 
   // Create and link Performance toggles
   FfpsToggle               := PlacePerfToggle(fpsCheckBox, FPerfInfoSec);
+
+  FFpsDisplayModeLbl := TLabel.Create(FForm);
+  FFpsDisplayModeLbl.Parent := FPerfInfoSec;
+  StyleLabel(FFpsDisplayModeLbl, lrControlLabel);
+  FFpsDisplayModeLbl.Caption := 'FPS Mode:';
+  FFpsDisplayModeLbl.AutoSize := False;
+
+  FFpsDisplayModeCombo := TComboBox.Create(FForm);
+  FFpsDisplayModeCombo.Parent := FPerfInfoSec;
+  FFpsDisplayModeCombo.Style := csDropDownList;
+  FFpsDisplayModeCombo.Height := 24;
+  FFpsDisplayModeCombo.Width := 94;
+  FFpsDisplayModeCombo.Items.Add('Classic');
+  FFpsDisplayModeCombo.Items.Add('Table');
+  FFpsDisplayModeCombo.Items.Add('Both');
+  FFpsDisplayModeCombo.ItemIndex := 0;
+  FFpsDisplayModeCombo.ShowHint := True;
+  FFpsDisplayModeCombo.Hint := 'Where to show FPS & Frametime values (fps_display_mode: classic / table / both)';
+  FFpsDisplayModeCombo.OnChange := @FpsDisplayModeComboChange;
+  SS := GetComboBoxStyleSheet(CurrentTheme = tmDark);
+  if FFpsDisplayModeCombo.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FFpsDisplayModeCombo.Handle).Widget, @SS);
+
   FfpsavgToggle            := PlacePerfToggle(fpsavgCheckBox, FPerfInfoSec);
   FshowfpslimToggle        := PlacePerfToggle(showfpslimCheckBox, FPerfInfoSec);
   FframecountToggle        := PlacePerfToggle(framecountCheckBox, FPerfInfoSec);
+
+  for i := 0 to 7 do
+  begin
+    FFpsMetricChecks[i] := TCheckBox.Create(FForm);
+    FFpsMetricChecks[i].Parent := FPerfInfoSec;
+    FFpsMetricChecks[i].Tag := 99;
+    FFpsMetricChecks[i].Font.Color := TextColor;
+    FFpsMetricChecks[i].ParentColor := True;
+    FFpsMetricChecks[i].ShowHint := True;
+    FFpsMetricChecks[i].OnChange := @FpsMetricCheckChange;
+    case i of
+      0: begin FFpsMetricChecks[i].Caption := 'AVG'; FFpsMetricChecks[i].Hint := 'Average FPS (avg)'; end;
+      1: begin FFpsMetricChecks[i].Caption := 'MIN'; FFpsMetricChecks[i].Hint := 'Minimum FPS (min)'; end;
+      2: begin FFpsMetricChecks[i].Caption := 'MAX'; FFpsMetricChecks[i].Hint := 'Maximum FPS (max)'; end;
+      3: begin FFpsMetricChecks[i].Caption := '0.01'; FFpsMetricChecks[i].Hint := '1% Low FPS (0.01)'; end;
+      4: begin FFpsMetricChecks[i].Caption := '0.001'; FFpsMetricChecks[i].Hint := '0.1% Low FPS (0.001)'; end;
+      5: begin FFpsMetricChecks[i].Caption := 'FT Min'; FFpsMetricChecks[i].Hint := 'Minimum Frametime ms (ft_min)'; end;
+      6: begin FFpsMetricChecks[i].Caption := 'FT Max'; FFpsMetricChecks[i].Hint := 'Maximum Frametime ms (ft_max)'; end;
+      7: begin FFpsMetricChecks[i].Caption := 'FT Avg'; FFpsMetricChecks[i].Hint := 'Average Frametime ms (ft_avg)'; end;
+    end;
+  end;
+
+  FResetFpsLbl := TLabel.Create(FForm);
+  FResetFpsLbl.Parent := FPerfInfoSec;
+  StyleLabel(FResetFpsLbl, lrControlLabel);
+  FResetFpsLbl.Caption := 'Reset FPS:';
+  FResetFpsLbl.AutoSize := False;
+  FResetFpsLbl.ShowAccelChar := False;
+
+  FResetFpsEdit := TEdit.Create(FForm);
+  FResetFpsEdit.Parent := FPerfInfoSec;
+  FResetFpsEdit.TextHint := 'Shift_R+F9';
+  FResetFpsEdit.Hint := 'MangoHud keybind to reset FPS/frametime statistics (reset_fps_metrics)';
+  FResetFpsEdit.ShowHint := True;
+  FResetFpsEdit.OnChange := @ResetFpsEditChange;
+
+  FResetFpsCaptureBtn := TBitBtn.Create(FForm);
+  FResetFpsCaptureBtn.Parent := FPerfInfoSec;
+  FResetFpsCaptureBtn.Tag := 9;
+  FResetFpsCaptureBtn.OnClick := @FForm.CaptureBtnClick;
+  FResetFpsCaptureBtn.Cursor := crHandPoint;
+  FResetFpsCaptureBtn.Caption := '⌨ None';
+  FResetFpsCaptureBtn.Hint := 'Capture keybind to reset FPS/frametime stats';
+  FResetFpsCaptureBtn.ShowHint := True;
+  StyleBitBtnTheme(FResetFpsCaptureBtn, TextColor, CARD_BG);
+
   FvpsToggle               := PlacePerfToggle(vpsCheckBox, FPerfFrametimeSec);
   FframetimegraphToggle    := PlacePerfToggle(frametimegraphCheckBox, FPerfFrametimeSec);
   FframetimedetailedToggle := PlacePerfToggle(frametimedetailedCheckBox, FPerfFrametimeSec);
   FftraceToggle            := PlacePerfToggle(ftraceCheckBox, FPerfFrametimeSec);
+
+  // ── Card 3 left: Frametime Graph Advanced Settings ─────────────────────
+  FFtWidthLbl := TLabel.Create(FForm); FFtWidthLbl.Parent := FFrametimeAdvSec; StyleLabel(FFtWidthLbl, lrControlLabel); FFtWidthLbl.Caption := 'Width:'; FFtWidthLbl.AutoSize := False;
+  FFtWidthSpin := TSpinEdit.Create(FForm); FFtWidthSpin.Parent := FFrametimeAdvSec; FFtWidthSpin.MinValue := 0; FFtWidthSpin.MaxValue := 2048; FFtWidthSpin.Value := 0; FFtWidthSpin.ShowHint := True; FFtWidthSpin.Hint := 'Frametime graph width px (0 = Auto, frametime_width)'; FFtWidthSpin.OnChange := @FrametimeAdvControlChange;
+
+  FFtHeightLbl := TLabel.Create(FForm); FFtHeightLbl.Parent := FFrametimeAdvSec; StyleLabel(FFtHeightLbl, lrControlLabel); FFtHeightLbl.Caption := 'Height:'; FFtHeightLbl.AutoSize := False;
+  FFtHeightSpin := TSpinEdit.Create(FForm); FFtHeightSpin.Parent := FFrametimeAdvSec; FFtHeightSpin.MinValue := 0; FFtHeightSpin.MaxValue := 600; FFtHeightSpin.Value := 0; FFtHeightSpin.ShowHint := True; FFtHeightSpin.Hint := 'Frametime graph height px (0 = Auto, frametime_height)'; FFtHeightSpin.OnChange := @FrametimeAdvControlChange;
+
+  FFtSamplesLbl := TLabel.Create(FForm); FFtSamplesLbl.Parent := FFrametimeAdvSec; StyleLabel(FFtSamplesLbl, lrControlLabel); FFtSamplesLbl.Caption := 'Samples:'; FFtSamplesLbl.AutoSize := False;
+  FFtSamplesSpin := TSpinEdit.Create(FForm); FFtSamplesSpin.Parent := FFrametimeAdvSec; FFtSamplesSpin.MinValue := 20; FFtSamplesSpin.MaxValue := 200; FFtSamplesSpin.Value := 200; FFtSamplesSpin.ShowHint := True; FFtSamplesSpin.Hint := 'Visible frametime samples (20..200, frametime_samples)'; FFtSamplesSpin.OnChange := @FrametimeAdvControlChange;
+
+  FFtLineWidthLbl := TLabel.Create(FForm); FFtLineWidthLbl.Parent := FFrametimeAdvSec; StyleLabel(FFtLineWidthLbl, lrControlLabel); FFtLineWidthLbl.Caption := 'Line px:'; FFtLineWidthLbl.AutoSize := False;
+  FFtLineWidthSpin := TFloatSpinEdit.Create(FForm); FFtLineWidthSpin.Parent := FFrametimeAdvSec; FFtLineWidthSpin.MinValue := 0.5; FFtLineWidthSpin.MaxValue := 6.0; FFtLineWidthSpin.Increment := 0.1; FFtLineWidthSpin.DecimalPlaces := 1; FFtLineWidthSpin.Value := 1.5; FFtLineWidthSpin.ShowHint := True; FFtLineWidthSpin.Hint := 'Frametime curve line width (frametime_line_width)'; FFtLineWidthSpin.OnChange := @FrametimeAdvControlChange;
+
+  FFtBgAlphaLbl := TLabel.Create(FForm); FFtBgAlphaLbl.Parent := FFrametimeAdvSec; StyleLabel(FFtBgAlphaLbl, lrControlLabel); FFtBgAlphaLbl.Caption := 'Bg %:'; FFtBgAlphaLbl.AutoSize := False;
+  FFtBgAlphaSpin := TSpinEdit.Create(FForm); FFtBgAlphaSpin.Parent := FFrametimeAdvSec; FFtBgAlphaSpin.MinValue := -1; FFtBgAlphaSpin.MaxValue := 100; FFtBgAlphaSpin.Value := -1; FFtBgAlphaSpin.ShowHint := True; FFtBgAlphaSpin.Hint := 'Frametime graph background % (-1 = Inherit HUD bg, frametime_bg_alpha)'; FFtBgAlphaSpin.OnChange := @FrametimeAdvControlChange;
+
+  FFtAxisCheck := TCheckBox.Create(FForm);
+  FFtAxisCheck.Parent := FFrametimeAdvSec;
+  FFtAxisCheck.Tag := 99;
+  FFtAxisCheck.Caption := 'Show Axis';
+  FFtAxisCheck.Hint := 'Show frametime min/max/avg axis labels (frametime_axis)';
+  FFtAxisCheck.ShowHint := True;
+  FFtAxisToggle := PlacePerfToggle(FFtAxisCheck, FFrametimeAdvSec);
+  FFtAxisToggle.OnChange := @FrametimeAdvControlChange;
+
+  FFtScaleMinLbl := TLabel.Create(FForm); FFtScaleMinLbl.Parent := FFrametimeAdvSec; StyleLabel(FFtScaleMinLbl, lrControlLabel); FFtScaleMinLbl.Caption := 'Min ms:'; FFtScaleMinLbl.AutoSize := False;
+  FFtScaleMinSpin := TFloatSpinEdit.Create(FForm); FFtScaleMinSpin.Parent := FFrametimeAdvSec; FFtScaleMinSpin.MinValue := -1.0; FFtScaleMinSpin.MaxValue := 1000.0; FFtScaleMinSpin.Increment := 1.0; FFtScaleMinSpin.DecimalPlaces := 1; FFtScaleMinSpin.Value := -1.0; FFtScaleMinSpin.ShowHint := True; FFtScaleMinSpin.Hint := 'Frametime scale minimum ms (-1 = Auto, frametime_scale_min)'; FFtScaleMinSpin.OnChange := @FrametimeAdvControlChange;
+
+  FFtScaleMaxLbl := TLabel.Create(FForm); FFtScaleMaxLbl.Parent := FFrametimeAdvSec; StyleLabel(FFtScaleMaxLbl, lrControlLabel); FFtScaleMaxLbl.Caption := 'Max ms:'; FFtScaleMaxLbl.AutoSize := False;
+  FFtScaleMaxSpin := TFloatSpinEdit.Create(FForm); FFtScaleMaxSpin.Parent := FFrametimeAdvSec; FFtScaleMaxSpin.MinValue := -1.0; FFtScaleMaxSpin.MaxValue := 1000.0; FFtScaleMaxSpin.Increment := 1.0; FFtScaleMaxSpin.DecimalPlaces := 1; FFtScaleMaxSpin.Value := -1.0; FFtScaleMaxSpin.ShowHint := True; FFtScaleMaxSpin.Hint := 'Frametime scale maximum ms (-1 = Auto, frametime_scale_max)'; FFtScaleMaxSpin.OnChange := @FrametimeAdvControlChange;
+
+  // ── Card 3 right: Statistics & Session Control ─────────────────────────
+  FResetStatsLbl := TLabel.Create(FForm); FResetStatsLbl.Parent := FStatsCtrlSec; StyleLabel(FResetStatsLbl, lrControlLabel); FResetStatsLbl.Caption := 'Reset All:'; FResetStatsLbl.AutoSize := False;
+  FResetStatsEdit := TEdit.Create(FForm); FResetStatsEdit.Parent := FStatsCtrlSec; FResetStatsEdit.TextHint := 'Control_L+Shift_L+F12'; FResetStatsEdit.Hint := 'Unified hotkey to reset sensor + FPS + frametime stats (reset_stats)'; FResetStatsEdit.ShowHint := True; FResetStatsEdit.OnChange := @StatsCtrlChange;
+  FResetStatsCaptureBtn := TBitBtn.Create(FForm); FResetStatsCaptureBtn.Parent := FStatsCtrlSec; FResetStatsCaptureBtn.Tag := 10; FResetStatsCaptureBtn.OnClick := @FForm.CaptureBtnClick; FResetStatsCaptureBtn.Cursor := crHandPoint; FResetStatsCaptureBtn.Caption := '⌨ Default'; FResetStatsCaptureBtn.Hint := 'Capture unified stats reset hotkey (reset_stats)'; FResetStatsCaptureBtn.ShowHint := True;
+  StyleBitBtnTheme(FResetStatsCaptureBtn, TextColor, CARD_BG);
+
+  FToggleStatsPauseLbl := TLabel.Create(FForm); FToggleStatsPauseLbl.Parent := FStatsCtrlSec; StyleLabel(FToggleStatsPauseLbl, lrControlLabel); FToggleStatsPauseLbl.Caption := 'Pause Key:'; FToggleStatsPauseLbl.AutoSize := False;
+  FToggleStatsPauseEdit := TEdit.Create(FForm); FToggleStatsPauseEdit.Parent := FStatsCtrlSec; FToggleStatsPauseEdit.TextHint := 'Shift_R+F7'; FToggleStatsPauseEdit.Hint := 'Hotkey to pause/resume Min/Max/Avg collection (toggle_stats_pause)'; FToggleStatsPauseEdit.ShowHint := True; FToggleStatsPauseEdit.OnChange := @StatsCtrlChange;
+  FToggleStatsPauseCaptureBtn := TBitBtn.Create(FForm); FToggleStatsPauseCaptureBtn.Parent := FStatsCtrlSec; FToggleStatsPauseCaptureBtn.Tag := 11; FToggleStatsPauseCaptureBtn.OnClick := @FForm.CaptureBtnClick; FToggleStatsPauseCaptureBtn.Cursor := crHandPoint; FToggleStatsPauseCaptureBtn.Caption := '⌨ None'; FToggleStatsPauseCaptureBtn.Hint := 'Capture stats pause/resume hotkey'; FToggleStatsPauseCaptureBtn.ShowHint := True;
+  StyleBitBtnTheme(FToggleStatsPauseCaptureBtn, TextColor, CARD_BG);
+
+  FStatsPausedCheck := TCheckBox.Create(FForm);
+  FStatsPausedCheck.Parent := FStatsCtrlSec;
+  FStatsPausedCheck.Tag := 99;
+  FStatsPausedCheck.Caption := 'Start with stats paused';
+  FStatsPausedCheck.Hint := 'Start session with Min/Max/Avg stats collection paused (stats_paused)';
+  FStatsPausedCheck.ShowHint := True;
+  FStatsPausedToggle := PlacePerfToggle(FStatsPausedCheck, FStatsCtrlSec);
+  FStatsPausedToggle.OnChange := @StatsCtrlChange;
+
+  FResetNotifCheck := TCheckBox.Create(FForm);
+  FResetNotifCheck.Parent := FStatsCtrlSec;
+  FResetNotifCheck.Tag := 99;
+  FResetNotifCheck.Caption := 'Show reset notification';
+  FResetNotifCheck.Hint := 'Show on-screen toast notification when resetting statistics (reset_notification)';
+  FResetNotifCheck.ShowHint := True;
+  FResetNotifToggle := PlacePerfToggle(FResetNotifCheck, FStatsCtrlSec);
+  FResetNotifToggle.OnChange := @StatsCtrlChange;
 
   // Free all Information grid controls from anchor chains — Reflow will center them
   frametimegraphColorButton.AnchorSideLeft.Control := nil; frametimegraphColorButton.AnchorSideTop.Control := nil; frametimegraphColorButton.AnchorSideRight.Control := nil; frametimegraphColorButton.AnchorSideBottom.Control := nil; frametimegraphColorButton.Anchors := [akLeft, akTop];
@@ -3148,18 +5386,19 @@ const
   IMARGIN    = 6;
   IGAP       = 8;
   CARD0_H    = 185;
-  CARD1_H    = 170;
+  CARD1_H    = 236;
   CARD2_H    = 250;
+  CARD3_H    = 188;
 var
   CardW, SecW, ContW, ContH, i, TotalH: Integer;
-  Col1X, Col2X, Col1Left, Col2Left, ColGap: Integer;
+  Col1X, Col2X, Col1Left, Col2Left, ColGap, Col3W: Integer;
   ColorStart, ColW: Integer;
   PillW: Integer;
   LimitW, MethodW, ToggleW, RowGap, TotalRowW, RowStart: Integer;
   Row1LblTop, Row1CtrlTop, Row1CtrlH: Integer;
   FilterSecH: Integer;
   FilterGroupW, FilterLeft, FilterValW, FilterGapW, FilterTrackW: Integer;
-  ControlH, LabelW, CtrlW: Integer;
+  ControlH, LabelW, CtrlW, StepX: Integer;
   NemuCtrlH: Integer;
 begin
   with FForm do
@@ -3172,7 +5411,7 @@ begin
   if Assigned(FPerfScrollBox) then
     FPerfScrollBox.HorzScrollBar.Range := 0;
 
-  TotalH := MARGIN + CARD0_H + GAP + CARD1_H + GAP + CARD2_H + MARGIN + 100;
+  TotalH := MARGIN + CARD0_H + GAP + CARD1_H + GAP + CARD2_H + GAP + CARD3_H + MARGIN + 40;
   if AContentH > TotalH then
     TotalH := AContentH;
   if Assigned(FPerfBgPanel) then
@@ -3188,10 +5427,12 @@ begin
     FPerfCards[0].SetBounds(MARGIN, MARGIN, CardW, CARD0_H);
     FPerfCards[1].SetBounds(MARGIN, MARGIN + CARD0_H + GAP, CardW, CARD1_H);
     FPerfCards[2].SetBounds(MARGIN, MARGIN + CARD0_H + GAP + CARD1_H + GAP, CardW, CARD2_H);
+    if Assigned(FPerfCards[3]) then
+      FPerfCards[3].SetBounds(MARGIN, MARGIN + CARD0_H + GAP + CARD1_H + GAP + CARD2_H + GAP, CardW, CARD3_H);
 
     SecW := (CardW - 2 * IMARGIN - IGAP) div 2;
 
-    // Position sub-section panels for the three cards
+    // Position sub-section panels for the four cards
     if Assigned(FPerfLimitSec) then
       FPerfLimitSec.SetBounds(IMARGIN, GB_OFF, SecW, CARD0_H - GB_OFF - IMARGIN);
     if Assigned(FPerfVsyncSec) then
@@ -3204,6 +5445,11 @@ begin
 
     if Assigned(FVkNemuSec) then
       FVkNemuSec.SetBounds(IMARGIN, GB_OFF, SecW, CARD2_H - GB_OFF - IMARGIN);
+
+    if Assigned(FFrametimeAdvSec) then
+      FFrametimeAdvSec.SetBounds(IMARGIN, GB_OFF, SecW, CARD3_H - GB_OFF - IMARGIN);
+    if Assigned(FStatsCtrlSec) then
+      FStatsCtrlSec.SetBounds(IMARGIN + SecW + IGAP, GB_OFF, SecW, CARD3_H - GB_OFF - IMARGIN);
 
     // Reposition Filter controls within FPerfFiltersSec
     if Assigned(FPerfFiltersSec) then
@@ -3245,7 +5491,7 @@ begin
     end;
 
     // Position section title labels
-    for i := 0 to 2 do
+    for i := 0 to 3 do
     begin
       if Assigned(FPerfLeftLbl[i]) then
         FPerfLeftLbl[i].Left := IMARGIN + 12;
@@ -3253,22 +5499,83 @@ begin
         FPerfRightLbl[i].Left := IMARGIN + SecW + IGAP + 12;
     end;
 
-    // Frame Rate section — 4 clean rows
+    // Frame Rate section — 6 clean rows inside 206px inner height
     if Assigned(FPerfInfoSec) then
     begin
-      // Row 1 (Y=12): Show FPS
-      if Assigned(FfpsToggle) then begin FfpsToggle.Left := 16; FfpsToggle.Top := 12; end;
+      // Row 1 (Y=10): Show FPS + FPS Display Mode dropdown
+      if Assigned(FfpsToggle) then begin FfpsToggle.Left := 14; FfpsToggle.Top := 10; end;
+      if Assigned(FFpsDisplayModeLbl) then
+        FFpsDisplayModeLbl.SetBounds(Max(140, FPerfInfoSec.ClientWidth - 180), 12, 68, 18);
+      if Assigned(FFpsDisplayModeCombo) then
+        FFpsDisplayModeCombo.SetBounds(FPerfInfoSec.ClientWidth - 108, 8, 94, 24);
 
-      // Row 2 (Y=44): FPS Average + 1% low / 0.1% low pill right-aligned
-      if Assigned(FfpsavgToggle) then begin FfpsavgToggle.Left := 16; FfpsavgToggle.Top := 44; end;
+      // Row 2 (Y=40): FPS Average + 1% low / 0.1% low pill right-aligned
+      if Assigned(FfpsavgToggle) then begin FfpsavgToggle.Left := 14; FfpsavgToggle.Top := 40; end;
       PillW := Max(128, fpsavgBitBtn.Width);
-      fpsavgBitBtn.SetBounds(FPerfInfoSec.ClientWidth - PillW - 16, 41, PillW, 24);
+      fpsavgBitBtn.SetBounds(FPerfInfoSec.ClientWidth - PillW - 14, 38, PillW, 22);
 
-      // Row 3 (Y=76): Show FPS Limit on HUD
-      if Assigned(FshowfpslimToggle) then begin FshowfpslimToggle.Left := 16; FshowfpslimToggle.Top := 76; end;
+      // Row 3 & Row 4 (Y=68, Y=92): 8 granular fps_metrics checkboxes
+      StepX := Max(68, (FPerfInfoSec.ClientWidth - 28) div 4);
+      for i := 0 to 3 do
+        if Assigned(FFpsMetricChecks[i]) then
+          FFpsMetricChecks[i].SetBounds(14 + i * StepX, 68, StepX - 4, 20);
+      for i := 4 to 7 do
+        if Assigned(FFpsMetricChecks[i]) then
+          FFpsMetricChecks[i].SetBounds(14 + (i - 4) * StepX, 92, StepX - 4, 20);
 
-      // Row 4 (Y=108): Count frames
-      if Assigned(FframecountToggle) then begin FframecountToggle.Left := 16; FframecountToggle.Top := 108; end;
+      // Row 5 (Y=122): Show FPS Limit | Count frames side by side
+      if Assigned(FshowfpslimToggle) then begin FshowfpslimToggle.Left := 14; FshowfpslimToggle.Top := 122; end;
+      if Assigned(FframecountToggle) then begin FframecountToggle.Left := FPerfInfoSec.ClientWidth div 2; FframecountToggle.Top := 122; end;
+
+      // Row 6 (Y=154): FPS/frametime reset hotkey
+      if Assigned(FResetFpsLbl) then
+        FResetFpsLbl.SetBounds(14, 158, 72, 18);
+      if Assigned(FResetFpsEdit) then
+        FResetFpsEdit.SetBounds(90, 154, Max(80, FPerfInfoSec.ClientWidth - 216), 26);
+      if Assigned(FResetFpsCaptureBtn) then
+        FResetFpsCaptureBtn.SetBounds(FPerfInfoSec.ClientWidth - 120, 154, 106, 26);
+    end;
+
+    // Card 3 Left: Frametime Graph Settings
+    if Assigned(FFrametimeAdvSec) then
+    begin
+      Col3W := Max(115, (FFrametimeAdvSec.ClientWidth - 28) div 3);
+      if Assigned(FFtWidthLbl) then FFtWidthLbl.SetBounds(14 + 0 * Col3W, 14, 52, 18);
+      if Assigned(FFtWidthSpin) then FFtWidthSpin.SetBounds(14 + 0 * Col3W + 54, 10, Col3W - 60, 24);
+      if Assigned(FFtHeightLbl) then FFtHeightLbl.SetBounds(14 + 1 * Col3W, 14, 52, 18);
+      if Assigned(FFtHeightSpin) then FFtHeightSpin.SetBounds(14 + 1 * Col3W + 54, 10, Col3W - 60, 24);
+      if Assigned(FFtSamplesLbl) then FFtSamplesLbl.SetBounds(14 + 2 * Col3W, 14, 56, 18);
+      if Assigned(FFtSamplesSpin) then FFtSamplesSpin.SetBounds(14 + 2 * Col3W + 58, 10, Col3W - 64, 24);
+
+      if Assigned(FFtLineWidthLbl) then FFtLineWidthLbl.SetBounds(14 + 0 * Col3W, 50, 52, 18);
+      if Assigned(FFtLineWidthSpin) then FFtLineWidthSpin.SetBounds(14 + 0 * Col3W + 54, 46, Col3W - 60, 24);
+      if Assigned(FFtBgAlphaLbl) then FFtBgAlphaLbl.SetBounds(14 + 1 * Col3W, 50, 52, 18);
+      if Assigned(FFtBgAlphaSpin) then FFtBgAlphaSpin.SetBounds(14 + 1 * Col3W + 54, 46, Col3W - 60, 24);
+      if Assigned(FFtAxisToggle) then
+      begin
+        FFtAxisToggle.Left := 14 + 2 * Col3W;
+        FFtAxisToggle.Top := 48;
+      end;
+
+      if Assigned(FFtScaleMinLbl) then FFtScaleMinLbl.SetBounds(14 + 0 * Col3W, 86, 52, 18);
+      if Assigned(FFtScaleMinSpin) then FFtScaleMinSpin.SetBounds(14 + 0 * Col3W + 54, 82, Col3W - 60, 24);
+      if Assigned(FFtScaleMaxLbl) then FFtScaleMaxLbl.SetBounds(14 + 1 * Col3W, 86, 52, 18);
+      if Assigned(FFtScaleMaxSpin) then FFtScaleMaxSpin.SetBounds(14 + 1 * Col3W + 54, 82, Col3W - 60, 24);
+    end;
+
+    // Card 3 Right: Statistics & Session Control
+    if Assigned(FStatsCtrlSec) then
+    begin
+      if Assigned(FResetStatsLbl) then FResetStatsLbl.SetBounds(14, 14, 72, 18);
+      if Assigned(FResetStatsEdit) then FResetStatsEdit.SetBounds(90, 10, Max(80, FStatsCtrlSec.ClientWidth - 220), 26);
+      if Assigned(FResetStatsCaptureBtn) then FResetStatsCaptureBtn.SetBounds(FStatsCtrlSec.ClientWidth - 122, 10, 108, 26);
+
+      if Assigned(FToggleStatsPauseLbl) then FToggleStatsPauseLbl.SetBounds(14, 50, 72, 18);
+      if Assigned(FToggleStatsPauseEdit) then FToggleStatsPauseEdit.SetBounds(90, 46, Max(80, FStatsCtrlSec.ClientWidth - 220), 26);
+      if Assigned(FToggleStatsPauseCaptureBtn) then FToggleStatsPauseCaptureBtn.SetBounds(FStatsCtrlSec.ClientWidth - 122, 46, 108, 26);
+
+      if Assigned(FStatsPausedToggle) then begin FStatsPausedToggle.Left := 14; FStatsPausedToggle.Top := 84; end;
+      if Assigned(FResetNotifToggle) then begin FResetNotifToggle.Left := 14; FResetNotifToggle.Top := 116; end;
     end;
 
     // Frame Timing section — 4 symmetrical rows
@@ -3538,7 +5845,7 @@ begin
     TextColor := DarkTextColor;
   end;
 
-  for i := 0 to 2 do
+  for i := 0 to 3 do
   begin
     Card := FPerfCards[i];
     if not Assigned(Card) then Continue;
@@ -3558,6 +5865,10 @@ begin
       end;
     end;
   end;
+
+  UpdateGenericCardTheme(FPerfInfoSec);
+  UpdateGenericCardTheme(FFrametimeAdvSec);
+  UpdateGenericCardTheme(FStatsCtrlSec);
 
   if Assigned(FVkNemuDivider) then
     FVkNemuDivider.Color := IfThen(CurrentTheme = tmLight, $00E0E0E0, $00342620);
@@ -3644,6 +5955,60 @@ begin
   RefreshFormatPills;
   if Assigned(FLimitCaptureBtn) then
     StyleBitBtnTheme(FLimitCaptureBtn, TextColor, CardBg);
+  if Assigned(FResetFpsLbl) then
+    FResetFpsLbl.Font.Color := TextColor;
+  if Assigned(FResetFpsEdit) then
+  begin
+    FResetFpsEdit.Font.Color := TextColor;
+    FResetFpsEdit.Color := IfThen(CurrentTheme = tmLight, clWhite, RGBToColor(38, 46, 72));
+    if CurrentTheme = tmLight then
+      SS := 'QLineEdit { background-color: rgb(245,245,245); color: rgb(0,0,0); border: 1px solid rgb(210,215,225); border-radius: 4px; padding: 2px 6px; }' +
+            'QLineEdit:hover { border: 1px solid rgb(160,175,200); }' +
+            'QLineEdit:focus { border: 1px solid rgb(48,120,200); }'
+    else
+      SS := 'QLineEdit { background-color: rgb(38,46,72); color: rgb(255,255,255); border: 1px solid rgb(55,70,108); border-radius: 4px; padding: 2px 6px; }' +
+            'QLineEdit:hover { border: 1px solid rgb(80,110,170); }' +
+            'QLineEdit:focus { border: 1px solid rgb(48,190,240); }';
+    if FResetFpsEdit.HandleAllocated then
+      QWidget_setStyleSheet(TQtWidget(FResetFpsEdit.Handle).Widget, @SS);
+  end;
+  if Assigned(FResetFpsCaptureBtn) then
+    StyleBitBtnTheme(FResetFpsCaptureBtn, TextColor, CardBg);
+  if Assigned(FResetStatsCaptureBtn) then
+    StyleBitBtnTheme(FResetStatsCaptureBtn, TextColor, CardBg);
+  if Assigned(FToggleStatsPauseCaptureBtn) then
+    StyleBitBtnTheme(FToggleStatsPauseCaptureBtn, TextColor, CardBg);
+
+  if Assigned(FFpsDisplayModeLbl) then FFpsDisplayModeLbl.Font.Color := TextColor;
+  for i := 0 to 7 do
+    if Assigned(FFpsMetricChecks[i]) then
+      FFpsMetricChecks[i].Font.Color := TextColor;
+
+  SS := GetComboBoxStyleSheet(CurrentTheme = tmDark);
+  if Assigned(FFpsDisplayModeCombo) and FFpsDisplayModeCombo.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FFpsDisplayModeCombo.Handle).Widget, @SS);
+
+  SS := GetSpinBoxStyleSheet(CurrentTheme = tmDark);
+  if Assigned(FFtWidthSpin) and FFtWidthSpin.HandleAllocated then QWidget_setStyleSheet(TQtWidget(FFtWidthSpin.Handle).Widget, @SS);
+  if Assigned(FFtHeightSpin) and FFtHeightSpin.HandleAllocated then QWidget_setStyleSheet(TQtWidget(FFtHeightSpin.Handle).Widget, @SS);
+  if Assigned(FFtSamplesSpin) and FFtSamplesSpin.HandleAllocated then QWidget_setStyleSheet(TQtWidget(FFtSamplesSpin.Handle).Widget, @SS);
+  if Assigned(FFtLineWidthSpin) and FFtLineWidthSpin.HandleAllocated then QWidget_setStyleSheet(TQtWidget(FFtLineWidthSpin.Handle).Widget, @SS);
+  if Assigned(FFtBgAlphaSpin) and FFtBgAlphaSpin.HandleAllocated then QWidget_setStyleSheet(TQtWidget(FFtBgAlphaSpin.Handle).Widget, @SS);
+  if Assigned(FFtScaleMinSpin) and FFtScaleMinSpin.HandleAllocated then QWidget_setStyleSheet(TQtWidget(FFtScaleMinSpin.Handle).Widget, @SS);
+  if Assigned(FFtScaleMaxSpin) and FFtScaleMaxSpin.HandleAllocated then QWidget_setStyleSheet(TQtWidget(FFtScaleMaxSpin.Handle).Widget, @SS);
+
+  if CurrentTheme = tmLight then
+    SS := 'QLineEdit { background-color: rgb(245,245,245); color: rgb(0,0,0); border: 1px solid rgb(210,215,225); border-radius: 4px; padding: 2px 6px; }' +
+          'QLineEdit:hover { border: 1px solid rgb(160,175,200); }' +
+          'QLineEdit:focus { border: 1px solid rgb(48,120,200); }'
+  else
+    SS := 'QLineEdit { background-color: rgb(38,46,72); color: rgb(255,255,255); border: 1px solid rgb(55,70,108); border-radius: 4px; padding: 2px 6px; }' +
+          'QLineEdit:hover { border: 1px solid rgb(80,110,170); }' +
+          'QLineEdit:focus { border: 1px solid rgb(48,190,240); }';
+  if Assigned(FResetStatsEdit) and FResetStatsEdit.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FResetStatsEdit.Handle).Widget, @SS);
+  if Assigned(FToggleStatsPauseEdit) and FToggleStatsPauseEdit.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FToggleStatsPauseEdit.Handle).Widget, @SS);
 
   for i := 0 to 3 do
     if Assigned(FFpsPresetChips[i]) then
@@ -3656,6 +6021,1375 @@ begin
   end;
 end;
 
+
+{ THardwareSensorDialog }
+
+procedure THardwareSensorDialog.ParseRawSelection(const ARaw: string; out AId, ALabel, AOptions: string);
+var
+  OptionsPos, SepPos: Integer;
+  BasePart: string;
+begin
+  OptionsPos := Pos('|@', ARaw);
+  if OptionsPos > 0 then
+  begin
+    AOptions := Copy(ARaw, OptionsPos + 2, MaxInt);
+    BasePart := Copy(ARaw, 1, OptionsPos - 1);
+  end
+  else
+  begin
+    AOptions := '';
+    BasePart := ARaw;
+  end;
+
+  SepPos := Pos('|', BasePart);
+  if SepPos > 0 then
+  begin
+    AId := Copy(BasePart, 1, SepPos - 1);
+    ALabel := Copy(BasePart, SepPos + 1, MaxInt);
+  end
+  else
+  begin
+    AId := BasePart;
+    ALabel := '';
+  end;
+end;
+
+function THardwareSensorDialog.BuildRawSelection(const AId, ALabel, AOptions: string): string;
+begin
+  Result := Trim(AId);
+  if Trim(ALabel) <> '' then
+    Result := Result + '|' + Trim(ALabel);
+  if Trim(AOptions) <> '' then
+    Result := Result + '|@' + Trim(AOptions);
+end;
+
+function THardwareSensorDialog.ResolveSensorListExe: string;
+var
+  Sibling: string;
+begin
+  Sibling := IncludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0))) + 'mangohud-sensor-list';
+  if FileExists(Sibling) then
+    Exit(Sibling);
+  Result := FindDefaultExecutablePath('mangohud-sensor-list');
+end;
+
+procedure THardwareSensorDialog.LoadCatalogAndMerge(ASensorLines: TStrings; APreserveCurrent: Boolean);
+var
+  Exe, Output, Raw, Id, CustomLabel, Opts: string;
+  Catalog, Cols: TStringList;
+  I, J, ExistingIdx: Integer;
+  SensorChecked: Boolean;
+  Ok: Boolean;
+
+  function FindItemById(const AId: string): Integer;
+  var
+    K: Integer;
+  begin
+    for K := 0 to High(FItems) do
+      if FItems[K].Id = AId then
+        Exit(K);
+    Result := -1;
+  end;
+
+  function FindCatalogRow(const AId: string): Integer;
+  var
+    K: Integer;
+  begin
+    for K := 1 to Catalog.Count - 1 do
+      if Copy(Catalog[K], 1, Length(AId) + 1) = AId + #9 then
+        Exit(K);
+    Result := -1;
+  end;
+
+  procedure ApplyCatalogCols(var Entry: TSensorDialogEntry; RowIdx: Integer);
+  begin
+    if RowIdx < 0 then
+    begin
+      Entry.InCatalog := False;
+      if Entry.DefaultLabel = '' then
+        Entry.DefaultLabel := Entry.Id;
+      if Entry.StatusText = '' then
+        Entry.StatusText := 'not detected';
+      if Entry.GroupName = '' then
+        Entry.GroupName := 'Mainboard and other';
+      Exit;
+    end;
+    Cols.DelimitedText := Catalog[RowIdx];
+    if Cols.Count < 5 then
+      Exit;
+    Entry.InCatalog := True;
+    Entry.DefaultLabel := Cols[1];
+    Entry.SensorUnit := Cols[2];
+    Entry.StatusText := Cols[3];
+    Entry.ValueText := Cols[4];
+    if Cols.Count >= 6 then Entry.AlarmText := Cols[5] else Entry.AlarmText := '';
+    if Cols.Count >= 7 then Entry.KindText := Cols[6] else Entry.KindText := 'sensor';
+    if Cols.Count >= 8 then Entry.GroupName := Cols[7] else Entry.GroupName := 'Mainboard and other';
+    if Cols.Count >= 9 then Entry.StatusCode := Cols[8] else Entry.StatusCode := '';
+    if Cols.Count >= 10 then Entry.RawValue := Cols[9] else Entry.RawValue := '';
+    if Cols.Count >= 11 then Entry.SourcePath := Cols[10] else Entry.SourcePath := '';
+    if Cols.Count >= 12 then Entry.ErrnoStr := Cols[11] else Entry.ErrnoStr := '0';
+  end;
+
+begin
+  Exe := ResolveSensorListExe;
+  Output := '';
+  Ok := False;
+  if Exe <> '' then
+  begin
+    try
+      Ok := Process.RunCommand(Exe, ['--details', '--sample-ms=120'], Output);
+      if (not Ok) or (Trim(Output) = '') then
+        Ok := Process.RunCommand(Exe, ['--details'], Output);
+    except
+      on E: Exception do
+      begin
+        Output := '';
+        Ok := False;
+      end;
+    end;
+  end;
+
+  Catalog := TStringList.Create;
+  Cols := TStringList.Create;
+  try
+    Catalog.Text := Output;
+    FCatalogAvailable := Ok and (Catalog.Count > 0) and
+      ((Catalog[0] = 'mangohud-sensors' + #9 + '1') or
+       (Catalog[0] = 'mangohud-sensors' + #9 + '2'));
+    if not FCatalogAvailable then
+      Catalog.Clear;
+
+    Cols.StrictDelimiter := True;
+    Cols.Delimiter := #9;
+    Cols.QuoteChar := #0;
+
+    if not APreserveCurrent then
+    begin
+      SetLength(FItems, 0);
+      if Assigned(ASensorLines) then
+      begin
+        for I := 0 to ASensorLines.Count - 1 do
+        begin
+          Raw := Trim(ASensorLines[I]);
+          SensorChecked := Pos('sensor=', Raw) = 1;
+          Delete(Raw, 1, Pos('=', Raw));
+          Raw := Trim(Raw);
+          ParseRawSelection(Raw, Id, CustomLabel, Opts);
+          if (Id = '') or (FindItemById(Id) >= 0) then Continue;
+          J := Length(FItems);
+          SetLength(FItems, J + 1);
+          FItems[J].RawSelection := BuildRawSelection(Id, CustomLabel, Opts);
+          FItems[J].Id := Id;
+          FItems[J].CustomLabel := CustomLabel;
+          FItems[J].OptionsStr := Opts;
+          FItems[J].Checked := SensorChecked;
+          FItems[J].WasSaved := True;
+          ApplyCatalogCols(FItems[J], FindCatalogRow(Id));
+        end;
+      end;
+    end
+    else
+    begin
+      for I := 0 to High(FItems) do
+        ApplyCatalogCols(FItems[I], FindCatalogRow(FItems[I].Id));
+    end;
+
+    for I := 1 to Catalog.Count - 1 do
+    begin
+      Cols.DelimitedText := Catalog[I];
+      if Cols.Count < 5 then Continue;
+      Id := Cols[0];
+      if Id = '' then Continue;
+      ExistingIdx := FindItemById(Id);
+      if ExistingIdx >= 0 then
+        Continue;
+      J := Length(FItems);
+      SetLength(FItems, J + 1);
+      FItems[J].Id := Id;
+      FItems[J].CustomLabel := '';
+      FItems[J].OptionsStr := '';
+      FItems[J].RawSelection := Id;
+      FItems[J].Checked := False;
+      FItems[J].WasSaved := False;
+      ApplyCatalogCols(FItems[J], I);
+    end;
+  finally
+    Cols.Free;
+    Catalog.Free;
+  end;
+end;
+
+procedure THardwareSensorDialog.PopulateCategoryCombo;
+var
+  PrevText: string;
+  Cats: TStringList;
+  I: Integer;
+begin
+  PrevText := '';
+  if FCategoryCombo.ItemIndex >= 0 then
+    PrevText := FCategoryCombo.Items[FCategoryCombo.ItemIndex];
+
+  Cats := TStringList.Create;
+  try
+    Cats.Sorted := True;
+    Cats.Duplicates := dupIgnore;
+    for I := 0 to High(FItems) do
+      if Trim(FItems[I].GroupName) <> '' then
+        Cats.Add(FItems[I].GroupName);
+
+    FCategoryCombo.Items.BeginUpdate;
+    try
+      FCategoryCombo.Items.Clear;
+      FCategoryCombo.Items.Add('All categories');
+      for I := 0 to Cats.Count - 1 do
+        FCategoryCombo.Items.Add(Cats[I]);
+      I := FCategoryCombo.Items.IndexOf(PrevText);
+      if I >= 0 then
+        FCategoryCombo.ItemIndex := I
+      else
+        FCategoryCombo.ItemIndex := 0;
+    finally
+      FCategoryCombo.Items.EndUpdate;
+    end;
+  finally
+    Cats.Free;
+  end;
+end;
+
+function THardwareSensorDialog.MatchesFilters(const Entry: TSensorDialogEntry): Boolean;
+var
+  Query, Cat, Haystack: string;
+begin
+  if FCategoryCombo.ItemIndex > 0 then
+  begin
+    Cat := FCategoryCombo.Items[FCategoryCombo.ItemIndex];
+    if not SameText(Entry.GroupName, Cat) then
+      Exit(False);
+  end;
+
+  case FStatusCombo.ItemIndex of
+    1: if not Entry.Checked then Exit(False);
+    2: if not (SameText(Entry.StatusCode, 'VALID') or SameText(Entry.StatusText, 'available')) then Exit(False);
+    3: if not ((Entry.KindText = 'sensor') or (Entry.KindText = 'control') or (Entry.KindText = '')) then Exit(False);
+    4: if not ((Pos('limit', Entry.KindText) > 0) or (Entry.KindText = 'alarm') or (Entry.AlarmText = 'alarm')) then Exit(False);
+    5: if SameText(Entry.StatusCode, 'VALID') and (Entry.AlarmText = '') and (Pos('limit', Entry.KindText) = 0) then Exit(False);
+  end;
+
+  Query := LowerCase(Trim(FSearchEdit.Text));
+  if Query <> '' then
+  begin
+    Haystack := LowerCase(Entry.Id + ' ' + Entry.DefaultLabel + ' ' + Entry.CustomLabel + ' ' +
+      Entry.GroupName + ' ' + Entry.SourcePath + ' ' + Entry.StatusCode + ' ' + Entry.StatusText);
+    if Pos(Query, Haystack) = 0 then
+      Exit(False);
+  end;
+  Result := True;
+end;
+
+procedure THardwareSensorDialog.RebuildGrid(const ASelectId: string = '');
+var
+  I, RowIdx, TargetRow: Integer;
+  NameDisp, ValDisp, StatusDisp, IdSrcDisp: string;
+begin
+  SetLength(FVisibleIndices, 0);
+  for I := 0 to High(FItems) do
+    if MatchesFilters(FItems[I]) then
+    begin
+      RowIdx := Length(FVisibleIndices);
+      SetLength(FVisibleIndices, RowIdx + 1);
+      FVisibleIndices[RowIdx] := I;
+    end;
+
+  FGrid.BeginUpdate;
+  try
+    FGrid.RowCount := 1 + Length(FVisibleIndices);
+    TargetRow := 1;
+    for I := 0 to High(FVisibleIndices) do
+    begin
+      RowIdx := FVisibleIndices[I];
+      with FItems[RowIdx] do
+      begin
+        if Checked then
+          FGrid.Cells[0, I + 1] := '[✓]'
+        else
+          FGrid.Cells[0, I + 1] := '[ ]';
+
+        FGrid.Cells[1, I + 1] := GroupName;
+
+        if CustomLabel <> '' then
+          NameDisp := CustomLabel + ' (' + DefaultLabel + ')'
+        else
+          NameDisp := DefaultLabel;
+        FGrid.Cells[2, I + 1] := NameDisp;
+
+        if (StatusText = 'available') and (ValueText <> '') then
+        begin
+          ValDisp := ValueText;
+          if SensorUnit <> '' then
+            ValDisp := ValDisp + ' ' + SensorUnit;
+        end
+        else
+          ValDisp := '-';
+        FGrid.Cells[3, I + 1] := ValDisp;
+
+        StatusDisp := StatusText;
+        if (StatusCode <> '') and (not SameText(StatusCode, 'VALID')) then
+          StatusDisp := StatusCode
+        else if KindText = 'limit' then
+          StatusDisp := 'limit'
+        else if KindText = 'critical limit' then
+          StatusDisp := 'crit limit'
+        else if KindText = 'emergency limit' then
+          StatusDisp := 'emerg limit';
+        if AlarmText = 'alarm' then
+          StatusDisp := StatusDisp + ' [ALARM]';
+        FGrid.Cells[4, I + 1] := StatusDisp;
+
+        if OptionsStr <> '' then
+          FGrid.Cells[5, I + 1] := '@' + OptionsStr
+        else
+          FGrid.Cells[5, I + 1] := 'default';
+
+        IdSrcDisp := Id;
+        if SourcePath <> '' then
+          IdSrcDisp := IdSrcDisp + '  (' + SourcePath + ')';
+        FGrid.Cells[6, I + 1] := IdSrcDisp;
+
+        if (ASelectId <> '') and (Id = ASelectId) then
+          TargetRow := I + 1;
+      end;
+    end;
+    if FGrid.RowCount > 1 then
+      FGrid.Row := EnsureRange(TargetRow, 1, FGrid.RowCount - 1);
+  finally
+    FGrid.EndUpdate;
+  end;
+  UpdateSummaryLabel;
+end;
+
+procedure THardwareSensorDialog.UpdateSummaryLabel;
+var
+  I, SelCount: Integer;
+begin
+  SelCount := 0;
+  for I := 0 to High(FItems) do
+    if FItems[I].Checked then
+      Inc(SelCount);
+
+  if FCatalogAvailable then
+    FStatusLabel.Caption := Format('Catalog: %d sensors (%d shown, %d selected) — live snapshot (--sample-ms=120).',
+      [Length(FItems), Length(FVisibleIndices), SelCount])
+  else
+    FStatusLabel.Caption := Format('MangoHud sensor catalog unavailable (%d saved entries, %d selected). Saved selections can still be edited.',
+      [Length(FItems), SelCount]);
+end;
+
+function THardwareSensorDialog.SelectedMasterIndex: Integer;
+begin
+  if (FGrid.Row >= 1) and (FGrid.Row - 1 <= High(FVisibleIndices)) then
+    Result := FVisibleIndices[FGrid.Row - 1]
+  else
+    Result := -1;
+end;
+
+procedure THardwareSensorDialog.SearchOrFilterChange(Sender: TObject);
+var
+  PrevIdx: Integer;
+  PrevId: string;
+begin
+  PrevIdx := SelectedMasterIndex;
+  if PrevIdx >= 0 then PrevId := FItems[PrevIdx].Id else PrevId := '';
+  RebuildGrid(PrevId);
+end;
+
+procedure THardwareSensorDialog.RefreshClick(Sender: TObject);
+var
+  PrevIdx: Integer;
+  PrevId: string;
+begin
+  PrevIdx := SelectedMasterIndex;
+  if PrevIdx >= 0 then PrevId := FItems[PrevIdx].Id else PrevId := '';
+  LoadCatalogAndMerge(nil, True);
+  PopulateCategoryCombo;
+  RebuildGrid(PrevId);
+end;
+
+procedure THardwareSensorDialog.SelectVisibleClick(Sender: TObject);
+var
+  I, RowIdx: Integer;
+  State: Boolean;
+begin
+  State := TButton(Sender).Tag = 1;
+  for I := 0 to High(FVisibleIndices) do
+  begin
+    RowIdx := FVisibleIndices[I];
+    FItems[RowIdx].Checked := State;
+    if State then
+      FGrid.Cells[0, I + 1] := '[✓]'
+    else
+      FGrid.Cells[0, I + 1] := '[ ]';
+  end;
+  UpdateSummaryLabel;
+end;
+
+procedure THardwareSensorDialog.GridMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  ACol, ARow, MasterIdx: Integer;
+begin
+  if Button <> mbLeft then Exit;
+  FGrid.MouseToCell(X, Y, ACol, ARow);
+  if (ARow >= 1) and (ARow - 1 <= High(FVisibleIndices)) then
+  begin
+    FGrid.Row := ARow;
+    if ACol = 0 then
+    begin
+      MasterIdx := FVisibleIndices[ARow - 1];
+      FItems[MasterIdx].Checked := not FItems[MasterIdx].Checked;
+      if FItems[MasterIdx].Checked then
+        FGrid.Cells[0, ARow] := '[✓]'
+      else
+        FGrid.Cells[0, ARow] := '[ ]';
+      UpdateSummaryLabel;
+    end;
+  end;
+end;
+
+procedure THardwareSensorDialog.GridDblClick(Sender: TObject);
+var
+  MasterIdx: Integer;
+begin
+  MasterIdx := SelectedMasterIndex;
+  if MasterIdx < 0 then Exit;
+  FItems[MasterIdx].Checked := not FItems[MasterIdx].Checked;
+  if FItems[MasterIdx].Checked then
+    FGrid.Cells[0, FGrid.Row] := '[✓]'
+  else
+    FGrid.Cells[0, FGrid.Row] := '[ ]';
+  UpdateSummaryLabel;
+end;
+
+procedure THardwareSensorDialog.MoveClick(Sender: TObject);
+var
+  Current, Dest: Integer;
+  Tmp: TSensorDialogEntry;
+  SelId: string;
+begin
+  Current := SelectedMasterIndex;
+  if Current < 0 then Exit;
+  Dest := Current + TButton(Sender).Tag;
+  if (Dest < 0) or (Dest > High(FItems)) then Exit;
+  SelId := FItems[Current].Id;
+  Tmp := FItems[Current];
+  FItems[Current] := FItems[Dest];
+  FItems[Dest] := Tmp;
+  RebuildGrid(SelId);
+end;
+
+procedure THardwareSensorDialog.RenameClick(Sender: TObject);
+var
+  Idx: Integer;
+  IsLight: Boolean;
+  Dlg: TForm;
+  Lbl, HintLbl: TLabel;
+  EditBox: TEdit;
+  Btn: TButton;
+  FanPresets: array[0..4] of string = (
+    'CPU Fan',
+    'Case Fan',
+    'GPU Cooling Fan 1',
+    'GPU Cooling Fan 2',
+    'Unassigned Fan'
+  );
+  I, XPos, YPos: Integer;
+  NewLabel: string;
+
+begin
+  Idx := SelectedMasterIndex;
+  if Idx < 0 then Exit;
+
+  IsLight := CurrentTheme = tmLight;
+  Dlg := TForm.CreateNew(Self);
+  try
+    Dlg.Caption := 'Rename sensor';
+    Dlg.Position := poOwnerFormCenter;
+    Dlg.Width := 480;
+    Dlg.Height := IfThen(Pos('/fan', FItems[Idx].Id) > 0, 235, 165);
+    Dlg.BorderStyle := bsDialog;
+    Dlg.Color := IfThen(IsLight, clWhite, RGBToColor(24, 28, 42));
+
+    Lbl := TLabel.Create(Dlg);
+    Lbl.Parent := Dlg;
+    Lbl.Left := 14;
+    Lbl.Top := 12;
+    Lbl.Font.Color := IfThen(IsLight, clBlack, clWhite);
+    Lbl.Caption := 'Display name for ' + FItems[Idx].Id + ' (empty restores default):';
+
+    EditBox := TEdit.Create(Dlg);
+    EditBox.Parent := Dlg;
+    EditBox.Left := 14;
+    EditBox.Top := 36;
+    EditBox.Width := 452;
+    EditBox.Text := FItems[Idx].CustomLabel;
+    EditBox.TextHint := FItems[Idx].DefaultLabel;
+
+    YPos := 72;
+    if Pos('/fan', FItems[Idx].Id) > 0 then
+    begin
+      HintLbl := TLabel.Create(Dlg);
+      HintLbl.Parent := Dlg;
+      HintLbl.Left := 14;
+      HintLbl.Top := YPos;
+      HintLbl.Font.Size := 8;
+      HintLbl.Font.Color := IfThen(IsLight, $00505050, $00B0B8C8);
+      HintLbl.Caption := 'Optional manual fan labels (applied only when you confirm):';
+
+      XPos := 14;
+      YPos := 92;
+      for I := 0 to High(FanPresets) do
+      begin
+        Btn := TButton.Create(Dlg);
+        Btn.Parent := Dlg;
+        Btn.Caption := FanPresets[I];
+        Btn.Width := IfThen(Length(FanPresets[I]) > 14, 145, 108);
+        Btn.Height := 26;
+        if XPos + Btn.Width > 466 then
+        begin
+          XPos := 14;
+          YPos := YPos + 32;
+        end;
+        Btn.Left := XPos;
+        Btn.Top := YPos;
+        Btn.Tag := I;
+        // Reuse ModalResult=mrNone; set text via Tag? Wait: OnClick requires method; use simple TEdit lookup or ModalResult=mrYes+I!
+        Btn.ModalResult := 100 + I;
+        XPos := XPos + Btn.Width + 6;
+      end;
+      YPos := YPos + 42;
+    end;
+
+    Btn := TButton.Create(Dlg);
+    Btn.Parent := Dlg;
+    Btn.Caption := 'Clear';
+    Btn.SetBounds(14, YPos, 86, 30);
+    Btn.ModalResult := 200;
+
+    Btn := TButton.Create(Dlg);
+    Btn.Parent := Dlg;
+    Btn.Caption := 'Cancel';
+    Btn.SetBounds(286, YPos, 86, 30);
+    Btn.Cancel := True;
+    Btn.ModalResult := mrCancel;
+
+    Btn := TButton.Create(Dlg);
+    Btn.Parent := Dlg;
+    Btn.Caption := 'OK';
+    Btn.SetBounds(380, YPos, 86, 30);
+    Btn.Default := True;
+    Btn.ModalResult := mrOK;
+
+    repeat
+      I := Dlg.ShowModal;
+      if (I >= 100) and (I <= 104) then
+      begin
+        EditBox.Text := FanPresets[I - 100];
+        Continue;
+      end;
+      if I = 200 then
+      begin
+        EditBox.Text := '';
+        Continue;
+      end;
+      Break;
+    until False;
+
+    if I <> mrOK then Exit;
+    NewLabel := Trim(EditBox.Text);
+    if (Pos('#', NewLabel) > 0) or (Pos('|@', NewLabel) > 0) or
+       (Pos(#10, NewLabel) > 0) or (Pos(#13, NewLabel) > 0) then
+    begin
+      MessageDlg('The name cannot contain # or a line break.', mtWarning, [mbOK], 0);
+      Exit;
+    end;
+
+    FItems[Idx].CustomLabel := NewLabel;
+    FItems[Idx].RawSelection := BuildRawSelection(FItems[Idx].Id, FItems[Idx].CustomLabel, FItems[Idx].OptionsStr);
+    RebuildGrid(FItems[Idx].Id);
+  finally
+    Dlg.Free;
+  end;
+end;
+
+procedure THardwareSensorDialog.FormatClick(Sender: TObject);
+var
+  Idx, I, Sep: Integer;
+  IsLight: Boolean;
+  Dlg: TForm;
+  CurCombo, MinCombo, MaxCombo, AvgCombo, UnitCombo: TComboBox;
+  WinSpin, PrecSpin, PollSpin, DispSpin: TSpinEdit;
+  GroupEdit, OrderEdit, ColorEdit: TEdit;
+  GraphCheck, RangeCheck: TCheckBox;
+  Tokens, ExtraTokens: TStringList;
+  Tok, Key, Val, NewOpts: string;
+  Btn: TButton;
+
+  function MakeLbl(const ACaption: string; ALeft, ATop: Integer): TLabel;
+  begin
+    Result := TLabel.Create(Dlg);
+    Result.Parent := Dlg;
+    Result.Left := ALeft;
+    Result.Top := ATop;
+    Result.Font.Color := IfThen(IsLight, clBlack, clWhite);
+    Result.Caption := ACaption;
+  end;
+
+  function MakeTriCombo(ALeft, ATop: Integer): TComboBox;
+  begin
+    Result := TComboBox.Create(Dlg);
+    Result.Parent := Dlg;
+    Result.Style := csDropDownList;
+    Result.SetBounds(ALeft, ATop, 118, 28);
+    Result.Items.Add('Default');
+    Result.Items.Add('Show (1)');
+    Result.Items.Add('Hide (0)');
+    Result.ItemIndex := 0;
+  end;
+
+  procedure AppendTri(var Opts: string; const AKey: string; idx: Integer);
+  begin
+    if idx = 1 then Opts := Opts + AKey + '=1;'
+    else if idx = 2 then Opts := Opts + AKey + '=0;';
+  end;
+
+begin
+  Idx := SelectedMasterIndex;
+  if Idx < 0 then Exit;
+
+  IsLight := CurrentTheme = tmLight;
+  Dlg := TForm.CreateNew(Self);
+  Tokens := TStringList.Create;
+  ExtraTokens := TStringList.Create;
+  try
+    Dlg.Caption := 'Sensor Format & Statistics — ' + FItems[Idx].Id;
+    Dlg.Position := poOwnerFormCenter;
+    Dlg.Width := 540;
+    Dlg.Height := 370;
+    Dlg.BorderStyle := bsDialog;
+    Dlg.Color := IfThen(IsLight, clWhite, RGBToColor(24, 28, 42));
+
+    MakeLbl('Current', 16, 14);     CurCombo := MakeTriCombo(16, 34);
+    MakeLbl('Minimum', 144, 14);    MinCombo := MakeTriCombo(144, 34);
+    MakeLbl('Maximum', 272, 14);    MaxCombo := MakeTriCombo(272, 34);
+    MakeLbl('Average', 400, 14);    AvgCombo := MakeTriCombo(400, 34);
+
+    MakeLbl('Avg window (ms, 0=global)', 16, 76);
+    WinSpin := TSpinEdit.Create(Dlg);
+    WinSpin.Parent := Dlg;
+    WinSpin.SetBounds(16, 96, 160, 28);
+    WinSpin.MinValue := 0;
+    WinSpin.MaxValue := 3600000;
+    WinSpin.Value := 0;
+
+    MakeLbl('Precision (-1=default)', 196, 76);
+    PrecSpin := TSpinEdit.Create(Dlg);
+    PrecSpin.Parent := Dlg;
+    PrecSpin.SetBounds(196, 96, 140, 28);
+    PrecSpin.MinValue := -1;
+    PrecSpin.MaxValue := 6;
+    PrecSpin.Value := -1;
+
+    MakeLbl('Unit (empty=default)', 356, 76);
+    UnitCombo := TComboBox.Create(Dlg);
+    UnitCombo.Parent := Dlg;
+    UnitCombo.SetBounds(356, 96, 162, 28);
+    UnitCombo.Items.Add('');
+    UnitCombo.Items.Add('C');
+    UnitCombo.Items.Add('F');
+    UnitCombo.Items.Add('MHz');
+    UnitCombo.Items.Add('W');
+    UnitCombo.Items.Add('RPM');
+    UnitCombo.Items.Add('%');
+    UnitCombo.Items.Add('GiB');
+    UnitCombo.Items.Add('MiB');
+    UnitCombo.Items.Add('KB/s');
+    UnitCombo.Items.Add('V');
+    UnitCombo.Text := '';
+
+    MakeLbl('Poll ms (0=default, min 250)', 16, 138);
+    PollSpin := TSpinEdit.Create(Dlg);
+    PollSpin.Parent := Dlg;
+    PollSpin.SetBounds(16, 158, 160, 28);
+    PollSpin.MinValue := 0;
+    PollSpin.MaxValue := 30000;
+    PollSpin.Value := 0;
+
+    MakeLbl('Display ms (0=default)', 196, 138);
+    DispSpin := TSpinEdit.Create(Dlg);
+    DispSpin.Parent := Dlg;
+    DispSpin.SetBounds(196, 158, 140, 28);
+    DispSpin.MinValue := 0;
+    DispSpin.MaxValue := 30000;
+    DispSpin.Value := 0;
+
+    MakeLbl('Color hex (e.g. FFAA00)', 356, 138);
+    ColorEdit := TEdit.Create(Dlg);
+    ColorEdit.Parent := Dlg;
+    ColorEdit.SetBounds(356, 158, 162, 28);
+    ColorEdit.TextHint := 'RRGGBB';
+
+    MakeLbl('Group override', 16, 200);
+    GroupEdit := TEdit.Create(Dlg);
+    GroupEdit.Parent := Dlg;
+    GroupEdit.SetBounds(16, 220, 240, 28);
+    GroupEdit.TextHint := 'CPU, GPU, Fans, Power...';
+
+    MakeLbl('Order (integer, empty=auto)', 276, 200);
+    OrderEdit := TEdit.Create(Dlg);
+    OrderEdit.Parent := Dlg;
+    OrderEdit.SetBounds(276, 220, 242, 28);
+
+    GraphCheck := TCheckBox.Create(Dlg);
+    GraphCheck.Parent := Dlg;
+    GraphCheck.SetBounds(16, 264, 210, 26);
+    GraphCheck.Font.Color := IfThen(IsLight, clBlack, clWhite);
+    GraphCheck.Caption := 'Show inline sparkline (graph=1)';
+
+    RangeCheck := TCheckBox.Create(Dlg);
+    RangeCheck.Parent := Dlg;
+    RangeCheck.SetBounds(240, 264, 260, 26);
+    RangeCheck.Font.Color := IfThen(IsLight, clBlack, clWhite);
+    RangeCheck.Caption := 'Show session range suffix (range=1)';
+
+    // Parse existing options
+    Tokens.Delimiter := ';';
+    Tokens.StrictDelimiter := True;
+    Tokens.DelimitedText := FItems[Idx].OptionsStr;
+    for I := 0 to Tokens.Count - 1 do
+    begin
+      Tok := Trim(Tokens[I]);
+      if Tok = '' then Continue;
+      Sep := Pos('=', Tok);
+      if Sep <= 0 then
+      begin
+        ExtraTokens.Add(Tok);
+        Continue;
+      end;
+      Key := LowerCase(Trim(Copy(Tok, 1, Sep - 1)));
+      Val := Trim(Copy(Tok, Sep + 1, MaxInt));
+      if Key = 'cur' then CurCombo.ItemIndex := IfThen(Val = '1', 1, IfThen(Val = '0', 2, 0))
+      else if Key = 'min' then MinCombo.ItemIndex := IfThen(Val = '1', 1, IfThen(Val = '0', 2, 0))
+      else if Key = 'max' then MaxCombo.ItemIndex := IfThen(Val = '1', 1, IfThen(Val = '0', 2, 0))
+      else if Key = 'avg' then AvgCombo.ItemIndex := IfThen(Val = '1', 1, IfThen(Val = '0', 2, 0))
+      else if Key = 'window' then WinSpin.Value := EnsureRange(StrToIntDef(Val, 0), 0, 3600000)
+      else if Key = 'precision' then PrecSpin.Value := EnsureRange(StrToIntDef(Val, -1), -1, 6)
+      else if Key = 'unit' then UnitCombo.Text := Val
+      else if Key = 'poll' then PollSpin.Value := EnsureRange(StrToIntDef(Val, 0), 0, 30000)
+      else if Key = 'display' then DispSpin.Value := EnsureRange(StrToIntDef(Val, 0), 0, 30000)
+      else if Key = 'color' then ColorEdit.Text := Val
+      else if Key = 'group' then GroupEdit.Text := Val
+      else if Key = 'order' then OrderEdit.Text := Val
+      else if Key = 'graph' then GraphCheck.Checked := Val = '1'
+      else if Key = 'range' then RangeCheck.Checked := Val = '1'
+      else ExtraTokens.Add(Tok);
+    end;
+
+    Btn := TButton.Create(Dlg);
+    Btn.Parent := Dlg;
+    Btn.Caption := 'Clear all';
+    Btn.SetBounds(16, 316, 95, 32);
+    Btn.ModalResult := 200;
+
+    Btn := TButton.Create(Dlg);
+    Btn.Parent := Dlg;
+    Btn.Caption := 'Cancel';
+    Btn.SetBounds(324, 316, 92, 32);
+    Btn.Cancel := True;
+    Btn.ModalResult := mrCancel;
+
+    Btn := TButton.Create(Dlg);
+    Btn.Parent := Dlg;
+    Btn.Caption := 'OK';
+    Btn.SetBounds(426, 316, 92, 32);
+    Btn.Default := True;
+    Btn.ModalResult := mrOK;
+
+    I := Dlg.ShowModal;
+    if I = 200 then
+    begin
+      FItems[Idx].OptionsStr := '';
+      FItems[Idx].RawSelection := BuildRawSelection(FItems[Idx].Id, FItems[Idx].CustomLabel, '');
+      RebuildGrid(FItems[Idx].Id);
+      Exit;
+    end;
+    if I <> mrOK then Exit;
+
+    NewOpts := '';
+    AppendTri(NewOpts, 'cur', CurCombo.ItemIndex);
+    AppendTri(NewOpts, 'min', MinCombo.ItemIndex);
+    AppendTri(NewOpts, 'max', MaxCombo.ItemIndex);
+    AppendTri(NewOpts, 'avg', AvgCombo.ItemIndex);
+    if WinSpin.Value > 0 then NewOpts := NewOpts + 'window=' + IntToStr(WinSpin.Value) + ';';
+    if PrecSpin.Value >= 0 then NewOpts := NewOpts + 'precision=' + IntToStr(PrecSpin.Value) + ';';
+    if Trim(UnitCombo.Text) <> '' then NewOpts := NewOpts + 'unit=' + Trim(UnitCombo.Text) + ';';
+    if PollSpin.Value > 0 then NewOpts := NewOpts + 'poll=' + IntToStr(EnsureRange(PollSpin.Value, 250, 30000)) + ';';
+    if DispSpin.Value > 0 then NewOpts := NewOpts + 'display=' + IntToStr(DispSpin.Value) + ';';
+    if Trim(ColorEdit.Text) <> '' then NewOpts := NewOpts + 'color=' + Trim(ColorEdit.Text) + ';';
+    if Trim(GroupEdit.Text) <> '' then NewOpts := NewOpts + 'group=' + Trim(GroupEdit.Text) + ';';
+    if Trim(OrderEdit.Text) <> '' then NewOpts := NewOpts + 'order=' + IntToStr(StrToIntDef(Trim(OrderEdit.Text), 0)) + ';';
+    if GraphCheck.Checked then NewOpts := NewOpts + 'graph=1;';
+    if RangeCheck.Checked then NewOpts := NewOpts + 'range=1;';
+    for I := 0 to ExtraTokens.Count - 1 do
+      NewOpts := NewOpts + ExtraTokens[I] + ';';
+    if (Length(NewOpts) > 0) and (NewOpts[Length(NewOpts)] = ';') then
+      Delete(NewOpts, Length(NewOpts), 1);
+
+    if (Pos('#', NewOpts) > 0) or (Pos('|', NewOpts) > 0) or
+       (Pos(#10, NewOpts) > 0) or (Pos(#13, NewOpts) > 0) then
+    begin
+      MessageDlg('The options cannot contain #, | or a line break.', mtWarning, [mbOK], 0);
+      Exit;
+    end;
+
+    FItems[Idx].OptionsStr := NewOpts;
+    FItems[Idx].RawSelection := BuildRawSelection(FItems[Idx].Id, FItems[Idx].CustomLabel, FItems[Idx].OptionsStr);
+    RebuildGrid(FItems[Idx].Id);
+  finally
+    ExtraTokens.Free;
+    Tokens.Free;
+    Dlg.Free;
+  end;
+end;
+
+procedure THardwareSensorDialog.PresetClick(Sender: TObject);
+var
+  I: Integer;
+  GpuPicked, AnyChecked: Boolean;
+begin
+  case FPresetCombo.ItemIndex of
+    0: // Compact
+    begin
+      GpuPicked := False;
+      for I := 0 to High(FItems) do
+      begin
+        FItems[I].Checked := False;
+        if (FItems[I].Id = 'cpu/total/load') or
+           (FItems[I].Id = 'cpu/avg/frequency') or
+           (FItems[I].Id = 'cpu/package/temp') or
+           (FItems[I].Id = 'thermal/x86_pkg_temp/temp') or
+           (FItems[I].Id = 'ram/used') or
+           (FItems[I].Id = 'ram/total') then
+          FItems[I].Checked := True
+        else if (not GpuPicked) and (FItems[I].GroupName = 'GPU') and
+                (Pos('/temp', FItems[I].Id) > 0) and (FItems[I].StatusCode = 'VALID') then
+        begin
+          FItems[I].Checked := True;
+          GpuPicked := True;
+        end;
+      end;
+      FLayoutCombo.ItemIndex := 1; // compact
+      FColumnsSpin.Value := 1;
+      FCurCheck.Checked := True;
+      FMinCheck.Checked := False;
+      FMaxCheck.Checked := False;
+      FAvgCheck.Checked := False;
+      FShowLimitsCheck.Checked := False;
+      FShowAlarmsCheck.Checked := False;
+      FShowUnavailCheck.Checked := False;
+      FShowUnverifiedCheck.Checked := False;
+      FDiagnosticsCheck.Checked := False;
+    end;
+    1: // Gaming Standard
+    begin
+      for I := 0 to High(FItems) do
+      begin
+        FItems[I].Checked := False;
+        if (FItems[I].StatusCode = 'VALID') and ((FItems[I].KindText = 'sensor') or (FItems[I].KindText = '')) then
+        begin
+          if (FItems[I].Id = 'cpu/total/load') or
+             (FItems[I].Id = 'cpu/avg/frequency') or
+             (FItems[I].Id = 'cpu/package/temp') or
+             (FItems[I].Id = 'thermal/x86_pkg_temp/temp') or
+             (Pos('powercap/', FItems[I].Id) = 1) or
+             (Pos('/vram', FItems[I].Id) > 0) or
+             ((FItems[I].GroupName = 'GPU') and ((Pos('/temp', FItems[I].Id) > 0) or (Pos('/power', FItems[I].Id) > 0) or (Pos('/freq', FItems[I].Id) > 0))) or
+             ((FItems[I].GroupName = 'Fans') and (FItems[I].ValueText <> '') and (FItems[I].ValueText <> '0')) or
+             ((FItems[I].GroupName = 'Storage') and (Pos('Composite', FItems[I].DefaultLabel) > 0)) or
+             (FItems[I].Id = 'ram/used') or (FItems[I].Id = 'ram/total') then
+            FItems[I].Checked := True;
+        end;
+      end;
+      FLayoutCombo.ItemIndex := 0; // list
+      FColumnsSpin.Value := 1;
+      FCurCheck.Checked := True;
+      FMinCheck.Checked := False;
+      FMaxCheck.Checked := False;
+      FAvgCheck.Checked := True;
+      FAvgWindowCombo.ItemIndex := 2; // 5000 ms
+      FShowLimitsCheck.Checked := False;
+      FShowAlarmsCheck.Checked := False;
+      FShowUnavailCheck.Checked := False;
+      FShowUnverifiedCheck.Checked := False;
+      FDiagnosticsCheck.Checked := False;
+    end;
+    2: // Full Analysis
+    begin
+      for I := 0 to High(FItems) do
+        FItems[I].Checked := (FItems[I].StatusCode = 'VALID') and
+          ((FItems[I].KindText = 'sensor') or (FItems[I].KindText = 'control'));
+      FLayoutCombo.ItemIndex := 2; // table
+      FColumnsSpin.Value := 2;
+      FRowsSpin.Value := EnsureRange(FRowsSpin.Value, 64, 4096);
+      FCurCheck.Checked := True;
+      FMinCheck.Checked := True;
+      FMaxCheck.Checked := True;
+      FAvgCheck.Checked := True;
+      FShowLimitsCheck.Checked := False;
+      FShowAlarmsCheck.Checked := False;
+      FShowUnavailCheck.Checked := False;
+      FShowUnverifiedCheck.Checked := False;
+      FDiagnosticsCheck.Checked := False;
+      if Trim(FFpsEdit.Text) = '' then
+        FFpsEdit.Text := 'avg,min,max,0.01,0.001,ft_min,ft_max,ft_avg';
+    end;
+    3: // Diagnostics Only
+    begin
+      AnyChecked := False;
+      for I := 0 to High(FItems) do
+        if FItems[I].Checked then AnyChecked := True;
+      if not AnyChecked then
+        for I := 0 to High(FItems) do
+          FItems[I].Checked := FItems[I].StatusCode <> 'MISSING';
+      FLayoutCombo.ItemIndex := 2; // table
+      FColumnsSpin.Value := 1;
+      FRowsSpin.Value := EnsureRange(FRowsSpin.Value, 256, 4096);
+      FDiagnosticsCheck.Checked := True;
+      FShowLimitsCheck.Checked := True;
+      FShowAlarmsCheck.Checked := True;
+      FShowUnavailCheck.Checked := True;
+      FShowUnverifiedCheck.Checked := True;
+    end;
+  end;
+  RebuildGrid;
+end;
+
+function THardwareSensorDialog.ItemCount: Integer;
+begin
+  Result := Length(FItems);
+end;
+
+function THardwareSensorDialog.FindItemIndex(const AId: string): Integer;
+var
+  I: Integer;
+begin
+  for I := 0 to High(FItems) do
+    if SameText(FItems[I].Id, AId) then
+      Exit(I);
+  Result := -1;
+end;
+
+procedure THardwareSensorDialog.SetItemChecked(AIndex: Integer; AChecked: Boolean);
+begin
+  if (AIndex >= 0) and (AIndex <= High(FItems)) then
+  begin
+    FItems[AIndex].Checked := AChecked;
+    RebuildGrid;
+  end;
+end;
+
+procedure THardwareSensorDialog.ApplyPresetIndex(AIndex: Integer);
+begin
+  if Assigned(FPresetCombo) and (AIndex >= 0) and (AIndex < FPresetCombo.Items.Count) then
+  begin
+    FPresetCombo.ItemIndex := AIndex;
+    PresetClick(nil);
+  end;
+end;
+
+procedure THardwareSensorDialog.FormResizeHandler(Sender: TObject);
+var
+  AvailW, FixedW: Integer;
+begin
+  if not Assigned(FGrid) then Exit;
+  FixedW := 46 + 115 + 225 + 110 + 125 + 130;
+  AvailW := FGrid.ClientWidth - FixedW - 22;
+  if AvailW < 180 then AvailW := 180;
+  FGrid.ColWidths[0] := 46;
+  FGrid.ColWidths[1] := 115;
+  FGrid.ColWidths[2] := 225;
+  FGrid.ColWidths[3] := 110;
+  FGrid.ColWidths[4] := 125;
+  FGrid.ColWidths[5] := 130;
+  FGrid.ColWidths[6] := AvailW;
+end;
+
+constructor THardwareSensorDialog.CreateDialog(AOwner: TComponent; ASensorLines: TStrings;
+  ADiagnostics: Boolean; AMaxRows: Integer; const ALayout: string; AColumns: Integer;
+  AShowCur, AShowMin, AShowMax, AShowAvg: Boolean; AAvgWindowMs: Integer;
+  AShowLimits, AShowAlarms, AShowUnavail, AShowUnverified: Boolean;
+  const AResetKey, AFpsOptions: string);
+var
+  IsLight: Boolean;
+  HeaderPanel, FilterPanel, FooterPanel: TPanel;
+  TitleLbl, Lbl: TLabel;
+  Btn: TButton;
+  WinStr: string;
+begin
+  inherited CreateNew(AOwner);
+  IsLight := CurrentTheme = tmLight;
+  Caption := 'Hardware Sensors & Telemetry Configuration';
+  Position := poOwnerFormCenter;
+  Width := 1040;
+  Height := 700;
+  Constraints.MinWidth := 840;
+  Constraints.MinHeight := 540;
+  Color := IfThen(IsLight, clWhite, RGBToColor(22, 26, 40));
+  OnResize := @FormResizeHandler;
+
+  // Header
+  HeaderPanel := TPanel.Create(Self);
+  HeaderPanel.Parent := Self;
+  HeaderPanel.Align := alTop;
+  HeaderPanel.Height := 54;
+  HeaderPanel.BevelOuter := bvNone;
+  HeaderPanel.Color := IfThen(IsLight, $00F2F2F2, RGBToColor(28, 34, 52));
+
+  TitleLbl := TLabel.Create(HeaderPanel);
+  TitleLbl.Parent := HeaderPanel;
+  TitleLbl.Left := 14;
+  TitleLbl.Top := 6;
+  TitleLbl.Font.Style := [fsBold];
+  TitleLbl.Font.Size := 11;
+  TitleLbl.Font.Color := IfThen(IsLight, clBlack, clWhite);
+  TitleLbl.Caption := 'Hardware Sensors & Overlay Statistics';
+
+  FStatusLabel := TLabel.Create(HeaderPanel);
+  FStatusLabel.Parent := HeaderPanel;
+  FStatusLabel.Left := 14;
+  FStatusLabel.Top := 30;
+  FStatusLabel.Font.Size := 8;
+  FStatusLabel.Font.Color := IfThen(IsLight, $00606060, $00B0BAC8);
+
+  // Filter / Search / Preset bar
+  FilterPanel := TPanel.Create(Self);
+  FilterPanel.Parent := Self;
+  FilterPanel.Align := alTop;
+  FilterPanel.Height := 82;
+  FilterPanel.BevelOuter := bvNone;
+  FilterPanel.Color := IfThen(IsLight, $00F8F8F8, RGBToColor(26, 31, 46));
+
+  Lbl := TLabel.Create(FilterPanel);
+  Lbl.Parent := FilterPanel; Lbl.SetBounds(14, 12, 46, 20);
+  Lbl.Font.Color := IfThen(IsLight, clBlack, clWhite); Lbl.Caption := 'Search:';
+  FSearchEdit := TEdit.Create(FilterPanel);
+  FSearchEdit.Parent := FilterPanel;
+  FSearchEdit.SetBounds(64, 7, 230, 28);
+  FSearchEdit.TextHint := 'Name, ID, source, status...';
+  FSearchEdit.OnChange := @SearchOrFilterChange;
+
+  Lbl := TLabel.Create(FilterPanel);
+  Lbl.Parent := FilterPanel; Lbl.SetBounds(306, 12, 60, 20);
+  Lbl.Font.Color := IfThen(IsLight, clBlack, clWhite); Lbl.Caption := 'Category:';
+  FCategoryCombo := TComboBox.Create(FilterPanel);
+  FCategoryCombo.Parent := FilterPanel;
+  FCategoryCombo.Style := csDropDownList;
+  FCategoryCombo.SetBounds(370, 7, 175, 28);
+  FCategoryCombo.OnChange := @SearchOrFilterChange;
+
+  Lbl := TLabel.Create(FilterPanel);
+  Lbl.Parent := FilterPanel; Lbl.SetBounds(557, 12, 40, 20);
+  Lbl.Font.Color := IfThen(IsLight, clBlack, clWhite); Lbl.Caption := 'Show:';
+  FStatusCombo := TComboBox.Create(FilterPanel);
+  FStatusCombo.Parent := FilterPanel;
+  FStatusCombo.Style := csDropDownList;
+  FStatusCombo.SetBounds(600, 7, 165, 28);
+  FStatusCombo.Items.Add('All entries');
+  FStatusCombo.Items.Add('Selected only');
+  FStatusCombo.Items.Add('Valid (available) only');
+  FStatusCombo.Items.Add('Sensors & controls');
+  FStatusCombo.Items.Add('Limits & alarms');
+  FStatusCombo.Items.Add('Issues / unverified');
+  FStatusCombo.ItemIndex := 0;
+  FStatusCombo.OnChange := @SearchOrFilterChange;
+
+  Btn := TButton.Create(FilterPanel);
+  Btn.Parent := FilterPanel;
+  Btn.SetBounds(777, 6, 105, 30);
+  Btn.Caption := 'Refresh live';
+  Btn.OnClick := @RefreshClick;
+
+  Lbl := TLabel.Create(FilterPanel);
+  Lbl.Parent := FilterPanel; Lbl.SetBounds(14, 48, 46, 20);
+  Lbl.Font.Color := IfThen(IsLight, clBlack, clWhite); Lbl.Caption := 'Preset:';
+  FPresetCombo := TComboBox.Create(FilterPanel);
+  FPresetCombo.Parent := FilterPanel;
+  FPresetCombo.Style := csDropDownList;
+  FPresetCombo.SetBounds(64, 43, 195, 28);
+  FPresetCombo.Items.Add('Compact');
+  FPresetCombo.Items.Add('Gaming Standard');
+  FPresetCombo.Items.Add('Full Analysis');
+  FPresetCombo.Items.Add('Diagnostics Only');
+  FPresetCombo.ItemIndex := 1;
+
+  Btn := TButton.Create(FilterPanel);
+  Btn.Parent := FilterPanel;
+  Btn.SetBounds(266, 42, 110, 30);
+  Btn.Caption := 'Apply preset';
+  Btn.OnClick := @PresetClick;
+
+  Btn := TButton.Create(FilterPanel);
+  Btn.Parent := FilterPanel;
+  Btn.SetBounds(390, 42, 120, 30);
+  Btn.Caption := 'Enable visible';
+  Btn.Tag := 1;
+  Btn.OnClick := @SelectVisibleClick;
+
+  Btn := TButton.Create(FilterPanel);
+  Btn.Parent := FilterPanel;
+  Btn.SetBounds(518, 42, 125, 30);
+  Btn.Caption := 'Disable visible';
+  Btn.Tag := 0;
+  Btn.OnClick := @SelectVisibleClick;
+
+  // Footer: Toolbar + Stats + Diagnostics + Layout + Buttons
+  FooterPanel := TPanel.Create(Self);
+  FooterPanel.Parent := Self;
+  FooterPanel.Align := alBottom;
+  FooterPanel.Height := 162;
+  FooterPanel.BevelOuter := bvNone;
+  FooterPanel.Color := IfThen(IsLight, $00F2F2F2, RGBToColor(28, 34, 52));
+
+  // Row 1: Action toolbar
+  Btn := TButton.Create(FooterPanel); Btn.Parent := FooterPanel;
+  Btn.SetBounds(14, 8, 92, 30); Btn.Caption := 'Move up'; Btn.Tag := -1; Btn.OnClick := @MoveClick;
+  Btn := TButton.Create(FooterPanel); Btn.Parent := FooterPanel;
+  Btn.SetBounds(112, 8, 96, 30); Btn.Caption := 'Move down'; Btn.Tag := 1; Btn.OnClick := @MoveClick;
+  Btn := TButton.Create(FooterPanel); Btn.Parent := FooterPanel;
+  Btn.SetBounds(214, 8, 92, 30); Btn.Caption := 'Rename...'; Btn.OnClick := @RenameClick;
+  Btn := TButton.Create(FooterPanel); Btn.Parent := FooterPanel;
+  Btn.SetBounds(312, 8, 125, 30); Btn.Caption := 'Format / stats...'; Btn.OnClick := @FormatClick;
+
+  Lbl := TLabel.Create(FooterPanel);
+  Lbl.Parent := FooterPanel; Lbl.SetBounds(450, 14, 560, 20);
+  Lbl.Font.Size := 8; Lbl.Font.Color := IfThen(IsLight, $00606060, $009EA8B8);
+  Lbl.Caption := 'Tip: Click [ ] / [✓] in column 1 or double-click a row to toggle selection.';
+
+  // Row 2: Stats + Avg Window + Technical Limits
+  FCurCheck := TCheckBox.Create(FooterPanel); FCurCheck.Parent := FooterPanel;
+  FCurCheck.SetBounds(14, 46, 56, 26); FCurCheck.Caption := 'Cur';
+  FCurCheck.Font.Color := IfThen(IsLight, clBlack, clWhite); FCurCheck.Checked := AShowCur;
+
+  FMinCheck := TCheckBox.Create(FooterPanel); FMinCheck.Parent := FooterPanel;
+  FMinCheck.SetBounds(74, 46, 56, 26); FMinCheck.Caption := 'Min';
+  FMinCheck.Font.Color := IfThen(IsLight, clBlack, clWhite); FMinCheck.Checked := AShowMin;
+
+  FMaxCheck := TCheckBox.Create(FooterPanel); FMaxCheck.Parent := FooterPanel;
+  FMaxCheck.SetBounds(134, 46, 58, 26); FMaxCheck.Caption := 'Max';
+  FMaxCheck.Font.Color := IfThen(IsLight, clBlack, clWhite); FMaxCheck.Checked := AShowMax;
+
+  FAvgCheck := TCheckBox.Create(FooterPanel); FAvgCheck.Parent := FooterPanel;
+  FAvgCheck.SetBounds(196, 46, 56, 26); FAvgCheck.Caption := 'Avg';
+  FAvgCheck.Font.Color := IfThen(IsLight, clBlack, clWhite); FAvgCheck.Checked := AShowAvg;
+
+  Lbl := TLabel.Create(FooterPanel); Lbl.Parent := FooterPanel; Lbl.SetBounds(264, 51, 80, 20);
+  Lbl.Font.Color := IfThen(IsLight, clBlack, clWhite); Lbl.Caption := 'Avg window:';
+  FAvgWindowCombo := TComboBox.Create(FooterPanel); FAvgWindowCombo.Parent := FooterPanel;
+  FAvgWindowCombo.SetBounds(346, 45, 130, 28);
+  FAvgWindowCombo.Items.Add('0');
+  FAvgWindowCombo.Items.Add('1000');
+  FAvgWindowCombo.Items.Add('5000');
+  FAvgWindowCombo.Items.Add('10000');
+  FAvgWindowCombo.Items.Add('30000');
+  FAvgWindowCombo.Items.Add('60000');
+  WinStr := IntToStr(EnsureRange(AAvgWindowMs, 0, 3600000));
+  if FAvgWindowCombo.Items.IndexOf(WinStr) < 0 then
+    FAvgWindowCombo.Items.Add(WinStr);
+  FAvgWindowCombo.Text := WinStr;
+
+  FShowLimitsCheck := TCheckBox.Create(FooterPanel); FShowLimitsCheck.Parent := FooterPanel;
+  FShowLimitsCheck.SetBounds(492, 46, 360, 26);
+  FShowLimitsCheck.Font.Color := IfThen(IsLight, clBlack, clWhite);
+  FShowLimitsCheck.Caption := 'Show technical sensor limits (off by default)';
+  FShowLimitsCheck.Checked := AShowLimits;
+
+  // Row 3: Alarms / Unavailable / Unverified / Diagnostics
+  FShowAlarmsCheck := TCheckBox.Create(FooterPanel); FShowAlarmsCheck.Parent := FooterPanel;
+  FShowAlarmsCheck.SetBounds(14, 78, 120, 26);
+  FShowAlarmsCheck.Font.Color := IfThen(IsLight, clBlack, clWhite);
+  FShowAlarmsCheck.Caption := 'Show alarms';
+  FShowAlarmsCheck.Checked := AShowAlarms;
+
+  FShowUnavailCheck := TCheckBox.Create(FooterPanel); FShowUnavailCheck.Parent := FooterPanel;
+  FShowUnavailCheck.SetBounds(146, 78, 150, 26);
+  FShowUnavailCheck.Font.Color := IfThen(IsLight, clBlack, clWhite);
+  FShowUnavailCheck.Caption := 'Show unavailable';
+  FShowUnavailCheck.Checked := AShowUnavail;
+
+  FShowUnverifiedCheck := TCheckBox.Create(FooterPanel); FShowUnverifiedCheck.Parent := FooterPanel;
+  FShowUnverifiedCheck.SetBounds(306, 78, 150, 26);
+  FShowUnverifiedCheck.Font.Color := IfThen(IsLight, clBlack, clWhite);
+  FShowUnverifiedCheck.Caption := 'Show unverified';
+  FShowUnverifiedCheck.Checked := AShowUnverified;
+
+  FDiagnosticsCheck := TCheckBox.Create(FooterPanel); FDiagnosticsCheck.Parent := FooterPanel;
+  FDiagnosticsCheck.SetBounds(492, 78, 380, 26);
+  FDiagnosticsCheck.Font.Color := IfThen(IsLight, clBlack, clWhite);
+  FDiagnosticsCheck.Caption := 'Diagnostics mode (thresholds, raw/errno & status codes)';
+  FDiagnosticsCheck.Checked := ADiagnostics;
+
+  // Row 4: Layout / Cols / Max rows / FPS metrics / Reset hotkey / Cancel / Apply
+  Lbl := TLabel.Create(FooterPanel); Lbl.Parent := FooterPanel; Lbl.SetBounds(14, 121, 50, 20);
+  Lbl.Font.Color := IfThen(IsLight, clBlack, clWhite); Lbl.Caption := 'Layout:';
+  FLayoutCombo := TComboBox.Create(FooterPanel); FLayoutCombo.Parent := FooterPanel;
+  FLayoutCombo.Style := csDropDownList;
+  FLayoutCombo.SetBounds(66, 115, 96, 28);
+  FLayoutCombo.Items.Add('list');
+  FLayoutCombo.Items.Add('compact');
+  FLayoutCombo.Items.Add('table');
+  if SameText(ALayout, 'compact') then FLayoutCombo.ItemIndex := 1
+  else if SameText(ALayout, 'table') then FLayoutCombo.ItemIndex := 2
+  else FLayoutCombo.ItemIndex := 0;
+
+  Lbl := TLabel.Create(FooterPanel); Lbl.Parent := FooterPanel; Lbl.SetBounds(172, 121, 38, 20);
+  Lbl.Font.Color := IfThen(IsLight, clBlack, clWhite); Lbl.Caption := 'Cols:';
+  FColumnsSpin := TSpinEdit.Create(FooterPanel); FColumnsSpin.Parent := FooterPanel;
+  FColumnsSpin.SetBounds(212, 115, 52, 28);
+  FColumnsSpin.MinValue := 1; FColumnsSpin.MaxValue := 4;
+  FColumnsSpin.Value := EnsureRange(AColumns, 1, 4);
+
+  Lbl := TLabel.Create(FooterPanel); Lbl.Parent := FooterPanel; Lbl.SetBounds(274, 121, 66, 20);
+  Lbl.Font.Color := IfThen(IsLight, clBlack, clWhite); Lbl.Caption := 'Max rows:';
+  FRowsSpin := TSpinEdit.Create(FooterPanel); FRowsSpin.Parent := FooterPanel;
+  FRowsSpin.SetBounds(342, 115, 72, 28);
+  FRowsSpin.MinValue := 0; FRowsSpin.MaxValue := 4096;
+  FRowsSpin.Value := EnsureRange(AMaxRows, 0, 4096);
+  FRowsSpin.Hint := '0 means unlimited (up to 4096)';
+  FRowsSpin.ShowHint := True;
+
+  Lbl := TLabel.Create(FooterPanel); Lbl.Parent := FooterPanel; Lbl.SetBounds(424, 121, 74, 20);
+  Lbl.Font.Color := IfThen(IsLight, clBlack, clWhite); Lbl.Caption := 'FPS metrics:';
+  FFpsEdit := TEdit.Create(FooterPanel); FFpsEdit.Parent := FooterPanel;
+  FFpsEdit.SetBounds(500, 115, 180, 28);
+  FFpsEdit.TextHint := 'avg,min,max,0.01,0.001,ft_min,ft_max';
+  FFpsEdit.Text := AFpsOptions;
+
+  Lbl := TLabel.Create(FooterPanel); Lbl.Parent := FooterPanel; Lbl.SetBounds(688, 121, 64, 20);
+  Lbl.Font.Color := IfThen(IsLight, clBlack, clWhite); Lbl.Caption := 'Reset key:';
+  FResetKeyEdit := TEdit.Create(FooterPanel); FResetKeyEdit.Parent := FooterPanel;
+  FResetKeyEdit.SetBounds(754, 115, 92, 28);
+  FResetKeyEdit.TextHint := 'Shift_R+F8';
+  FResetKeyEdit.Text := AResetKey;
+
+  Btn := TButton.Create(FooterPanel);
+  Btn.Parent := FooterPanel;
+  Btn.SetBounds(FooterPanel.ClientWidth - 196, 114, 88, 32);
+  Btn.Anchors := [akRight, akBottom];
+  Btn.Caption := 'Cancel';
+  Btn.Cancel := True;
+  Btn.ModalResult := mrCancel;
+
+  Btn := TButton.Create(FooterPanel);
+  Btn.Parent := FooterPanel;
+  Btn.SetBounds(FooterPanel.ClientWidth - 100, 114, 88, 32);
+  Btn.Anchors := [akRight, akBottom];
+  Btn.Caption := 'Apply';
+  Btn.Default := True;
+  Btn.ModalResult := mrOK;
+
+  // Grid
+  FGrid := TStringGrid.Create(Self);
+  FGrid.Parent := Self;
+  FGrid.Align := alClient;
+  FGrid.BorderSpacing.Around := 8;
+  FGrid.ColCount := 7;
+  FGrid.FixedCols := 0;
+  FGrid.FixedRows := 1;
+  FGrid.RowCount := 1;
+  FGrid.DefaultRowHeight := 24;
+  FGrid.Options := [goFixedVertLine, goFixedHorzLine, goVertLine, goHorzLine, goRowSelect, goColSizing, goThumbTracking];
+  FGrid.Cells[0, 0] := 'Use';
+  FGrid.Cells[1, 0] := 'Group';
+  FGrid.Cells[2, 0] := 'Sensor / Label';
+  FGrid.Cells[3, 0] := 'Value';
+  FGrid.Cells[4, 0] := 'Status';
+  FGrid.Cells[5, 0] := 'Format';
+  FGrid.Cells[6, 0] := 'ID / Source';
+  FGrid.OnMouseDown := @GridMouseDown;
+  FGrid.OnDblClick := @GridDblClick;
+
+  LoadCatalogAndMerge(ASensorLines, False);
+  PopulateCategoryCombo;
+  RebuildGrid;
+  FormResizeHandler(Self);
+end;
+
+procedure THardwareSensorDialog.ExportTo(ASensorLines: TStrings; out ADiagnostics: Boolean;
+  out AMaxRows: Integer; out ALayout: string; out AColumns: Integer;
+  out AShowCur, AShowMin, AShowMax, AShowAvg: Boolean; out AAvgWindowMs: Integer;
+  out AShowLimits, AShowAlarms, AShowUnavail, AShowUnverified: Boolean;
+  out AResetKey, AFpsOptions: string);
+var
+  I: Integer;
+begin
+  ASensorLines.Clear;
+  for I := 0 to High(FItems) do
+  begin
+    FItems[I].RawSelection := BuildRawSelection(FItems[I].Id, FItems[I].CustomLabel, FItems[I].OptionsStr);
+    if FItems[I].Checked then
+      ASensorLines.Add('sensor=' + FItems[I].RawSelection)
+    else if FItems[I].WasSaved or (FItems[I].CustomLabel <> '') or (FItems[I].OptionsStr <> '') then
+      ASensorLines.Add('# sensor=' + FItems[I].RawSelection);
+  end;
+
+  ADiagnostics := FDiagnosticsCheck.Checked;
+  AMaxRows := FRowsSpin.Value;
+  case FLayoutCombo.ItemIndex of
+    1: ALayout := 'compact';
+    2: ALayout := 'table';
+  else
+    ALayout := 'list';
+  end;
+  AColumns := FColumnsSpin.Value;
+  AShowCur := FCurCheck.Checked;
+  AShowMin := FMinCheck.Checked;
+  AShowMax := FMaxCheck.Checked;
+  AShowAvg := FAvgCheck.Checked;
+  AAvgWindowMs := EnsureRange(StrToIntDef(Trim(FAvgWindowCombo.Text), 0), 0, 3600000);
+  AShowLimits := FShowLimitsCheck.Checked;
+  AShowAlarms := FShowAlarmsCheck.Checked;
+  AShowUnavail := FShowUnavailCheck.Checked;
+  AShowUnverified := FShowUnverifiedCheck.Checked;
+  AResetKey := Trim(FResetKeyEdit.Text);
+  AFpsOptions := Trim(FFpsEdit.Text);
+end;
+
+procedure TMangoHudUiHelper.EditHardwareSensors(Sender: TObject);
+var
+  Dialog: THardwareSensorDialog;
+begin
+  Dialog := THardwareSensorDialog.CreateDialog(
+    FForm, FSensorLines, FSensorDiagnostics, FSensorMaxRows, FSensorLayout, FSensorColumns,
+    FSensorShowCurrent, FSensorShowMin, FSensorShowMax, FSensorShowAvg, FSensorAvgWindowMs,
+    FSensorShowLimits, FSensorShowAlarms, FSensorShowUnavailable, FSensorShowUnverified,
+    FResetSensorMetricsKey, FFpsMetricOptions);
+  try
+    if Dialog.ShowModal = mrOK then
+    begin
+      Dialog.ExportTo(
+        FSensorLines, FSensorDiagnostics, FSensorMaxRows, FSensorLayout, FSensorColumns,
+        FSensorShowCurrent, FSensorShowMin, FSensorShowMax, FSensorShowAvg, FSensorAvgWindowMs,
+        FSensorShowLimits, FSensorShowAlarms, FSensorShowUnavailable, FSensorShowUnverified,
+        FResetSensorMetricsKey, FFpsMetricOptions);
+      if FFpsMetricOptions <> '' then
+        FForm.fpsavgCheckBox.Checked := True;
+      FFpsOnly := False;
+      SyncSensorQuickControls;
+      SyncHudSectionToggles;
+      SaveMangoHudConfig;
+    end;
+  finally
+    Dialog.Free;
+  end;
+end;
 
 procedure TMangoHudUiHelper.InitMetricsTab;
 // Fully code-driven layout: every control is reparented directly to its card
@@ -3864,10 +7598,102 @@ begin
 
   // ── Card 2: Memory Metrics ──────────────────────────────────────────────
   MakeCard(FMtMemCard, FMemTitleLbl, 'Memory metrics');
+  FSensorButton := TButton.Create(FMtMemCard);
+  FSensorButton.Parent := FMtMemCard;
+  FSensorButton.Caption := 'Hardware sensors…';
+  FSensorButton.OnClick := @EditHardwareSensors;
 
   // Thematic sub-cards
   MakeSubSec(FCpuMemSec,     FMtMemCard);
   MakeSubSec(FCpuStorageSec, FMtMemCard);
+  MakeSubSec(FSensorControlSec, FMtMemCard);
+
+  FSensorControlTitleLbl := TLabel.Create(FSensorControlSec);
+  FSensorControlTitleLbl.Parent := FSensorControlSec;
+  FSensorControlTitleLbl.Caption := 'Sensor Table & Live Statistics';
+  FSensorControlTitleLbl.ShowAccelChar := False;
+  DarkSectLbl(FSensorControlTitleLbl);
+
+  FShowSensorsCheck := TCheckBox.Create(FForm);
+  FShowSensorsCheck.Name := 'showsensorsCheckBox';
+  FShowSensorsCheck.Parent := FSensorControlSec;
+  FShowSensorsCheck.Caption := 'Show Sensor Table';
+  FShowSensorsCheck.Checked := True;
+  FShowSensorsToggle := PlaceToggle(FShowSensorsCheck, FSensorControlSec, 12, 34);
+  FShowSensorsToggle.OnChange := @ShowSensorsToggleChange;
+
+  FSensorCurQuickCheck := TCheckBox.Create(FSensorControlSec);
+  FSensorCurQuickCheck.Parent := FSensorControlSec;
+  FSensorCurQuickCheck.Caption := 'Cur';
+  FSensorCurQuickCheck.Checked := FSensorShowCurrent;
+  FSensorCurQuickCheck.Hint := 'Show Current column in native sensor table';
+  FSensorCurQuickCheck.ShowHint := True;
+  FSensorCurQuickCheck.OnClick := @SensorQuickStatCheckChange;
+  FSensorCurQuickCheck.OnChange := @SensorQuickStatCheckChange;
+  DarkCheck(FSensorCurQuickCheck);
+
+  FSensorMinQuickCheck := TCheckBox.Create(FSensorControlSec);
+  FSensorMinQuickCheck.Parent := FSensorControlSec;
+  FSensorMinQuickCheck.Caption := 'Min';
+  FSensorMinQuickCheck.Checked := FSensorShowMin;
+  FSensorMinQuickCheck.Hint := 'Show Minimum column in native sensor table';
+  FSensorMinQuickCheck.ShowHint := True;
+  FSensorMinQuickCheck.OnClick := @SensorQuickStatCheckChange;
+  FSensorMinQuickCheck.OnChange := @SensorQuickStatCheckChange;
+  DarkCheck(FSensorMinQuickCheck);
+
+  FSensorMaxQuickCheck := TCheckBox.Create(FSensorControlSec);
+  FSensorMaxQuickCheck.Parent := FSensorControlSec;
+  FSensorMaxQuickCheck.Caption := 'Max';
+  FSensorMaxQuickCheck.Checked := FSensorShowMax;
+  FSensorMaxQuickCheck.Hint := 'Show Maximum column in native sensor table';
+  FSensorMaxQuickCheck.ShowHint := True;
+  FSensorMaxQuickCheck.OnClick := @SensorQuickStatCheckChange;
+  FSensorMaxQuickCheck.OnChange := @SensorQuickStatCheckChange;
+  DarkCheck(FSensorMaxQuickCheck);
+
+  FSensorAvgQuickCheck := TCheckBox.Create(FSensorControlSec);
+  FSensorAvgQuickCheck.Parent := FSensorControlSec;
+  FSensorAvgQuickCheck.Caption := 'Avg';
+  FSensorAvgQuickCheck.Checked := FSensorShowAvg;
+  FSensorAvgQuickCheck.Hint := 'Show Average column in native sensor table';
+  FSensorAvgQuickCheck.ShowHint := True;
+  FSensorAvgQuickCheck.OnClick := @SensorQuickStatCheckChange;
+  FSensorAvgQuickCheck.OnChange := @SensorQuickStatCheckChange;
+  DarkCheck(FSensorAvgQuickCheck);
+
+  FSensorDiagCheck := TCheckBox.Create(FForm);
+  FSensorDiagCheck.Name := 'sensordiagCheckBox';
+  FSensorDiagCheck.Parent := FSensorControlSec;
+  FSensorDiagCheck.Tag := 99;
+  FSensorDiagCheck.Caption := 'Diagnostics';
+  FSensorDiagCheck.Checked := FSensorDiagnostics;
+  FSensorDiagCheck.Hint := 'Include raw sensor status/alarm diagnostics (sensor_diagnostics)';
+  FSensorDiagCheck.ShowHint := True;
+  FSensorDiagToggle := PlaceToggle(FSensorDiagCheck, FSensorControlSec, 400, 34);
+  FSensorDiagToggle.OnChange := @SensorDiagToggleChange;
+
+  FResetSensorLbl := TLabel.Create(FSensorControlSec);
+  FResetSensorLbl.Parent := FSensorControlSec;
+  FResetSensorLbl.Caption := 'Reset:';
+  FResetSensorLbl.ShowAccelChar := False;
+  DarkSectLbl(FResetSensorLbl);
+
+  FResetSensorEdit := TEdit.Create(FSensorControlSec);
+  FResetSensorEdit.Parent := FSensorControlSec;
+  FResetSensorEdit.TextHint := 'Shift_R+F8';
+  FResetSensorEdit.Hint := 'Hotkey to reset sensor Min/Max/Avg & session metrics (reset_sensor_metrics)';
+  FResetSensorEdit.ShowHint := True;
+  FResetSensorEdit.OnChange := @ResetSensorEditChange;
+
+  FResetSensorCaptureBtn := TBitBtn.Create(FSensorControlSec);
+  FResetSensorCaptureBtn.Parent := FSensorControlSec;
+  FResetSensorCaptureBtn.Tag := 8;
+  FResetSensorCaptureBtn.Cursor := crHandPoint;
+  FResetSensorCaptureBtn.Caption := '⌨ None';
+  FResetSensorCaptureBtn.Hint := 'Capture keybind to reset sensor Min/Max/Avg stats';
+  FResetSensorCaptureBtn.ShowHint := True;
+  FResetSensorCaptureBtn.OnClick := @FForm.CaptureBtnClick;
 
   cpumainmetricsLabel.Caption := 'Processor Core & Freq';
   cputempLabel.Caption        := 'CPU Thermals & Power';
@@ -4115,6 +7941,7 @@ begin
   UpdateGenericCardTheme(FCpuThermalSec);
   UpdateGenericCardTheme(FCpuMemSec);
   UpdateGenericCardTheme(FCpuStorageSec);
+  UpdateGenericCardTheme(FSensorControlSec);
 
   // Force QLineEdit stylesheet — KDE/Breeze ignores LCL Color/Font.Color
   if CurrentTheme = tmLight then
@@ -4137,6 +7964,20 @@ begin
   ApplySectLabel(cputempLabel,        TitleColor);
   ApplySectLabel(memLabel,            TitleColor);
   ApplySectLabel(FStorageLabel,       TitleColor);
+  ApplySectLabel(FSensorControlTitleLbl, TitleColor);
+  if Assigned(FSensorCurQuickCheck) then FSensorCurQuickCheck.Font.Color := TextColor;
+  if Assigned(FSensorMinQuickCheck) then FSensorMinQuickCheck.Font.Color := TextColor;
+  if Assigned(FSensorMaxQuickCheck) then FSensorMaxQuickCheck.Font.Color := TextColor;
+  if Assigned(FSensorAvgQuickCheck) then FSensorAvgQuickCheck.Font.Color := TextColor;
+  if Assigned(FResetSensorEdit) then
+  begin
+    FResetSensorEdit.Font.Color := TextColor;
+    FResetSensorEdit.Color := IfThen(CurrentTheme = tmLight, clWhite, RGBToColor(38, 46, 72));
+    if FResetSensorEdit.HandleAllocated then
+      QWidget_setStyleSheet(TQtWidget(FResetSensorEdit.Handle).Widget, @SS);
+  end;
+  if Assigned(FResetSensorCaptureBtn) then
+    StyleBitBtnTheme(FResetSensorCaptureBtn, TextColor, IfThen(CurrentTheme = tmLight, $00FFFFFF, $002E1E1A));
 
   // Segmented dual-pill format buttons
   RefreshFormatPills;
@@ -4150,8 +7991,8 @@ const
   GAP          = 8;
   BASE_GPU_H   = 302;
   BASE_CPU_H   = 180;
-  BASE_MEM_H   = 146;
-  BASE_TOTAL_H = BASE_GPU_H + BASE_CPU_H + BASE_MEM_H; // = 628
+  BASE_MEM_H   = 248;
+  BASE_TOTAL_H = BASE_GPU_H + BASE_CPU_H + BASE_MEM_H; // = 730
   Col1X        = 12;
   R1Y          = 28;
   R2Y          = 56;
@@ -4162,6 +8003,7 @@ var
   CpuRow1Top, ActiveCpuH, SecH_CPU: Integer;
   MemRow1Top, ActiveMemH, SecH_Mem: Integer;
   Col2X, TotalH, AvailH, ExtraH, AvailGpuSub: Integer;
+  CtrlX, EditW, CapBtnW, SecCtrlW: Integer;
 begin
   with FForm do
   begin
@@ -4203,14 +8045,14 @@ begin
   Row2Top     := Row1Top + Sec1H_GPU + GAP;
 
   SecH_CPU := ActiveCpuH - CpuRow1Top - 10;
-  SecH_Mem := ActiveMemH - MemRow1Top - 10;
+  SecH_Mem := Max(90, ActiveMemH - MemRow1Top - 108);
 
   TotalH := MARGIN + ActiveGpuH + GAP + ActiveCpuH + GAP + ActiveMemH + MARGIN;
   if FMtScrollBox.ClientHeight > TotalH then
     TotalH := FMtScrollBox.ClientHeight;
   FMtBgPanel.SetBounds(0, 0, FMtScrollBox.ClientWidth, TotalH);
-  FMtScrollBox.VertScrollBar.Range := 0;
-  FMtScrollBox.VertScrollBar.Visible := False;
+  FMtScrollBox.VertScrollBar.Range := TotalH;
+  FMtScrollBox.VertScrollBar.Visible := TotalH > FMtScrollBox.ClientHeight;
 
   // GPU, CPU and Memory cards
   FMtGpuCard.SetBounds(MARGIN, MARGIN, CW, ActiveGpuH);
@@ -4229,6 +8071,7 @@ begin
 
   FMemTitleLbl.Left := 16;
   FMemTitleLbl.Top  := 10;
+  FSensorButton.SetBounds(FMemTitleLbl.Left + FMemTitleLbl.Width + 12, 6, 175, 30);
 
   // Position GPU sub-cards
   FGpuCoreSec.SetBounds(Sec1Left, Row1Top, SecW, Sec1H_GPU);
@@ -4243,6 +8086,54 @@ begin
   // Position Memory sub-cards
   FCpuMemSec.SetBounds(Sec1Left, MemRow1Top, SecW, SecH_Mem);
   FCpuStorageSec.SetBounds(Sec2Left, MemRow1Top, SecW, SecH_Mem);
+  if Assigned(FSensorControlSec) then
+  begin
+    FSensorControlSec.SetBounds(GAP, MemRow1Top + SecH_Mem + GAP, CW - 2 * GAP, 94);
+    SecCtrlW := FSensorControlSec.ClientWidth;
+    if Assigned(FSensorControlTitleLbl) then
+      FSensorControlTitleLbl.SetBounds(12, 8, SecCtrlW - 24, 18);
+    CtrlX := 12;
+    if Assigned(FShowSensorsToggle) then
+    begin
+      FShowSensorsToggle.Width := FShowSensorsToggle.GetOptimalWidth;
+      FShowSensorsToggle.SetBounds(CtrlX, 32, FShowSensorsToggle.Width, 20);
+      CtrlX := CtrlX + FShowSensorsToggle.Width + 12;
+    end;
+    if Assigned(FSensorCurQuickCheck) then
+    begin
+      FSensorCurQuickCheck.SetBounds(CtrlX, 31, 48, 22);
+      CtrlX := CtrlX + 52;
+    end;
+    if Assigned(FSensorMinQuickCheck) then
+    begin
+      FSensorMinQuickCheck.SetBounds(CtrlX, 31, 48, 22);
+      CtrlX := CtrlX + 52;
+    end;
+    if Assigned(FSensorMaxQuickCheck) then
+    begin
+      FSensorMaxQuickCheck.SetBounds(CtrlX, 31, 50, 22);
+      CtrlX := CtrlX + 54;
+    end;
+    if Assigned(FSensorAvgQuickCheck) then
+    begin
+      FSensorAvgQuickCheck.SetBounds(CtrlX, 31, 48, 22);
+      CtrlX := CtrlX + 58;
+    end;
+    if Assigned(FSensorDiagToggle) then
+    begin
+      FSensorDiagToggle.Width := FSensorDiagToggle.GetOptimalWidth;
+      FSensorDiagToggle.SetBounds(CtrlX, 32, FSensorDiagToggle.Width, 20);
+    end;
+
+    CapBtnW := 120;
+    if Assigned(FResetSensorLbl) then
+      FResetSensorLbl.SetBounds(12, 64, 48, 18);
+    EditW := Max(120, Min(240, SecCtrlW - 12 - 48 - 6 - CapBtnW - 18));
+    if Assigned(FResetSensorEdit) then
+      FResetSensorEdit.SetBounds(64, 60, EditW, 26);
+    if Assigned(FResetSensorCaptureBtn) then
+      FResetSensorCaptureBtn.SetBounds(64 + EditW + 6, 60, CapBtnW, 26);
+  end;
 
   // ── Controls inside sub-cards (inline secondary controls) ───────────────
   Col2X := SecW div 2 + 6;
@@ -4331,6 +8222,7 @@ begin
   if Assigned(FMetricsToggles) then
     for i := 0 to FMetricsToggles.Count - 1 do
       TToggleSwitch(FMetricsToggles[i]).SyncFromLinked;
+  SyncSensorQuickControls;
 end;
 
 procedure TMangoHudUiHelper.MetricGraphClick(Sender: TObject);
@@ -4350,7 +8242,7 @@ const
 
 var
   TextColor: TColor;
-  SS: String;
+  SS: WideString;
 
   procedure MakeCard(out Card: TPanel; out TitleLbl: TLabel; const ATitle: string);
   var
@@ -4449,14 +8341,56 @@ begin
   MakeCard(FExtSysCard, FExtSysTitleLbl, 'System & Environment');
   FExtSysTitleLbl.ShowAccelChar := False;
 
+  MakeSubSec(FExtHudSectionsSec, FExtSysCard);
+  FExtHudSectionsLbl := TLabel.Create(FExtHudSectionsSec);
+  FExtHudSectionsLbl.Parent := FExtHudSectionsSec;
+  FExtHudSectionsLbl.Caption := 'HUD Visibility & Bottom Info Block';
+  FExtHudSectionsLbl.ShowAccelChar := False;
+  DarkLabel(FExtHudSectionsLbl);
+
+  FSectionClassicCheck := TCheckBox.Create(FForm);
+  FSectionClassicCheck.Parent := FExtHudSectionsSec;
+  FSectionClassicCheck.Tag := 99;
+  FSectionClassicCheck.Caption := 'Classic HUD';
+  FSectionClassicToggle := PlaceExtToggle(FSectionClassicCheck, FExtHudSectionsSec, 12, 30);
+  FSectionClassicToggle.OnChange := @HudSectionToggleChange;
+
+  FSectionSensorsCheck := TCheckBox.Create(FForm);
+  FSectionSensorsCheck.Parent := FExtHudSectionsSec;
+  FSectionSensorsCheck.Tag := 99;
+  FSectionSensorsCheck.Caption := 'Sensor Table';
+  FSectionSensorsToggle := PlaceExtToggle(FSectionSensorsCheck, FExtHudSectionsSec, 140, 30);
+  FSectionSensorsToggle.OnChange := @HudSectionToggleChange;
+
+  FSectionFpsCheck := TCheckBox.Create(FForm);
+  FSectionFpsCheck.Parent := FExtHudSectionsSec;
+  FSectionFpsCheck.Tag := 99;
+  FSectionFpsCheck.Caption := 'FPS';
+  FSectionFpsToggle := PlaceExtToggle(FSectionFpsCheck, FExtHudSectionsSec, 270, 30);
+  FSectionFpsToggle.OnChange := @HudSectionToggleChange;
+
+  FSectionFrametimeCheck := TCheckBox.Create(FForm);
+  FSectionFrametimeCheck.Parent := FExtHudSectionsSec;
+  FSectionFrametimeCheck.Tag := 99;
+  FSectionFrametimeCheck.Caption := 'Frametime Graph';
+  FSectionFrametimeToggle := PlaceExtToggle(FSectionFrametimeCheck, FExtHudSectionsSec, 360, 30);
+  FSectionFrametimeToggle.OnChange := @HudSectionToggleChange;
+
+  FSectionBottomInfoCheck := TCheckBox.Create(FForm);
+  FSectionBottomInfoCheck.Parent := FExtHudSectionsSec;
+  FSectionBottomInfoCheck.Tag := 99;
+  FSectionBottomInfoCheck.Caption := 'Bottom Info Block';
+  FSectionBottomInfoToggle := PlaceExtToggle(FSectionBottomInfoCheck, FExtHudSectionsSec, 510, 30);
+  FSectionBottomInfoToggle.OnChange := @HudSectionToggleChange;
+
   MakeSubSec(FExtPlatformSec, FExtSysCard);
   MakeSubSec(FExtWineSec, FExtSysCard);
   MakeSubSec(FExtGamingSec, FExtSysCard);
   MakeSubSec(FExtSessionSec, FExtSysCard);
-  FForm.FExtPlatformSec := FExtPlatformSec;
-  FForm.FExtWineSec := FExtWineSec;
-  FForm.FExtGamingSec := FExtGamingSec;
-  FForm.FExtSessionSec := FExtSessionSec;
+  Self.FExtPlatformSec := FExtPlatformSec;
+  Self.FExtWineSec := FExtWineSec;
+  Self.FExtGamingSec := FExtGamingSec;
+  Self.FExtSessionSec := FExtSessionSec;
 
   // Platform & Display
   systemLabel.Caption := 'Platform & Display';
@@ -4470,6 +8404,16 @@ begin
   FrefreshrateToggle   := PlaceExtToggle(refreshrateCheckBox,   FExtPlatformSec, 12,  94);
   FtimeToggle          := PlaceExtToggle(timeCheckBox,          FExtPlatformSec, 160, 94);
   FtimeToggle.OnChange := @TimeToggleChanged;
+
+  FSessionTimerCheck := TCheckBox.Create(FForm);
+  FSessionTimerCheck.Name := 'sessiontimerCheckBox';
+  FSessionTimerCheck.Parent := FExtPlatformSec;
+  FSessionTimerCheck.Tag := 99;
+  FSessionTimerCheck.Caption := 'Session Timer';
+  FSessionTimerCheck.Hint := 'Show elapsed HUD session timer (duration)';
+  FSessionTimerCheck.ShowHint := True;
+  FSessionTimerToggle := PlaceExtToggle(FSessionTimerCheck, FExtPlatformSec, 12, 118);
+  FSessionTimerToggle.OnChange := @SessionTimerToggleChange;
 
   FTimeConfigBtn := TBitBtn.Create(FExtPlatformSec);
   FTimeConfigBtn.Parent := FExtPlatformSec;
@@ -4570,7 +8514,7 @@ begin
   FExtCustomCommandLbl.Caption := 'Custom text / exec:';
   FExtCustomCommandLbl.ShowAccelChar := False;
   DarkLabel(FExtCustomCommandLbl);
-  customcommandEdit.Parent := FExtSessionSec;
+  Place(customcommandEdit, FExtSessionSec, 11, 180);
   customcommandEdit.TextHint := 'custom_text=... or exec=...';
   customcommandEdit.Font.Name := 'DejaVu Sans Mono';
 
@@ -4582,8 +8526,8 @@ begin
 
   MakeSubSec(FExtLogTimingsSec, FExtLogCard);
   MakeSubSec(FExtLogToolsSec, FExtLogCard);
-  FForm.FExtLogTimingsSec := FExtLogTimingsSec;
-  FForm.FExtLogToolsSec := FExtLogToolsSec;
+  Self.FExtLogTimingsSec := FExtLogTimingsSec;
+  Self.FExtLogToolsSec := FExtLogToolsSec;
 
   // Session Timings
   logdurationLabel.Caption := 'Session Timings';
@@ -4730,7 +8674,8 @@ const
   SEC_PAD = 8;
   SEC_GAP = 6;
   HDR     = 42;
-  SEC_H1  = 125;
+  SEC_H0  = 58;
+  SEC_H1  = 150;
   SEC_H2  = 226;
 var
   CW, TotalH, ActiveSysH, ActiveLogH, AvailH, SEC_LOG: Integer;
@@ -4738,6 +8683,7 @@ var
   Row1Top, Row2Top: Integer;
   Col1X, Col2X, R1Y, R2Y, R3Y, R4Y, BtnW: Integer;
   LblW, ValW, TrackW, RowGap, Row1Y, Row2Y, Row3Y, ActionY: Integer;
+  SecFullW, SumOptW, SecGapX, CurX: Integer;
 begin
   with FForm do
   begin
@@ -4747,7 +8693,7 @@ begin
 
   FExtScrollBox.HorzScrollBar.Range := 0;
 
-  ActiveSysH := HDR + SEC_H1 + SEC_GAP + SEC_H2 + SEC_PAD;
+  ActiveSysH := HDR + SEC_H0 + SEC_GAP + SEC_H1 + SEC_GAP + SEC_H2 + SEC_PAD;
   AvailH := FExtScrollBox.ClientHeight - 2 * MARGIN - GAP;
   if AvailH > ActiveSysH + 185 then
     ActiveLogH := AvailH - ActiveSysH
@@ -4758,6 +8704,8 @@ begin
   if FExtScrollBox.ClientHeight > TotalH then
     TotalH := FExtScrollBox.ClientHeight;
   FExtBgPanel.SetBounds(0, 0, AContentW, TotalH);
+  FExtScrollBox.VertScrollBar.Range := TotalH;
+  FExtScrollBox.VertScrollBar.Visible := TotalH > FExtScrollBox.ClientHeight;
 
   FExtSysCard.SetBounds(MARGIN, MARGIN, CW, ActiveSysH);
   FExtLogCard.SetBounds(MARGIN, MARGIN + ActiveSysH + GAP, CW, ActiveLogH);
@@ -4776,8 +8724,40 @@ begin
   SecW := (CW - 2 * SEC_PAD - SEC_GAP) div 2;
   Sec1Left := SEC_PAD;
   Sec2Left := SEC_PAD + SecW + SEC_GAP;
-  Row1Top := HDR;
-  Row2Top := HDR + SEC_H1 + SEC_GAP;
+  Row1Top := HDR + SEC_H0 + SEC_GAP;
+  Row2Top := Row1Top + SEC_H1 + SEC_GAP;
+
+  if Assigned(FExtHudSectionsSec) then
+  begin
+    SecFullW := CW - 2 * SEC_PAD;
+    FExtHudSectionsSec.SetBounds(SEC_PAD, HDR, SecFullW, SEC_H0);
+    if Assigned(FExtHudSectionsLbl) then
+      FExtHudSectionsLbl.SetBounds(12, 8, SecFullW - 24, 18);
+    if Assigned(FSectionClassicToggle) and Assigned(FSectionSensorsToggle) and
+       Assigned(FSectionFpsToggle) and Assigned(FSectionFrametimeToggle) and
+       Assigned(FSectionBottomInfoToggle) then
+    begin
+      FSectionClassicToggle.Width := FSectionClassicToggle.GetOptimalWidth;
+      FSectionSensorsToggle.Width := FSectionSensorsToggle.GetOptimalWidth;
+      FSectionFpsToggle.Width := FSectionFpsToggle.GetOptimalWidth;
+      FSectionFrametimeToggle.Width := FSectionFrametimeToggle.GetOptimalWidth;
+      FSectionBottomInfoToggle.Width := FSectionBottomInfoToggle.GetOptimalWidth;
+      SumOptW := FSectionClassicToggle.Width + FSectionSensorsToggle.Width +
+                 FSectionFpsToggle.Width + FSectionFrametimeToggle.Width +
+                 FSectionBottomInfoToggle.Width;
+      SecGapX := EnsureRange((SecFullW - 24 - SumOptW) div 4, 8, 28);
+      CurX := 12;
+      FSectionClassicToggle.SetBounds(CurX, 30, FSectionClassicToggle.Width, 20);
+      CurX := CurX + FSectionClassicToggle.Width + SecGapX;
+      FSectionSensorsToggle.SetBounds(CurX, 30, FSectionSensorsToggle.Width, 20);
+      CurX := CurX + FSectionSensorsToggle.Width + SecGapX;
+      FSectionFpsToggle.SetBounds(CurX, 30, FSectionFpsToggle.Width, 20);
+      CurX := CurX + FSectionFpsToggle.Width + SecGapX;
+      FSectionFrametimeToggle.SetBounds(CurX, 30, FSectionFrametimeToggle.Width, 20);
+      CurX := CurX + FSectionFrametimeToggle.Width + SecGapX;
+      FSectionBottomInfoToggle.SetBounds(CurX, 30, FSectionBottomInfoToggle.Width, 20);
+    end;
+  end;
 
   // Position sub-cards in FExtSysCard
   if Assigned(FExtPlatformSec) then FExtPlatformSec.SetBounds(Sec1Left, Row1Top, SecW, SEC_H1);
@@ -4811,6 +8791,7 @@ begin
     if Assigned(FTimeConfigBtn) then
       FTimeConfigBtn.SetBounds(FtimeToggle.Left + FtimeToggle.Width + 4, R3Y, 22, 20);
   end;
+  if Assigned(FSessionTimerToggle) then begin FSessionTimerToggle.Left := Col1X; FSessionTimerToggle.Top := 118; end;
 
   // Inside FExtWineSec
   if Assigned(wineLabel) then wineLabel.SetBounds(12, 8, SecW - 24, 18);
@@ -4956,6 +8937,7 @@ begin
   if Assigned(FExtrasToggles) then
     for i := 0 to FExtrasToggles.Count - 1 do
       TToggleSwitch(FExtrasToggles[i]).SyncFromLinked;
+  SyncHudSectionToggles;
   if Assigned(FTimeConfigBtn) and Assigned(FForm.timeCheckBox) then
     FTimeConfigBtn.Enabled := FForm.timeCheckBox.Checked;
   if Assigned(FForm.networkComboBox) and Assigned(FForm.networkCheckBox) then
@@ -4981,7 +8963,7 @@ const
   LIGHT_BG  = $00FFFFFF;
 var
   CardBg, TextColor: TColor;
-  SS: String;
+  SS: WideString;
 begin
   with FForm do
   begin
@@ -4998,6 +8980,12 @@ begin
 
   UpdateGenericCardTheme(FExtSysCard);
   UpdateGenericCardTheme(FExtLogCard);
+  UpdateGenericCardTheme(FExtHudSectionsSec);
+  if Assigned(FExtHudSectionsLbl) then
+  begin
+    FExtHudSectionsLbl.Font.Color := IfThen(CurrentTheme = tmLight, LightTextColor, clWhite);
+    FExtHudSectionsLbl.Font.Style := [fsBold];
+  end;
   UpdateGenericCardTheme(FExtPlatformSec);
   UpdateGenericCardTheme(FExtWineSec);
   UpdateGenericCardTheme(FExtGamingSec);
@@ -5176,11 +9164,42 @@ begin
     bottomrightRadioButton.Checked := False;
 
     // Trackbars and their labels
-    transpTrackBar.Position := 6;
-    alphavalueLabel.Caption := '0.6';
-    
+    if Assigned(textoutlineCheckBox) then
+      textoutlineCheckBox.Checked := True;
+    if Assigned(FtextshadowToggle) then
+      FtextshadowToggle.Checked := False;
+    if Assigned(FOutlineColorButton) then
+      FOutlineColorButton.ButtonColor := clBlack;
+    if Assigned(FOutlineThickSpin) then
+      FOutlineThickSpin.Value := 1.5;
+
+    FTextAlphaPct := 100;
+    if Assigned(FTextAlphaSpin) then
+      FTextAlphaSpin.Value := 100;
+
+    FLastNonZeroBgAlphaPct := 60;
+    SetBgAlphaPercent(60, False);
+
+    FSensorBgAlphaEnabled := False;
+    FSensorBgAlphaPct := 50;
+    if Assigned(FSepSensorBgToggle) then
+      FSepSensorBgToggle.Checked := False;
+    if Assigned(FSensorBgAlphaSpin) then
+    begin
+      FSensorBgAlphaSpin.Enabled := False;
+      FSensorBgAlphaSpin.Value := 50;
+    end;
+
     fontsizeTrackBar.Position := 24;
     fontsizevalueLabel.Caption := '24px';
+    if Assigned(FSensorFontSizeSpin) then
+      FSensorFontSizeSpin.Value := 0;
+    if Assigned(FSensorRowSpSpin) then
+      FSensorRowSpSpin.Value := 2;
+    if Assigned(FSensorColSpSpin) then
+      FSensorColSpSpin.Value := 12;
+    if Assigned(FSensorGrpSpSpin) then
+      FSensorGrpSpSpin.Value := 6;
 
     if Assigned(FroundradiusTrackBar) then
     begin
@@ -5259,10 +9278,61 @@ begin
     // SpinEdits
     offsetxSpinEdit.Value := 0;
     offsetySpinEdit.Value := 0;
+    end;
+
+    if Assigned(FSensorLines) then
+      FSensorLines.Clear;
+    ResetSensorState;
+    FFpsMetricOptions := '';
+
+    if Assigned(FFontScaleSpin) then FFontScaleSpin.Value := 1.00;
+    if Assigned(FFontSizeSecSpin) then FFontSizeSecSpin.Value := 0;
+    if Assigned(FSensorGrpFontSizeSpin) then FSensorGrpFontSizeSpin.Value := 0;
+    if Assigned(FSensorHdrFontSizeSpin) then FSensorHdrFontSizeSpin.Value := 0;
+    if Assigned(FGraphFontSizeSpin) then FGraphFontSizeSpin.Value := 0;
+    if Assigned(FHudDpiScaleToggle) then FHudDpiScaleToggle.Checked := False;
+    if Assigned(FSensorHeaderModeCombo) then FSensorHeaderModeCombo.ItemIndex := 0;
+    if Assigned(FSensorUnitModeCombo) then FSensorUnitModeCombo.ItemIndex := 0;
+    if Assigned(FFpsDisplayModeCombo) then FFpsDisplayModeCombo.ItemIndex := 0;
+    if Assigned(FPosToggleCaptureBtn) then FPosToggleCaptureBtn.Caption := '⌨ Default';
+    if Assigned(FSensorGroupColorBtn) then FSensorGroupColorBtn.ButtonColor := $0044AAFF;
+    if Assigned(FSensorHeaderColorBtn) then FSensorHeaderColorBtn.ButtonColor := $00B8A89A;
+    if Assigned(FSensorLabelColorBtn) then FSensorLabelColorBtn.ButtonColor := $00EDE6E0;
+    if Assigned(FSensorCurColorBtn) then FSensorCurColorBtn.ButtonColor := $00FFFFFF;
+    if Assigned(FSensorMinColorBtn) then FSensorMinColorBtn.ButtonColor := $00E6E15C;
+    if Assigned(FSensorMaxColorBtn) then FSensorMaxColorBtn.ButtonColor := $00727BFF;
+    if Assigned(FSensorAvgColorBtn) then FSensorAvgColorBtn.ButtonColor := $0060CCF2;
+    if Assigned(FFpsValueColorBtn) then FFpsValueColorBtn.ButtonColor := $008CE87C;
+    if Assigned(FFrametimeValueColorBtn) then FFrametimeValueColorBtn.ButtonColor := $00FFD264;
+    if Assigned(FStatusColorBtn) then FStatusColorBtn.ButtonColor := $008CE87C;
+    if Assigned(FTextShadowColorBtn) then FTextShadowColorBtn.ButtonColor := clBlack;
+    for i := 0 to 7 do
+      if Assigned(FFpsMetricChecks[i]) then FFpsMetricChecks[i].Checked := False;
+    if Assigned(FFtWidthSpin) then FFtWidthSpin.Value := 0;
+    if Assigned(FFtHeightSpin) then FFtHeightSpin.Value := 0;
+    if Assigned(FFtSamplesSpin) then FFtSamplesSpin.Value := 200;
+    if Assigned(FFtLineWidthSpin) then FFtLineWidthSpin.Value := 1.5;
+    if Assigned(FFtBgAlphaSpin) then FFtBgAlphaSpin.Value := -1;
+    if Assigned(FFtScaleMinSpin) then FFtScaleMinSpin.Value := -1.0;
+    if Assigned(FFtScaleMaxSpin) then FFtScaleMaxSpin.Value := -1.0;
+    if Assigned(FFtAxisCheck) then FFtAxisCheck.Checked := False;
+    if Assigned(FResetStatsEdit) then FResetStatsEdit.Text := '';
+    if Assigned(FResetStatsCaptureBtn) then FResetStatsCaptureBtn.Caption := '⌨ Default';
+    if Assigned(FToggleStatsPauseEdit) then FToggleStatsPauseEdit.Text := '';
+    if Assigned(FToggleStatsPauseCaptureBtn) then FToggleStatsPauseCaptureBtn.Caption := '⌨ None';
+    if Assigned(FStatsPausedCheck) then FStatsPausedCheck.Checked := False;
+    if Assigned(FResetNotifCheck) then FResetNotifCheck.Checked := False;
+    if Assigned(FSensorDiagCheck) then FSensorDiagCheck.Checked := False;
+    if Assigned(FSessionTimerCheck) then FSessionTimerCheck.Checked := False;
 
     SyncAllToggles;
     UpdateMonitorVisuals;
-    end;
+    SyncSensorQuickControls;
+    SyncFpsMetricChecks;
+    SyncColorPresetCombo;
+    SyncLayoutPresetCombo;
+    SyncPositionCombo;
+    SyncHudSectionToggles;
   finally
     FForm.FLoadingConfig := WasLoading;
   end;
@@ -5278,6 +9348,9 @@ begin
   FForm.FLoadingConfig := True;
   try
     ResetMangoHudControls;
+    FSensorLines.Clear;
+    ResetSensorState;
+    FFpsMetricOptions := '';
 
     if not FileExists(MANGOHUDCFGFILE) then
       Exit;
@@ -5294,6 +9367,13 @@ begin
         // Ignore empty lines
         if TrimmedLine = '' then
           Continue;
+
+        if (Pos('sensor=', TrimmedLine) = 1) or
+           (Pos('# sensor=', TrimmedLine) = 1) then
+        begin
+          FSensorLines.Add(TrimmedLine);
+          Continue;
+        end;
 
         // Ignore comments
         if TrimmedLine[1] = '#' then
@@ -5316,6 +9396,100 @@ begin
         // Keys with value
         Key := Trim(Copy(TrimmedLine, 1, ColonPos - 1));
         Value := Trim(Copy(TrimmedLine, ColonPos + 1, Length(TrimmedLine)));
+        if Key = MANGO_KEY_SENSOR_MAX_ROWS then
+        begin
+          FSensorMaxRows := EnsureRange(StrToIntDef(Value, 16), 0, 4096);
+          Continue;
+        end;
+        if Key = MANGO_FLAG_SENSOR_DIAGNOSTICS then
+        begin
+          FSensorDiagnostics := Value <> '0';
+          Continue;
+        end;
+        if Key = MANGO_FLAG_SENSOR_TABLE then
+        begin
+          if Value <> '0' then FSensorLayout := 'table';
+          Continue;
+        end;
+        if Key = MANGO_KEY_SENSOR_LAYOUT then
+        begin
+          Value := LowerCase(Trim(Value));
+          if (Value = 'compact') or (Value = 'table') then
+            FSensorLayout := Value
+          else
+            FSensorLayout := 'list';
+          Continue;
+        end;
+        if Key = MANGO_KEY_SENSOR_COLUMNS then
+        begin
+          FSensorColumns := EnsureRange(StrToIntDef(Value, 1), 1, 4);
+          Continue;
+        end;
+        if Key = MANGO_FLAG_SENSOR_SHOW_CURRENT then
+        begin
+          FSensorShowCurrent := Value <> '0';
+          Continue;
+        end;
+        if Key = MANGO_FLAG_SENSOR_SHOW_MIN then
+        begin
+          FSensorShowMin := Value <> '0';
+          Continue;
+        end;
+        if Key = MANGO_FLAG_SENSOR_SHOW_MAX then
+        begin
+          FSensorShowMax := Value <> '0';
+          Continue;
+        end;
+        if Key = MANGO_FLAG_SENSOR_SHOW_AVG then
+        begin
+          FSensorShowAvg := Value <> '0';
+          Continue;
+        end;
+        if Key = MANGO_KEY_SENSOR_AVG_WINDOW then
+        begin
+          FSensorAvgWindowMs := EnsureRange(StrToIntDef(Value, 0), 0, 3600000);
+          Continue;
+        end;
+        if Key = MANGO_FLAG_SENSOR_SHOW_LIMITS then
+        begin
+          FSensorShowLimits := Value <> '0';
+          Continue;
+        end;
+        if Key = MANGO_FLAG_SENSOR_SHOW_ALARMS then
+        begin
+          FSensorShowAlarms := Value <> '0';
+          Continue;
+        end;
+        if Key = MANGO_FLAG_SENSOR_SHOW_UNAVAILABLE then
+        begin
+          FSensorShowUnavailable := Value <> '0';
+          Continue;
+        end;
+        if Key = MANGO_FLAG_SENSOR_SHOW_UNVERIFIED then
+        begin
+          FSensorShowUnverified := Value <> '0';
+          Continue;
+        end;
+        if Key = MANGO_FLAG_SHOW_SENSORS then
+        begin
+          FSensorShowTable := (Trim(Value) <> '0') and not SameText(Trim(Value), 'false');
+          Continue;
+        end;
+        if Key = MANGO_KEY_RESET_SENSOR_METRICS then
+        begin
+          FResetSensorMetricsKey := Trim(Value);
+          Continue;
+        end;
+        if Key = MANGO_KEY_RESET_FPS_METRICS then
+        begin
+          FResetFpsMetricsKey := Trim(Value);
+          Continue;
+        end;
+        if Key = 'sensor' then
+        begin
+          FSensorLines.Add('sensor=' + Value);
+          Continue;
+        end;
 
         // Remove quotes if present
         if (Length(Value) > 0) and (Value[1] = '"') then
@@ -5339,9 +9513,45 @@ begin
       if not FForm.frametimegraphCheckBox.Checked then
         FForm.frametimedetailedCheckBox.Checked := False;
     end;
+    if Assigned(FForm.frametimegraphCheckBox) and Assigned(FForm.frametimedetailedCheckBox) and
+       FForm.frametimegraphCheckBox.Checked and FForm.frametimedetailedCheckBox.Checked and
+       (not FFrametimeAxisConfigured) then
+      FFrametimeAxis := True;
+
+    if Assigned(FSensorDiagCheck) then FSensorDiagCheck.Checked := FSensorDiagnostics;
+    if Assigned(FSessionTimerCheck) then FSessionTimerCheck.Checked := FSessionDuration;
+    if Assigned(FStatsPausedCheck) then FStatsPausedCheck.Checked := FStatsPaused;
+    if Assigned(FResetNotifCheck) then FResetNotifCheck.Checked := FResetNotification;
+    if Assigned(FFtAxisCheck) then FFtAxisCheck.Checked := FFrametimeAxis;
+    if Assigned(FHudDpiScaleToggle) then FHudDpiScaleToggle.Checked := FHudDpiScale;
+
+    // Sync un-overridden granular swatches to loaded base text_color, then sync presets
+    if not FHasSensorGroupColor and Assigned(FSensorGroupColorBtn) then
+      FSensorGroupColorBtn.ButtonColor := FForm.fontColorButton.ButtonColor;
+    if not FHasSensorHeaderColor and Assigned(FSensorHeaderColorBtn) then
+      FSensorHeaderColorBtn.ButtonColor := FForm.fontColorButton.ButtonColor;
+    if not FHasSensorLabelColor and Assigned(FSensorLabelColorBtn) then
+      FSensorLabelColorBtn.ButtonColor := FForm.fontColorButton.ButtonColor;
+    if not FHasSensorCurColor and Assigned(FSensorCurColorBtn) then
+      FSensorCurColorBtn.ButtonColor := FForm.fontColorButton.ButtonColor;
+    if not FHasSensorMinColor and Assigned(FSensorMinColorBtn) then
+      FSensorMinColorBtn.ButtonColor := FForm.fontColorButton.ButtonColor;
+    if not FHasSensorMaxColor and Assigned(FSensorMaxColorBtn) then
+      FSensorMaxColorBtn.ButtonColor := FForm.fontColorButton.ButtonColor;
+    if not FHasSensorAvgColor and Assigned(FSensorAvgColorBtn) then
+      FSensorAvgColorBtn.ButtonColor := FForm.fontColorButton.ButtonColor;
+    if not FHasFpsValueColor and Assigned(FFpsValueColorBtn) then
+      FFpsValueColorBtn.ButtonColor := FForm.fontColorButton.ButtonColor;
+    if not FHasFrametimeValueColor and Assigned(FFrametimeValueColorBtn) then
+      FFrametimeValueColorBtn.ButtonColor := FForm.fontColorButton.ButtonColor;
 
     // Sync all toggles, FPS chip visuals, and preset card selection
     SyncAllToggles;
+    SyncFpsMetricChecks;
+    SyncColorPresetCombo;
+    SyncLayoutPresetCombo;
+    SyncPositionCombo;
+    SyncHudSectionToggles;
     UpdatePerfCardTheme;
     UpdatePresetCardVisuals;
     RefreshFormatPills;
@@ -5374,6 +9584,11 @@ begin
     begin
       if Assigned(textoutlineCheckBox) then
         textoutlineCheckBox.Checked := True;
+    end
+    else if SameText(ATrimmedLine, MANGO_FLAG_TEXT_SHADOW) then
+    begin
+      if Assigned(FtextshadowToggle) then
+        FtextshadowToggle.Checked := True;
     end
     else if SameText(ATrimmedLine, MANGO_FLAG_FPS) then
       fpsCheckBox.Checked := True
@@ -5528,6 +9743,43 @@ begin
       timeCheckBox.Checked := True
     else if SameText(ATrimmedLine, MANGO_FLAG_VERSION + '#') then
       hudversionCheckBox.Checked := True
+    else if SameText(ATrimmedLine, MANGO_FLAG_SENSOR_DIAGNOSTICS) then
+      FSensorDiagnostics := True
+    else if SameText(ATrimmedLine, MANGO_FLAG_SENSOR_TABLE) then
+      FSensorLayout := 'table'
+    else if SameText(ATrimmedLine, MANGO_FLAG_SENSOR_SHOW_CURRENT) then
+      FSensorShowCurrent := True
+    else if SameText(ATrimmedLine, MANGO_FLAG_SENSOR_SHOW_MIN) then
+      FSensorShowMin := True
+    else if SameText(ATrimmedLine, MANGO_FLAG_SENSOR_SHOW_MAX) then
+      FSensorShowMax := True
+    else if SameText(ATrimmedLine, MANGO_FLAG_SENSOR_SHOW_AVG) then
+      FSensorShowAvg := True
+    else if SameText(ATrimmedLine, MANGO_FLAG_SENSOR_SHOW_LIMITS) then
+      FSensorShowLimits := True
+    else if SameText(ATrimmedLine, MANGO_FLAG_SENSOR_SHOW_ALARMS) then
+      FSensorShowAlarms := True
+    else if SameText(ATrimmedLine, MANGO_FLAG_SENSOR_SHOW_UNAVAILABLE) then
+      FSensorShowUnavailable := True
+    else if SameText(ATrimmedLine, MANGO_FLAG_SENSOR_SHOW_UNVERIFIED) then
+      FSensorShowUnverified := True
+    else if SameText(ATrimmedLine, MANGO_FLAG_SHOW_SENSORS) then
+      FSensorShowTable := True
+    else if SameText(ATrimmedLine, MANGO_FLAG_HUD_DPI_SCALE) then
+      FHudDpiScale := True
+    else if SameText(ATrimmedLine, MANGO_FLAG_FRAMETIME_AXIS) then
+    begin
+      FFrametimeAxisConfigured := True;
+      FFrametimeAxis := True;
+    end
+    else if SameText(ATrimmedLine, MANGO_FLAG_BOTTOM_INFO_VISIBLE) then
+      FBottomInfoVisible := True
+    else if SameText(ATrimmedLine, MANGO_FLAG_DURATION) then
+      FSessionDuration := True
+    else if SameText(ATrimmedLine, MANGO_FLAG_STATS_PAUSED) then
+      FStatsPaused := True
+    else if SameText(ATrimmedLine, MANGO_FLAG_RESET_NOTIFICATION) then
+      FResetNotification := True
     else if SameText(ATrimmedLine, 'fps_only') then
       // fps_only is a MangoHud preset token with no direct checkbox counterpart.
       // Record the state so SaveMangoHudConfig can write it back verbatim
@@ -5538,13 +9790,16 @@ end;
 
 procedure TMangoHudUiHelper.LoadMangoHudKeyValue(const AKey, AValue: string);
 var
-  IntValue: Integer;
+  IntValue, Pct: Integer;
   FloatValue: Double;
   j: Integer;
   ColorList: TStringList;
   GraphTokens: TStringList;
   Token: string;
+  FS: TFormatSettings;
 begin
+  FS := DefaultFormatSettings;
+  FS.DecimalSeparator := '.';
   with FForm do
   begin
     // ============= VISUAL TAB =============
@@ -5552,11 +9807,333 @@ begin
       hudtitleEdit.Text := AValue
     else if SameText(AKey, MANGO_KEY_BG_ALPHA) then
     begin
-      if TryStrToFloat(AValue, FloatValue) then
+      if TryStrToFloat(StringReplace(Trim(AValue), ',', '.', [rfReplaceAll]), FloatValue, FS) then
       begin
-        transpTrackBar.Position := Round(FloatValue * 10);
-        alphavalueLabel.Caption := FormatFloat('#0.0', FloatValue);
+        Pct := EnsureRange(Round(FloatValue * 100.0), 0, 100);
+        SetBgAlphaPercent(Pct, False);
       end;
+    end
+    else if SameText(AKey, MANGO_KEY_SENSOR_BG_ALPHA) then
+    begin
+      if TryStrToFloat(StringReplace(Trim(AValue), ',', '.', [rfReplaceAll]), FloatValue, FS) then
+      begin
+        if FloatValue < 0.0 then
+        begin
+          FSensorBgAlphaEnabled := False;
+          if Assigned(FSepSensorBgToggle) then FSepSensorBgToggle.Checked := False;
+          if Assigned(FSensorBgAlphaSpin) then FSensorBgAlphaSpin.Enabled := False;
+        end
+        else
+        begin
+          FSensorBgAlphaEnabled := True;
+          FSensorBgAlphaPct := EnsureRange(Round(FloatValue * 100.0), 0, 100);
+          if Assigned(FSepSensorBgToggle) then FSepSensorBgToggle.Checked := True;
+          if Assigned(FSensorBgAlphaSpin) then
+          begin
+            FSensorBgAlphaSpin.Enabled := True;
+            FSensorBgAlphaSpin.Value := FSensorBgAlphaPct;
+          end;
+        end;
+      end;
+    end
+    else if SameText(AKey, MANGO_KEY_ALPHA) then
+    begin
+      if TryStrToFloat(StringReplace(Trim(AValue), ',', '.', [rfReplaceAll]), FloatValue, FS) then
+      begin
+        FTextAlphaPct := EnsureRange(Round(FloatValue * 100.0), 0, 100);
+        if Assigned(FTextAlphaSpin) then
+          FTextAlphaSpin.Value := FTextAlphaPct;
+      end;
+    end
+    else if SameText(AKey, MANGO_FLAG_TEXT_SHADOW) then
+    begin
+      if Assigned(FtextshadowToggle) then
+        FtextshadowToggle.Checked := (Trim(AValue) <> '0') and not SameText(Trim(AValue), 'false');
+    end
+    else if SameText(AKey, MANGO_KEY_TEXT_SHADOW_COLOR) then
+    begin
+      FTextShadowColorConfigured := True;
+      if Assigned(FTextShadowColorBtn) then
+        FTextShadowColorBtn.ButtonColor := HexToColor(AValue);
+    end
+    else if SameText(AKey, MANGO_FLAG_HUD_DPI_SCALE) then
+    begin
+      FHudDpiScale := (Trim(AValue) <> '0') and not SameText(Trim(AValue), 'false');
+      if Assigned(FHudDpiScaleToggle) then
+        FHudDpiScaleToggle.Checked := FHudDpiScale;
+    end
+    else if SameText(AKey, MANGO_KEY_FONT_SCALE) then
+    begin
+      if TryStrToFloat(StringReplace(Trim(AValue), ',', '.', [rfReplaceAll]), FloatValue, FS) then
+      begin
+        FFontScale := EnsureRange(FloatValue, 0.50, 2.50);
+        if Assigned(FFontScaleSpin) then
+          FFontScaleSpin.Value := FFontScale;
+      end;
+    end
+    else if SameText(AKey, MANGO_KEY_FONT_SIZE_SECONDARY) then
+    begin
+      if TryStrToFloat(StringReplace(Trim(AValue), ',', '.', [rfReplaceAll]), FloatValue, FS) then
+      begin
+        if FloatValue <= 0.0 then IntValue := 0 else IntValue := EnsureRange(Round(FloatValue), 6, 96);
+        FFontSizeSecondary := IntValue;
+        if Assigned(FFontSizeSecSpin) then
+          FFontSizeSecSpin.Value := IntValue;
+      end;
+    end
+    else if SameText(AKey, MANGO_KEY_SENSOR_GROUP_FONT_SIZE) then
+    begin
+      if TryStrToFloat(StringReplace(Trim(AValue), ',', '.', [rfReplaceAll]), FloatValue, FS) then
+      begin
+        if FloatValue <= 0.0 then IntValue := 0 else IntValue := EnsureRange(Round(FloatValue), 6, 96);
+        FSensorGroupFontSize := IntValue;
+        if Assigned(FSensorGrpFontSizeSpin) then
+          FSensorGrpFontSizeSpin.Value := IntValue;
+      end;
+    end
+    else if SameText(AKey, MANGO_KEY_SENSOR_HEADER_FONT_SIZE) then
+    begin
+      if TryStrToFloat(StringReplace(Trim(AValue), ',', '.', [rfReplaceAll]), FloatValue, FS) then
+      begin
+        if FloatValue <= 0.0 then IntValue := 0 else IntValue := EnsureRange(Round(FloatValue), 6, 96);
+        FSensorHeaderFontSize := IntValue;
+        if Assigned(FSensorHdrFontSizeSpin) then
+          FSensorHdrFontSizeSpin.Value := IntValue;
+      end;
+    end
+    else if SameText(AKey, MANGO_KEY_GRAPH_FONT_SIZE) then
+    begin
+      if TryStrToFloat(StringReplace(Trim(AValue), ',', '.', [rfReplaceAll]), FloatValue, FS) then
+      begin
+        if FloatValue <= 0.0 then IntValue := 0 else IntValue := EnsureRange(Round(FloatValue), 6, 96);
+        FGraphFontSize := IntValue;
+        if Assigned(FGraphFontSizeSpin) then
+          FGraphFontSizeSpin.Value := IntValue;
+      end;
+    end
+    else if SameText(AKey, MANGO_KEY_SENSOR_HEADER_MODE) then
+    begin
+      Token := LowerCase(Trim(AValue));
+      if Token = 'block' then
+      begin
+        FSensorHeaderMode := 'block';
+        if Assigned(FSensorHeaderModeCombo) then FSensorHeaderModeCombo.ItemIndex := 1;
+      end
+      else if Token = 'none' then
+      begin
+        FSensorHeaderMode := 'none';
+        if Assigned(FSensorHeaderModeCombo) then FSensorHeaderModeCombo.ItemIndex := 2;
+      end
+      else
+      begin
+        FSensorHeaderMode := 'group';
+        if Assigned(FSensorHeaderModeCombo) then FSensorHeaderModeCombo.ItemIndex := 0;
+      end;
+    end
+    else if SameText(AKey, MANGO_KEY_SENSOR_UNIT_MODE) then
+    begin
+      Token := LowerCase(Trim(AValue));
+      if Token = 'column' then
+      begin
+        FSensorUnitMode := 'column';
+        if Assigned(FSensorUnitModeCombo) then FSensorUnitModeCombo.ItemIndex := 1;
+      end
+      else if Token = 'value' then
+      begin
+        FSensorUnitMode := 'value';
+        if Assigned(FSensorUnitModeCombo) then FSensorUnitModeCombo.ItemIndex := 2;
+      end
+      else
+      begin
+        FSensorUnitMode := 'label';
+        if Assigned(FSensorUnitModeCombo) then FSensorUnitModeCombo.ItemIndex := 0;
+      end;
+    end
+    else if SameText(AKey, MANGO_KEY_FPS_DISPLAY_MODE) then
+    begin
+      Token := LowerCase(Trim(AValue));
+      if Token = 'table' then
+      begin
+        FFpsDisplayMode := 'table';
+        if Assigned(FFpsDisplayModeCombo) then FFpsDisplayModeCombo.ItemIndex := 1;
+      end
+      else if Token = 'both' then
+      begin
+        FFpsDisplayMode := 'both';
+        if Assigned(FFpsDisplayModeCombo) then FFpsDisplayModeCombo.ItemIndex := 2;
+      end
+      else
+      begin
+        FFpsDisplayMode := 'classic';
+        if Assigned(FFpsDisplayModeCombo) then FFpsDisplayModeCombo.ItemIndex := 0;
+      end;
+    end
+    else if SameText(AKey, MANGO_KEY_SENSOR_GROUP_COLOR) then
+    begin
+      FHasSensorGroupColor := True;
+      if Assigned(FSensorGroupColorBtn) then FSensorGroupColorBtn.ButtonColor := HexToColor(AValue);
+    end
+    else if SameText(AKey, MANGO_KEY_SENSOR_HEADER_COLOR) then
+    begin
+      FHasSensorHeaderColor := True;
+      if Assigned(FSensorHeaderColorBtn) then FSensorHeaderColorBtn.ButtonColor := HexToColor(AValue);
+    end
+    else if SameText(AKey, MANGO_KEY_SENSOR_LABEL_COLOR) then
+    begin
+      FHasSensorLabelColor := True;
+      if Assigned(FSensorLabelColorBtn) then FSensorLabelColorBtn.ButtonColor := HexToColor(AValue);
+    end
+    else if SameText(AKey, MANGO_KEY_SENSOR_CUR_COLOR) then
+    begin
+      FHasSensorCurColor := True;
+      if Assigned(FSensorCurColorBtn) then FSensorCurColorBtn.ButtonColor := HexToColor(AValue);
+    end
+    else if SameText(AKey, MANGO_KEY_SENSOR_MIN_COLOR) then
+    begin
+      FHasSensorMinColor := True;
+      if Assigned(FSensorMinColorBtn) then FSensorMinColorBtn.ButtonColor := HexToColor(AValue);
+    end
+    else if SameText(AKey, MANGO_KEY_SENSOR_MAX_COLOR) then
+    begin
+      FHasSensorMaxColor := True;
+      if Assigned(FSensorMaxColorBtn) then FSensorMaxColorBtn.ButtonColor := HexToColor(AValue);
+    end
+    else if SameText(AKey, MANGO_KEY_SENSOR_AVG_COLOR) then
+    begin
+      FHasSensorAvgColor := True;
+      if Assigned(FSensorAvgColorBtn) then FSensorAvgColorBtn.ButtonColor := HexToColor(AValue);
+    end
+    else if SameText(AKey, MANGO_KEY_FPS_VALUE_COLOR) then
+    begin
+      FHasFpsValueColor := True;
+      if Assigned(FFpsValueColorBtn) then FFpsValueColorBtn.ButtonColor := HexToColor(AValue);
+    end
+    else if SameText(AKey, MANGO_KEY_FRAMETIME_VALUE_COLOR) then
+    begin
+      FHasFrametimeValueColor := True;
+      if Assigned(FFrametimeValueColorBtn) then FFrametimeValueColorBtn.ButtonColor := HexToColor(AValue);
+    end
+    else if SameText(AKey, MANGO_KEY_STATUS_COLOR) then
+    begin
+      FStatusColorConfigured := True;
+      if Assigned(FStatusColorBtn) then FStatusColorBtn.ButtonColor := HexToColor(AValue);
+    end
+    else if SameText(AKey, MANGO_KEY_TOGGLE_HUD_POSITION) then
+    begin
+      FToggleHudPositionKey := Trim(AValue);
+      if Assigned(FPosToggleCaptureBtn) then
+      begin
+        if FToggleHudPositionKey <> '' then
+          FPosToggleCaptureBtn.Caption := '⌨ ' + FToggleHudPositionKey
+        else
+          FPosToggleCaptureBtn.Caption := '⌨ Default';
+      end;
+    end
+    else if SameText(AKey, MANGO_FLAG_BOTTOM_INFO_VISIBLE) then
+      FBottomInfoVisible := (Trim(AValue) <> '0') and not SameText(Trim(AValue), 'false')
+    else if SameText(AKey, MANGO_FLAG_DURATION) then
+      FSessionDuration := (Trim(AValue) <> '0') and not SameText(Trim(AValue), 'false')
+    else if SameText(AKey, MANGO_FLAG_STATS_PAUSED) then
+      FStatsPaused := (Trim(AValue) <> '0') and not SameText(Trim(AValue), 'false')
+    else if SameText(AKey, MANGO_FLAG_RESET_NOTIFICATION) then
+      FResetNotification := (Trim(AValue) <> '0') and not SameText(Trim(AValue), 'false')
+    else if SameText(AKey, MANGO_KEY_RESET_STATS) then
+    begin
+      FResetStatsKey := Trim(AValue);
+      if Assigned(FResetStatsEdit) then FResetStatsEdit.Text := FResetStatsKey;
+      if Assigned(FResetStatsCaptureBtn) then
+      begin
+        if FResetStatsKey <> '' then FResetStatsCaptureBtn.Caption := '⌨ ' + FResetStatsKey
+        else FResetStatsCaptureBtn.Caption := '⌨ Default';
+      end;
+    end
+    else if SameText(AKey, MANGO_KEY_TOGGLE_STATS_PAUSE) then
+    begin
+      FToggleStatsPauseKey := Trim(AValue);
+      if Assigned(FToggleStatsPauseEdit) then FToggleStatsPauseEdit.Text := FToggleStatsPauseKey;
+      if Assigned(FToggleStatsPauseCaptureBtn) then
+      begin
+        if FToggleStatsPauseKey <> '' then FToggleStatsPauseCaptureBtn.Caption := '⌨ ' + FToggleStatsPauseKey
+        else FToggleStatsPauseCaptureBtn.Caption := '⌨ None';
+      end;
+    end
+    else if SameText(AKey, MANGO_FLAG_FRAME_TIMING_DETAILED) then
+    begin
+      if Assigned(frametimedetailedCheckBox) then
+        frametimedetailedCheckBox.Checked := (Trim(AValue) <> '0') and not SameText(Trim(AValue), 'false');
+    end
+    else if SameText(AKey, MANGO_KEY_FRAMETIME_WIDTH) then
+    begin
+      FFrametimeWidth := EnsureRange(StrToIntDef(Trim(AValue), 0), 0, 2048);
+      if Assigned(FFtWidthSpin) then FFtWidthSpin.Value := FFrametimeWidth;
+    end
+    else if SameText(AKey, MANGO_KEY_FRAMETIME_HEIGHT) then
+    begin
+      FFrametimeHeight := EnsureRange(StrToIntDef(Trim(AValue), 0), 0, 600);
+      if Assigned(FFtHeightSpin) then FFtHeightSpin.Value := FFrametimeHeight;
+    end
+    else if SameText(AKey, MANGO_KEY_FRAMETIME_SAMPLES) then
+    begin
+      FFrametimeSamples := EnsureRange(StrToIntDef(Trim(AValue), 200), 20, 200);
+      if Assigned(FFtSamplesSpin) then FFtSamplesSpin.Value := FFrametimeSamples;
+    end
+    else if SameText(AKey, MANGO_KEY_FRAMETIME_LINE_WIDTH) then
+    begin
+      if TryStrToFloat(StringReplace(Trim(AValue), ',', '.', [rfReplaceAll]), FloatValue, FS) then
+      begin
+        FFrametimeLineWidth := EnsureRange(FloatValue, 0.5, 6.0);
+        if Assigned(FFtLineWidthSpin) then FFtLineWidthSpin.Value := FFrametimeLineWidth;
+      end;
+    end
+    else if SameText(AKey, MANGO_KEY_FRAMETIME_BG_ALPHA) then
+    begin
+      if TryStrToFloat(StringReplace(Trim(AValue), ',', '.', [rfReplaceAll]), FloatValue, FS) then
+      begin
+        if FloatValue < 0.0 then
+          FFrametimeBgAlphaPct := -1
+        else
+          FFrametimeBgAlphaPct := EnsureRange(Round(FloatValue * 100.0), 0, 100);
+        if Assigned(FFtBgAlphaSpin) then FFtBgAlphaSpin.Value := FFrametimeBgAlphaPct;
+      end;
+    end
+    else if SameText(AKey, MANGO_FLAG_FRAMETIME_AXIS) then
+    begin
+      FFrametimeAxisConfigured := True;
+      FFrametimeAxis := (Trim(AValue) <> '0') and not SameText(Trim(AValue), 'false');
+    end
+    else if SameText(AKey, MANGO_KEY_FRAMETIME_SCALE_MIN) then
+    begin
+      if TryStrToFloat(StringReplace(Trim(AValue), ',', '.', [rfReplaceAll]), FloatValue, FS) then
+      begin
+        if FloatValue < 0.0 then FFrametimeScaleMin := -1.0
+        else FFrametimeScaleMin := EnsureRange(FloatValue, 0.0, 1000.0);
+        if Assigned(FFtScaleMinSpin) then FFtScaleMinSpin.Value := FFrametimeScaleMin;
+      end;
+    end
+    else if SameText(AKey, MANGO_KEY_FRAMETIME_SCALE_MAX) then
+    begin
+      if TryStrToFloat(StringReplace(Trim(AValue), ',', '.', [rfReplaceAll]), FloatValue, FS) then
+      begin
+        if FloatValue <= 0.0 then FFrametimeScaleMax := -1.0
+        else FFrametimeScaleMax := EnsureRange(FloatValue, 0.0, 1000.0);
+        if Assigned(FFtScaleMaxSpin) then FFtScaleMaxSpin.Value := FFrametimeScaleMax;
+      end;
+    end
+    else if SameText(AKey, MANGO_FLAG_TEXT_OUTLINE) then
+    begin
+      if Assigned(textoutlineCheckBox) then
+        textoutlineCheckBox.Checked := (Trim(AValue) <> '0') and not SameText(Trim(AValue), 'false');
+    end
+    else if SameText(AKey, MANGO_KEY_TEXT_OUTLINE_COLOR) then
+    begin
+      if Assigned(FOutlineColorButton) then
+        FOutlineColorButton.ButtonColor := HexToColor(AValue);
+    end
+    else if SameText(AKey, MANGO_KEY_TEXT_OUTLINE_THICK) then
+    begin
+      if TryStrToFloat(StringReplace(Trim(AValue), ',', '.', [rfReplaceAll]), FloatValue, FS) then
+        if Assigned(FOutlineThickSpin) then
+          FOutlineThickSpin.Value := EnsureRange(FloatValue, 0.5, 5.0);
     end
     else if SameText(AKey, MANGO_KEY_ROUND_CORNERS) then
     begin
@@ -5585,6 +10162,36 @@ begin
         fontsizeTrackBar.Position := IntValue;
         fontsizevalueLabel.Caption := IntToStr(IntValue) + 'px';
       end;
+    end
+    else if SameText(AKey, MANGO_KEY_SENSOR_FONT_SIZE) then
+    begin
+      if TryStrToFloat(StringReplace(Trim(AValue), ',', '.', [rfReplaceAll]), FloatValue, FS) then
+      begin
+        if FloatValue <= 0.0 then
+          IntValue := 0
+        else
+          IntValue := EnsureRange(Round(FloatValue), 6, 96);
+        if Assigned(FSensorFontSizeSpin) then
+          FSensorFontSizeSpin.Value := IntValue;
+      end;
+    end
+    else if SameText(AKey, MANGO_KEY_SENSOR_ROW_SPACING) then
+    begin
+      if TryStrToFloat(StringReplace(Trim(AValue), ',', '.', [rfReplaceAll]), FloatValue, FS) then
+        if Assigned(FSensorRowSpSpin) then
+          FSensorRowSpSpin.Value := EnsureRange(Round(FloatValue), 0, 32);
+    end
+    else if SameText(AKey, MANGO_KEY_SENSOR_COL_SPACING) then
+    begin
+      if TryStrToFloat(StringReplace(Trim(AValue), ',', '.', [rfReplaceAll]), FloatValue, FS) then
+        if Assigned(FSensorColSpSpin) then
+          FSensorColSpSpin.Value := EnsureRange(Round(FloatValue), 2, 64);
+    end
+    else if SameText(AKey, MANGO_KEY_SENSOR_GRP_SPACING) then
+    begin
+      if TryStrToFloat(StringReplace(Trim(AValue), ',', '.', [rfReplaceAll]), FloatValue, FS) then
+        if Assigned(FSensorGrpSpSpin) then
+          FSensorGrpSpSpin.Value := EnsureRange(Round(FloatValue), 0, 48);
     end
     else if SameText(AKey, MANGO_KEY_TEXT_COLOR) then
       fontColorButton.ButtonColor := HexToColor(AValue)
@@ -5859,6 +10466,11 @@ begin
     end
     else if SameText(AKey, MANGO_KEY_FPS_METRICS) then
     begin
+      if (AValue <> 'avg,0.01') and (AValue <> 'avg,0.001') then
+        FFpsMetricOptions := AValue
+      else
+        FFpsMetricOptions := '';
+      fpsavgCheckBox.Checked := AValue <> '';
       if Pos(MANGO_FPS_METRICS_1PCT, AValue) > 0 then
       begin
         fpsavgCheckBox.Checked := True;
@@ -5954,11 +10566,92 @@ begin
     // Propagate fps_only preset state — when True, SaveMangoHudConfigCore writes
     // only the fps_only token and skips the full config generation below.
     Settings.FpsOnly := FFpsOnly;
+    Settings.HardwareSensorLines := FSensorLines;
+    Settings.SensorDiagnostics := FSensorDiagnostics;
+    Settings.SensorMaxRows := FSensorMaxRows;
+    Settings.SensorMaxRowsConfigured := True;
+    Settings.SensorLayout := FSensorLayout;
+    Settings.SensorColumns := FSensorColumns;
+    Settings.SensorShowCurrentConfigured := True;
+    Settings.SensorShowCurrent := FSensorShowCurrent;
+    Settings.SensorShowMin := FSensorShowMin;
+    Settings.SensorShowMax := FSensorShowMax;
+    Settings.SensorShowAvg := FSensorShowAvg;
+    Settings.SensorAvgWindowMs := FSensorAvgWindowMs;
+    Settings.SensorShowLimits := FSensorShowLimits;
+    Settings.SensorShowAlarms := FSensorShowAlarms;
+    Settings.SensorShowUnavailable := FSensorShowUnavailable;
+    Settings.SensorShowUnverified := FSensorShowUnverified;
+    Settings.ShowSensorsConfigured := True;
+    Settings.ShowSensors := FSensorShowTable;
+    Settings.ResetSensorMetricsKey := FResetSensorMetricsKey;
+    Settings.ResetFpsMetricsKey := FResetFpsMetricsKey;
+    Settings.FpsMetricOptions := FFpsMetricOptions;
+
+    // MangoHud-next typography, colors, header/fps display modes, frametime styling, section visibility & stats control
+    Settings.FontScaleConfigured := Assigned(FFontScaleSpin);
+    Settings.FontScale := FFontScale;
+    Settings.FontSizeSecondary := FFontSizeSecondary;
+    Settings.HudDpiScale := FHudDpiScale;
+    Settings.SensorGroupFontSize := FSensorGroupFontSize;
+    Settings.SensorHeaderFontSize := FSensorHeaderFontSize;
+    Settings.GraphFontSize := FGraphFontSize;
+    Settings.SensorHeaderMode := FSensorHeaderMode;
+    Settings.SensorUnitMode := FSensorUnitMode;
+    Settings.FpsDisplayMode := FFpsDisplayMode;
+    Settings.FrametimeWidth := FFrametimeWidth;
+    Settings.FrametimeHeight := FFrametimeHeight;
+    Settings.FrametimeLineWidthConfigured := True;
+    Settings.FrametimeLineWidth := FFrametimeLineWidth;
+    Settings.FrametimeBgAlphaConfigured := FFrametimeBgAlphaPct >= 0;
+    Settings.FrametimeBgAlphaPercent := FFrametimeBgAlphaPct;
+    Settings.FrametimeAxisConfigured := FFrametimeAxisConfigured;
+    Settings.FrametimeAxis := FFrametimeAxis;
+    Settings.FrametimeScaleMinConfigured := FFrametimeScaleMin >= 0.0;
+    Settings.FrametimeScaleMin := FFrametimeScaleMin;
+    Settings.FrametimeScaleMaxConfigured := FFrametimeScaleMax > 0.0;
+    Settings.FrametimeScaleMax := FFrametimeScaleMax;
+    Settings.FrametimeSamplesConfigured := True;
+    Settings.FrametimeSamples := FFrametimeSamples;
+    Settings.BottomInfoVisibleConfigured := True;
+    Settings.BottomInfoVisible := FBottomInfoVisible;
+    Settings.SessionDuration := FSessionDuration;
+    Settings.StatsPaused := FStatsPaused;
+    Settings.ResetStatsKey := FResetStatsKey;
+    Settings.ToggleStatsPauseKey := FToggleStatsPauseKey;
+    Settings.ResetNotification := FResetNotification;
+    Settings.ToggleHudPositionKey := FToggleHudPositionKey;
+    Settings.HasSensorGroupColor := FHasSensorGroupColor;
+    if Assigned(FSensorGroupColorBtn) then Settings.SensorGroupColor := FSensorGroupColorBtn.ButtonColor;
+    Settings.HasSensorHeaderColor := FHasSensorHeaderColor;
+    if Assigned(FSensorHeaderColorBtn) then Settings.SensorHeaderColor := FSensorHeaderColorBtn.ButtonColor;
+    Settings.HasSensorLabelColor := FHasSensorLabelColor;
+    if Assigned(FSensorLabelColorBtn) then Settings.SensorLabelColor := FSensorLabelColorBtn.ButtonColor;
+    Settings.HasSensorCurColor := FHasSensorCurColor;
+    if Assigned(FSensorCurColorBtn) then Settings.SensorCurColor := FSensorCurColorBtn.ButtonColor;
+    Settings.HasSensorMinColor := FHasSensorMinColor;
+    if Assigned(FSensorMinColorBtn) then Settings.SensorMinColor := FSensorMinColorBtn.ButtonColor;
+    Settings.HasSensorMaxColor := FHasSensorMaxColor;
+    if Assigned(FSensorMaxColorBtn) then Settings.SensorMaxColor := FSensorMaxColorBtn.ButtonColor;
+    Settings.HasSensorAvgColor := FHasSensorAvgColor;
+    if Assigned(FSensorAvgColorBtn) then Settings.SensorAvgColor := FSensorAvgColorBtn.ButtonColor;
+    Settings.HasFpsValueColor := FHasFpsValueColor;
+    if Assigned(FFpsValueColorBtn) then Settings.FpsValueColor := FFpsValueColorBtn.ButtonColor;
+    Settings.HasFrametimeValueColor := FHasFrametimeValueColor;
+    if Assigned(FFrametimeValueColorBtn) then Settings.FrametimeValueColor := FFrametimeValueColorBtn.ButtonColor;
+    Settings.StatusColorConfigured := FStatusColorConfigured;
+    if Assigned(FStatusColorBtn) then Settings.StatusColor := FStatusColorBtn.ButtonColor;
+    Settings.TextShadowColorConfigured := FTextShadowColorConfigured;
+    if Assigned(FTextShadowColorBtn) then Settings.TextShadowColor := FTextShadowColorBtn.ButtonColor;
 
     // Visual Tab
     Settings.HudTitle := hudtitleEdit.Text;
     Settings.Horizontal := horizontalRadioButton.Checked;
     Settings.TranspPosition := transpTrackBar.Position;
+    Settings.TranspPercent := FBgAlphaPct;
+    Settings.TranspPercentConfigured := True;
+    Settings.SensorBgAlphaEnabled := FSensorBgAlphaEnabled;
+    Settings.SensorBgAlphaPercent := FSensorBgAlphaPct;
     Settings.RoundCorners := roundRadioButton.Checked;
     Settings.HudBackgroundColor := hudbackgroundColorButton.ButtonColor;
     if fontComboBox.ItemIndex > 0 then
@@ -5966,7 +10659,13 @@ begin
     else
       Settings.FontText := '';
     Settings.FontSize := fontsizeTrackBar.Position;
+    if Assigned(FSensorFontSizeSpin) then
+      Settings.SensorFontSize := FSensorFontSizeSpin.Value
+    else
+      Settings.SensorFontSize := 0;
     Settings.FontColor := fontColorButton.ButtonColor;
+    Settings.TextAlphaPercent := FTextAlphaPct;
+    Settings.TextAlphaConfigured := True;
 
     if topleftRadioButton.Checked then
       Settings.Position := 'top-left'
@@ -5994,10 +10693,29 @@ begin
     if Assigned(FroundradiusTrackBar) then
       Settings.RoundCornerRadius := FroundradiusTrackBar.Position;
     Settings.HorizontalStretch := horizontalstrechCheckBox.Checked;
+    Settings.TextShadow := Assigned(FtextshadowToggle) and FtextshadowToggle.Checked;
+    Settings.TextOutlineConfigured := True;
     if Assigned(textoutlineCheckBox) then
       Settings.TextOutline := textoutlineCheckBox.Checked
     else
-      Settings.TextOutline := False;
+      Settings.TextOutline := True;
+    if Assigned(FOutlineColorButton) then
+    begin
+      Settings.TextOutlineColor := FOutlineColorButton.ButtonColor;
+      Settings.TextOutlineColorConfigured := True;
+    end;
+    if Assigned(FOutlineThickSpin) then
+    begin
+      Settings.TextOutlineThickness := FOutlineThickSpin.Value;
+      Settings.TextOutlineThicknessConfigured := True;
+    end;
+    if Assigned(FSensorRowSpSpin) and Assigned(FSensorColSpSpin) and Assigned(FSensorGrpSpSpin) then
+    begin
+      Settings.SensorSpacingConfigured := True;
+      Settings.SensorRowSpacing := FSensorRowSpSpin.Value;
+      Settings.SensorColSpacing := FSensorColSpSpin.Value;
+      Settings.SensorGroupSpacing := FSensorGrpSpSpin.Value;
+    end;
 
     Settings.PciDevIndex := pcidevComboBox.ItemIndex;
     Settings.PciDevCount := pcidevComboBox.Items.Count;

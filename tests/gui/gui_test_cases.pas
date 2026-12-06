@@ -150,6 +150,7 @@ type
     procedure TestMangoHudFrameTimingDetailed;
     procedure TestMangoHudMetricsCompactToggles;
     procedure TestMangoHudVisualCompactToggles;
+    procedure TestMangoVisualTransparencyAndSensorStyling;
     procedure TestMangoHudPerformanceCompactToggles;
     procedure TestMangoHudExtrasCompactToggles;
     procedure TestLosslessScalingCompactToggles;
@@ -214,6 +215,11 @@ type
     procedure TestLsfgAndMakoPerGameExeAutoDetection;
     procedure TestGameCardActionButtonAndRightClick;
     procedure TestSteamNonSteamShortcutsCardAndIndex;
+    procedure TestHardwareSensorExtendedConfigRoundTrip;
+    procedure TestHardwareSensorDialogLiveDiscoveryAndPresets;
+    procedure TestMangoHudPolishLayoutPresetsAndResetControls;
+    procedure TestMangoHudNextPolishAllControlsRoundTrip;
+    procedure TestUniformColorInheritanceAndFontColorSync;
   end;
 
 implementation
@@ -7109,7 +7115,7 @@ begin
   AssertEquals('Row 1 Card Top is 4', 4, goverlayform.FPerfCards[0].Top);
   AssertEquals('Row 1 Card Height is 185', 185, goverlayform.FPerfCards[0].Height);
   AssertEquals('Row 2 Card Top is 197', 197, goverlayform.FPerfCards[1].Top);
-  AssertEquals('Row 2 Card Height is 170', 170, goverlayform.FPerfCards[1].Height);
+  AssertEquals('Row 2 Card Height is 236', 236, goverlayform.FPerfCards[1].Height);
 
   AssertTrue('afTrackBar is above mipmapLabel at normal width',
     goverlayform.afTrackBar.Top + goverlayform.afTrackBar.Height < goverlayform.mipmapLabel.Top);
@@ -7770,6 +7776,129 @@ begin
   AssertTrue('Clicking FVisCompactLbl enables FhudcompactToggle', Helper.FhudcompactToggle.Checked);
   Helper.VisToggleLabelClick(Helper.FVisCompactLbl);
   AssertFalse('Clicking FVisCompactLbl disables FhudcompactToggle', Helper.FhudcompactToggle.Checked);
+end;
+
+procedure TGoverlayGuiTests.TestMangoVisualTransparencyAndSensorStyling;
+var
+  Helper: TMangoHudUiHelper;
+  C: string;
+  Cards: array[0..5] of TPanel;
+  Card: TPanel;
+  i, j, k: Integer;
+  A, B: TControl;
+begin
+  NavigateMangoHud;
+  goverlayform.goverlayPageControl.ActivePage := goverlayform.visualTabSheet;
+  goverlayform.ReflowVisualTab(935, 650);
+
+  Helper := TMangoHudUiHelper(goverlayform.FMangoHelper);
+  AssertTrue('Helper is assigned', Assigned(Helper));
+  AssertTrue('FTransparentBgToggle assigned', Assigned(Helper.FTransparentBgToggle));
+  AssertTrue('FBgAlphaSpin assigned', Assigned(Helper.FBgAlphaSpin));
+  AssertTrue('FSepSensorBgToggle assigned', Assigned(Helper.FSepSensorBgToggle));
+  AssertTrue('FSensorBgAlphaSpin assigned', Assigned(Helper.FSensorBgAlphaSpin));
+  AssertTrue('FTextAlphaSpin assigned', Assigned(Helper.FTextAlphaSpin));
+  AssertTrue('FtextshadowToggle assigned', Assigned(Helper.FtextshadowToggle));
+  AssertTrue('FOutlineColorButton assigned', Assigned(Helper.FOutlineColorButton));
+  AssertTrue('FOutlineThickSpin assigned', Assigned(Helper.FOutlineThickSpin));
+  AssertTrue('FSensorFontSizeSpin assigned', Assigned(Helper.FSensorFontSizeSpin));
+  AssertTrue('FSensorRowSpSpin assigned', Assigned(Helper.FSensorRowSpSpin));
+  AssertTrue('FSensorColSpSpin assigned', Assigned(Helper.FSensorColSpSpin));
+  AssertTrue('FSensorGrpSpSpin assigned', Assigned(Helper.FSensorGrpSpSpin));
+
+  // Verify every visible control inside each Visual card fits within bounds and does not overlap siblings
+  Cards[0] := Helper.FVisTitleSec;
+  Cards[1] := Helper.FVisTypographySec;
+  Cards[2] := Helper.FVisCanvasSec;
+  Cards[3] := Helper.FVisFlowSec;
+  Cards[4] := Helper.FVisSystemSec;
+  Cards[5] := Helper.FVisScreenSec;
+  for i := 0 to 5 do
+  begin
+    Card := Cards[i];
+    for j := 0 to Card.ControlCount - 1 do
+    begin
+      A := Card.Controls[j];
+      if not A.Visible then Continue;
+      AssertTrue(Format('Card %d ctrl %d (%s) within bounds', [i, j, A.ClassName]),
+        (A.Left >= 0) and (A.Top >= 0) and
+        (A.Left + A.Width <= Card.Width) and (A.Top + A.Height <= Card.Height));
+      for k := j + 1 to Card.ControlCount - 1 do
+      begin
+        B := Card.Controls[k];
+        if not B.Visible then Continue;
+        if (A.Left < B.Left + B.Width) and (A.Left + A.Width > B.Left) and
+           (A.Top < B.Top + B.Height) and (A.Top + A.Height > B.Top) then
+          Fail(Format('Overlap in card %d between %s (%d,%d,%dx%d) and %s (%d,%d,%dx%d)',
+            [i, A.ClassName, A.Left, A.Top, A.Width, A.Height,
+             B.ClassName, B.Left, B.Top, B.Width, B.Height]));
+      end;
+    end;
+  end;
+
+  // 1. Toggle 0% transparent ON -> background_alpha=0.0, toggling OFF restores 60%
+  Helper.FBgAlphaSpin.Value := 60;
+  Helper.FTransparentBgToggle.Checked := True;
+  AssertEquals('FBgAlphaSpin synced to 0', 0, Helper.FBgAlphaSpin.Value);
+  AssertEquals('transpTrackBar synced to 0', 0, goverlayform.transpTrackBar.Position);
+  AssertEquals('alphavalueLabel 0.0', '0.0', goverlayform.alphavalueLabel.Caption);
+
+  Helper.FSepSensorBgToggle.Checked := True;
+  Helper.FSensorBgAlphaSpin.Value := 65;
+  Helper.FTextAlphaSpin.Value := 90;
+  Helper.FtextshadowToggle.Checked := True;
+  Helper.FtextoutlineToggle.Checked := False;
+  Helper.FSensorFontSizeSpin.Value := 15;
+  Helper.FSensorRowSpSpin.Value := 3;
+  Helper.FSensorColSpSpin.Value := 16;
+  Helper.FSensorGrpSpSpin.Value := 8;
+
+  SaveMango;
+  C := ReadFileText(MangoConfPath);
+  AssertTrue('background_alpha=0.0 saved', Pos('background_alpha=0.0', C) > 0);
+  AssertTrue('sensor_background_alpha=0.65 saved', Pos('sensor_background_alpha=0.65', C) > 0);
+  AssertTrue('alpha=0.9 saved', Pos('alpha=0.9', C) > 0);
+  AssertTrue('text_shadow saved', Pos('text_shadow', C) > 0);
+  AssertTrue('text_outline=0 saved', Pos('text_outline=0', C) > 0);
+  AssertTrue('sensor_font_size=15 saved', Pos('sensor_font_size=15', C) > 0);
+  AssertTrue('sensor_row_spacing=3 saved', Pos('sensor_row_spacing=3', C) > 0);
+  AssertTrue('sensor_col_spacing=16 saved', Pos('sensor_col_spacing=16', C) > 0);
+  AssertTrue('sensor_group_spacing=8 saved', Pos('sensor_group_spacing=8', C) > 0);
+
+  // Reload and verify UI restores all values
+  goverlayform.LoadMangoHudConfig;
+  AssertTrue('FTransparentBgToggle reloaded True', Helper.FTransparentBgToggle.Checked);
+  AssertEquals('FBgAlphaSpin reloaded 0', 0, Helper.FBgAlphaSpin.Value);
+  AssertTrue('FSepSensorBgToggle reloaded True', Helper.FSepSensorBgToggle.Checked);
+  AssertEquals('FSensorBgAlphaSpin reloaded 65', 65, Helper.FSensorBgAlphaSpin.Value);
+  AssertEquals('FTextAlphaSpin reloaded 90', 90, Helper.FTextAlphaSpin.Value);
+  AssertTrue('FtextshadowToggle reloaded True', Helper.FtextshadowToggle.Checked);
+  AssertFalse('FtextoutlineToggle reloaded False', Helper.FtextoutlineToggle.Checked);
+  AssertEquals('FSensorFontSizeSpin reloaded 15', 15, Helper.FSensorFontSizeSpin.Value);
+  AssertEquals('FSensorRowSpSpin reloaded 3', 3, Helper.FSensorRowSpSpin.Value);
+  AssertEquals('FSensorColSpSpin reloaded 16', 16, Helper.FSensorColSpSpin.Value);
+  AssertEquals('FSensorGrpSpSpin reloaded 8', 8, Helper.FSensorGrpSpSpin.Value);
+
+  // Toggling FTransparentBgToggle OFF restores non-zero opacity; test custom outline
+  Helper.FTransparentBgToggle.Checked := False;
+  AssertEquals('Restored FBgAlphaSpin > 0', 60, Helper.FBgAlphaSpin.Value);
+  Helper.FBgAlphaSpin.Value := 45;
+  Helper.FSepSensorBgToggle.Checked := False;
+  Helper.FtextoutlineToggle.Checked := True;
+  Helper.FOutlineColorButton.ButtonColor := $00AA5511;
+  Helper.FOutlineThickSpin.Value := 2.5;
+  SaveMango;
+  C := ReadFileText(MangoConfPath);
+  AssertTrue('background_alpha=0.45 saved', Pos('background_alpha=0.45', C) > 0);
+  AssertTrue('text_outline_color=1155AA saved', Pos('text_outline_color=1155AA', C) > 0);
+  AssertTrue('text_outline_thickness=2.5 saved', Pos('text_outline_thickness=2.5', C) > 0);
+
+  goverlayform.LoadMangoHudConfig;
+  AssertEquals('FBgAlphaSpin reloaded 45', 45, Helper.FBgAlphaSpin.Value);
+  AssertFalse('FSepSensorBgToggle reloaded False', Helper.FSepSensorBgToggle.Checked);
+  AssertTrue('FtextoutlineToggle reloaded True', Helper.FtextoutlineToggle.Checked);
+  AssertEquals('FOutlineColorButton reloaded', TColor($00AA5511), TColor(Helper.FOutlineColorButton.ButtonColor));
+  AssertTrue('FOutlineThickSpin reloaded 2.5', Abs(Helper.FOutlineThickSpin.Value - 2.5) < 0.05);
 end;
 
 procedure TGoverlayGuiTests.TestMangoHudPerformanceCompactToggles;
@@ -11796,6 +11925,490 @@ begin
   end;
 end;
 
+procedure TGoverlayGuiTests.TestHardwareSensorExtendedConfigRoundTrip;
+var
+  SL: TStringList;
+  C: string;
+begin
+  NavigateMangoHud;
+  ForceDirectories(ExtractFilePath(MangoConfPath));
+
+  SL := TStringList.Create;
+  try
+    SL.Add('fps');
+    SL.Add('sensor_layout=table');
+    SL.Add('sensor_columns=2');
+    SL.Add('sensor_max_rows=4096');
+    SL.Add('sensor_show_current=1');
+    SL.Add('sensor_show_min=1');
+    SL.Add('sensor_show_max=1');
+    SL.Add('sensor_show_avg=1');
+    SL.Add('sensor_avg_window_ms=5000');
+    SL.Add('sensor_show_limits=0');
+    SL.Add('sensor_show_alarms=1');
+    SL.Add('sensor_show_unavailable=1');
+    SL.Add('sensor_show_unverified=0');
+    SL.Add('sensor_diagnostics=1');
+    SL.Add('reset_sensor_metrics=Shift_L+F8');
+    SL.Add('fps_metrics=avg,0.01,0.001,frametime_avg,1%max,0.1%max');
+    SL.Add('sensor=hwmon/it8628/fan4,label=GPU Cooling Fan 1,enabled=1,cur=1,min=1,max=1,avg=1,window=5000');
+    SL.Add('# sensor=hwmon/it8628/temp2|IT8628 temp2|@cur=1');
+    SL.SaveToFile(MangoConfPath);
+  finally
+    SL.Free;
+  end;
+
+  goverlayform.LoadMangoHudConfig;
+  SaveMango;
+
+  C := ReadFileText(MangoConfPath);
+  AssertTrue('sensor_layout=table preserved', Pos('sensor_layout=table', C) > 0);
+  AssertTrue('sensor_columns=2 preserved', Pos('sensor_columns=2', C) > 0);
+  AssertTrue('sensor_max_rows=4096 preserved', Pos('sensor_max_rows=4096', C) > 0);
+  AssertEquals('sensor_show_current omitted when default true', 0, Pos('sensor_show_current=', C));
+  AssertTrue('sensor_show_min=1 preserved', Pos('sensor_show_min=1', C) > 0);
+  AssertTrue('sensor_show_max=1 preserved', Pos('sensor_show_max=1', C) > 0);
+  AssertTrue('sensor_show_avg=1 preserved', Pos('sensor_show_avg=1', C) > 0);
+  AssertTrue('sensor_avg_window_ms=5000 preserved', Pos('sensor_avg_window_ms=5000', C) > 0);
+  AssertEquals('sensor_show_limits omitted when disabled', 0, Pos('sensor_show_limits=', C));
+  AssertTrue('sensor_show_alarms=1 preserved', Pos('sensor_show_alarms=1', C) > 0);
+  AssertTrue('sensor_show_unavailable=1 preserved', Pos('sensor_show_unavailable=1', C) > 0);
+  AssertTrue('sensor_diagnostics=1 preserved', Pos('sensor_diagnostics=1', C) > 0);
+  AssertTrue('reset_sensor_metrics preserved', Pos('reset_sensor_metrics=Shift_L+F8', C) > 0);
+  AssertTrue('fps_metrics preserved', Pos('fps_metrics=avg,0.01,0.001,frametime_avg,1%max,0.1%max', C) > 0);
+  AssertTrue('sensor line preserved', Pos('sensor=hwmon/it8628/fan4,label=GPU Cooling Fan 1,enabled=1,cur=1,min=1,max=1,avg=1,window=5000', C) > 0);
+  AssertTrue('disabled sensor comment preserved', Pos('# sensor=hwmon/it8628/temp2|IT8628 temp2|@cur=1', C) > 0);
+
+  // Verify sensor_show_limits=1 and sensor_show_current=0 ARE emitted when explicitly configured
+  SL := TStringList.Create;
+  try
+    SL.LoadFromFile(MangoConfPath);
+    SL.Add('sensor_show_limits=1');
+    SL.Add('sensor_show_current=0');
+    SL.SaveToFile(MangoConfPath);
+  finally
+    SL.Free;
+  end;
+  goverlayform.LoadMangoHudConfig;
+  SaveMango;
+  C := ReadFileText(MangoConfPath);
+  AssertTrue('sensor_show_limits=1 emitted when enabled', Pos('sensor_show_limits=1', C) > 0);
+  AssertTrue('sensor_show_current=0 emitted when disabled', Pos('sensor_show_current=0', C) > 0);
+end;
+
+procedure TGoverlayGuiTests.TestHardwareSensorDialogLiveDiscoveryAndPresets;
+var
+  SensorLines, Exported: TStringList;
+  Dlg: THardwareSensorDialog;
+  Diag, ShowCur, ShowMin, ShowMax, ShowAvg: Boolean;
+  ShowLimits, ShowAlarms, ShowUnavail, ShowUnverified: Boolean;
+  MaxRows, Cols, AvgWin: Integer;
+  Layout, ResetKey, FpsOpts: string;
+begin
+  SensorLines := TStringList.Create;
+  Exported := TStringList.Create;
+  try
+    SensorLines.Add('sensor=hwmon/it8628/fan4|GPU Cooling Fan 1');
+    Dlg := THardwareSensorDialog.CreateDialog(
+      goverlayform, SensorLines,
+      False, 16, 'list', 1,
+      True, False, False, False, 0,
+      False, False, False, False,
+      '', '');
+    try
+      AssertTrue('Hardware sensor dialog discovered live catalog', Dlg.CatalogAvailable);
+      AssertTrue('Live catalog has >= 140 sensors', Dlg.ItemCount >= 140);
+      AssertTrue('Saved fan4 sensor present in dialog', Dlg.FindItemIndex('hwmon/it8628/fan4') >= 0);
+
+      // Apply preset 2 (Full Analysis)
+      Dlg.ApplyPresetIndex(2);
+      Dlg.ExportTo(Exported, Diag, MaxRows, Layout, Cols, ShowCur, ShowMin, ShowMax, ShowAvg, AvgWin,
+        ShowLimits, ShowAlarms, ShowUnavail, ShowUnverified, ResetKey, FpsOpts);
+      AssertEquals('Full Analysis layout is table', 'table', Layout);
+      AssertEquals('Full Analysis cols is 2', 2, Cols);
+      AssertTrue('Full Analysis enables Current', ShowCur);
+      AssertTrue('Full Analysis enables Min', ShowMin);
+      AssertTrue('Full Analysis enables Max', ShowMax);
+      AssertTrue('Full Analysis enables Avg', ShowAvg);
+      AssertFalse('Full Analysis keeps ShowLimits off by default', ShowLimits);
+      AssertTrue('Full Analysis populates fps_metrics',
+        (Pos('ft_avg', FpsOpts) > 0) or (Pos('frametime_avg', FpsOpts) > 0));
+
+      // Apply preset 3 (Diagnostics Only)
+      Dlg.ApplyPresetIndex(3);
+      Dlg.ExportTo(Exported, Diag, MaxRows, Layout, Cols, ShowCur, ShowMin, ShowMax, ShowAvg, AvgWin,
+        ShowLimits, ShowAlarms, ShowUnavail, ShowUnverified, ResetKey, FpsOpts);
+      AssertTrue('Diagnostics preset enables Diagnostics mode', Diag);
+      AssertTrue('Diagnostics preset enables ShowLimits', ShowLimits);
+      AssertTrue('Diagnostics preset enables ShowAlarms', ShowAlarms);
+      AssertTrue('Diagnostics preset enables ShowUnavail', ShowUnavail);
+      AssertTrue('Diagnostics preset enables ShowUnverified', ShowUnverified);
+    finally
+      Dlg.Free;
+    end;
+  finally
+    Exported.Free;
+    SensorLines.Free;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestMangoHudPolishLayoutPresetsAndResetControls;
+var
+  Helper: TMangoHudUiHelper;
+  C: string;
+
+  procedure AssertPanelNoOverlap(APanel: TPanel; const AName: string);
+  var
+    j, k: Integer;
+    A, B: TControl;
+  begin
+    AssertTrue(AName + ' assigned', Assigned(APanel));
+    for j := 0 to APanel.ControlCount - 1 do
+    begin
+      A := APanel.Controls[j];
+      if not A.Visible then Continue;
+      AssertTrue(Format('%s ctrl %d (%s) within bounds (%d,%d,%dx%d in %dx%d)',
+        [AName, j, A.ClassName, A.Left, A.Top, A.Width, A.Height, APanel.Width, APanel.Height]),
+        (A.Left >= 0) and (A.Top >= 0) and
+        (A.Left + A.Width <= APanel.Width) and (A.Top + A.Height <= APanel.Height));
+      for k := j + 1 to APanel.ControlCount - 1 do
+      begin
+        B := APanel.Controls[k];
+        if not B.Visible then Continue;
+        if (A.Left < B.Left + B.Width) and (A.Left + A.Width > B.Left) and
+           (A.Top < B.Top + B.Height) and (A.Top + A.Height > B.Top) then
+          Fail(Format('Overlap in %s between %s (%d,%d,%dx%d) and %s (%d,%d,%dx%d)',
+            [AName, A.ClassName, A.Left, A.Top, A.Width, A.Height,
+             B.ClassName, B.Left, B.Top, B.Width, B.Height]));
+      end;
+    end;
+  end;
+
+begin
+  NavigateMangoHud;
+  Helper := TMangoHudUiHelper(goverlayform.FMangoHelper);
+  AssertTrue('Helper assigned', Assigned(Helper));
+
+  // Reflow tabs and verify zero overlaps/overflows in all new control sections
+  goverlayform.goverlayPageControl.ActivePage := goverlayform.visualTabSheet;
+  goverlayform.ReflowVisualTab(935, 650);
+  AssertPanelNoOverlap(Helper.FVisTitleSec, 'FVisTitleSec');
+  AssertPanelNoOverlap(Helper.FVisTypographySec, 'FVisTypographySec');
+  AssertPanelNoOverlap(Helper.FVisCanvasSec, 'FVisCanvasSec');
+  AssertPanelNoOverlap(Helper.FVisFlowSec, 'FVisFlowSec');
+  AssertPanelNoOverlap(Helper.FVisScreenSec, 'FVisScreenSec');
+  AssertPanelNoOverlap(Helper.FVisSystemSec, 'FVisSystemSec');
+
+  goverlayform.goverlayPageControl.ActivePage := goverlayform.performanceTabSheet;
+  goverlayform.ReflowPerformanceTab(935, 650);
+  AssertPanelNoOverlap(goverlayform.FPerfInfoSec, 'FPerfInfoSec');
+  AssertPanelNoOverlap(goverlayform.FFrametimeAdvSec, 'FFrametimeAdvSec');
+  AssertPanelNoOverlap(goverlayform.FStatsCtrlSec, 'FStatsCtrlSec');
+
+  goverlayform.goverlayPageControl.ActivePage := goverlayform.metricsTabSheet;
+  goverlayform.ReflowMetricsTab(935);
+  AssertPanelNoOverlap(Helper.FSensorControlSec, 'FSensorControlSec');
+
+  goverlayform.goverlayPageControl.ActivePage := goverlayform.extrasTabSheet;
+  goverlayform.ReflowExtrasTab(935);
+  AssertPanelNoOverlap(Helper.FExtHudSectionsSec, 'FExtHudSectionsSec');
+  AssertPanelNoOverlap(Helper.FExtPlatformSec, 'FExtPlatformSec');
+
+  // 1. Layout preset switching (Very Compact -> Compact -> Normal -> Large)
+  goverlayform.goverlayPageControl.ActivePage := goverlayform.visualTabSheet;
+  AssertTrue('FLayoutPresetCombo assigned', Assigned(Helper.FLayoutPresetCombo));
+  Helper.FLayoutPresetCombo.ItemIndex := 1; // Very Compact
+  Helper.FLayoutPresetCombo.OnChange(Helper.FLayoutPresetCombo);
+  AssertEquals('Very Compact HUD font size', 12, goverlayform.fontsizeTrackBar.Position);
+  AssertEquals('Very Compact sensor font size', 9, Helper.FSensorFontSizeSpin.Value);
+  AssertEquals('Very Compact row spacing', 0, Helper.FSensorRowSpSpin.Value);
+  AssertEquals('Very Compact col spacing', 6, Helper.FSensorColSpSpin.Value);
+  AssertEquals('Very Compact group spacing', 2, Helper.FSensorGrpSpSpin.Value);
+  AssertTrue('Very Compact enables hud_compact', Helper.FhudcompactToggle.Checked);
+  AssertEquals('Very Compact header mode block', 1, Helper.FSensorHeaderModeCombo.ItemIndex);
+  AssertEquals('Very Compact unit mode label', 0, Helper.FSensorUnitModeCombo.ItemIndex);
+  AssertFalse('Very Compact hides bottom info', Helper.FSectionBottomInfoToggle.Checked);
+
+  Helper.FLayoutPresetCombo.ItemIndex := 2; // Compact
+  Helper.FLayoutPresetCombo.OnChange(Helper.FLayoutPresetCombo);
+  AssertEquals('Compact HUD font size', 13, goverlayform.fontsizeTrackBar.Position);
+  AssertEquals('Compact sensor font size', 10, Helper.FSensorFontSizeSpin.Value);
+  AssertEquals('Compact row spacing', 1, Helper.FSensorRowSpSpin.Value);
+  AssertEquals('Compact col spacing', 8, Helper.FSensorColSpSpin.Value);
+  AssertEquals('Compact group spacing', 3, Helper.FSensorGrpSpSpin.Value);
+  AssertTrue('Compact enables hud_compact', Helper.FhudcompactToggle.Checked);
+
+  Helper.FLayoutPresetCombo.ItemIndex := 3; // Normal
+  Helper.FLayoutPresetCombo.OnChange(Helper.FLayoutPresetCombo);
+  AssertEquals('Normal sensor font size', 13, Helper.FSensorFontSizeSpin.Value);
+  AssertEquals('Normal row spacing', 2, Helper.FSensorRowSpSpin.Value);
+
+  Helper.FLayoutPresetCombo.ItemIndex := 4; // Large
+  Helper.FLayoutPresetCombo.OnChange(Helper.FLayoutPresetCombo);
+  AssertEquals('Large sensor font size', 16, Helper.FSensorFontSizeSpin.Value);
+  AssertEquals('Large row spacing', 4, Helper.FSensorRowSpSpin.Value);
+  AssertEquals('Large col spacing', 18, Helper.FSensorColSpSpin.Value);
+  AssertEquals('Large group spacing', 10, Helper.FSensorGrpSpSpin.Value);
+
+  // Switch back to Compact for save test
+  Helper.FLayoutPresetCombo.ItemIndex := 2;
+  Helper.FLayoutPresetCombo.OnChange(Helper.FLayoutPresetCombo);
+
+  // 2. Position dropdown <-> Radio buttons sync
+  AssertTrue('FPositionCombo assigned', Assigned(Helper.FPositionCombo));
+  Helper.FPositionCombo.ItemIndex := 7; // bottom-right
+  Helper.FPositionCombo.OnChange(Helper.FPositionCombo);
+  AssertTrue('bottomrightRadioButton checked', goverlayform.bottomrightRadioButton.Checked);
+
+  // 3. Sensor table visibility, stats quick checks, and reset hotkeys
+  AssertTrue('FShowSensorsToggle assigned', Assigned(Helper.FShowSensorsToggle));
+  Helper.FShowSensorsToggle.Checked := False;
+  Helper.FSensorCurQuickCheck.Checked := True;
+  Helper.FSensorMinQuickCheck.Checked := True;
+  Helper.FSensorMaxQuickCheck.Checked := False;
+  Helper.FSensorAvgQuickCheck.Checked := True;
+  Helper.FResetSensorEdit.Text := 'Shift_R+F8';
+  Helper.FResetFpsEdit.Text := 'Shift_R+F9';
+
+  // 4. Non-destructive bottom_info_visible=0 preserves child checkboxes
+  goverlayform.timeCheckBox.Checked := True;
+  goverlayform.hudversionCheckBox.Checked := True;
+  Helper.FSectionBottomInfoToggle.Checked := True;
+  Helper.SyncExtrasToggles;
+  AssertTrue('FSectionBottomInfoToggle initially True', Helper.FSectionBottomInfoToggle.Checked);
+  Helper.FSectionBottomInfoToggle.Checked := False;
+  AssertTrue('timeCheckBox preserved when bottom_info_visible=0', goverlayform.timeCheckBox.Checked);
+  AssertTrue('hudversionCheckBox preserved when bottom_info_visible=0', goverlayform.hudversionCheckBox.Checked);
+
+  SaveMango;
+  C := ReadFileText(MangoConfPath);
+  AssertTrue('position=bottom-right saved', Pos('position=bottom-right', C) > 0);
+  AssertTrue('show_sensors=0 saved', Pos('show_sensors=0', C) > 0);
+  AssertTrue('bottom_info_visible=0 saved', Pos('bottom_info_visible=0', C) > 0);
+  AssertTrue('time preserved in config', Pos('time', C) > 0);
+  AssertTrue('sensor_show_min=1 saved', Pos('sensor_show_min=1', C) > 0);
+  AssertEquals('sensor_show_max omitted when disabled', 0, Pos('sensor_show_max=', C));
+  AssertTrue('sensor_show_avg=1 saved', Pos('sensor_show_avg=1', C) > 0);
+  AssertTrue('reset_sensor_metrics=Shift_R+F8 saved', Pos('reset_sensor_metrics=Shift_R+F8', C) > 0);
+  AssertTrue('reset_fps_metrics=Shift_R+F9 saved', Pos('reset_fps_metrics=Shift_R+F9', C) > 0);
+
+  // Reload and verify UI restores all new fields
+  goverlayform.LoadMangoHudConfig;
+  AssertEquals('FPositionCombo reloaded bottom-right', 7, Helper.FPositionCombo.ItemIndex);
+  AssertFalse('FShowSensorsToggle reloaded False', Helper.FShowSensorsToggle.Checked);
+  AssertTrue('FSensorMinQuickCheck reloaded True', Helper.FSensorMinQuickCheck.Checked);
+  AssertFalse('FSensorMaxQuickCheck reloaded False', Helper.FSensorMaxQuickCheck.Checked);
+  AssertTrue('FSensorAvgQuickCheck reloaded True', Helper.FSensorAvgQuickCheck.Checked);
+  AssertEquals('FResetSensorEdit reloaded', 'Shift_R+F8', Helper.FResetSensorEdit.Text);
+  AssertEquals('FResetFpsEdit reloaded', 'Shift_R+F9', Helper.FResetFpsEdit.Text);
+  AssertFalse('FSectionBottomInfoToggle reloaded False', Helper.FSectionBottomInfoToggle.Checked);
+  AssertTrue('timeCheckBox still checked after reload', goverlayform.timeCheckBox.Checked);
+end;
+
+procedure TGoverlayGuiTests.TestMangoHudNextPolishAllControlsRoundTrip;
+var
+  Helper: TMangoHudUiHelper;
+  C: string;
+  i: Integer;
+begin
+  NavigateMangoHud;
+  Helper := TMangoHudUiHelper(goverlayform.FMangoHelper);
+  AssertTrue('Helper assigned', Assigned(Helper));
+
+  // Visual Tab controls
+  goverlayform.goverlayPageControl.ActivePage := goverlayform.visualTabSheet;
+  Helper.FFontScaleSpin.Value := 0.85;
+  Helper.FFontScaleSpin.OnChange(Helper.FFontScaleSpin);
+  Helper.FFontSizeSecSpin.Value := 11;
+  Helper.FFontSizeSecSpin.OnChange(Helper.FFontSizeSecSpin);
+  Helper.FSensorGrpFontSizeSpin.Value := 12;
+  Helper.FSensorGrpFontSizeSpin.OnChange(Helper.FSensorGrpFontSizeSpin);
+  Helper.FSensorHdrFontSizeSpin.Value := 10;
+  Helper.FSensorHdrFontSizeSpin.OnChange(Helper.FSensorHdrFontSizeSpin);
+  Helper.FGraphFontSizeSpin.Value := 9;
+  Helper.FGraphFontSizeSpin.OnChange(Helper.FGraphFontSizeSpin);
+  Helper.FHudDpiScaleToggle.Checked := True;
+  Helper.FSensorHeaderModeCombo.ItemIndex := 1; // block
+  Helper.FSensorHeaderModeCombo.OnChange(Helper.FSensorHeaderModeCombo);
+  Helper.FSensorUnitModeCombo.ItemIndex := 1; // column
+  Helper.FSensorUnitModeCombo.OnChange(Helper.FSensorUnitModeCombo);
+  Helper.ApplyCapturedResetKey(12, 'Shift_R+F6');
+
+  // Color-Coded Stats preset + custom text shadow color
+  Helper.FColorPresetCombo.ItemIndex := 1;
+  Helper.FColorPresetCombo.OnChange(Helper.FColorPresetCombo);
+  Helper.FtextshadowToggle.Checked := True;
+  Helper.FTextShadowColorBtn.ButtonColor := $00332211;
+  Helper.FTextShadowColorBtn.OnColorChanged(Helper.FTextShadowColorBtn);
+
+  // Performance Tab controls
+  goverlayform.goverlayPageControl.ActivePage := goverlayform.performanceTabSheet;
+  goverlayform.fpsCheckBox.Checked := True;
+  goverlayform.frametimegraphCheckBox.Checked := True;
+  Helper.FFpsDisplayModeCombo.ItemIndex := 2; // both
+  Helper.FFpsDisplayModeCombo.OnChange(Helper.FFpsDisplayModeCombo);
+  for i := 0 to 7 do
+  begin
+    Helper.FFpsMetricChecks[i].Checked := True;
+    Helper.FFpsMetricChecks[i].OnChange(Helper.FFpsMetricChecks[i]);
+  end;
+  Helper.FFtWidthSpin.Value := 260;
+  Helper.FFtHeightSpin.Value := 56;
+  Helper.FFtSamplesSpin.Value := 120;
+  Helper.FFtLineWidthSpin.Value := 2.0;
+  Helper.FFtBgAlphaSpin.Value := 25;
+  Helper.FFtWidthSpin.OnChange(Helper.FFtWidthSpin);
+  Helper.FFtAxisToggle.Checked := True;
+  Helper.FFtScaleMinSpin.Value := 4.0;
+  Helper.FFtScaleMaxSpin.Value := 33.3;
+  Helper.FFtScaleMaxSpin.OnChange(Helper.FFtScaleMaxSpin);
+
+  Helper.FResetStatsEdit.Text := 'Control_L+Shift_L+F12';
+  Helper.FToggleStatsPauseEdit.Text := 'Shift_R+F7';
+  Helper.FStatsPausedToggle.Checked := True;
+  Helper.FResetNotifToggle.Checked := True;
+  Helper.FResetStatsEdit.OnChange(Helper.FResetStatsEdit);
+
+  // Metrics Tab: diagnostics toggle
+  goverlayform.goverlayPageControl.ActivePage := goverlayform.metricsTabSheet;
+  Helper.FSensorDiagToggle.Checked := True;
+
+  // Extras Tab: session duration toggle
+  goverlayform.goverlayPageControl.ActivePage := goverlayform.extrasTabSheet;
+  Helper.FSessionTimerToggle.Checked := True;
+
+  SaveMango;
+  C := ReadFileText(MangoConfPath);
+  AssertTrue('font_scale=0.85 saved', Pos('font_scale=0.85', C) > 0);
+  AssertTrue('font_size_secondary=11 saved', Pos('font_size_secondary=11', C) > 0);
+  AssertTrue('sensor_group_font_size=12 saved', Pos('sensor_group_font_size=12', C) > 0);
+  AssertTrue('sensor_header_font_size=10 saved', Pos('sensor_header_font_size=10', C) > 0);
+  AssertTrue('graph_font_size=9 saved', Pos('graph_font_size=9', C) > 0);
+  AssertTrue('hud_dpi_scale=1 saved', Pos('hud_dpi_scale=1', C) > 0);
+  AssertTrue('sensor_header_mode=block saved', Pos('sensor_header_mode=block', C) > 0);
+  AssertTrue('sensor_unit_mode=column saved', Pos('sensor_unit_mode=column', C) > 0);
+  AssertTrue('toggle_hud_position=Shift_R+F6 saved', Pos('toggle_hud_position=Shift_R+F6', C) > 0);
+  AssertTrue('sensor_group_color=FFAA44 saved', Pos('sensor_group_color=FFAA44', C) > 0);
+  AssertTrue('text_shadow_color=112233 saved', Pos('text_shadow_color=112233', C) > 0);
+  AssertTrue('fps_display_mode=both saved', Pos('fps_display_mode=both', C) > 0);
+  AssertTrue('fps_metrics=avg,min,max,0.01,0.001,ft_min,ft_max,ft_avg saved',
+    Pos('fps_metrics=avg,min,max,0.01,0.001,ft_min,ft_max,ft_avg', C) > 0);
+  AssertTrue('frametime_width=260 saved', Pos('frametime_width=260', C) > 0);
+  AssertTrue('frametime_height=56 saved', Pos('frametime_height=56', C) > 0);
+  AssertTrue('frametime_samples=120 saved', Pos('frametime_samples=120', C) > 0);
+  AssertTrue('frametime_line_width=2.0 saved', Pos('frametime_line_width=2.0', C) > 0);
+  AssertTrue('frametime_bg_alpha=0.25 saved', Pos('frametime_bg_alpha=0.25', C) > 0);
+  AssertTrue('frametime_axis=1 saved', Pos('frametime_axis=1', C) > 0);
+  AssertTrue('frametime_scale_min=4.0 saved', Pos('frametime_scale_min=4.0', C) > 0);
+  AssertTrue('frametime_scale_max=33.3 saved', Pos('frametime_scale_max=33.3', C) > 0);
+  AssertTrue('reset_stats=Control_L+Shift_L+F12 saved', Pos('reset_stats=Control_L+Shift_L+F12', C) > 0);
+  AssertTrue('toggle_stats_pause=Shift_R+F7 saved', Pos('toggle_stats_pause=Shift_R+F7', C) > 0);
+  AssertTrue('stats_paused=1 saved', Pos('stats_paused=1', C) > 0);
+  AssertTrue('reset_notification=1 saved', Pos('reset_notification=1', C) > 0);
+  AssertTrue('sensor_diagnostics=1 saved', Pos('sensor_diagnostics=1', C) > 0);
+  AssertTrue('duration=1 saved', Pos('duration=1', C) > 0);
+
+  // Reset controls cleanly then reload from disk and verify exact restoration
+  Helper.ResetMangoHudControls;
+  goverlayform.LoadMangoHudConfig;
+
+  AssertTrue('font_scale reloaded', Abs(Helper.FFontScaleSpin.Value - 0.85) < 0.01);
+  AssertEquals('font_size_secondary reloaded', 11, Helper.FFontSizeSecSpin.Value);
+  AssertEquals('sensor_group_font_size reloaded', 12, Helper.FSensorGrpFontSizeSpin.Value);
+  AssertEquals('sensor_header_font_size reloaded', 10, Helper.FSensorHdrFontSizeSpin.Value);
+  AssertEquals('graph_font_size reloaded', 9, Helper.FGraphFontSizeSpin.Value);
+  AssertTrue('FHudDpiScaleToggle reloaded True', Helper.FHudDpiScaleToggle.Checked);
+  AssertEquals('FSensorHeaderModeCombo reloaded block', 1, Helper.FSensorHeaderModeCombo.ItemIndex);
+  AssertEquals('FSensorUnitModeCombo reloaded column', 1, Helper.FSensorUnitModeCombo.ItemIndex);
+  AssertTrue('FPosToggleCaptureBtn reloaded Shift_R+F6', Pos('Shift_R+F6', Helper.FPosToggleCaptureBtn.Caption) > 0);
+  AssertEquals('FColorPresetCombo reloaded Color-Coded Stats', 1, Helper.FColorPresetCombo.ItemIndex);
+  AssertEquals('FFpsDisplayModeCombo reloaded both', 2, Helper.FFpsDisplayModeCombo.ItemIndex);
+  for i := 0 to 7 do
+    AssertTrue('FFpsMetricChecks[' + IntToStr(i) + '] reloaded True', Helper.FFpsMetricChecks[i].Checked);
+  AssertEquals('FFtWidthSpin reloaded', 260, Helper.FFtWidthSpin.Value);
+  AssertEquals('FFtHeightSpin reloaded', 56, Helper.FFtHeightSpin.Value);
+  AssertEquals('FFtSamplesSpin reloaded', 120, Helper.FFtSamplesSpin.Value);
+  AssertTrue('FFtLineWidthSpin reloaded', Abs(Helper.FFtLineWidthSpin.Value - 2.0) < 0.01);
+  AssertEquals('FFtBgAlphaSpin reloaded', 25, Helper.FFtBgAlphaSpin.Value);
+  AssertTrue('FFtAxisToggle reloaded True', Helper.FFtAxisToggle.Checked);
+  AssertTrue('FFtScaleMinSpin reloaded', Abs(Helper.FFtScaleMinSpin.Value - 4.0) < 0.05);
+  AssertTrue('FFtScaleMaxSpin reloaded', Abs(Helper.FFtScaleMaxSpin.Value - 33.3) < 0.05);
+  AssertEquals('FResetStatsEdit reloaded', 'Control_L+Shift_L+F12', Helper.FResetStatsEdit.Text);
+  AssertEquals('FToggleStatsPauseEdit reloaded', 'Shift_R+F7', Helper.FToggleStatsPauseEdit.Text);
+  AssertTrue('FStatsPausedToggle reloaded True', Helper.FStatsPausedToggle.Checked);
+  AssertTrue('FResetNotifToggle reloaded True', Helper.FResetNotifToggle.Checked);
+  AssertTrue('FSensorDiagToggle reloaded True', Helper.FSensorDiagToggle.Checked);
+  AssertTrue('FSessionTimerToggle reloaded True', Helper.FSessionTimerToggle.Checked);
+
+  // Switch color preset to Uniform (Inherit), save, and confirm overrides disappear
+  Helper.FColorPresetCombo.ItemIndex := 2;
+  Helper.FColorPresetCombo.OnChange(Helper.FColorPresetCombo);
+  SaveMango;
+  C := ReadFileText(MangoConfPath);
+  AssertEquals('Uniform omits sensor_group_color', 0, Pos('sensor_group_color=', C));
+  AssertEquals('Uniform omits text_shadow_color', 0, Pos('text_shadow_color=', C));
+end;
+
+procedure TGoverlayGuiTests.TestUniformColorInheritanceAndFontColorSync;
+var
+  Helper: TMangoHudUiHelper;
+  C: string;
+begin
+  NavigateMangoHud;
+  Helper := TMangoHudUiHelper(goverlayform.FMangoHelper);
+  AssertTrue('Helper assigned', Assigned(Helper));
+  Helper.ResetMangoHudControls;
+  goverlayform.gpuavgloadCheckBox.Checked := True;
+  goverlayform.cpuavgloadCheckBox.Checked := True;
+  goverlayform.goverlayPageControl.ActivePage := goverlayform.visualTabSheet;
+
+  // Start in Uniform (Inherit) and pick a custom uniform HUD color via FontcolorButton
+  Helper.FColorPresetCombo.ItemIndex := 2;
+  Helper.FColorPresetCombo.OnChange(Helper.FColorPresetCombo);
+  goverlayform.fontColorButton.ButtonColor := $0022AAEE; // #EEAA22
+  goverlayform.fontColorButton.OnColorChanged(goverlayform.fontColorButton);
+
+  AssertEquals('Uniform syncs FSensorGroupColorBtn', TColor($0022AAEE), Helper.FSensorGroupColorBtn.ButtonColor);
+  AssertEquals('Uniform syncs FSensorHeaderColorBtn', TColor($0022AAEE), Helper.FSensorHeaderColorBtn.ButtonColor);
+  AssertEquals('Uniform syncs FSensorLabelColorBtn', TColor($0022AAEE), Helper.FSensorLabelColorBtn.ButtonColor);
+  AssertEquals('Uniform syncs FSensorCurColorBtn', TColor($0022AAEE), Helper.FSensorCurColorBtn.ButtonColor);
+  AssertEquals('Uniform syncs FSensorMinColorBtn', TColor($0022AAEE), Helper.FSensorMinColorBtn.ButtonColor);
+  AssertEquals('Uniform syncs FSensorMaxColorBtn', TColor($0022AAEE), Helper.FSensorMaxColorBtn.ButtonColor);
+  AssertEquals('Uniform syncs FSensorAvgColorBtn', TColor($0022AAEE), Helper.FSensorAvgColorBtn.ButtonColor);
+  AssertEquals('Uniform syncs FFpsValueColorBtn', TColor($0022AAEE), Helper.FFpsValueColorBtn.ButtonColor);
+  AssertEquals('Uniform syncs FFrametimeValueColorBtn', TColor($0022AAEE), Helper.FFrametimeValueColorBtn.ButtonColor);
+  AssertEquals('Uniform syncs gpuColorButton', TColor($0022AAEE), goverlayform.gpuColorButton.ButtonColor);
+  AssertEquals('Uniform syncs cpuColorButton', TColor($0022AAEE), goverlayform.cpuColorButton.ButtonColor);
+  AssertEquals('Uniform syncs engineColorButton', TColor($0022AAEE), goverlayform.engineColorButton.ButtonColor);
+
+  SaveMango;
+  C := ReadFileText(MangoConfPath);
+  AssertTrue('text_color=EEAA22 saved', Pos('text_color=EEAA22', C) > 0);
+  AssertTrue('gpu_color=EEAA22 saved', Pos('gpu_color=EEAA22', C) > 0);
+  AssertTrue('engine_color=EEAA22 saved', Pos('engine_color=EEAA22', C) > 0);
+  AssertEquals('Uniform omits sensor_group_color', 0, Pos('sensor_group_color=', C));
+  AssertEquals('Uniform omits sensor_header_color', 0, Pos('sensor_header_color=', C));
+  AssertEquals('Uniform omits fps_value_color', 0, Pos('fps_value_color=', C));
+
+  // Switch to Color-Coded Stats, then customize Max swatch -> switches preset to Custom (0)
+  Helper.FColorPresetCombo.ItemIndex := 1;
+  Helper.FColorPresetCombo.OnChange(Helper.FColorPresetCombo);
+  AssertEquals('Color-Coded FColorPresetCombo = 1', 1, Helper.FColorPresetCombo.ItemIndex);
+  Helper.FSensorMaxColorBtn.ButtonColor := $001144FF;
+  Helper.FSensorMaxColorBtn.OnColorChanged(Helper.FSensorMaxColorBtn);
+  AssertEquals('Edited swatch transitions to Custom (0)', 0, Helper.FColorPresetCombo.ItemIndex);
+
+  SaveMango;
+  C := ReadFileText(MangoConfPath);
+  AssertTrue('Custom sensor_max_color=FF4411 saved', Pos('sensor_max_color=FF4411', C) > 0);
+  AssertTrue('Color-coded sensor_group_color=FFAA44 saved', Pos('sensor_group_color=FFAA44', C) > 0);
+
+  // Switch back to Uniform (Inherit): Group & Header swatches must inherit FontcolorButton
+  Helper.FColorPresetCombo.ItemIndex := 2;
+  Helper.FColorPresetCombo.OnChange(Helper.FColorPresetCombo);
+  AssertEquals('Switching back to Uniform syncs Group swatch', TColor($0022AAEE), Helper.FSensorGroupColorBtn.ButtonColor);
+  AssertEquals('Switching back to Uniform syncs Header swatch', TColor($0022AAEE), Helper.FSensorHeaderColorBtn.ButtonColor);
+end;
 initialization
   RegisterTest(TGoverlayGuiTests);
 
