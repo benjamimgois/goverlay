@@ -5,7 +5,7 @@ unit overlay_config;
 interface
 
 uses
-  Classes, SysUtils, IniFiles, FileUtil, StrUtils, Graphics, configfile, configmanager, overlay_utils, configkeys, bgmod_resources, systemdetector, apputils, game_discovery;
+  Classes, SysUtils, IniFiles, FileUtil, StrUtils, Graphics, Math, configfile, configmanager, overlay_utils, configkeys, bgmod_resources, systemdetector, apputils, game_discovery;
 
 const
   // GpuFramesJouleCaption, CoreLoadTypeCaption, FrametimeTypeCaption,
@@ -115,6 +115,27 @@ type
 
   TMangoHudSettings = record
     MangoHudCfgFile: string;
+    HardwareSensorLines: TStrings;
+    SensorDiagnostics: Boolean;
+    SensorMaxRows: Integer;
+    SensorMaxRowsConfigured: Boolean;
+    SensorLayout: string;
+    SensorColumns: Integer;
+    SensorShowCurrentConfigured: Boolean;
+    SensorShowCurrent: Boolean;
+    SensorShowMin: Boolean;
+    SensorShowMax: Boolean;
+    SensorShowAvg: Boolean;
+    SensorAvgWindowMs: Integer;
+    SensorShowLimits: Boolean;
+    SensorShowAlarms: Boolean;
+    SensorShowUnavailable: Boolean;
+    SensorShowUnverified: Boolean;
+    ShowSensorsConfigured: Boolean;
+    ShowSensors: Boolean;
+    ResetSensorMetricsKey: string;
+    ResetFpsMetricsKey: string;
+    FpsMetricOptions: string;
     Version: string;
     Channel: string;
     ActiveGameName: string;
@@ -123,12 +144,19 @@ type
     HudTitle: string;
     Horizontal: Boolean;
     TranspPosition: Integer;
+    TranspPercent: Integer;
+    TranspPercentConfigured: Boolean;
+    SensorBgAlphaEnabled: Boolean;
+    SensorBgAlphaPercent: Integer;
     RoundCorners: Boolean;
     RoundCornerRadius: Integer;
     HudBackgroundColor: TColor;
     FontText: string;
     FontSize: Integer;
+    SensorFontSize: Integer;
     FontColor: TColor;
+    TextAlphaPercent: Integer;
+    TextAlphaConfigured: Boolean;
     Position: string;
     OffsetX: Integer;
     OffsetY: Integer;
@@ -137,7 +165,17 @@ type
     HudCompact: Boolean;
     HudNoMargin: Boolean;
     HorizontalStretch: Boolean;
+    TextShadow: Boolean;
     TextOutline: Boolean;
+    TextOutlineConfigured: Boolean;
+    TextOutlineColor: TColor;
+    TextOutlineColorConfigured: Boolean;
+    TextOutlineThickness: Double;
+    TextOutlineThicknessConfigured: Boolean;
+    SensorSpacingConfigured: Boolean;
+    SensorRowSpacing: Integer;
+    SensorColSpacing: Integer;
+    SensorGroupSpacing: Integer;
     PciDevIndex: Integer;
     PciDevCount: Integer;
     PciDevText: string;
@@ -271,6 +309,62 @@ type
     AutoUpload: Boolean;
     // Preset state — when True the config file contains only the fps_only token
     FpsOnly: Boolean;
+
+    // MangoHud-next Polish, Typography, Frametime Graph, Section Visibility & Granular Colors
+    FontScaleConfigured: Boolean;
+    FontScale: Double;
+    FontSizeSecondary: Integer;
+    HudDpiScale: Boolean;
+    SensorGroupFontSize: Integer;
+    SensorHeaderFontSize: Integer;
+    GraphFontSize: Integer;
+    SensorHeaderMode: string;
+    SensorUnitMode: string;
+    FpsDisplayMode: string;
+    FrametimeWidth: Integer;
+    FrametimeHeight: Integer;
+    FrametimeLineWidthConfigured: Boolean;
+    FrametimeLineWidth: Double;
+    FrametimeBgAlphaConfigured: Boolean;
+    FrametimeBgAlphaPercent: Integer;
+    FrametimeAxisConfigured: Boolean;
+    FrametimeAxis: Boolean;
+    FrametimeScaleMinConfigured: Boolean;
+    FrametimeScaleMin: Double;
+    FrametimeScaleMaxConfigured: Boolean;
+    FrametimeScaleMax: Double;
+    FrametimeSamplesConfigured: Boolean;
+    FrametimeSamples: Integer;
+    BottomInfoVisibleConfigured: Boolean;
+    BottomInfoVisible: Boolean;
+    SessionDuration: Boolean;
+    StatsPaused: Boolean;
+    ResetStatsKey: string;
+    ToggleStatsPauseKey: string;
+    ResetNotification: Boolean;
+    ToggleHudPositionKey: string;
+    HasSensorGroupColor: Boolean;
+    SensorGroupColor: TColor;
+    HasSensorLabelColor: Boolean;
+    SensorLabelColor: TColor;
+    HasSensorHeaderColor: Boolean;
+    SensorHeaderColor: TColor;
+    HasSensorCurColor: Boolean;
+    SensorCurColor: TColor;
+    HasSensorMinColor: Boolean;
+    SensorMinColor: TColor;
+    HasSensorMaxColor: Boolean;
+    SensorMaxColor: TColor;
+    HasSensorAvgColor: Boolean;
+    SensorAvgColor: TColor;
+    HasFpsValueColor: Boolean;
+    FpsValueColor: TColor;
+    HasFrametimeValueColor: Boolean;
+    FrametimeValueColor: TColor;
+    StatusColorConfigured: Boolean;
+    StatusColor: TColor;
+    TextShadowColorConfigured: Boolean;
+    TextShadowColor: TColor;
   end;
 
 const
@@ -3002,6 +3096,7 @@ var
   BlacklistLines: TStringList;
   GlobalMangoHudFile: string;
   GraphsList: TStringList;
+  FS: TFormatSettings;
 
   procedure AddIfTrue(ABool: Boolean; const ALine: string);
   begin
@@ -3066,6 +3161,8 @@ begin
     if Settings.FpsOnly then
     begin
       ConfigLines.Add('fps_only');
+      if Assigned(Settings.HardwareSensorLines) then
+        ConfigLines.AddStrings(Settings.HardwareSensorLines);
       ConfigLines.SaveToFile(Settings.MangoHudCfgFile);
 
       // Update bgmod.conf so MANGOHUD_CONFIGFILE stays in sync
@@ -3096,9 +3193,56 @@ begin
 
     ConfigLines.Add('################### File Generated by Goverlay ' + Settings.Version + ' ' + Settings.Channel + ' ###################');
     ConfigLines.Add('legacy_layout=0');
+    if Settings.SensorDiagnostics then ConfigLines.Add(MANGO_FLAG_SENSOR_DIAGNOSTICS + '=1');
+    if Settings.SensorMaxRowsConfigured then
+      ConfigLines.Add(MANGO_KEY_SENSOR_MAX_ROWS + '=' + IntToStr(Settings.SensorMaxRows));
+    if (Trim(Settings.SensorLayout) <> '') and not SameText(Trim(Settings.SensorLayout), 'list') then
+      ConfigLines.Add(MANGO_KEY_SENSOR_LAYOUT + '=' + LowerCase(Trim(Settings.SensorLayout)));
+    if (Settings.SensorColumns >= 1) and (Settings.SensorColumns <= 4) and
+       ((Settings.SensorColumns > 1) or SameText(Trim(Settings.SensorLayout), 'table')) then
+      ConfigLines.Add(MANGO_KEY_SENSOR_COLUMNS + '=' + IntToStr(Settings.SensorColumns));
+    if Settings.SensorShowCurrentConfigured and (not Settings.SensorShowCurrent) then
+      ConfigLines.Add(MANGO_FLAG_SENSOR_SHOW_CURRENT + '=0');
+    if Settings.SensorShowMin then ConfigLines.Add(MANGO_FLAG_SENSOR_SHOW_MIN + '=1');
+    if Settings.SensorShowMax then ConfigLines.Add(MANGO_FLAG_SENSOR_SHOW_MAX + '=1');
+    if Settings.SensorShowAvg then ConfigLines.Add(MANGO_FLAG_SENSOR_SHOW_AVG + '=1');
+    if Settings.SensorAvgWindowMs > 0 then
+      ConfigLines.Add(MANGO_KEY_SENSOR_AVG_WINDOW + '=' + IntToStr(Settings.SensorAvgWindowMs));
+    if Settings.SensorShowLimits then ConfigLines.Add(MANGO_FLAG_SENSOR_SHOW_LIMITS + '=1');
+    if Settings.SensorShowAlarms then ConfigLines.Add(MANGO_FLAG_SENSOR_SHOW_ALARMS + '=1');
+    if Settings.SensorShowUnavailable then ConfigLines.Add(MANGO_FLAG_SENSOR_SHOW_UNAVAILABLE + '=1');
+    if Settings.SensorShowUnverified then ConfigLines.Add(MANGO_FLAG_SENSOR_SHOW_UNVERIFIED + '=1');
+    if Settings.ShowSensorsConfigured then
+    begin
+      if Settings.ShowSensors then
+        ConfigLines.Add(MANGO_FLAG_SHOW_SENSORS + '=1')
+      else
+        ConfigLines.Add(MANGO_FLAG_SHOW_SENSORS + '=0');
+    end;
+    if Trim(Settings.ResetSensorMetricsKey) <> '' then
+      ConfigLines.Add(MANGO_KEY_RESET_SENSOR_METRICS + '=' + Trim(Settings.ResetSensorMetricsKey));
+    if Trim(Settings.ResetFpsMetricsKey) <> '' then
+      ConfigLines.Add(MANGO_KEY_RESET_FPS_METRICS + '=' + Trim(Settings.ResetFpsMetricsKey));
+    if Trim(Settings.ResetStatsKey) <> '' then
+      ConfigLines.Add(MANGO_KEY_RESET_STATS + '=' + Trim(Settings.ResetStatsKey));
+    if Trim(Settings.ToggleStatsPauseKey) <> '' then
+      ConfigLines.Add(MANGO_KEY_TOGGLE_STATS_PAUSE + '=' + Trim(Settings.ToggleStatsPauseKey));
+    if Settings.StatsPaused then
+      ConfigLines.Add(MANGO_FLAG_STATS_PAUSED + '=1');
+    if Settings.ResetNotification then
+      ConfigLines.Add(MANGO_FLAG_RESET_NOTIFICATION + '=1');
+    if (Trim(Settings.SensorHeaderMode) <> '') and not SameText(Trim(Settings.SensorHeaderMode), 'group') then
+      ConfigLines.Add(MANGO_KEY_SENSOR_HEADER_MODE + '=' + LowerCase(Trim(Settings.SensorHeaderMode)));
+    if (Trim(Settings.SensorUnitMode) <> '') and not SameText(Trim(Settings.SensorUnitMode), 'label') then
+      ConfigLines.Add(MANGO_KEY_SENSOR_UNIT_MODE + '=' + LowerCase(Trim(Settings.SensorUnitMode)));
+    if Assigned(Settings.HardwareSensorLines) then
+      ConfigLines.AddStrings(Settings.HardwareSensorLines);
     ConfigLines.Add('');
 
     // ============= VISUAL TAB =============
+
+    FS := DefaultFormatSettings;
+    FS.DecimalSeparator := '.';
 
     // HUD Title
     if Settings.HudTitle <> '' then
@@ -3108,8 +3252,25 @@ begin
     if Settings.Horizontal then
       ConfigLines.Add('horizontal');
 
-    // Background alpha
-    ConfigLines.Add('background_alpha=' + FormatFloat('0.0', Settings.TranspPosition / 10));
+    // Background alpha (0..100% precision when configured, fallback to 0..10 legacy slider)
+    if Settings.TranspPercentConfigured then
+    begin
+      if (EnsureRange(Settings.TranspPercent, 0, 100) mod 10) = 0 then
+        ConfigLines.Add(MANGO_KEY_BG_ALPHA + '=' + FormatFloat('0.0', EnsureRange(Settings.TranspPercent, 0, 100) / 100.0, FS))
+      else
+        ConfigLines.Add(MANGO_KEY_BG_ALPHA + '=' + FormatFloat('0.00', EnsureRange(Settings.TranspPercent, 0, 100) / 100.0, FS));
+    end
+    else
+      ConfigLines.Add(MANGO_KEY_BG_ALPHA + '=' + FormatFloat('0.0', Settings.TranspPosition / 10, FS));
+
+    // Optional separate sensor table background alpha
+    if Settings.SensorBgAlphaEnabled then
+    begin
+      if (EnsureRange(Settings.SensorBgAlphaPercent, 0, 100) mod 10) = 0 then
+        ConfigLines.Add(MANGO_KEY_SENSOR_BG_ALPHA + '=' + FormatFloat('0.0', EnsureRange(Settings.SensorBgAlphaPercent, 0, 100) / 100.0, FS))
+      else
+        ConfigLines.Add(MANGO_KEY_SENSOR_BG_ALPHA + '=' + FormatFloat('0.00', EnsureRange(Settings.SensorBgAlphaPercent, 0, 100) / 100.0, FS));
+    end;
 
     // Border type (round corners)
     if Settings.RoundCorners then
@@ -3156,8 +3317,57 @@ begin
     // Font size
     ConfigLines.Add('font_size=' + IntToStr(Settings.FontSize));
 
+    // Global font scale, secondary size, DPI scaling, and granular font sizes
+    if Settings.FontScaleConfigured and (Settings.FontScale > 0.0) and (Abs(Settings.FontScale - 1.0) > 0.005) then
+      ConfigLines.Add(MANGO_KEY_FONT_SCALE + '=' + FormatFloat('0.0#', EnsureRange(Settings.FontScale, 0.5, 3.0), FS));
+    if Settings.FontSizeSecondary > 0 then
+      ConfigLines.Add(MANGO_KEY_FONT_SIZE_SECONDARY + '=' + IntToStr(EnsureRange(Settings.FontSizeSecondary, 6, 96)));
+    if Settings.HudDpiScale then
+      ConfigLines.Add(MANGO_FLAG_HUD_DPI_SCALE + '=1');
+
+    // Independent sensor table & graph font sizes
+    if Settings.SensorFontSize > 0 then
+      ConfigLines.Add(MANGO_KEY_SENSOR_FONT_SIZE + '=' + IntToStr(EnsureRange(Settings.SensorFontSize, 6, 96)));
+    if Settings.SensorGroupFontSize > 0 then
+      ConfigLines.Add(MANGO_KEY_SENSOR_GROUP_FONT_SIZE + '=' + IntToStr(EnsureRange(Settings.SensorGroupFontSize, 6, 96)));
+    if Settings.SensorHeaderFontSize > 0 then
+      ConfigLines.Add(MANGO_KEY_SENSOR_HEADER_FONT_SIZE + '=' + IntToStr(EnsureRange(Settings.SensorHeaderFontSize, 6, 96)));
+    if Settings.GraphFontSize > 0 then
+      ConfigLines.Add(MANGO_KEY_GRAPH_FONT_SIZE + '=' + IntToStr(EnsureRange(Settings.GraphFontSize, 6, 96)));
+
     // Font color
     ConfigLines.Add('text_color=' + ColorToHTMLColor(Settings.FontColor));
+
+    // Granular HUD & Sensor Colors
+    if Settings.HasSensorGroupColor then
+      ConfigLines.Add(MANGO_KEY_SENSOR_GROUP_COLOR + '=' + ColorToHTMLColor(Settings.SensorGroupColor));
+    if Settings.HasSensorLabelColor then
+      ConfigLines.Add(MANGO_KEY_SENSOR_LABEL_COLOR + '=' + ColorToHTMLColor(Settings.SensorLabelColor));
+    if Settings.HasSensorHeaderColor then
+      ConfigLines.Add(MANGO_KEY_SENSOR_HEADER_COLOR + '=' + ColorToHTMLColor(Settings.SensorHeaderColor));
+    if Settings.HasSensorCurColor then
+      ConfigLines.Add(MANGO_KEY_SENSOR_CUR_COLOR + '=' + ColorToHTMLColor(Settings.SensorCurColor));
+    if Settings.HasSensorMinColor then
+      ConfigLines.Add(MANGO_KEY_SENSOR_MIN_COLOR + '=' + ColorToHTMLColor(Settings.SensorMinColor));
+    if Settings.HasSensorMaxColor then
+      ConfigLines.Add(MANGO_KEY_SENSOR_MAX_COLOR + '=' + ColorToHTMLColor(Settings.SensorMaxColor));
+    if Settings.HasSensorAvgColor then
+      ConfigLines.Add(MANGO_KEY_SENSOR_AVG_COLOR + '=' + ColorToHTMLColor(Settings.SensorAvgColor));
+    if Settings.HasFpsValueColor then
+      ConfigLines.Add(MANGO_KEY_FPS_VALUE_COLOR + '=' + ColorToHTMLColor(Settings.FpsValueColor));
+    if Settings.HasFrametimeValueColor then
+      ConfigLines.Add(MANGO_KEY_FRAMETIME_VALUE_COLOR + '=' + ColorToHTMLColor(Settings.FrametimeValueColor));
+    if Settings.StatusColorConfigured then
+      ConfigLines.Add(MANGO_KEY_STATUS_COLOR + '=' + ColorToHTMLColor(Settings.StatusColor));
+
+    // Text opacity
+    if Settings.TextAlphaConfigured then
+    begin
+      if (EnsureRange(Settings.TextAlphaPercent, 0, 100) mod 10) = 0 then
+        ConfigLines.Add(MANGO_KEY_ALPHA + '=' + FormatFloat('0.0', EnsureRange(Settings.TextAlphaPercent, 0, 100) / 100.0, FS))
+      else
+        ConfigLines.Add(MANGO_KEY_ALPHA + '=' + FormatFloat('0.00', EnsureRange(Settings.TextAlphaPercent, 0, 100) / 100.0, FS));
+    end;
 
     // Position
     if Settings.Position <> '' then
@@ -3171,6 +3381,8 @@ begin
 
     if Settings.ToggleHudKey <> '' then
       ConfigLines.Add('toggle_hud=' + Settings.ToggleHudKey);
+    if Trim(Settings.ToggleHudPositionKey) <> '' then
+      ConfigLines.Add(MANGO_KEY_TOGGLE_HUD_POSITION + '=' + Trim(Settings.ToggleHudPositionKey));
 
     // Hide HUD
     AddIfTrue(Settings.HideHud, 'no_display');
@@ -3181,8 +3393,34 @@ begin
     // HUD no outer margins
     AddIfTrue(Settings.HudNoMargin, MANGO_FLAG_HUD_NO_MARGIN);
 
-    // Text outline
-    AddIfTrue(Settings.TextOutline, MANGO_FLAG_TEXT_OUTLINE);
+    // Non-destructive bottom info visibility (only emit =0 when hidden, default is 1)
+    if Settings.BottomInfoVisibleConfigured and (not Settings.BottomInfoVisible) then
+      ConfigLines.Add(MANGO_FLAG_BOTTOM_INFO_VISIBLE + '=0');
+
+    // Text shadow & color
+    AddIfTrue(Settings.TextShadow, MANGO_FLAG_TEXT_SHADOW);
+    if Settings.TextShadow and Settings.TextShadowColorConfigured then
+      ConfigLines.Add(MANGO_KEY_TEXT_SHADOW_COLOR + '=' + ColorToHTMLColor(Settings.TextShadowColor));
+
+    // Text outline (MangoHud defaults text_outline=true, so emit =0 when explicitly disabled)
+    if Settings.TextOutline then
+    begin
+      ConfigLines.Add(MANGO_FLAG_TEXT_OUTLINE);
+      if Settings.TextOutlineColorConfigured then
+        ConfigLines.Add(MANGO_KEY_TEXT_OUTLINE_COLOR + '=' + ColorToHTMLColor(Settings.TextOutlineColor));
+      if Settings.TextOutlineThicknessConfigured then
+        ConfigLines.Add(MANGO_KEY_TEXT_OUTLINE_THICK + '=' + FormatFloat('0.0#', EnsureRange(Settings.TextOutlineThickness, 0.5, 5.0), FS));
+    end
+    else if Settings.TextOutlineConfigured then
+      ConfigLines.Add(MANGO_FLAG_TEXT_OUTLINE + '=0');
+
+    // Sensor table spacing
+    if Settings.SensorSpacingConfigured then
+    begin
+      ConfigLines.Add(MANGO_KEY_SENSOR_ROW_SPACING + '=' + IntToStr(EnsureRange(Settings.SensorRowSpacing, 0, 32)));
+      ConfigLines.Add(MANGO_KEY_SENSOR_COL_SPACING + '=' + IntToStr(EnsureRange(Settings.SensorColSpacing, 2, 64)));
+      ConfigLines.Add(MANGO_KEY_SENSOR_GRP_SPACING + '=' + IntToStr(EnsureRange(Settings.SensorGroupSpacing, 0, 48)));
+    end;
 
     // Horizontal Stretch
     if Settings.HorizontalStretch then
@@ -3397,23 +3635,53 @@ begin
 
     // FPS
     AddIfTrue(Settings.Fps, 'fps');
+    if (Trim(Settings.FpsDisplayMode) <> '') and not SameText(Trim(Settings.FpsDisplayMode), 'classic') then
+      ConfigLines.Add(MANGO_KEY_FPS_DISPLAY_MODE + '=' + LowerCase(Trim(Settings.FpsDisplayMode)));
 
     // FPS metrics (avg)
     if Settings.FpsAvg then
     begin
-      if Settings.FpsAvgCaption = MANGO_CAPTION_FPS_1PCT_LOW then
+      if Settings.FpsMetricOptions <> '' then
+        ConfigLines.Add('fps_metrics=' + Settings.FpsMetricOptions)
+      else if Settings.FpsAvgCaption = MANGO_CAPTION_FPS_1PCT_LOW then
         ConfigLines.Add('fps_metrics=avg,0.01')
       else
         ConfigLines.Add('fps_metrics=avg,0.001');
     end;
 
-    // Frame timing
+    // Frame timing & graph styling
     if Settings.FrametimeGraph then
     begin
       ConfigLines.Add('frame_timing');
       if Settings.FrametimeDetailed then
         ConfigLines.Add('frame_timing_detailed');
       ConfigLines.Add('frametime_color=' + ColorToHTMLColor(Settings.FrametimeGraphColor));
+      if Settings.FrametimeWidth > 0 then
+        ConfigLines.Add(MANGO_KEY_FRAMETIME_WIDTH + '=' + IntToStr(EnsureRange(Settings.FrametimeWidth, 0, 2048)));
+      if Settings.FrametimeHeight > 0 then
+        ConfigLines.Add(MANGO_KEY_FRAMETIME_HEIGHT + '=' + IntToStr(EnsureRange(Settings.FrametimeHeight, 0, 600)));
+      if Settings.FrametimeLineWidthConfigured and (Abs(Settings.FrametimeLineWidth - 1.5) > 0.01) then
+        ConfigLines.Add(MANGO_KEY_FRAMETIME_LINE_WIDTH + '=' + FormatFloat('0.0#', EnsureRange(Settings.FrametimeLineWidth, 0.5, 6.0), FS));
+      if Settings.FrametimeBgAlphaConfigured and (Settings.FrametimeBgAlphaPercent >= 0) then
+      begin
+        if (EnsureRange(Settings.FrametimeBgAlphaPercent, 0, 100) mod 10) = 0 then
+          ConfigLines.Add(MANGO_KEY_FRAMETIME_BG_ALPHA + '=' + FormatFloat('0.0', EnsureRange(Settings.FrametimeBgAlphaPercent, 0, 100) / 100.0, FS))
+        else
+          ConfigLines.Add(MANGO_KEY_FRAMETIME_BG_ALPHA + '=' + FormatFloat('0.00', EnsureRange(Settings.FrametimeBgAlphaPercent, 0, 100) / 100.0, FS));
+      end;
+      if Settings.FrametimeAxisConfigured then
+      begin
+        if Settings.FrametimeAxis then
+          ConfigLines.Add(MANGO_FLAG_FRAMETIME_AXIS + '=1')
+        else
+          ConfigLines.Add(MANGO_FLAG_FRAMETIME_AXIS + '=0');
+      end;
+      if Settings.FrametimeScaleMinConfigured and (Settings.FrametimeScaleMin >= 0.0) then
+        ConfigLines.Add(MANGO_KEY_FRAMETIME_SCALE_MIN + '=' + FormatFloat('0.0#', Settings.FrametimeScaleMin, FS));
+      if Settings.FrametimeScaleMaxConfigured and (Settings.FrametimeScaleMax > 0.0) then
+        ConfigLines.Add(MANGO_KEY_FRAMETIME_SCALE_MAX + '=' + FormatFloat('0.0#', Settings.FrametimeScaleMax, FS));
+      if Settings.FrametimeSamplesConfigured and (Settings.FrametimeSamples >= 20) and (Settings.FrametimeSamples <> 200) then
+        ConfigLines.Add(MANGO_KEY_FRAMETIME_SAMPLES + '=' + IntToStr(EnsureRange(Settings.FrametimeSamples, 20, 200)));
     end;
 
     // Histogram
@@ -3560,6 +3828,10 @@ begin
       else
         ConfigLines.Add('time_format=%T');
     end;
+
+    // Session timer (HUD duration)
+    if Settings.SessionDuration then
+      ConfigLines.Add(MANGO_FLAG_DURATION + '=1');
 
     // HUD version
     AddIfTrue(Settings.HudVersion, 'version#');
