@@ -1002,6 +1002,7 @@ type
     function  IsOptiScalerActive: Boolean;
     function  GetOptiScalerProxyDll: string;
     function  IsReshadeActive: Boolean;
+    function  IsVkBasaltActive: Boolean;
     function  GetReshadeProxyDll: string;
   public
     FLoadingConfig: Boolean;
@@ -2850,6 +2851,7 @@ begin
 
   if Assigned(FReshadeHelper) then
   begin
+    TReshadeTabHelper(FReshadeHelper).UpdateReShadeTheme;
     TReshadeTabHelper(FReshadeHelper).RefreshStatus;
     TReshadeTabHelper(FReshadeHelper).UpdateVkBasaltBanner(IsVkBasaltInstalled);
     if Assigned(reshadeTabSheet) and (reshadeTabSheet.ClientWidth > 0) then
@@ -5694,6 +5696,10 @@ begin
     TLosslessScalingTabHelper(FLosslessScalingHelper).UpdateDllStatus;
   end;
 
+  // Update ReShade / Post Processing tab theme
+  if Assigned(FReshadeHelper) then
+    TReshadeTabHelper(FReshadeHelper).UpdateReShadeTheme;
+
   // Apply modern scrollbar stylesheet to dynamic tab scrollboxes and standalone scrollbars
   if Assigned(FGamesScrollBox)  then ApplyModernScrollBarStylesheet(FGamesScrollBox);
   if Assigned(FMtScrollBox)      then ApplyModernScrollBarStylesheet(FMtScrollBox);
@@ -7512,6 +7518,30 @@ begin
             TConfigManager.IsModuleEnabled(MODULE_POSTPROCESSING) and
             Assigned(FReshadeHelper) and
             (TReshadeTabHelper(FReshadeHelper).SelectedMethod = rmReshade);
+end;
+
+function Tgoverlayform.IsVkBasaltActive: Boolean;
+var
+  ConfPath: string;
+  Ini: TIniFile;
+begin
+  if not FNavToolEnabled[1] then Exit(False);
+  if Assigned(FReshadeHelper) then
+    Result := TReshadeTabHelper(FReshadeHelper).SelectedMethod = rmVkBasalt
+  else
+  begin
+    ConfPath := GetEffectiveConfigDir + 'bgmod.conf';
+    Result := False;
+    if FileExists(ConfPath) then
+    begin
+      Ini := TIniFile.Create(ConfPath);
+      try
+        Result := Ini.ReadString('Config', 'GOVERLAY_VKBASALT', '0') = '1';
+      finally
+        Ini.Free;
+      end;
+    end;
+  end;
 end;
 
 function Tgoverlayform.GetReshadeProxyDll: string;
@@ -10982,11 +11012,11 @@ begin
     Result := GetMangoHudConfigEnvPrefix + 'MANGOHUD=1 ';
 end;
 
-// Returns VKBASALT_CONFIG_FILE + ENABLE_VKBASALT=1 only when vkBasalt is enabled.
+// Returns VKBASALT_CONFIG_FILE + ENABLE_VKBASALT=1 only when vkBasalt is enabled and active.
 function Tgoverlayform.GetVkBasaltLaunchEnv: string;
 begin
-  if not FNavToolEnabled[1] then
-    Result := 'ENABLE_VKBASALT=0 '
+  if not IsVkBasaltActive then
+    Result := 'ENABLE_VKBASALT=0 DISABLE_VKBASALT=1 '
   else
     Result := GetVkBasaltConfigEnvPrefix + 'ENABLE_VKBASALT=1 ';
 end;

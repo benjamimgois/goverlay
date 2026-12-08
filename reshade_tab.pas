@@ -32,10 +32,17 @@ type
     FMethodTitleLbl: TLabel;
     FNoneRadio: TRadioButton;
     FNoneLogoImg: TImage;
+    FNoneSubLbl: TLabel;
     FReshadeRadio: TRadioButton;
     FReshadeLogoImg: TImage;
+    FReshadeSubLbl: TLabel;
     FVkBasaltRadio: TRadioButton;
     FVkBasaltLogoImg: TImage;
+    FVkBasaltSubLbl: TLabel;
+
+    FPlatformNoticePanel: TPanel;
+    FPlatformNoticeLbl: TLabel;
+    FIsNativeLinuxGame: Boolean;
 
     FNonePngLogo: TPortableNetworkGraphic;
     FNonePngDimmed: TPortableNetworkGraphic;
@@ -98,6 +105,7 @@ type
     procedure OnMethodReshadeClick(Sender: TObject);
     procedure OnMethodVkBasaltClick(Sender: TObject);
     procedure UpdateMethodOpacity;
+    procedure UpdatePlatformNotice;
     procedure ApplyMethodSelection(AMethod: TReshadeMethod; ASave: Boolean = True);
     function MkCard(ATop, AHeight: Integer): TPanel;
   public
@@ -116,6 +124,7 @@ type
     procedure SyncHotkeyUI;
     procedure SelectMethod(AMethod: TReshadeMethod);
     procedure UpdateVkBasaltBanner(AVkInstalled: Boolean);
+    procedure UpdateReShadeTheme;
     function GetCurrentProxyDll: string;
 
     property BgPanel: TPanel read FBgPanel;
@@ -127,6 +136,12 @@ type
     property NoneLogoImg: TImage read FNoneLogoImg;
     property ReshadeLogoImg: TImage read FReshadeLogoImg;
     property VkBasaltLogoImg: TImage read FVkBasaltLogoImg;
+    property NoneSubLbl: TLabel read FNoneSubLbl;
+    property ReshadeSubLbl: TLabel read FReshadeSubLbl;
+    property VkBasaltSubLbl: TLabel read FVkBasaltSubLbl;
+    property PlatformNoticePanel: TPanel read FPlatformNoticePanel;
+    property PlatformNoticeLbl: TLabel read FPlatformNoticeLbl;
+    property IsNativeLinuxGame: Boolean read FIsNativeLinuxGame;
     property SelectedMethod: TReshadeMethod read FSelectedMethod;
     property NoneNoticeLbl: TLabel read FNoneNoticeLbl;
 
@@ -194,7 +209,7 @@ implementation
 
 uses
   overlayunit, optiscaler_tab, optiscaler_update, bgmod_resources, IniFiles, FileUtil,
-  notificationunit, protontricksunit, Process, LCLType;
+  notificationunit, protontricksunit, game_discovery, Process, LCLType;
 
 const
   MARGIN   = 4;
@@ -440,9 +455,9 @@ begin
   FBgPanel.Height := 580;
 
   // ----------------------------------------------------
-  // Card 0: Method (Top: 10, Height: 108)
+  // Card 0: Method (Top: 10, Height: 118)
   // ----------------------------------------------------
-  FMethodCard := MkCard(10, 108);
+  FMethodCard := MkCard(10, 118);
 
   FMethodTitleLbl := TLabel.Create(FMethodCard);
   FMethodTitleLbl.Parent := FMethodCard;
@@ -454,6 +469,8 @@ begin
   FNoneRadio.Caption := '';
   StyleToggleControl(FNoneRadio);
   FNoneRadio.Checked := False;
+  FNoneRadio.Hint := 'Disable post-processing effects.';
+  FNoneRadio.ShowHint := True;
   FNoneRadio.OnClick := @OnMethodNoneClick;
 
   FNoneLogoImg := TImage.Create(FMethodCard);
@@ -466,7 +483,23 @@ begin
   FNoneLogoImg.Proportional := True;
   FNoneLogoImg.Stretch := True;
   FNoneLogoImg.Cursor := crHandPoint;
+  FNoneLogoImg.Hint := 'Disable post-processing effects.';
+  FNoneLogoImg.ShowHint := True;
   FNoneLogoImg.OnClick := @OnMethodNoneClick;
+
+  FNoneSubLbl := TLabel.Create(FMethodCard);
+  FNoneSubLbl.Parent := FMethodCard;
+  FNoneSubLbl.Caption := 'Disabled';
+  FNoneSubLbl.Alignment := taCenter;
+  FNoneSubLbl.AutoSize := False;
+  FNoneSubLbl.Transparent := True;
+  FNoneSubLbl.Font.Name := UI_FONT_FAMILY;
+  FNoneSubLbl.Font.Size := 8;
+  FNoneSubLbl.Font.Color := IfThen(IsLight, clGray, clMedGray);
+  FNoneSubLbl.Cursor := crHandPoint;
+  FNoneSubLbl.Hint := 'Disable post-processing effects.';
+  FNoneSubLbl.ShowHint := True;
+  FNoneSubLbl.OnClick := @OnMethodNoneClick;
 
   // Option 2: ReShade
   FReshadeRadio := TRadioButton.Create(FMethodCard);
@@ -474,6 +507,8 @@ begin
   FReshadeRadio.Caption := '';
   StyleToggleControl(FReshadeRadio);
   FReshadeRadio.Checked := True;
+  FReshadeRadio.Hint := 'ReShade DLL proxy for Windows / Proton games only (does not run in native Linux apps or PasCube preview).';
+  FReshadeRadio.ShowHint := True;
   FReshadeRadio.OnClick := @OnMethodReshadeClick;
 
   FReshadeLogoImg := TImage.Create(FMethodCard);
@@ -486,7 +521,23 @@ begin
   FReshadeLogoImg.Proportional := True;
   FReshadeLogoImg.Stretch := True;
   FReshadeLogoImg.Cursor := crHandPoint;
+  FReshadeLogoImg.Hint := 'ReShade DLL proxy for Windows / Proton games only (does not run in native Linux apps or PasCube preview).';
+  FReshadeLogoImg.ShowHint := True;
   FReshadeLogoImg.OnClick := @OnMethodReshadeClick;
+
+  FReshadeSubLbl := TLabel.Create(FMethodCard);
+  FReshadeSubLbl.Parent := FMethodCard;
+  FReshadeSubLbl.Caption := 'Windows / Proton';
+  FReshadeSubLbl.Alignment := taCenter;
+  FReshadeSubLbl.AutoSize := False;
+  FReshadeSubLbl.Transparent := True;
+  FReshadeSubLbl.Font.Name := UI_FONT_FAMILY;
+  FReshadeSubLbl.Font.Size := 8;
+  FReshadeSubLbl.Font.Color := IfThen(IsLight, clGray, clMedGray);
+  FReshadeSubLbl.Cursor := crHandPoint;
+  FReshadeSubLbl.Hint := 'ReShade DLL proxy for Windows / Proton games only (does not run in native Linux apps or PasCube preview).';
+  FReshadeSubLbl.ShowHint := True;
+  FReshadeSubLbl.OnClick := @OnMethodReshadeClick;
 
   // Option 3: vkBasalt
   FVkBasaltRadio := TRadioButton.Create(FMethodCard);
@@ -494,6 +545,8 @@ begin
   FVkBasaltRadio.Caption := '';
   StyleToggleControl(FVkBasaltRadio);
   FVkBasaltRadio.Checked := False;
+  FVkBasaltRadio.Hint := 'Vulkan post-processing layer for Native Linux and Proton games (works in PasCube preview).';
+  FVkBasaltRadio.ShowHint := True;
   FVkBasaltRadio.OnClick := @OnMethodVkBasaltClick;
 
   FVkBasaltLogoImg := TImage.Create(FMethodCard);
@@ -506,7 +559,23 @@ begin
   FVkBasaltLogoImg.Proportional := True;
   FVkBasaltLogoImg.Stretch := True;
   FVkBasaltLogoImg.Cursor := crHandPoint;
+  FVkBasaltLogoImg.Hint := 'Vulkan post-processing layer for Native Linux and Proton games (works in PasCube preview).';
+  FVkBasaltLogoImg.ShowHint := True;
   FVkBasaltLogoImg.OnClick := @OnMethodVkBasaltClick;
+
+  FVkBasaltSubLbl := TLabel.Create(FMethodCard);
+  FVkBasaltSubLbl.Parent := FMethodCard;
+  FVkBasaltSubLbl.Caption := 'Native & Proton';
+  FVkBasaltSubLbl.Alignment := taCenter;
+  FVkBasaltSubLbl.AutoSize := False;
+  FVkBasaltSubLbl.Transparent := True;
+  FVkBasaltSubLbl.Font.Name := UI_FONT_FAMILY;
+  FVkBasaltSubLbl.Font.Size := 8;
+  FVkBasaltSubLbl.Font.Color := IfThen(IsLight, clGray, clMedGray);
+  FVkBasaltSubLbl.Cursor := crHandPoint;
+  FVkBasaltSubLbl.Hint := 'Vulkan post-processing layer for Native Linux and Proton games (works in PasCube preview).';
+  FVkBasaltSubLbl.ShowHint := True;
+  FVkBasaltSubLbl.OnClick := @OnMethodVkBasaltClick;
 
   // Load Method PNGs
   FNonePngLogo := TPortableNetworkGraphic.Create;
@@ -542,6 +611,28 @@ begin
   FNoneNoticeLbl.Alignment := taCenter;
   FNoneNoticeLbl.AutoSize := False;
   FNoneNoticeLbl.Visible := False;
+
+  // Contextual platform notice strip for ReShade
+  FPlatformNoticePanel := TPanel.Create(FBgPanel);
+  FPlatformNoticePanel.Parent := FBgPanel;
+  FPlatformNoticePanel.BevelOuter := bvNone;
+  FPlatformNoticePanel.BorderStyle := bsNone;
+  FPlatformNoticePanel.Caption := '';
+  FPlatformNoticePanel.Visible := False;
+
+  FPlatformNoticeLbl := TLabel.Create(FPlatformNoticePanel);
+  FPlatformNoticeLbl.Parent := FPlatformNoticePanel;
+  FPlatformNoticeLbl.Align := alClient;
+  FPlatformNoticeLbl.BorderSpacing.Left := 12;
+  FPlatformNoticeLbl.BorderSpacing.Right := 12;
+  FPlatformNoticeLbl.BorderSpacing.Top := 6;
+  FPlatformNoticeLbl.BorderSpacing.Bottom := 6;
+  FPlatformNoticeLbl.Layout := tlCenter;
+  FPlatformNoticeLbl.WordWrap := True;
+  FPlatformNoticeLbl.Transparent := True;
+  FPlatformNoticeLbl.Font.Name := UI_FONT_FAMILY;
+  FPlatformNoticeLbl.Font.Size := 8;
+  UpdatePlatformNotice;
 
   // ----------------------------------------------------
   // ----------------------------------------------------
@@ -817,6 +908,84 @@ begin
   end;
 end;
 
+procedure TReshadeTabHelper.UpdatePlatformNotice;
+var
+  IsLight: Boolean;
+begin
+  if not Assigned(FPlatformNoticePanel) or not Assigned(FPlatformNoticeLbl) then Exit;
+  IsLight := CurrentTheme = tmLight;
+
+  if FIsNativeLinuxGame then
+  begin
+    FPlatformNoticeLbl.Caption :=
+      '⚠ Native Linux game detected. ReShade only works with Windows/Proton games — switch to vkBasalt for this game.';
+    if IsLight then
+    begin
+      FPlatformNoticePanel.Color := RGBToColor(255, 244, 222);
+      FPlatformNoticeLbl.Font.Color := RGBToColor(145, 82, 0);
+    end
+    else
+    begin
+      FPlatformNoticePanel.Color := RGBToColor(58, 42, 18);
+      FPlatformNoticeLbl.Font.Color := RGBToColor(255, 210, 115);
+    end;
+  end
+  else
+  begin
+    FPlatformNoticeLbl.Caption :=
+      'ⓘ ReShade only works with Windows/Proton games — it will not appear in PasCube preview (use vkBasalt for native Linux).';
+    if IsLight then
+    begin
+      FPlatformNoticePanel.Color := RGBToColor(232, 240, 254);
+      FPlatformNoticeLbl.Font.Color := RGBToColor(30, 64, 120);
+    end
+    else
+    begin
+      FPlatformNoticePanel.Color := RGBToColor(28, 38, 58);
+      FPlatformNoticeLbl.Font.Color := RGBToColor(175, 200, 235);
+    end;
+  end;
+end;
+
+procedure TReshadeTabHelper.UpdateReShadeTheme;
+var
+  IsLight: Boolean;
+  BgClr, CardBg, TxtClr, SubClr: TColor;
+  MainForm: Tgoverlayform;
+begin
+  IsLight := CurrentTheme = tmLight;
+  BgClr := IfThen(IsLight, $00F0F0F0, RGBToColor(22, 26, 40));
+  CardBg := IfThen(IsLight, clWhite, DARK_CARD_BG);
+  TxtClr := IfThen(IsLight, LightTextColor, DarkTextColor);
+  SubClr := IfThen(IsLight, clGray, clMedGray);
+
+  if Assigned(FForm) and (FForm is Tgoverlayform) then
+  begin
+    MainForm := Tgoverlayform(FForm);
+    if Assigned(MainForm.reshadeTabSheet) then
+      MainForm.reshadeTabSheet.Color := BgClr;
+  end;
+  if Assigned(FScrollBox) then FScrollBox.Color := BgClr;
+  if Assigned(FBgPanel) then FBgPanel.Color := BgClr;
+
+  if Assigned(FMethodCard) then FMethodCard.Color := CardBg;
+  if Assigned(FConfigCard) then FConfigCard.Color := CardBg;
+  if Assigned(FShadersCard) then FShadersCard.Color := CardBg;
+  if Assigned(FStatusCard) then FStatusCard.Color := CardBg;
+
+  if Assigned(FNoneSubLbl) then FNoneSubLbl.Font.Color := SubClr;
+  if Assigned(FReshadeSubLbl) then FReshadeSubLbl.Font.Color := SubClr;
+  if Assigned(FVkBasaltSubLbl) then FVkBasaltSubLbl.Font.Color := SubClr;
+  if Assigned(FNoneNoticeLbl) then FNoneNoticeLbl.Font.Color := SubClr;
+
+  if Assigned(FToggleTitleLbl) then FToggleTitleLbl.Font.Color := TxtClr;
+  if Assigned(FProxyTitleLbl) then FProxyTitleLbl.Font.Color := TxtClr;
+  if Assigned(FStatNameLbl) then FStatNameLbl.Font.Color := IfThen(IsLight, LightTextColor, clWhite);
+  if Assigned(FVkStatNameLbl) then FVkStatNameLbl.Font.Color := IfThen(IsLight, LightTextColor, clWhite);
+
+  UpdatePlatformNotice;
+end;
+
 procedure TReshadeTabHelper.ApplyMethodSelection(AMethod: TReshadeMethod; ASave: Boolean);
 var
   MainForm: Tgoverlayform;
@@ -844,6 +1013,7 @@ begin
     case AMethod of
       rmNone:
       begin
+        if Assigned(FPlatformNoticePanel) then FPlatformNoticePanel.Visible := False;
         if Assigned(FStatusCard) then FStatusCard.Visible := True;
         if Assigned(FConfigCard) then FConfigCard.Visible := False;
         if Assigned(FShadersCard) then FShadersCard.Visible := False;
@@ -894,6 +1064,8 @@ begin
           end;
         end;
 
+        UpdatePlatformNotice;
+        if Assigned(FPlatformNoticePanel) then FPlatformNoticePanel.Visible := True;
         if Assigned(FStatusCard) then FStatusCard.Visible := True;
         if Assigned(FConfigCard) then FConfigCard.Visible := True;
         if Assigned(FShadersCard) then FShadersCard.Visible := True;
@@ -906,6 +1078,7 @@ begin
 
       rmVkBasalt:
       begin
+        if Assigned(FPlatformNoticePanel) then FPlatformNoticePanel.Visible := False;
         if Assigned(FStatusCard) then FStatusCard.Visible := False;
         if Assigned(FConfigCard) then FConfigCard.Visible := False;
         if Assigned(FShadersCard) then FShadersCard.Visible := False;
@@ -1027,7 +1200,7 @@ end;
 
 procedure TReshadeTabHelper.ReflowReShadeTab(AContentW: Integer);
 const
-  TOP_ROW_H = 108;
+  TOP_ROW_H = 118;
   OPTIONS_H = 72;
   STATUS_H  = 100;
   BOTTOM_M  = 4;
@@ -1035,7 +1208,7 @@ var
   W, TargetCardW, CurY, TopRowY, i, CheckW: Integer;
   ClientH, TotalH, ShadersH, CardBottomTop: Integer;
   FixedBelow, BuiltinH, PipelineH, ReshadeH, MinReshadeH, MinShadersH, MinTotalH: Integer;
-  PackStep, PackH, PackY, OptLabelW: Integer;
+  PackStep, PackH, PackY, OptLabelW, NoticeH: Integer;
   SlotW, ProxyLeft, ProxyTitleW, ProxyComboLeft, ProxyComboW: Integer;
   MainForm: Tgoverlayform;
   LogoW_None, LogoW_Reshade, LogoW_VkBasalt: Integer;
@@ -1113,27 +1286,35 @@ begin
     X2 := CARD_P + SlotW + (SlotW - GroupW_Reshade) div 2;
     X3 := CARD_P + 2 * SlotW + (SlotW - GroupW_VkBasalt) div 2;
 
-    RadioY := 30 + (TOP_ROW_H - 30 - 36) div 2;
+    RadioY := 32;
 
     if Assigned(FNoneRadio) then
       FNoneRadio.SetBounds(X1, RadioY + 8, 20, 20);
     if Assigned(FNoneLogoImg) then
       FNoneLogoImg.SetBounds(X1 + 22, RadioY + 8, LogoW_None, 20);
+    if Assigned(FNoneSubLbl) then
+      FNoneSubLbl.SetBounds(CARD_P + 4, RadioY + 42, Max(60, SlotW - 8), 18);
 
     if Assigned(FReshadeRadio) then
       FReshadeRadio.SetBounds(X2, RadioY + 8, 20, 20);
     if Assigned(FReshadeLogoImg) then
       FReshadeLogoImg.SetBounds(X2 + 22, RadioY, LogoW_Reshade, 36);
+    if Assigned(FReshadeSubLbl) then
+      FReshadeSubLbl.SetBounds(CARD_P + SlotW + 4, RadioY + 42, Max(60, SlotW - 8), 18);
 
     if Assigned(FVkBasaltRadio) then
       FVkBasaltRadio.SetBounds(X3, RadioY + 8, 20, 20);
     if Assigned(FVkBasaltLogoImg) then
       FVkBasaltLogoImg.SetBounds(X3 + 22, RadioY, LogoW_VkBasalt, 36);
+    if Assigned(FVkBasaltSubLbl) then
+      FVkBasaltSubLbl.SetBounds(CARD_P + 2 * SlotW + 4, RadioY + 42, Max(60, SlotW - 8), 18);
   end;
 
   case FSelectedMethod of
     rmNone:
     begin
+      if Assigned(FPlatformNoticePanel) then
+        FPlatformNoticePanel.Visible := False;
       if Assigned(FStatusCard) then
         FStatusCard.Visible := True;
       if Assigned(FConfigCard) then
@@ -1156,6 +1337,14 @@ begin
       if Assigned(FStatusCard) then
         FStatusCard.Visible := True;
       CurY := TopRowY + TOP_ROW_H + CARD_GAP;
+
+      if Assigned(FPlatformNoticePanel) then
+      begin
+        NoticeH := IfThen(TargetCardW < 640, 44, 32);
+        FPlatformNoticePanel.Visible := True;
+        FPlatformNoticePanel.SetBounds(MARGIN, CurY, TargetCardW, NoticeH);
+        CurY := CurY + NoticeH + CARD_GAP;
+      end;
 
       // Options card: compact horizontal bar below Method card
       if Assigned(FConfigCard) then
@@ -1212,6 +1401,8 @@ begin
 
     rmVkBasalt:
     begin
+      if Assigned(FPlatformNoticePanel) then
+        FPlatformNoticePanel.Visible := False;
       if Assigned(FStatusCard) then
         FStatusCard.Visible := False;
       if Assigned(FConfigCard) then
@@ -1341,7 +1532,7 @@ const
 var
   BinDir, ShadersDir, CheckPath, VkVer: string;
   i: Integer;
-  IsInstalled, HasDll: Boolean;
+  IsInstalled, HasDll, VkInstalled: Boolean;
 begin
   BinDir := IncludeTrailingPathDelimiter(GetReShadeBinPath);
   ShadersDir := IncludeTrailingPathDelimiter(GetReShadeShadersPath);
@@ -1372,13 +1563,21 @@ begin
   if Assigned(FVkStatDot) and Assigned(FVkStatVerLbl) then
   begin
     VkVer := '';
+    VkInstalled := False;
     if Assigned(FForm) and (FForm is Tgoverlayform) then
-      VkVer := Tgoverlayform(FForm).GetVkBasaltVersion;
+    begin
+      VkInstalled := Tgoverlayform(FForm).IsVkBasaltInstalled;
+      if VkInstalled then
+        VkVer := Tgoverlayform(FForm).GetVkBasaltVersion;
+    end;
 
-    if VkVer <> '' then
+    if VkInstalled then
     begin
       FVkStatDot.Brush.Color := CLR_OK;
-      FVkStatVerLbl.Caption := VkVer;
+      if VkVer <> '' then
+        FVkStatVerLbl.Caption := VkVer
+      else
+        FVkStatVerLbl.Caption := 'Installed';
       FVkStatVerLbl.Font.Color := CYAN_VER;
     end
     else
@@ -1738,17 +1937,18 @@ end;
 
 procedure TReshadeTabHelper.LoadConfig;
 var
-  IniPath, ConfPath, TargetExe, ExePath, RecProxy: string;
+  IniPath, ConfPath, TargetExe, ExePath, WinExePath, RecProxy: string;
   Ini: TIniFile;
   KeyVal, ProxyVal, ReshadeVal, VkBasaltVal: string;
   LoadedMethod: TReshadeMethod;
-  HasExplicitReshadeDll: Boolean;
+  HasExplicitReshadeDll, HasExe, IsNative: Boolean;
   MainForm: Tgoverlayform;
 begin
   FLoading := True;
   try
     LoadedMethod := rmNone;
     HasExplicitReshadeDll := False;
+    FIsNativeLinuxGame := False;
     FDetectedApi := gapiUnknown;
     TargetExe := '';
 
@@ -1817,16 +2017,22 @@ begin
 
       if (MainForm.FActiveGameName <> '') and (MainForm.FActiveGamePath <> '') then
       begin
+        WinExePath := FindMainGameExecutable(MainForm.FActiveGamePath);
+        if InspectGameFolder(MainForm.FActiveGamePath, 2, HasExe, IsNative) then
+          FIsNativeLinuxGame := HasExe and IsNative and (WinExePath = '');
+
         if TargetExe <> '' then
           ExePath := IncludeTrailingPathDelimiter(MainForm.FActiveGamePath) + TargetExe
         else
           ExePath := '';
         if (ExePath = '') or not FileExists(ExePath) then
-          ExePath := FindMainGameExecutable(MainForm.FActiveGamePath);
+          ExePath := WinExePath;
         if ExePath <> '' then
           FDetectedApi := DetectPEGraphicsApi(ExePath);
       end;
     end;
+
+    UpdatePlatformNotice;
 
     RecProxy := RecommendedProxyForApi(FDetectedApi);
     if Assigned(FProxyHintLbl) then

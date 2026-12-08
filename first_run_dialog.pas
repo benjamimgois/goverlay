@@ -1015,10 +1015,10 @@ begin
   // Category 2: Post-Processing & Shaders
   CreateCategoryHeader('POST-PROCESSING AND SHADERS');
   CreateLibraryCard('vkBasalt',
-    'Vulkan post-processing layer with CAS sharpening, FXAA, and custom shaders.',
+    'Vulkan post-processing layer for Native Linux & Proton games (CAS, FXAA, custom shaders).',
     FVkBasaltCheck, False, TConfigManager.IsModuleEnabled(MODULE_VKBASALT, False));
   CreateLibraryCard('ReShade',
-    'ReShade 64-bit runtime and standard shader packages (SweetFX, Quint, etc.).',
+    'ReShade 64-bit runtime and shader packages for Windows / Proton games only.',
     FReShadeCheck, False, TConfigManager.IsModuleEnabled(MODULE_RESHADE, False));
   CreateLibraryCard('vkSumi',
     'Real-time color grading, tone mapping, and 3D LUT Vulkan layer.',

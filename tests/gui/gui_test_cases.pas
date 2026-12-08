@@ -214,6 +214,7 @@ type
     procedure TestLsfgAndMakoPerGameExeAutoDetection;
     procedure TestGameCardActionButtonAndRightClick;
     procedure TestSteamNonSteamShortcutsCardAndIndex;
+    procedure TestPostProcessingPlatformClarityAndStatus;
   end;
 
 implementation
@@ -8817,8 +8818,29 @@ begin
   goverlayform.FNavToolEnabled[2] := True;
   goverlayform.FNavToolEnabled[3] := True;
 
+  if Assigned(goverlayform.FReshadeHelper) then
+  begin
+    TReshadeTabHelper(goverlayform.FReshadeHelper).SelectMethod(rmNone);
+    AssertTrue('GetVkBasaltLaunchEnv sets ENABLE_VKBASALT=0 when None selected',
+      Pos('ENABLE_VKBASALT=0', goverlayform.GetVkBasaltLaunchEnv) > 0);
+    AssertTrue('GetVkBasaltLaunchEnv sets DISABLE_VKBASALT=1 when None selected',
+      Pos('DISABLE_VKBASALT=1', goverlayform.GetVkBasaltLaunchEnv) > 0);
+    AssertEquals('GetVkBasaltLaunchEnv omits ENABLE_VKBASALT=1 when None selected',
+      0, Pos('ENABLE_VKBASALT=1', goverlayform.GetVkBasaltLaunchEnv));
+
+    TReshadeTabHelper(goverlayform.FReshadeHelper).SelectMethod(rmReshade);
+    AssertTrue('GetVkBasaltLaunchEnv sets ENABLE_VKBASALT=0 when ReShade selected',
+      Pos('ENABLE_VKBASALT=0', goverlayform.GetVkBasaltLaunchEnv) > 0);
+    AssertTrue('GetVkBasaltLaunchEnv sets DISABLE_VKBASALT=1 when ReShade selected',
+      Pos('DISABLE_VKBASALT=1', goverlayform.GetVkBasaltLaunchEnv) > 0);
+    AssertEquals('GetVkBasaltLaunchEnv omits ENABLE_VKBASALT=1 when ReShade selected',
+      0, Pos('ENABLE_VKBASALT=1', goverlayform.GetVkBasaltLaunchEnv));
+
+    TReshadeTabHelper(goverlayform.FReshadeHelper).SelectMethod(rmVkBasalt);
+  end;
+
   AssertTrue('GetMangoHudLaunchEnv includes MANGOHUD=1 when enabled', Pos('MANGOHUD=1', goverlayform.GetMangoHudLaunchEnv) > 0);
-  AssertTrue('GetVkBasaltLaunchEnv includes ENABLE_VKBASALT=1 when enabled', Pos('ENABLE_VKBASALT=1', goverlayform.GetVkBasaltLaunchEnv) > 0);
+  AssertTrue('GetVkBasaltLaunchEnv includes ENABLE_VKBASALT=1 when vkBasalt enabled', Pos('ENABLE_VKBASALT=1', goverlayform.GetVkBasaltLaunchEnv) > 0);
   AssertTrue('GetVkSumiLaunchEnv includes ENABLE_VKSUMI=1 when enabled', Pos('ENABLE_VKSUMI=1', goverlayform.GetVkSumiLaunchEnv) > 0);
   AssertTrue('GetTweaksLaunchEnv includes CUSTOM_PREVIEW_TEST when enabled', Pos('CUSTOM_PREVIEW_TEST="active_tweak"', goverlayform.GetTweaksLaunchEnv) > 0);
 
@@ -11793,6 +11815,117 @@ begin
     if DirectoryExists(IsolatedHome + '/Games/HeroicLinkedGame') then
       DeleteDirectory(IsolatedHome + '/Games/HeroicLinkedGame', False);
     GamesHelper.RefreshGameCards;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestPostProcessingPlatformClarityAndStatus;
+var
+  Helper: TReshadeTabHelper;
+  NativeDir, DualDir: string;
+  FS: TFileStream;
+  SL: TStringList;
+begin
+  goverlayform.vkbasaltLabelClick(goverlayform.vkbasaltLabel);
+  AssertTrue('FReshadeHelper is assigned', Assigned(goverlayform.FReshadeHelper));
+  Helper := TReshadeTabHelper(goverlayform.FReshadeHelper);
+
+  // 1. Method card subtitles and tooltips
+  AssertTrue('NoneSubLbl assigned', Assigned(Helper.NoneSubLbl));
+  AssertTrue('ReshadeSubLbl assigned', Assigned(Helper.ReshadeSubLbl));
+  AssertTrue('VkBasaltSubLbl assigned', Assigned(Helper.VkBasaltSubLbl));
+  AssertEquals('None subtitle', 'Disabled', Helper.NoneSubLbl.Caption);
+  AssertEquals('ReShade subtitle', 'Windows / Proton', Helper.ReshadeSubLbl.Caption);
+  AssertEquals('vkBasalt subtitle', 'Native & Proton', Helper.VkBasaltSubLbl.Caption);
+  AssertTrue('ReShade logo ShowHint enabled', Helper.ReshadeLogoImg.ShowHint);
+  AssertTrue('ReShade logo Hint non-empty', Helper.ReshadeLogoImg.Hint <> '');
+  AssertTrue('vkBasalt logo ShowHint enabled', Helper.VkBasaltLogoImg.ShowHint);
+  AssertTrue('vkBasalt logo Hint non-empty', Helper.VkBasaltLogoImg.Hint <> '');
+
+  // 2. Contextual platform notice visibility across methods
+  AssertTrue('PlatformNoticePanel assigned', Assigned(Helper.PlatformNoticePanel));
+  AssertTrue('PlatformNoticeLbl assigned', Assigned(Helper.PlatformNoticeLbl));
+
+  Helper.SelectMethod(rmVkBasalt);
+  AssertFalse('PlatformNoticePanel hidden for vkBasalt', Helper.PlatformNoticePanel.Visible);
+
+  Helper.SelectMethod(rmNone);
+  AssertFalse('PlatformNoticePanel hidden for None', Helper.PlatformNoticePanel.Visible);
+
+  Helper.SelectMethod(rmReshade);
+  AssertTrue('PlatformNoticePanel visible for ReShade', Helper.PlatformNoticePanel.Visible);
+
+  // 3. Global profile shows Windows/Proton + PasCube info notice
+  goverlayform.FActiveGameName := '';
+  goverlayform.FActiveGamePath := '';
+  Helper.LoadConfig;
+  Helper.SelectMethod(rmReshade);
+  AssertFalse('Global profile is not native Linux', Helper.IsNativeLinuxGame);
+  AssertTrue('Global ReShade notice mentions Windows/Proton',
+    Pos('Windows/Proton', Helper.PlatformNoticeLbl.Caption) > 0);
+  AssertTrue('Global ReShade notice mentions PasCube',
+    Pos('PasCube', Helper.PlatformNoticeLbl.Caption) > 0);
+
+  // 4. Native Linux vs Dual-platform game folder detection
+  NativeDir := IsolatedHome + '/Games/NativeLinuxPostProcTest';
+  DualDir   := IsolatedHome + '/Games/DualPlatformPostProcTest';
+  ForceDirectories(NativeDir);
+  ForceDirectories(DualDir);
+  try
+    SL := TStringList.Create;
+    try
+      SL.Add('#!/bin/sh');
+      SL.Add('echo "native"');
+      SL.SaveToFile(NativeDir + '/launch.sh');
+      SL.SaveToFile(DualDir + '/launch.sh');
+    finally
+      SL.Free;
+    end;
+    FpChmod(NativeDir + '/launch.sh', &755);
+    FpChmod(DualDir + '/launch.sh', &755);
+
+    FS := TFileStream.Create(DualDir + '/Game.exe', fmCreate);
+    FS.Free;
+
+    // Native Linux game folder (no .exe) -> warning notice
+    goverlayform.FActiveGameName := 'NativeLinuxPostProcTest';
+    goverlayform.FActiveGamePath := NativeDir;
+    Helper.LoadConfig;
+    Helper.SelectMethod(rmReshade);
+    AssertTrue('Native Linux folder detected', Helper.IsNativeLinuxGame);
+    AssertTrue('Native Linux notice warns and recommends vkBasalt',
+      (Pos('Native Linux', Helper.PlatformNoticeLbl.Caption) > 0) and
+      (Pos('vkBasalt', Helper.PlatformNoticeLbl.Caption) > 0));
+
+    // Dual-platform game folder (has .sh and .exe) -> no false positive
+    goverlayform.FActiveGameName := 'DualPlatformPostProcTest';
+    goverlayform.FActiveGamePath := DualDir;
+    Helper.LoadConfig;
+    Helper.SelectMethod(rmReshade);
+    AssertFalse('Dual-platform folder does not trigger native Linux warning', Helper.IsNativeLinuxGame);
+    AssertTrue('Dual-platform folder shows standard Windows/Proton notice',
+      Pos('PasCube', Helper.PlatformNoticeLbl.Caption) > 0);
+
+    // 5. User-space vkBasalt status dot + Installed fallback
+    goverlayform.FMockVkBasaltInstalled := 1;
+    Helper.RefreshStatus;
+    AssertEquals('VkStatDot is green when vkBasalt installed',
+      TColor($0044BB44), TColor(Helper.VkStatDot.Brush.Color));
+    AssertTrue('VkStatVerLbl is not em-dash when vkBasalt installed',
+      Helper.VkStatVerLbl.Caption <> '—');
+
+    goverlayform.FMockVkBasaltInstalled := 0;
+    Helper.RefreshStatus;
+    AssertEquals('VkStatDot is gray when vkBasalt missing',
+      TColor($00666666), TColor(Helper.VkStatDot.Brush.Color));
+    AssertEquals('VkStatVerLbl is em-dash when vkBasalt missing',
+      '—', Helper.VkStatVerLbl.Caption);
+  finally
+    goverlayform.FMockVkBasaltInstalled := -1;
+    goverlayform.FActiveGameName := '';
+    goverlayform.FActiveGamePath := '';
+    Helper.LoadConfig;
+    if DirectoryExists(NativeDir) then DeleteDirectory(NativeDir, False);
+    if DirectoryExists(DualDir) then DeleteDirectory(DualDir, False);
   end;
 end;
 
