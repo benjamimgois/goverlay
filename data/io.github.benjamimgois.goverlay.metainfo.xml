@@ -4,6 +4,7 @@
 
     <name>Goverlay</name>
     <summary>Configure gaming overlays</summary>
+    <summary xml:lang="ru">Настройка игровых оверлеев</summary>
     <developer id="io.github.benjamimgois">
         <name>Benjamim Gois</name>
     </developer>
@@ -19,6 +20,9 @@
         <p>
             Goverlay is an easy graphical interface to configure MangoHud, vkBasalt, OptiScaler, and Lossless Scaling. Goverlay helps Linux gamers get the most out of their systems by providing an intuitive graphical interface to configure performance monitoring overlays, visual enhancements, DLSS/FSR upscaling, and frame generation in just a few clicks.
         </p>
+        <p xml:lang="ru">
+            Goverlay — простой графический интерфейс для настройки MangoHud, vkBasalt, OptiScaler и Lossless Scaling. Он помогает игрокам в Linux выжать из системы максимум: оверлеи мониторинга производительности, улучшение картинки, масштабирование DLSS/FSR и генерация кадров настраиваются в пару щелчков.
+        </p>
     </description>
 
     <launchable type="desktop-id">io.github.benjamimgois.goverlay.desktop</launchable>
@@ -31,30 +35,37 @@
     <screenshots>
         <screenshot type="default">
             <caption>Pre-configured presets</caption>
+            <caption xml:lang="ru">Готовые предустановки</caption>
             <image>https://raw.githubusercontent.com/benjamimgois/goverlay/refs/heads/main/data/screenshots/1.webp</image>
         </screenshot>
         <screenshot>
             <caption>Visual configuration for position and orientation</caption>
+            <caption xml:lang="ru">Наглядная настройка положения и ориентации</caption>
             <image>https://raw.githubusercontent.com/benjamimgois/goverlay/refs/heads/main/data/screenshots/2.webp</image>
         </screenshot>
         <screenshot>
             <caption>Performance metrics and frametime graphs</caption>
+            <caption xml:lang="ru">Показатели производительности и графики времени кадра</caption>
             <image>https://raw.githubusercontent.com/benjamimgois/goverlay/refs/heads/main/data/screenshots/3.webp</image>
         </screenshot>
         <screenshot>
             <caption>Hardware metrics for CPU and GPU monitoring</caption>
+            <caption xml:lang="ru">Мониторинг процессора и видеокарты</caption>
             <image>https://raw.githubusercontent.com/benjamimgois/goverlay/refs/heads/main/data/screenshots/4.webp</image>
         </screenshot>
         <screenshot>
             <caption>System information and session details</caption>
+            <caption xml:lang="ru">Сведения о системе и сеансе</caption>
             <image>https://raw.githubusercontent.com/benjamimgois/goverlay/refs/heads/main/data/screenshots/5.webp</image>
         </screenshot>
         <screenshot>
             <caption>Visual enhancement shaders with vkBasalt</caption>
+            <caption xml:lang="ru">Шейдеры улучшения картинки на vkBasalt</caption>
             <image>https://raw.githubusercontent.com/benjamimgois/goverlay/refs/heads/main/data/screenshots/6.webp</image>
         </screenshot>
         <screenshot>
             <caption>Upscaling and frame generation configuration</caption>
+            <caption xml:lang="ru">Настройка масштабирования и генерации кадров</caption>
             <image>https://raw.githubusercontent.com/benjamimgois/goverlay/refs/heads/main/data/screenshots/7.webp</image>
         </screenshot>
     </screenshots>

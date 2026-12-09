@@ -1,6 +1,9 @@
 [Desktop Entry]
 Name=Goverlay
+GenericName=Gaming Overlay Settings
+GenericName[ru]=Настройка игровых оверлеев
 Comment=Linux gaming tools, made easy
+Comment[ru]=Игровые инструменты Linux — просто и удобно
 Exec=goverlay
 Icon=io.github.benjamimgois.goverlay
 StartupWMClass=goverlay
@@ -8,3 +11,4 @@ Terminal=false
 Type=Application
 Categories=Game;
 Keywords=MangoHud;vkBasalt;msi;afterburner;OptiScaler;tweaks
+Keywords[ru]=MangoHud;vkBasalt;msi;afterburner;OptiScaler;tweaks;оверлей;игры;FPS;производительность;мониторинг;твики;
