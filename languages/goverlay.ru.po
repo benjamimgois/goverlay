@@ -38,41 +38,28 @@ msgstr ""
 "%s"
 
 #: goverlay_strings.rsclearconfigdone
-#, fuzzy
-#| msgid ""
-#| "Configuration cleared successfully.\n"
-#| "Please restart GOverlay."
 msgid ""
 "Configuration cleared successfully.\n"
 "Please restart Goverlay."
 msgstr ""
 "Настройки успешно сброшены.\n"
-"Перезапустите GOverlay."
+"Перезапустите Goverlay."
 
 #: goverlay_strings.rsclearconfigpartial
-#, fuzzy
-#| msgid ""
-#| "Some configuration folders could not be removed.\n"
-#| "Please check file permissions and restart GOverlay."
 msgid ""
 "Some configuration folders could not be removed.\n"
 "Please check file permissions and restart Goverlay."
 msgstr ""
 "Некоторые папки с настройками удалить не удалось.\n"
-"Проверьте права доступа к файлам и перезапустите GOverlay."
+"Проверьте права доступа к файлам и перезапустите Goverlay."
 
 #: goverlay_strings.rsclearconfigprompt
-#, fuzzy
-#| msgid ""
-#| "All files and settings will be removed and GOverlay will return to its initial configuration.\n"
-#| "\n"
-#| "Do you want to continue?"
 msgid ""
 "All files and settings will be removed and Goverlay will return to its initial configuration. Original game backup files will be preserved.\n"
 "\n"
 "Do you want to continue?"
 msgstr ""
-"Все файлы и настройки будут удалены, GOverlay вернётся к исходной конфигурации.\n"
+"Все файлы и настройки будут удалены, Goverlay вернётся к исходной конфигурации. Исходные резервные копии файлов игр сохранятся.\n"
 "\n"
 "Продолжить?"
 
@@ -141,13 +128,6 @@ msgid "This folder has already been added."
 msgstr "Эта папка уже добавлена."
 
 #: goverlay_strings.rsgamemodeflatpakprompt
-#, fuzzy
-#| msgid ""
-#| "You are running GOverlay in Flatpak. GameMode must be installed on your host system for this feature to work.\n"
-#| "\n"
-#| "If GameMode is not installed, games may fail to launch.\n"
-#| "\n"
-#| "Do you want to continue?"
 msgid ""
 "You are running Goverlay in Flatpak. GameMode must be installed on your host system for this feature to work.\n"
 "\n"
@@ -155,7 +135,7 @@ msgid ""
 "\n"
 "Do you want to continue?"
 msgstr ""
-"GOverlay запущен во Flatpak. Чтобы эта возможность работала, GameMode должен быть установлен в основной системе.\n"
+"Goverlay запущен во Flatpak. Чтобы эта возможность работала, GameMode должен быть установлен в основной системе.\n"
 "\n"
 "Если GameMode не установлен, игры могут не запуститься.\n"
 "\n"
@@ -186,15 +166,7 @@ msgstr ""
 "- Отмена: ничего не менять."
 
 #: goverlay_strings.rsintelfixnoflatpak
-#, object-pascal-format, fuzzy
-#| msgid ""
-#| "Intel CPU power monitoring fix is not available directly inside Flatpak.\n"
-#| "\n"
-#| "Flatpak applications cannot modify system file permissions in /sys/.\n"
-#| "\n"
-#| "To apply this fix, run the following command in a terminal on your host system:\n"
-#| "\n"
-#| "echo 'ACTION==\"add|change\", SUBSYSTEM==\"powercap\", KERNEL==\"intel-rapl*\", RUN+=\"/bin/chmod o+r /sys/%p/energy_uj\"' | sudo tee /etc/udev/rules.d/70-intel-rapl.rules && sudo udevadm control --reload-rules && sudo udevadm trigger"
+#, object-pascal-format
 msgid ""
 "Intel CPU power monitoring fix is not available directly inside Flatpak.\n"
 "\n"
@@ -370,12 +342,12 @@ msgstr "Нельзя одновременно включить «LOW_LATENCY_LAY
 #: goverlay_strings.rsstartupdownloadfaileddetails
 #, object-pascal-format
 msgid "Could not download required libraries: %s. Check your internet connection."
-msgstr ""
+msgstr "Не удалось скачать необходимые библиотеки: %s. Проверьте подключение к интернету."
 
 #: goverlay_strings.rsstartupdownloadfailedsummary
 #, object-pascal-format
 msgid "Could not download %d required libraries. Check your internet connection."
-msgstr ""
+msgstr "Не удалось скачать необходимые библиотеки (%d). Проверьте подключение к интернету."
 
 #: goverlay_strings.rssteamhelpermissing
 #, object-pascal-format
@@ -409,15 +381,26 @@ msgid ""
 "2. Select \"Add a Non-Steam Game to My Library...\".\n"
 "3. Choose Goverlay from the list and click \"Add Selected Programs\"."
 msgstr ""
+"Как добавить Goverlay в библиотеку Steam в режиме рабочего стола:\n"
+"\n"
+"Способ 1 (меню приложений):\n"
+"1. Откройте меню запуска приложений (в левом нижнем углу).\n"
+"2. Найдите Goverlay в разделе «Система», «Служебные» или «Игры».\n"
+"3. Щёлкните Goverlay правой кнопкой мыши и выберите «Add to Steam».\n"
+"\n"
+"Способ 2 (клиент Steam):\n"
+"1. В Steam откройте меню «Игры» вверху окна.\n"
+"2. Выберите «Добавить стороннюю игру в мою библиотеку...».\n"
+"3. Выберите Goverlay в списке и нажмите «Добавить выбранные»."
 
 #: goverlay_strings.rsuninstallchangesprompt
 #, object-pascal-format
 msgid "Are you sure you want to uninstall all changes for \"%s\"?"
-msgstr ""
+msgstr "Удалить все изменения, внесённые в «%s»?"
 
 #: goverlay_strings.rsuninstallchangestitle
 msgid "Uninstall changes"
-msgstr ""
+msgstr "Удаление изменений"
 
 #: goverlay_strings.rsupdatecheckfailed
 #, object-pascal-format
@@ -802,7 +785,7 @@ msgstr ""
 
 #: tgoverlayform.diskiocheckbox.caption
 msgid "DISK IO"
-msgstr ""
+msgstr "Диск I/O"
 
 #: tgoverlayform.displayservercheckbox.caption
 msgid "Display Server"
@@ -956,10 +939,8 @@ msgid "dxgi.dll"
 msgstr ""
 
 #: tgoverlayform.filenamelabel.caption
-#, fuzzy
-#| msgid "File name"
 msgid "Proxy DLL"
-msgstr "Имя файла"
+msgstr "Прокси-DLL"
 
 #: tgoverlayform.fontcolorlabel.caption
 msgctxt "tgoverlayform.fontcolorlabel.caption"
@@ -1217,13 +1198,15 @@ msgstr "Состояние Feral GameMode"
 
 #: tgoverlayform.gameperfcheckbox.caption
 msgid "Sets CPU governor to performance"
-msgstr ""
+msgstr "Режим performance для CPU"
 
 #: tgoverlayform.gameperfcheckbox.hint
 msgid ""
 "game-performance\n"
 "Sets CPU governor to performance."
 msgstr ""
+"game-performance\n"
+"Переводит регулятор частоты CPU в режим performance."
 
 #: tgoverlayform.gamestabsheet.caption
 msgid "Games"
@@ -1388,7 +1371,6 @@ msgid "Power Limit"
 msgstr "Предел мощности"
 
 #: tgoverlayform.gputempcheckbox.caption
-#, fuzzy
 msgctxt "tgoverlayform.gputempcheckbox.caption"
 msgid "GPU"
 msgstr "GPU"
@@ -1580,14 +1562,12 @@ msgid "Shift_L+F2"
 msgstr ""
 
 #: tgoverlayform.logtogglelabel.caption
-#, fuzzy
-#| msgid "Optiscaler toggle"
 msgid "Logging toggle"
-msgstr "Переключение Optiscaler"
+msgstr "Переключение журнала"
 
 #: tgoverlayform.lsfgmigrationmenuitem.caption
 msgid "lsfg-vk Migration Assistant"
-msgstr ""
+msgstr "Помощник перехода на новый lsfg-vk"
 
 #: tgoverlayform.mainmetriclabel.caption
 msgctxt "tgoverlayform.mainmetriclabel.caption"
@@ -1727,11 +1707,11 @@ msgstr ""
 
 #: tgoverlayform.openconfigfilemenuitem.caption
 msgid "Open config folder"
-msgstr ""
+msgstr "Открыть папку настроек"
 
 #: tgoverlayform.openlogfilemenuitem.caption
 msgid "Open log folder"
-msgstr ""
+msgstr "Открыть папку журналов"
 
 #: tgoverlayform.optionslabel.caption
 msgid "Options"
