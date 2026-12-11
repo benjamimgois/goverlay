@@ -61,7 +61,7 @@ resourcestring
     + LineEnding + LineEnding
     + 'To apply this fix, run the following command in a terminal on your host system:'
     + LineEnding + LineEnding
-    + 'echo ''ACTION==\"add|change\", SUBSYSTEM==\"powercap\", KERNEL==\"intel-rapl*\", RUN+=\"/bin/chmod o+r /sys/%p/energy_uj\"'' | sudo tee /etc/udev/rules.d/70-intel-rapl.rules && sudo udevadm control --reload-rules && sudo udevadm trigger';
+    + 'echo ''ACTION=="add|change", SUBSYSTEM=="powercap", KERNEL=="intel-rapl*", RUN+="/bin/chmod o+r /sys/%p/energy_uj"'' | sudo tee /etc/udev/rules.d/70-intel-rapl.rules && sudo udevadm control --reload-rules && sudo udevadm trigger';
   rsIntelFixRemovePrompt = 'The persistent udev rule fix is currently active.'
     + LineEnding + LineEnding + 'Do you want to disable and remove it?';
   rsIntelFixRemoved = 'Persistent udev rule removed. Please reboot to restore default permissions.';
