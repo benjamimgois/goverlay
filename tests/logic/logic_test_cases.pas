@@ -7563,6 +7563,7 @@ begin
     AssertTrue('blacklist line present in MangoHud.conf', Pos('blacklist=', Lines.Text) > 0);
     AssertTrue('zenity present in blacklist', Pos('zenity', Lines.Text) > 0);
     AssertTrue('lsfg-vk-ui present in blacklist', Pos('lsfg-vk-ui', Lines.Text) > 0);
+    AssertTrue('sunshine present in blacklist', Pos('sunshine', Lines.Text) > 0);
 
     Lines.LoadFromFile(GlobalProfileFile);
     AssertTrue('blacklist line present in global profile MangoHud.conf', Pos('blacklist=', Lines.Text) > 0);

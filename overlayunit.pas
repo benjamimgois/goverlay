@@ -860,6 +860,7 @@ type
     procedure OnSplashLogFormClose(Sender: TObject; var CloseAction: TCloseAction);
     procedure SplashFormPaint(Sender: TObject);
     procedure UpdateBootSplash(APercent: Integer; const AStatus: string);
+    procedure LoadSteamGamesAsync(Data: PtrInt);
     procedure StartupDownloadsAsync(Data: PtrInt);
     procedure BuildVkSumiTab;
     procedure VkSumiSliderChange(Sender: TObject);
@@ -1280,6 +1281,7 @@ type
     FNavIndicators:  array of TShape;    // left indicator bars
     FNavIcons:       array of TLabel;    // unicode icon labels
     FNavImgIcons:    array of TImage;    // PNG image icons
+    FNavIconActive:  array of Boolean;   // loaded icon variant per item
     FNavLabels:      array of TLabel;    // caption labels
     FNavActive:      Integer;            // index of active item (-1 = none)
     FNavHoveredIdx:  Integer;            // index of hovered item (-1 = none)
@@ -3772,6 +3774,13 @@ begin
   Application.ProcessMessages;
 end;
 
+procedure Tgoverlayform.LoadSteamGamesAsync(Data: PtrInt);
+begin
+  if FGamesLoaded then Exit;
+  FGamesLoaded := True;
+  LoadSteamGames;
+end;
+
 procedure Tgoverlayform.StartupDownloadsAsync(Data: PtrInt);
 var
   NeedsDownload: Boolean;
@@ -5067,7 +5076,6 @@ end;
 
 procedure Tgoverlayform.FormShow(Sender: TObject);
 var
-  InitW: Integer;
   TabSS: WideString;
   GlobalSS: WideString;
   TabWidget: QWidgetH;
@@ -5077,23 +5085,6 @@ var
   OrigParent, OrigLabelParent: TWinControl;
 begin
   TestMode := GetEnvironmentVariable('GOVERLAY_TEST') = '1';
-  // Load Steam games grid once, after the form has its final dimensions
-  if not FGamesLoaded then
-  begin
-    FGamesLoaded := True;
-    LoadSteamGames;
-  end;
-
-  // Initial reflow now that the form has real dimensions
-  InitW := Max(1, Self.ClientWidth - goverlayPaintBox.Width);
-  ReflowPresetTab(InitW);
-  ReflowVisualTab(InitW, Self.ClientHeight);
-  ReflowPerformanceTab(InitW, Self.ClientHeight);
-  ReflowMetricsTab(InitW);
-  ReflowExtrasTab(InitW);
-  ReflowOptiScalerTabNew(InitW);
-  ReflowVkBasaltTab(InitW);
-  ReflowVkSumiTab(InitW);
 
   // Enable smooth rendering for all TImage controls
   ApplyImageAntialiasing;
@@ -5151,6 +5142,10 @@ begin
   // Open MangoHud (Presets) as the default initial tab — it is by far the most
   // used section and avoids an unnecessary extra click on every launch.
   mangohudLabelClick(nil);
+
+  // Scan the game library after the first frame is painted. The games tab is
+  // not the initial tab, and discovery can be slow on large libraries.
+  Application.QueueAsyncCall(@LoadSteamGamesAsync, 0);
 
   // Show first-run onboarding wizard on fresh installations
   if (not TestMode) and (not TConfigManager.IsFirstRunWizardCompleted) then
@@ -9173,20 +9168,26 @@ begin
   goverlayPanel.Width := ContentW;
 
   if Length(FNavItems) > 0 then
+  begin
+    // ApplyNavWidth already reflows every tab (including the games grid).
     ApplyNavWidth(NavW);
+    ReflowLosslessScalingTab(ContentW);
+  end
+  else
+  begin
+    ReflowPresetTab(ContentW);
+    ReflowVisualTab(ContentW, ContentH);
+    ReflowPerformanceTab(ContentW, ContentH);
+    ReflowMetricsTab(ContentW);
+    ReflowExtrasTab(ContentW);
+    ReflowOptiScalerTabNew(ContentW);
+    ReflowLosslessScalingTab(ContentW);
+    ReflowVkBasaltTab(ContentW);
+    ReflowVkSumiTab(ContentW);
 
-  ReflowPresetTab(ContentW);
-  ReflowVisualTab(ContentW, ContentH);
-  ReflowPerformanceTab(ContentW, ContentH);
-  ReflowMetricsTab(ContentW);
-  ReflowExtrasTab(ContentW);
-  ReflowOptiScalerTabNew(ContentW);
-  ReflowLosslessScalingTab(ContentW);
-  ReflowVkBasaltTab(ContentW);
-  ReflowVkSumiTab(ContentW);
-
-  if FGamesLoaded then
-    ReflowGamesGrid;
+    if FGamesLoaded then
+      ReflowGamesGrid;
+  end;
 
   // Keep floating overlays visible and repositioned after every resize
   if Assigned(FFADock) then FFADock.BringToFront;

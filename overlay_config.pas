@@ -2901,7 +2901,7 @@ end;
 
 function SyncBlacklistToMangoHud(const ABlacklist: TStrings = nil): Boolean;
 const
-  DEFAULT_BLACKLIST: array[0..10] of string = (
+  DEFAULT_BLACKLIST: array[0..11] of string = (
     'zenity',
     'protonplus',
     'lsfg-vk-ui',
@@ -2912,7 +2912,8 @@ const
     'ghb',
     'bitwig-studio',
     'ptyxis',
-    'yumex'
+    'yumex',
+    'sunshine'
   );
 var
   BlacklistFile, BlacklistVar: string;
