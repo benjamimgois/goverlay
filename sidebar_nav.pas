@@ -124,6 +124,7 @@ begin
   SetLength(FForm.FNavIndicators, Length(ITEMS));
   SetLength(FForm.FNavIcons,      Length(ITEMS));
   SetLength(FForm.FNavImgIcons,   Length(ITEMS));
+  SetLength(FForm.FNavIconActive, Length(ITEMS));
   SetLength(FForm.FNavLabels,     Length(ITEMS));
   SetLength(FForm.FNavClickCBs,   Length(ITEMS));
 
@@ -1412,6 +1413,7 @@ procedure TSidebarNavHelper.SetNavActive(AIndex: Integer);
 var
   i: Integer;
   IconPath: string;
+  IsActive: Boolean;
 begin
   DbgLog(Format('  SetNavActive(%d) BEGIN', [AIndex]));
   FForm.FNavActive := AIndex;
@@ -1419,7 +1421,8 @@ begin
     FForm.goverlayPageControl.BorderSpacing.Bottom := 0;
   for i := 0 to High(FForm.FNavItems) do
   begin
-    if i = AIndex then
+    IsActive := i = AIndex;
+    if IsActive then
     begin
       FForm.FNavIndicators[i].Visible     := True;
       FForm.FNavIndicators[i].Brush.Color := IfThen(i = 0, NAV_IND_GAMES, NAV_IND_TOOLS);
@@ -1434,14 +1437,16 @@ begin
       FForm.FNavLabels[i].Font.Color  := IfThen(CurrentTheme = tmLight, $00555555, $00AAAAAA);
     end;
 
-    if Assigned(FForm.FNavImgIcons[i]) then
+    if Assigned(FForm.FNavImgIcons[i]) and (i < Length(FForm.FNavIconActive))
+       and (FForm.FNavIconActive[i] <> IsActive) then
     begin
+      FForm.FNavIconActive[i] := IsActive;
       case i of
-        0: IconPath := FForm.GetAppBaseDir + 'assets/icons/' + IfThen(i = AIndex, 'games-active.png', 'games-inactive.png');
-        1: IconPath := FForm.GetAppBaseDir + 'assets/icons/' + IfThen(i = AIndex, 'mango-active.png', 'mango-inactive.png');
-        2: IconPath := FForm.GetAppBaseDir + 'assets/icons/' + IfThen(i = AIndex, 'postprocessing-active.png', 'postprocessing-inactive.png');
-        3: IconPath := FForm.GetAppBaseDir + 'assets/icons/' + IfThen(i = AIndex, 'scale-up2-active.png', 'scale-up2.png');
-        4: IconPath := FForm.GetAppBaseDir + 'assets/icons/' + IfThen(i = AIndex, 'envvars-active.png', 'envvars-inactive.png');
+        0: IconPath := FForm.GetAppBaseDir + 'assets/icons/' + IfThen(IsActive, 'games-active.png', 'games-inactive.png');
+        1: IconPath := FForm.GetAppBaseDir + 'assets/icons/' + IfThen(IsActive, 'mango-active.png', 'mango-inactive.png');
+        2: IconPath := FForm.GetAppBaseDir + 'assets/icons/' + IfThen(IsActive, 'postprocessing-active.png', 'postprocessing-inactive.png');
+        3: IconPath := FForm.GetAppBaseDir + 'assets/icons/' + IfThen(IsActive, 'scale-up2-active.png', 'scale-up2.png');
+        4: IconPath := FForm.GetAppBaseDir + 'assets/icons/' + IfThen(IsActive, 'envvars-active.png', 'envvars-inactive.png');
       end;
       if FileExists(IconPath) then
         try FForm.FNavImgIcons[i].Picture.LoadFromFile(IconPath); except end;

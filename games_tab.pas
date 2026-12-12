@@ -2248,6 +2248,7 @@ begin
       CardImage.Stretch := True;
       CardImage.Proportional := False;
       CardImage.Center := False;
+      CardImage.AntialiasingMode := amOn;
       CardImage.ShowHint := True;
       CardImage.OnMouseEnter := @GameCardMouseEnter;
       CardImage.OnMouseLeave := @GameCardMouseLeave;

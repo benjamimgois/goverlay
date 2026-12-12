@@ -20,7 +20,7 @@ jobs:
           - arch: aarch64
             runner: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -73,7 +73,7 @@ jobs:
           mv goverlay-*.${{ matrix.arch }}.rpm "./dist/goverlay-${CLEAN_VERSION}-${{ matrix.arch }}.rpm"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: stable-packages-${{ matrix.arch }}
           path: "dist"
@@ -91,7 +91,7 @@ jobs:
             runner: ubuntu-24.04-arm
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: recursive
 
@@ -148,7 +148,7 @@ jobs:
           fi
 
       - name: Upload bundle as artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: stable-flatpak-${{ matrix.arch }}
           path: "dist"
@@ -162,22 +162,22 @@ jobs:
       contents: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: stable-packages-x86_64
           path: .
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: stable-packages-aarch64
           path: .
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: stable-flatpak-amd64
           path: .
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: stable-flatpak-arm64
           path: .
@@ -220,7 +220,7 @@ jobs:
 
       - name: Create Release
         if: steps.release_meta.outputs.release_exists != 'true'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           name: "Goverlay ${{ github.ref_name }}"
           tag_name: "${{ github.ref_name }}"
