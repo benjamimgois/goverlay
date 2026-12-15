@@ -26,6 +26,10 @@ function FetchHelixSRLatestRelease(out ATag, AUrl: string): Boolean;
 // Fetch the latest DLSS-NR release tag and tar.gz download URL for specified arch ('rdna3' or 'rdna4')
 function FetchDlssNrLatestRelease(const AArch: string; out ATag, AUrl: string): Boolean;
 
+// Parse the 64-bit .tar.gz release tag and download URL from a GitHub (RDNA3)
+// or GitLab (RDNA4) release JSON payload. Ignores .sha256 checksums and i686 archives.
+function ParseDlssNrLatestRelease(const AReleasesJson, AArch: string; out ATag, AUrl: string): Boolean;
+
 // Check and automatically install/heal the DLSS-NR runtime for specified arch
 function CheckAndInstallDlssNr(const AArch: string; AForce: Boolean = False; AOnProgress: TDownloadProgressProc = nil; AFailedFiles: TStrings = nil): Boolean;
 
@@ -9550,13 +9554,91 @@ end;
 // (RDNA3) or GitLab (RDNA4) API. Fills ATag with the release tag and AUrl with
 // the matching .tar.gz asset URL, falling back to hand-picked baseline URLs
 // when the API is rate limited or unreachable.
+// Tag of the release an asset URL belongs to: the last "tag_name" before the
+// URL in a releases list (GitHub and GitLab both put a release's tag_name
+// before its assets).
+function DlssNrTagBefore(const AText: string; APos: Integer): string;
+var
+  P, Found, ColonPos, QuoteStart, QuoteEnd: Integer;
+begin
+  Result := '';
+  Found := 0;
+  P := Pos('"tag_name"', AText);
+  while (P > 0) and (P < APos) do
+  begin
+    Found := P;
+    P := PosEx('"tag_name"', AText, P + 10);
+  end;
+  if Found = 0 then Exit;
+  ColonPos := PosEx(':', AText, Found + 10);
+  if ColonPos = 0 then Exit;
+  QuoteStart := PosEx('"', AText, ColonPos);
+  if QuoteStart = 0 then Exit;
+  QuoteEnd := PosEx('"', AText, QuoteStart + 1);
+  if QuoteEnd > QuoteStart then
+    Result := Copy(AText, QuoteStart + 1, QuoteEnd - QuoteStart - 1);
+end;
+
+function IsDlssNr64AssetUrl(const ALowerUrl: string; AIsRdna3: Boolean): Boolean;
+var
+  LastSlash: Integer;
+  FileName: string;
+begin
+  LastSlash := LastDelimiter('/', ALowerUrl);
+  FileName := Copy(ALowerUrl, LastSlash + 1, MaxInt);
+  Result := (Length(FileName) > 7) and
+            (Copy(FileName, Length(FileName) - 6, 7) = '.tar.gz') and
+            (Pos('i686', FileName) = 0);
+  if not Result then Exit;
+  if AIsRdna3 then
+    Result := (Pos('rdna3', FileName) > 0) or (Pos('rdna-3', FileName) > 0) or (Pos('x86_64', FileName) > 0)
+  else
+    Result := (Pos('x86_64', FileName) > 0) and (Pos('rdna3', FileName) = 0) and (Pos('rdna-3', FileName) = 0);
+end;
+
+function ParseDlssNrLatestRelease(const AReleasesJson, AArch: string; out ATag, AUrl: string): Boolean;
+var
+  UrlKey, Candidate: string;
+  IsRdna3: Boolean;
+  UrlPos, HttpPos, QuoteEnd: Integer;
+begin
+  ATag := '';
+  AUrl := '';
+  IsRdna3 := SameText(AArch, 'rdna3');
+  if IsRdna3 then
+    UrlKey := 'browser_download_url'
+  else
+    UrlKey := 'direct_asset_url';
+
+  UrlPos := Pos(UrlKey, AReleasesJson);
+  while (UrlPos > 0) and (AUrl = '') do
+  begin
+    HttpPos := PosEx('http', AReleasesJson, UrlPos);
+    if HttpPos > 0 then
+    begin
+      QuoteEnd := PosEx('"', AReleasesJson, HttpPos);
+      if QuoteEnd > HttpPos then
+      begin
+        Candidate := Copy(AReleasesJson, HttpPos, QuoteEnd - HttpPos);
+        if IsDlssNr64AssetUrl(LowerCase(Candidate), IsRdna3) then
+        begin
+          AUrl := Candidate;
+          ATag := DlssNrTagBefore(AReleasesJson, UrlPos);
+        end;
+      end;
+    end;
+    UrlPos := PosEx(UrlKey, AReleasesJson, UrlPos + Length(UrlKey));
+  end;
+  Result := (ATag <> '') and (AUrl <> '');
+end;
+
 function FetchDlssNrLatestRelease(const AArch: string; out ATag, AUrl: string): Boolean;
 var
-  Owner, Repo, TmpFile, ApiUrl, RespText, Candidate, LowerCandidate, UrlKey: string;
+  Owner, Repo, TmpFile, ApiUrl, RespText: string;
   Process: TProcess;
   OutputList: TStringList;
   IsRdna3: Boolean;
-  Attempt, TagPos, ColonPos, QuoteStart, QuoteEnd, UrlPos, HttpPos: Integer;
+  Attempt: Integer;
 begin
   Result := False;
   ATag := '';
@@ -9585,7 +9667,6 @@ begin
         ApiUrl := 'https://api.github.com/repos/' + Owner + '/' + Repo + '/releases/latest'
       else
         ApiUrl := 'https://api.github.com/repos/' + Owner + '/' + Repo + '/releases';
-      UrlKey := 'browser_download_url';
     end
     else
     begin
@@ -9593,7 +9674,6 @@ begin
         ApiUrl := 'https://gitlab.com/api/v4/projects/' + Owner + '%2F' + Repo + '/releases/permalink/latest'
       else
         ApiUrl := 'https://gitlab.com/api/v4/projects/' + Owner + '%2F' + Repo + '/releases';
-      UrlKey := 'direct_asset_url';
     end;
 
     Process := TProcess.Create(nil);
@@ -9628,66 +9708,7 @@ begin
 
     if RespText = '' then Continue;
 
-    // Parse "tag_name": "vX.Y.Z"
-    if ATag = '' then
-    begin
-      TagPos := Pos('"tag_name"', RespText);
-      if TagPos > 0 then
-      begin
-        ColonPos := PosEx(':', RespText, TagPos + 10);
-        if ColonPos > 0 then
-        begin
-          QuoteStart := PosEx('"', RespText, ColonPos);
-          if QuoteStart > 0 then
-          begin
-            QuoteEnd := PosEx('"', RespText, QuoteStart + 1);
-            if QuoteEnd > QuoteStart then
-              ATag := Copy(RespText, QuoteStart + 1, QuoteEnd - QuoteStart - 1);
-          end;
-        end;
-      end;
-    end;
-
-    // Locate the first matching asset URL that points to a suitable .tar.gz
-    if AUrl = '' then
-    begin
-      UrlPos := Pos(UrlKey, RespText);
-      while UrlPos > 0 do
-      begin
-        HttpPos := PosEx('http', RespText, UrlPos);
-        if HttpPos > 0 then
-        begin
-          QuoteEnd := PosEx('"', RespText, HttpPos);
-          if QuoteEnd > HttpPos then
-          begin
-            Candidate := Copy(RespText, HttpPos, QuoteEnd - HttpPos);
-            LowerCandidate := LowerCase(Candidate);
-            if Pos('.tar.gz', LowerCandidate) > 0 then
-            begin
-              if IsRdna3 then
-              begin
-                // The release that carries the RDNA3 packages also has the 32-bit
-                // i686-rdna3 one; that package has no OptiScaler route.
-                if ((Pos('rdna3', LowerCandidate) > 0) or (Pos('x86_64', LowerCandidate) > 0)) and
-                   (Pos('i686', LowerCandidate) = 0) then
-                  AUrl := Candidate;
-              end
-              else
-              begin
-                if (Pos('x86_64', LowerCandidate) > 0) and
-                   (Pos('rdna3', LowerCandidate) = 0) and
-                   (Pos('i686', LowerCandidate) = 0) then
-                  AUrl := Candidate;
-              end;
-            end;
-          end;
-        end;
-        if AUrl <> '' then Break;
-        UrlPos := PosEx(UrlKey, RespText, UrlPos + Length(UrlKey));
-      end;
-    end;
-
-    if (ATag <> '') and (AUrl <> '') then Break;
+    if ParseDlssNrLatestRelease(RespText, AArch, ATag, AUrl) then Break;
   end;
 
   // Fallback baseline URLs when the API is unavailable, rate limited or offline
@@ -9696,7 +9717,7 @@ begin
     if IsRdna3 then
     begin
       ATag := 'v' + FALLBACK_DLSSNR_RDNA3_VERSION;
-      AUrl := URL_DLSSNR_RDNA3_REPO + '/releases/download/v' + FALLBACK_DLSSNR_RDNA3_VERSION + '/DLSSNR-AMD-Vulkan-Linux-' + FALLBACK_DLSSNR_RDNA3_VERSION + '-x86_64-rdna3.tar.gz';
+      AUrl := URL_DLSSNR_RDNA3_REPO + '/releases/download/v' + FALLBACK_DLSSNR_RDNA3_VERSION + '/' + FALLBACK_DLSSNR_RDNA3_ARCHIVE;
     end
     else
     begin
@@ -9843,31 +9864,6 @@ begin
   end;
 end;
 
-// Tag of the release an asset URL belongs to: the last "tag_name" before the
-// URL in a releases list (GitHub and GitLab both put a release's tag_name
-// before its assets).
-function DlssNrTagBefore(const AText: string; APos: Integer): string;
-var
-  P, Found, ColonPos, QuoteStart, QuoteEnd: Integer;
-begin
-  Result := '';
-  Found := 0;
-  P := Pos('"tag_name"', AText);
-  while (P > 0) and (P < APos) do
-  begin
-    Found := P;
-    P := PosEx('"tag_name"', AText, P + 10);
-  end;
-  if Found = 0 then Exit;
-  ColonPos := PosEx(':', AText, Found + 10);
-  if ColonPos = 0 then Exit;
-  QuoteStart := PosEx('"', AText, ColonPos);
-  if QuoteStart = 0 then Exit;
-  QuoteEnd := PosEx('"', AText, QuoteStart + 1);
-  if QuoteEnd > QuoteStart then
-    Result := Copy(AText, QuoteStart + 1, QuoteEnd - QuoteStart - 1);
-end;
-
 // The i686 archive of a release: DLSSNR-RDNA3 names it *-i686-rdna3.tar.gz,
 // DLSSNR-AMD (RDNA4) *-i686.tar.gz. Checksum files (*.tar.gz.sha256) do not match.
 function IsDlssNr32AssetUrl(const ALowerUrl: string; AIsRdna3: Boolean): Boolean;
@@ -9877,9 +9873,9 @@ begin
             (Copy(ALowerUrl, Length(ALowerUrl) - 6, 7) = '.tar.gz');
   if not Result then Exit;
   if AIsRdna3 then
-    Result := Pos('rdna3', ALowerUrl) > 0
+    Result := (Pos('rdna3', ALowerUrl) > 0) or (Pos('rdna-3', ALowerUrl) > 0)
   else
-    Result := Pos('rdna3', ALowerUrl) = 0;
+    Result := (Pos('rdna3', ALowerUrl) = 0) and (Pos('rdna-3', ALowerUrl) = 0);
 end;
 
 function ParseDlssNr32Release(const AReleasesJson, AArch: string; out ATag, AUrl: string): Boolean;
@@ -9975,8 +9971,8 @@ begin
   begin
     if IsRdna3 then
     begin
-      ATag := 'v' + FALLBACK_DLSSNR_RDNA3_VERSION;
-      AUrl := URL_DLSSNR_RDNA3_REPO + '/releases/download/v' + FALLBACK_DLSSNR_RDNA3_VERSION + '/DLSSNR-AMD-Vulkan-Linux-' + FALLBACK_DLSSNR_RDNA3_VERSION + '-i686-rdna3.tar.gz';
+      ATag := 'v' + FALLBACK_DLSSNR_RDNA3_32_VERSION;
+      AUrl := URL_DLSSNR_RDNA3_REPO + '/releases/download/v' + FALLBACK_DLSSNR_RDNA3_32_VERSION + '/DLSSNR-AMD-Vulkan-Linux-' + FALLBACK_DLSSNR_RDNA3_32_VERSION + '-i686-rdna3.tar.gz';
     end
     else
     begin
