@@ -3817,12 +3817,12 @@ begin
                           245.0/255.0, 166.0/255.0, 35.0/255.0, 1.0);
 
   app.TextOverlay.AddText(cx, boxY + 2.9 * charHeight, 0.9, toaCenter,
-                          'Lossless Scaling (MAKO) is currently active.',
+                          'Frame interpolation is currently active.',
                           0.0, 0.0, 0.0, 0.0,
                           1.0, 1.0, 1.0, 1.0);
 
   app.TextOverlay.AddText(cx, boxY + 4.3 * charHeight, 0.8, toaCenter,
-                          'Disable Lossless Scaling in Goverlay to run benchmarks.',
+                          'Disable Frame interpolation in Goverlay to run benchmarks.',
                           0.0, 0.0, 0.0, 0.0,
                           185.0/255.0, 190.0/255.0, 205.0/255.0, 1.0);
  end;

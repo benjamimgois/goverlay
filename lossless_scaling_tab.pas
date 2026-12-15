@@ -1580,6 +1580,8 @@ begin
         FHasSavedWayland := False;
       end;
     end;
+    if (AMethod = imLsfg) and (not IsLoading) then
+      Tgoverlayform(FForm).WarnIfVkSumiLsfgConflict;
   end;
   if Assigned(FLsNoneRadio) then FLsNoneRadio.Checked := (AMethod = imNone);
   if Assigned(FLsLsfgRadio) then FLsLsfgRadio.Checked := (AMethod = imLsfg);

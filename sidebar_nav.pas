@@ -593,6 +593,8 @@ begin
 
   SendNotification('Goverlay', Msg, GetIconFile());
   FForm.ShowStatusMessage(Msg);
+  if NewEnabled and ((Idx = 1) or (Idx = 2)) then
+    FForm.WarnIfVkSumiLsfgConflict;
 end;
 
 procedure TSidebarNavHelper.UpdateNavToolToggleVisibility(AShowLabels: Boolean);

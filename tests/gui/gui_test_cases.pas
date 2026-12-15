@@ -8926,8 +8926,16 @@ procedure TGoverlayGuiTests.TestPreviewLaunchEnvironmentHonorsToolToggles;
 var
   GlobalConfPath: string;
   Ini: TIniFile;
+  i: Integer;
 begin
   goverlayform.FActiveGameName := '';
+  for i := 0 to 14 do
+    if Assigned(goverlayform.FVsTrackbars[i]) then
+      goverlayform.FVsTrackbars[i].Position := VKSUMI_DEFAULTS[i];
+  if Assigned(goverlayform.FVsDaltonizeCombo) then
+    goverlayform.FVsDaltonizeCombo.ItemIndex := 0;
+  if Assigned(goverlayform.FVsCompareCB) then
+    goverlayform.FVsCompareCB.Checked := False;
   GlobalConfPath := goverlayform.GetGameConfigDir('') + 'bgmod.conf';
   ForceDirectories(ExtractFilePath(GlobalConfPath));
 
@@ -8967,7 +8975,17 @@ begin
 
   AssertTrue('GetMangoHudLaunchEnv includes MANGOHUD=1 when enabled', Pos('MANGOHUD=1', goverlayform.GetMangoHudLaunchEnv) > 0);
   AssertTrue('GetVkBasaltLaunchEnv includes ENABLE_VKBASALT=1 when vkBasalt enabled', Pos('ENABLE_VKBASALT=1', goverlayform.GetVkBasaltLaunchEnv) > 0);
-  AssertTrue('GetVkSumiLaunchEnv includes ENABLE_VKSUMI=1 when enabled', Pos('ENABLE_VKSUMI=1', goverlayform.GetVkSumiLaunchEnv) > 0);
+  AssertTrue('GetVkSumiLaunchEnv disables vkSumi when sliders are at defaults',
+    (Pos('ENABLE_VKSUMI=0', goverlayform.GetVkSumiLaunchEnv) > 0) and
+    (Pos('DISABLE_VKSUMI=1', goverlayform.GetVkSumiLaunchEnv) > 0) and
+    (Pos('ENABLE_VKSUMI=1', goverlayform.GetVkSumiLaunchEnv) = 0));
+  if Assigned(goverlayform.FVsTrackbars[0]) then
+  begin
+    goverlayform.FVsTrackbars[0].Position := 120;
+    AssertTrue('IsVkSumiActive is True when slider is customized', goverlayform.IsVkSumiActive);
+    AssertTrue('GetVkSumiLaunchEnv includes ENABLE_VKSUMI=1 when vkSumi is customized',
+      Pos('ENABLE_VKSUMI=1', goverlayform.GetVkSumiLaunchEnv) > 0);
+  end;
   AssertTrue('GetTweaksLaunchEnv includes CUSTOM_PREVIEW_TEST when enabled', Pos('CUSTOM_PREVIEW_TEST="active_tweak"', goverlayform.GetTweaksLaunchEnv) > 0);
 
   // 2. When tools are disabled in global mode
@@ -8979,9 +8997,13 @@ begin
   AssertTrue('GetMangoHudLaunchEnv suppresses MangoHud when disabled globally', Pos('MANGOHUD=0', goverlayform.GetMangoHudLaunchEnv) > 0);
   AssertTrue('GetMangoHudLaunchEnv sets DISABLE_MANGOHUD=1 when disabled globally', Pos('DISABLE_MANGOHUD=1', goverlayform.GetMangoHudLaunchEnv) > 0);
   AssertTrue('GetVkBasaltLaunchEnv sets ENABLE_VKBASALT=0 when disabled globally', Pos('ENABLE_VKBASALT=0', goverlayform.GetVkBasaltLaunchEnv) > 0);
-  AssertTrue('GetVkSumiLaunchEnv sets ENABLE_VKSUMI=0 when disabled globally', Pos('ENABLE_VKSUMI=0', goverlayform.GetVkSumiLaunchEnv) > 0);
+  AssertTrue('GetVkSumiLaunchEnv sets ENABLE_VKSUMI=0 and DISABLE_VKSUMI=1 when disabled globally',
+    (Pos('ENABLE_VKSUMI=0', goverlayform.GetVkSumiLaunchEnv) > 0) and
+    (Pos('DISABLE_VKSUMI=1', goverlayform.GetVkSumiLaunchEnv) > 0));
   AssertEquals('GetLosslessScalingLaunchEnv is empty when disabled globally', '', goverlayform.GetLosslessScalingLaunchEnv);
   AssertEquals('GetTweaksLaunchEnv is empty when disabled globally', '', goverlayform.GetTweaksLaunchEnv);
+  if Assigned(goverlayform.FVsTrackbars[0]) then
+    goverlayform.FVsTrackbars[0].Position := 100;
 
   // 3. When in game-specific mode
   goverlayform.FActiveGameName := 'TestGamePreview';

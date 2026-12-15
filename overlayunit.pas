@@ -1005,6 +1005,9 @@ type
     function  GetOptiScalerProxyDll: string;
     function  IsReshadeActive: Boolean;
     function  IsVkBasaltActive: Boolean;
+    function  IsVkSumiActive: Boolean;
+    function  IsLsfgActive: Boolean;
+    procedure WarnIfVkSumiLsfgConflict;
     function  GetReshadeProxyDll: string;
   public
     FLoadingConfig: Boolean;
@@ -1217,6 +1220,7 @@ type
     FVsCompareToggle: TControl;
     FVsDaltonizeLabel: TLabel;
     FVsDaltonizeCombo: TComboBox;
+    FLastVkSumiLsfgWarnTick: QWord;
     FVsStatusCard:      TPanel;
     FVsStatusTitleLbl:  TLabel;
     FVsStatDot:         TShape;
@@ -6435,12 +6439,25 @@ begin
         if Idx >= 0 then filenameComboBox.ItemIndex := Idx;
       end;
     end;
+    if Assigned(optlabel2) then
+    begin
+      optlabel2.Visible := False;
+      optlabel2.Hint := '';
+    end;
+    if Assigned(updatebitBtn) then
+      updatebitBtn.Visible := False;
+    if Assigned(checkupdBitbtn) then
+    begin
+      checkupdBitbtn.Visible := True;
+      checkupdBitbtn.Enabled := True;
+    end;
     UpdateUpscalerImageOpacity;
     if Assigned(FOptiScalerHelper) then
     begin
       TOptiScalerTabHelper(FOptiScalerHelper).UpdateUpscalerMissingBanner;
       TOptiScalerTabHelper(FOptiScalerHelper).ReflowOptiScalerTabNew(0);
     end;
+    RefreshOsStatusDots;
     StartAutoSaveTimer;
     if FActiveGameName <> '' then
       CopyOptiScalerGameFiles(GetGameConfigDir(FActiveGameName));
@@ -7611,6 +7628,54 @@ begin
       end;
     end;
   end;
+end;
+
+function Tgoverlayform.IsVkSumiActive: Boolean;
+var
+  Positions: array[0..14] of Integer;
+  i: Integer;
+  DaltonizeActive, CompareActive: Boolean;
+begin
+  if (not FNavToolEnabled[1]) or (not TConfigManager.IsModuleEnabled(MODULE_VKSUMI)) then
+    Exit(False);
+
+  for i := 0 to 14 do
+  begin
+    if Assigned(FVsTrackbars[i]) then
+      Positions[i] := FVsTrackbars[i].Position
+    else
+      Positions[i] := VKSUMI_DEFAULTS[i];
+  end;
+  DaltonizeActive := Assigned(FVsDaltonizeCombo) and (FVsDaltonizeCombo.ItemIndex > 0);
+  CompareActive := Assigned(FVsCompareCB) and FVsCompareCB.Checked;
+
+  Result := (not IsVkSumiAtDefaults(Positions)) or DaltonizeActive or CompareActive;
+end;
+
+function Tgoverlayform.IsLsfgActive: Boolean;
+begin
+  Result := FNavToolEnabled[2] and
+            Assigned(FLosslessScalingHelper) and
+            (TLosslessScalingTabHelper(FLosslessScalingHelper).GetInterpolationMethod = imLsfg);
+end;
+
+procedure Tgoverlayform.WarnIfVkSumiLsfgConflict;
+var
+  NowTick: QWord;
+begin
+  if FLoadingConfig or (GetEnvironmentVariable('GOVERLAY_TEST') = '1') then
+    Exit;
+  if not (IsVkSumiActive and IsLsfgActive) then
+    Exit;
+
+  NowTick := GetTickCount64;
+  if (FLastVkSumiLsfgWarnTick > 0) and (NowTick - FLastVkSumiLsfgWarnTick < 3000) then
+    Exit;
+  FLastVkSumiLsfgWarnTick := NowTick;
+
+  ShowToast(ntWarning,
+    'vkSumi and lsfg-vk are incompatible when enabled together and may prevent Vulkan apps/PasCube from launching. Disable one of them.',
+    5500);
 end;
 
 function Tgoverlayform.GetReshadeProxyDll: string;
@@ -11096,11 +11161,11 @@ begin
     Result := GetVkBasaltConfigEnvPrefix + 'ENABLE_VKBASALT=1 ';
 end;
 
-// Returns VKSUMI_CONFIG_FILE + ENABLE_VKSUMI=1 only when Post processing is enabled.
+// Returns VKSUMI_CONFIG_FILE + ENABLE_VKSUMI=1 only when vkSumi is enabled and customized.
 function Tgoverlayform.GetVkSumiLaunchEnv: string;
 begin
-  if not FNavToolEnabled[1] then
-    Result := 'ENABLE_VKSUMI=0 '
+  if not IsVkSumiActive then
+    Result := 'ENABLE_VKSUMI=0 DISABLE_VKSUMI=1 '
   else
     Result := GetVkSumiConfigEnvPrefix + 'ENABLE_VKSUMI=1 ';
 end;
@@ -11268,6 +11333,7 @@ begin
 
   if IsPasCubeAvailable then
   begin
+    WarnIfVkSumiLsfgConflict;
     try
       DeleteFile(IncludeTrailingPathDelimiter(TConfigManager.GetGoverlayFolder) + 'benchmark_debug.log');
     except

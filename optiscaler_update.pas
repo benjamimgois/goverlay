@@ -30,6 +30,10 @@ function FetchDlssNrLatestRelease(const AArch: string; out ATag, AUrl: string): 
 // or GitLab (RDNA4) release JSON payload. Ignores .sha256 checksums and i686 archives.
 function ParseDlssNrLatestRelease(const AReleasesJson, AArch: string; out ATag, AUrl: string): Boolean;
 
+// Return True when ALatestTag represents a newer DLSS-NR release than ACurrentTag
+// (handles tags such as v0.0.9-linux-rdna3, v0.1.1-z1e.6, v0.1.0-hotfix, v0.1.1-alpha-hotfix).
+function IsDlssNrUpdateAvailable(const ALatestTag, ACurrentTag: string): Boolean;
+
 // Check and automatically install/heal the DLSS-NR runtime for specified arch
 function CheckAndInstallDlssNr(const AArch: string; AForce: Boolean = False; AOnProgress: TDownloadProgressProc = nil; AFailedFiles: TStrings = nil): Boolean;
 
@@ -298,6 +302,7 @@ type
     procedure CheckForUpdates;
     procedure SyncPristineAssetsTo(const ASourceDir, ATargetDir: string);
     function GetBGModOriginalPathForChannel(IsStable: Boolean): string;
+    function GetActiveDlssNrArch: string;
 
   public
     FOptiStableVersion: string;
@@ -345,6 +350,9 @@ type
     FLatestDeckyVersion: string;
     FCheckDecky: Boolean;
     FSpawnedFGModPath: string;
+    FIsDlssEnablerActive: Boolean;
+    FIsDlssNrActive: Boolean;
+    FDlssNrArch: string;
   public
     FLatestOptiTag: string;
     procedure SyncUpdateUI;
@@ -580,21 +588,30 @@ begin
   FCheckDecky := ACheckDecky;
   FLatestOptiTag := '';
   FLatestDeckyVersion := '';
-  // Snapshot the path the thread was spawned against so SyncUpdateUI can
-  // discard stale results when the active game (and thus FGModPath) has
-  // changed between spawn and UI sync.
+  // Snapshot the path and active upscaler method on the main thread so
+  // Execute never touches LCL controls and SyncUpdateUI can discard stale results.
   FSpawnedFGModPath := AOptiTab.FFGModPath;
+  FIsDlssEnablerActive := Assigned(goverlayform) and Assigned(goverlayform.dlssenablerRadioButton) and goverlayform.dlssenablerRadioButton.Checked;
+  FIsDlssNrActive := Assigned(goverlayform) and Assigned(goverlayform.dlssnrRadioButton) and goverlayform.dlssnrRadioButton.Checked;
+  FDlssNrArch := AOptiTab.GetActiveDlssNrArch;
   FreeOnTerminate := True;
 end;
 
 procedure TOptiUpdateThread.Execute;
 var
-  IsDlssEnablerActive: Boolean;
+  LatestDlssNrTag, LatestDlssNrUrl: string;
 begin
   WriteLn('[DEBUG] TOptiUpdateThread.Execute: Thread started');
-  IsDlssEnablerActive := Assigned(goverlayform) and Assigned(goverlayform.dlssenablerRadioButton) and goverlayform.dlssenablerRadioButton.Checked;
 
-  if IsDlssEnablerActive then
+  if FIsDlssNrActive then
+  begin
+    WriteLn('[DEBUG] TOptiUpdateThread.Execute: Checking DLSS-NR release (', FDlssNrArch, ')...');
+    LatestDlssNrTag := '';
+    LatestDlssNrUrl := '';
+    if FetchDlssNrLatestRelease(FDlssNrArch, LatestDlssNrTag, LatestDlssNrUrl) then
+      FLatestOptiTag := LatestDlssNrTag;
+  end
+  else if FIsDlssEnablerActive then
   begin
     WriteLn('[DEBUG] TOptiUpdateThread.Execute: Checking DLSS Enabler channel (OptiScaler-builds)...');
     FLatestOptiTag := FOptiTab.GetDlssEnablerLatestTag(FIsStableChannel, True, True);
@@ -631,16 +648,24 @@ var
   HasUpdates, HasUpdate: Boolean;
   CurrentVersion: string;
   NormLatest, NormCurrent: string;
-  IsDlssEnablerActive: Boolean;
+  IsDlssEnablerActive, IsDlssNrActive: Boolean;
   VarsFilePath: string;
   VarsList: TStringList;
 begin
   if Terminated then Exit;
 
   IsDlssEnablerActive := Assigned(goverlayform) and Assigned(goverlayform.dlssenablerRadioButton) and goverlayform.dlssenablerRadioButton.Checked;
+  IsDlssNrActive := Assigned(goverlayform) and Assigned(goverlayform.dlssnrRadioButton) and goverlayform.dlssnrRadioButton.Checked;
+
+  if (IsDlssNrActive <> FIsDlssNrActive) or (IsDlssEnablerActive <> FIsDlssEnablerActive) then
+  begin
+    WriteLn('[DEBUG] SyncUpdateUI: Upscaler method changed since spawn, discarding results');
+    FOptiTab.FUpdateThread := nil;
+    Exit;
+  end;
 
   // Skip if channel changed since thread was spawned (only for standard OptiScaler)
-  if not IsDlssEnablerActive and Assigned(FOptiTab.FOptVersionComboBox) then
+  if (not IsDlssEnablerActive) and (not IsDlssNrActive) and Assigned(FOptiTab.FOptVersionComboBox) then
   begin
     if FOptiTab.FOptVersionComboBox.ItemIndex = 2 then
     begin
@@ -668,10 +693,25 @@ begin
 
   HasUpdates := False;
 
-  // 1. Process Updates (OptiScaler or DLSS Enabler)
+  // 1. Process Updates (DLSS-NR, DLSS Enabler, or OptiScaler)
   if Assigned(FOptiTab.FOptiLabel2) then
   begin
-    if IsDlssEnablerActive then
+    if IsDlssNrActive then
+    begin
+      CurrentVersion := GetDlssNrVersion(FDlssNrArch);
+      HasUpdate := IsDlssNrUpdateAvailable(FLatestOptiTag, CurrentVersion);
+      if HasUpdate then
+      begin
+        FOptiTab.FOptiLabel2.Hint := FLatestOptiTag;
+        FOptiTab.FOptiLabel2.Caption := 'Update Available ' + FLatestOptiTag;
+        FOptiTab.FOptiLabel2.Font.Color := clLime;
+        FOptiTab.FOptiLabel2.Visible := True;
+        HasUpdates := True;
+      end
+      else
+        FOptiTab.FOptiLabel2.Visible := False;
+    end
+    else if IsDlssEnablerActive then
     begin
       CurrentVersion := '';
       VarsFilePath := IncludeTrailingPathDelimiter(GetDlssEnablerPath(FIsStableChannel)) + 'goverlay.vars';
@@ -1365,6 +1405,96 @@ begin
     IsCrossChannel := not CurrentIsEdge;
 
   Result := IsCrossChannel or (CompareVersions(NormLatest, NormCurrent) > 0);
+end;
+
+function IsDlssNrUpdateAvailable(const ALatestTag, ACurrentTag: string): Boolean;
+  function StripLeadingV(const S: string): string;
+  begin
+    Result := Trim(S);
+    if (Length(Result) > 1) and ((Result[1] = 'v') or (Result[1] = 'V')) then
+      Delete(Result, 1, 1);
+  end;
+
+  function IsAllDigits(const Tok: string): Boolean;
+  var
+    k: Integer;
+  begin
+    Result := Tok <> '';
+    if not Result then Exit;
+    for k := 1 to Length(Tok) do
+      if not (Tok[k] in ['0'..'9']) then
+        Exit(False);
+  end;
+
+  function ExtractNumericVersion(const S: string): string;
+  var
+    Parts: TStringArray;
+    i: Integer;
+  begin
+    Result := '';
+    Parts := S.Split(['.', '-']);
+    for i := 0 to High(Parts) do
+      if IsAllDigits(Parts[i]) then
+      begin
+        if Result <> '' then Result := Result + '.';
+        Result := Result + Parts[i];
+      end;
+  end;
+
+  function StabilityRank(const LowerTag: string): Integer;
+  begin
+    if Pos('alpha', LowerTag) > 0 then
+      Result := 1
+    else if Pos('beta', LowerTag) > 0 then
+      Result := 3
+    else if (Pos('-rc', LowerTag) > 0) or (Pos('.rc', LowerTag) > 0) then
+      Result := 5
+    else
+      Result := 7;
+    if Pos('hotfix', LowerTag) > 0 then
+      Inc(Result);
+  end;
+var
+  Latest, Current, NumLatest, NumCurrent: string;
+  NumCmp: Integer;
+begin
+  Latest := StripLeadingV(ALatestTag);
+  if Latest = '' then Exit(False);
+
+  Current := StripLeadingV(ACurrentTag);
+  if (Current = '') or (Current = '—') or (Current = '--') then Exit(True);
+  if SameText(Latest, Current) then Exit(False);
+
+  NumLatest := ExtractNumericVersion(Latest);
+  NumCurrent := ExtractNumericVersion(Current);
+  NumCmp := CompareVersions(NumLatest, NumCurrent);
+  if NumCmp > 0 then
+    Result := True
+  else if NumCmp < 0 then
+    Result := False
+  else
+    Result := StabilityRank(LowerCase(Latest)) > StabilityRank(LowerCase(Current));
+end;
+
+function TOptiscalerTab.GetActiveDlssNrArch: string;
+var
+  Arch: TRDNAArchitecture;
+  ArchCombo: TComboBox;
+begin
+  Arch := DetectRDNAArchitecture;
+  if Assigned(goverlayform) then
+  begin
+    ArchCombo := TComboBox(goverlayform.FindComponent('FDlssNrArchComboBox'));
+    if Assigned(ArchCombo) then
+    begin
+      if ArchCombo.ItemIndex = 1 then Arch := rdna4
+      else if ArchCombo.ItemIndex = 2 then Arch := rdna3;
+    end;
+  end;
+  if Arch = rdna3 then
+    Result := 'rdna3'
+  else
+    Result := 'rdna4';
 end;
 
 function TOptiscalerTab.GetOptiScalerStableTag(ASilent: Boolean = False): string;
@@ -2760,7 +2890,11 @@ var
   IsStableChannel: Boolean;
 begin
   // Custom Build has no remote repository or online updates to check on GitHub
-  if Assigned(FOptVersionComboBox) and (FOptVersionComboBox.ItemIndex = 2) then
+  // (DLSS-NR and DLSS Enabler use their own repositories regardless of channel combo).
+  if (not (Assigned(goverlayform) and
+           ((Assigned(goverlayform.dlssnrRadioButton) and goverlayform.dlssnrRadioButton.Checked) or
+            (Assigned(goverlayform.dlssenablerRadioButton) and goverlayform.dlssenablerRadioButton.Checked)))) and
+     Assigned(FOptVersionComboBox) and (FOptVersionComboBox.ItemIndex = 2) then
     Exit;
 
   // Test mode: never spawn network update threads (deterministic test runs)
@@ -3053,6 +3187,49 @@ var
 begin
   // Test mode: never download updates (deterministic test runs)
   if GetEnvironmentVariable('GOVERLAY_TEST') = '1' then Exit;
+
+  if Assigned(goverlayform) and Assigned(goverlayform.dlssnrRadioButton) and goverlayform.dlssnrRadioButton.Checked then
+  begin
+    WriteLn('[DEBUG] UpdateButtonClick: DLSS-NR selected, updating DLSS-NR...');
+    UpdateStatus('Updating DLSS-NR (' + UpperCase(GetActiveDlssNrArch) + ')...');
+    if Assigned(FUpdateBtn) then
+      FUpdateBtn.Enabled := False;
+    Application.ProcessMessages;
+    try
+      if CheckAndInstallDlssNr(GetActiveDlssNrArch, True) then
+      begin
+        if IsDlssNr32Installed(GetActiveDlssNrArch) then
+          CheckAndInstallDlssNr32(GetActiveDlssNrArch, True);
+        if IsDlssNrModelReady then
+          EnsureDlssNrDerivedNetworks;
+        if Assigned(FOptiLabel2) then
+        begin
+          FOptiLabel2.Visible := False;
+          FOptiLabel2.Hint := '';
+        end;
+        if Assigned(FUpdateBtn) then
+          FUpdateBtn.Visible := False;
+        if Assigned(FCheckupdBtn) then
+        begin
+          FCheckupdBtn.Visible := True;
+          FCheckupdBtn.Enabled := True;
+        end;
+        ShowToast(ntSuccess, 'DLSS-NR updated successfully!', 3000);
+        LoadVersionsFromFile;
+        if Assigned(goverlayform) then
+        begin
+          goverlayform.RefreshHomeModuleStatus;
+          goverlayform.RefreshOsStatusDots;
+        end;
+      end
+      else
+        ShowToast(ntError, 'Failed to update DLSS-NR', 5000);
+    finally
+      if Assigned(FUpdateBtn) then
+        FUpdateBtn.Enabled := True;
+    end;
+    Exit;
+  end;
 
   if Assigned(goverlayform) and Assigned(goverlayform.dlssenablerRadioButton) and goverlayform.dlssenablerRadioButton.Checked then
   begin
@@ -9776,6 +9953,27 @@ begin
     end;
 
     if not FileExists(TempTar) then Exit(False);
+
+    if AForce then
+    begin
+      // Preserve extracted user models in central models dir before cleaning runtime dir
+      ModelsSrcDir := IncludeTrailingPathDelimiter(GetBGModDlssNrModelsPath);
+      SubDir := TargetDir + 'dlssnr-amd' + PathDelim;
+      if DirectoryExists(SubDir) then
+      begin
+        ForceDirectories(ModelsSrcDir);
+        if FileExists(SubDir + 'dlssnr.bin') and not FileExists(ModelsSrcDir + 'dlssnr.bin') then
+          CopyFile(SubDir + 'dlssnr.bin', ModelsSrcDir + 'dlssnr.bin');
+        if FileExists(SubDir + 'dlssnr-small.bin') and not FileExists(ModelsSrcDir + 'dlssnr-small.bin') then
+          CopyFile(SubDir + 'dlssnr-small.bin', ModelsSrcDir + 'dlssnr-small.bin');
+        if FileExists(SubDir + 'CC_SILVER_AARDWOLD.bin') and not FileExists(ModelsSrcDir + 'CC_SILVER_AARDWOLD.bin') then
+          CopyFile(SubDir + 'CC_SILVER_AARDWOLD.bin', ModelsSrcDir + 'CC_SILVER_AARDWOLD.bin');
+        if FileExists(SubDir + 'CC_SMALL_FP8.bin') and not FileExists(ModelsSrcDir + 'CC_SMALL_FP8.bin') then
+          CopyFile(SubDir + 'CC_SMALL_FP8.bin', ModelsSrcDir + 'CC_SMALL_FP8.bin');
+      end;
+      DeleteDirectory(TargetDir, True);
+      ForceDirectories(TargetDir);
+    end;
 
     // Preferred layout: root directory is a subfolder, so strip it.
     ExtractTarArchive(TempTar, TargetDir, 1);

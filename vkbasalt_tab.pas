@@ -1264,6 +1264,8 @@ begin
     if S = '-0.00' then S := '0.00';
     FVsValLabels[Idx].Caption := S;
     StartAutoSaveTimer;
+    if not FLoadingConfig then
+      WarnIfVkSumiLsfgConflict;
   end;
 end;
 
@@ -1292,6 +1294,7 @@ begin
     begin
       SaveVkSumiConfig;
       TriggerAutoSave;
+      WarnIfVkSumiLsfgConflict;
     end;
 end;
 
@@ -1302,6 +1305,7 @@ begin
     begin
       SaveVkSumiConfig;
       TriggerAutoSave;
+      WarnIfVkSumiLsfgConflict;
     end;
 end;
 

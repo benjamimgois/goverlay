@@ -220,7 +220,24 @@ procedure TOptiScalerTabHelper.DlssNrControlChange(Sender: TObject);
 begin
   if Assigned(FForm) and not FForm.FLoadingConfig then
   begin
+    if Sender = FDlssNrArchComboBox then
+    begin
+      if Assigned(FForm.optlabel2) then
+      begin
+        FForm.optlabel2.Visible := False;
+        FForm.optlabel2.Hint := '';
+      end;
+      if Assigned(FForm.updatebitBtn) then
+        FForm.updatebitBtn.Visible := False;
+      if Assigned(FForm.checkupdBitbtn) then
+      begin
+        FForm.checkupdBitbtn.Visible := True;
+        FForm.checkupdBitbtn.Enabled := True;
+      end;
+    end;
     ReflowOptiScalerTabNew(0);
+    if Sender = FDlssNrArchComboBox then
+      FForm.RefreshOsStatusDots;
     FForm.StartAutoSaveTimer;
   end;
 end;
@@ -2397,6 +2414,18 @@ begin
                 FOsStatDots[2].Brush.Color := RGBToColor(230, 160, 40)
               else
                 FOsStatDots[2].Brush.Color := CLR_NONE;
+
+              if optLabel2.Visible and (optLabel2.Caption <> '') then
+              begin
+                NewTag := optLabel2.Hint;
+                if NewTag <> '' then
+                begin
+                  VerCaption := VerCaption + ' → ' + NewTag;
+                  FOsStatVerLbls[2].Caption    := VerCaption;
+                  FOsStatVerLbls[2].Font.Color := CLR_UPDATE;
+                  FOsStatDots[2].Brush.Color   := CLR_UPDATE;
+                end;
+              end;
             end
             else if IsHelixSrActive then
             begin

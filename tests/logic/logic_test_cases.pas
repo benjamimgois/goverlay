@@ -27,6 +27,7 @@ type
     procedure TestDlssNrArchitecturePathResolution;
     procedure TestParseDlssNr32Release;
     procedure TestParseDlssNrLatestRelease;
+    procedure TestIsDlssNrUpdateAvailable;
     procedure TestExtractDlssNrModelTargetsRequestedArch;
     procedure TestMakeDlssNrDerivedNetworks;
     procedure TestMakeDlssNrDerivedNetworks010Hotfix;
@@ -866,6 +867,34 @@ begin
     ParseDlssNrLatestRelease(StringReplace(GitHubRdna3Json, 'browser_download_url', 'direct_asset_url', [rfReplaceAll]), 'rdna4', Tag, Url));
   AssertFalse('RDNA4 rejects rdna3 package',
     ParseDlssNrLatestRelease(StringReplace(GitHubRdna3MixedJson, 'browser_download_url', 'direct_asset_url', [rfReplaceAll]), 'rdna4', Tag, Url));
+end;
+
+procedure TOptiScalerIniTests.TestIsDlssNrUpdateAvailable;
+begin
+  AssertTrue('RDNA3 0.0.9 -> 0.1.1-z1e.6 is an update',
+    IsDlssNrUpdateAvailable('v0.1.1-z1e.6', 'v0.0.9-linux-rdna3'));
+  AssertTrue('RDNA3 0.1.1-z1e.5 -> 0.1.1-z1e.6 is an update',
+    IsDlssNrUpdateAvailable('v0.1.1-z1e.6', 'v0.1.1-z1e.5'));
+  AssertTrue('RDNA4 0.1.0-hotfix -> 0.1.1-alpha-hotfix is an update',
+    IsDlssNrUpdateAvailable('v0.1.1-alpha-hotfix', 'v0.1.0-hotfix'));
+  AssertTrue('alpha -> alpha-hotfix is an update',
+    IsDlssNrUpdateAvailable('v0.1.1-alpha-hotfix', 'v0.1.1-alpha'));
+  AssertTrue('alpha-hotfix -> stable release is an update',
+    IsDlssNrUpdateAvailable('v0.1.1', 'v0.1.1-alpha-hotfix'));
+
+  AssertFalse('Same RDNA3 tag is not an update',
+    IsDlssNrUpdateAvailable('v0.1.1-z1e.6', '0.1.1-z1e.6'));
+  AssertFalse('Downgrade RDNA3 is not an update',
+    IsDlssNrUpdateAvailable('v0.0.9-linux-rdna3', 'v0.1.1-z1e.6'));
+  AssertFalse('Downgrade alpha-hotfix -> alpha is not an update',
+    IsDlssNrUpdateAvailable('v0.1.1-alpha', 'v0.1.1-alpha-hotfix'));
+
+  AssertTrue('Empty current version triggers update',
+    IsDlssNrUpdateAvailable('v0.1.1-z1e.6', ''));
+  AssertTrue('Dash current version triggers update',
+    IsDlssNrUpdateAvailable('v0.1.1-z1e.6', '—'));
+  AssertFalse('Empty latest tag never triggers update',
+    IsDlssNrUpdateAvailable('', 'v0.0.9-linux-rdna3'));
 end;
 
 procedure TOptiScalerIniTests.TestDlssNrArchitecturePathResolution;
