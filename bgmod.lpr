@@ -5141,6 +5141,7 @@ var
   AfmfStaticSad, AfmfLog, AfmfProfile: string;
   VkNemuIdleFps, VkNemuTimeout, VkNemuUnfocused, VkNemuInput, VkNemuDelay: string;
   ProfileName, CurProfile: string;
+  HasNonPreviewProfile, InProfileSection: Boolean;
   LsfgMult: Integer;
   TomlLines: TStringList;
   GOverlayMangoHud, GOverlayVkBasalt, GOverlayVkSumi, GOverlayVkNemu, GOverlayOptiscaler, GOverlayTweaks, GOverlayLossless, PreserveIni, UnmanagedIni: Boolean;
@@ -7185,6 +7186,43 @@ begin
         begin
           CurProfile := '';
           TomlLines.LoadFromFile(TomlPath);
+          HasNonPreviewProfile := False;
+          InProfileSection := False;
+          for i := 0 to TomlLines.Count - 1 do
+          begin
+            Line := Trim(TomlLines[i]);
+            if (Line = '') or (Line[1] = '#') then Continue;
+            if Pos('[[profile]]', Line) > 0 then
+            begin
+              InProfileSection := True;
+              Continue;
+            end;
+            if Line[1] = '[' then
+            begin
+              InProfileSection := False;
+              Continue;
+            end;
+            if InProfileSection then
+            begin
+              p := Pos('=', Line);
+              if p > 0 then
+              begin
+                Key := LowerCase(Trim(Copy(Line, 1, p - 1)));
+                if Key = 'name' then
+                begin
+                  Val := Trim(Copy(Line, p + 1, MaxInt));
+                  if (Length(Val) >= 2) and (Val[1] in ['"', '''']) and (Val[Length(Val)] in ['"', '''']) then
+                    Val := Copy(Val, 2, Length(Val) - 2);
+                  Val := LowerCase(Val);
+                  if (Val <> '') and (Val <> 'pascube') and (Val <> 'vkcube') then
+                  begin
+                    HasNonPreviewProfile := True;
+                    Break;
+                  end;
+                end;
+              end;
+            end;
+          end;
           for i := 0 to TomlLines.Count - 1 do
           begin
             Line := Trim(TomlLines[i]);
@@ -7206,7 +7244,7 @@ begin
                 CurProfile := LowerCase(Val);
                 Continue;
               end;
-              if (TargetExeName <> '') and ((CurProfile = 'pascube') or (CurProfile = 'vkcube')) then
+              if HasNonPreviewProfile and (TargetExeName <> '') and ((CurProfile = 'pascube') or (CurProfile = 'vkcube')) then
                 Continue;
               if (Key = 'dll') and (LsfgDllPath = '') then LsfgDllPath := Val
               else if Key = 'multiplier' then LsfgMult := StrToIntDef(Val, LsfgMult)

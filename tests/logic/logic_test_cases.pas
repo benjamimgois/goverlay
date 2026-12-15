@@ -138,6 +138,7 @@ type
     procedure TestBgmodProtonArgsInjection;
     procedure TestBgmodNativeLinuxResolution;
     procedure TestBgmodMakoV55RoundTripAndLaunchEnv;
+    procedure TestBgmodMakoGlobalPreviewOnlyProfilesPreserved;
     procedure TestBgmodCentralToolLoggingSync;
     procedure TestBgmodDlssNrDeployment;
     procedure TestBgmodDlssNrResolvedArchDeployment;
@@ -3223,6 +3224,134 @@ begin
     AssertTrue('WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK=0 caller override preserved',
       Pos('WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK=0', Content) > 0);
     AssertEquals('PROTON_ENABLE_WAYLAND excluded', 0, Pos('PROTON_ENABLE_WAYLAND=', Content));
+  finally
+    Lines.Free;
+  end;
+end;
+
+procedure TBgmodSupervisorTests.TestBgmodMakoGlobalPreviewOnlyProfilesPreserved;
+var
+  Proc: TProcess;
+  TestGameDir, ConfFile, TomlFile, EnvDumpFile, RunnerScript, Content: string;
+  F: TextFile;
+  Lines: TStringList;
+  Cfg: TMakoConfig;
+
+  procedure WritePreviewProfile(const AName: string);
+  begin
+    WriteLn(F, '[[profile]]');
+    WriteLn(F, 'name = "' + AName + '"');
+    WriteLn(F, 'active_in = ["' + AName + '"]');
+    WriteLn(F, 'multiplier = 3');
+    WriteLn(F, 'mako_fg_mode = "quality"');
+    WriteLn(F, 'hdr_quality = "quality"');
+    WriteLn(F, 'anti_lag = true');
+    WriteLn(F, 'overlay = true');
+    WriteLn(F, 'overlay_style = "bar"');
+    WriteLn(F, 'overlay_position = "bottom-right"');
+    WriteLn(F, 'overlay_bar_position = "bottom"');
+    WriteLn(F, 'overlay_size = "large"');
+    WriteLn(F, 'overlay_opacity = 75');
+    WriteLn(F, 'scaling_enabled = true');
+    WriteLn(F, 'scaling_method = "mako"');
+    WriteLn(F, 'scaling_factor = 1.75');
+    WriteLn(F, 'scaling_sharpness = 0.65');
+    WriteLn(F, 'scaling_supersampling = true');
+  end;
+begin
+  EnsureBgmodBinary;
+  TestGameDir := IsolatedHome + '/.local/share/goverlay/gameconfig/MakoGlobalOnlyTest';
+  ForceDirectories(TestGameDir);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := FindTestHelperExecutable('cp');
+    Proc.Parameters.Add('-f');
+    Proc.Parameters.Add(GetBgmodBinaryPath);
+    Proc.Parameters.Add(TestGameDir + '/bgmod');
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    fpChmod(PChar(TestGameDir + '/bgmod'), &755);
+  finally
+    Proc.Free;
+  end;
+
+  EnvDumpFile := IsolatedHome + '/mako_global_only_env.txt';
+  RunnerScript := IsolatedHome + '/chiaki-ng';
+  AssignFile(F, RunnerScript);
+  Rewrite(F);
+  WriteLn(F, '#!/bin/sh');
+  WriteLn(F, 'env > "' + EnvDumpFile + '"');
+  WriteLn(F, 'exit 0');
+  CloseFile(F);
+  fpChmod(PChar(RunnerScript), &755);
+
+  ConfFile := TestGameDir + '/bgmod.conf';
+  AssignFile(F, ConfFile);
+  Rewrite(F);
+  WriteLn(F, '[Config]');
+  WriteLn(F, 'GOVERLAY_LOSSLESS=1');
+  WriteLn(F, 'INTERPOLATION_METHOD=mako');
+  WriteLn(F, 'GOVERLAY_SPLASH=0');
+  CloseFile(F);
+
+  TomlFile := TestGameDir + '/conf.toml';
+  AssignFile(F, TomlFile);
+  Rewrite(F);
+  WriteLn(F, 'version = 2');
+  WriteLn(F, '');
+  WriteLn(F, '[global]');
+  WriteLn(F, 'allow_fp16 = true');
+  WriteLn(F, '');
+  WritePreviewProfile('pascube');
+  WriteLn(F, '');
+  WritePreviewProfile('vkcube');
+  CloseFile(F);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := TestGameDir + '/bgmod';
+    Proc.Parameters.Add(RunnerScript);
+    Proc.Environment.Add('HOME=' + IsolatedHome);
+    Proc.Environment.Add('PATH=' + GetEnvironmentVariable('PATH'));
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    AssertEquals('bgmod exits 0 for MAKO global preview-only conf.toml', 0, Proc.ExitStatus);
+  finally
+    Proc.Free;
+  end;
+
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(TomlFile);
+    Content := Lines.Text;
+    AssertTrue('Regenerated conf.toml adds chiaki-ng profile', Pos('name = "chiaki-ng"', Content) > 0);
+  finally
+    Lines.Free;
+  end;
+
+  ParseMakoToml(TomlFile, Cfg);
+  AssertEquals('multiplier preserved', 3, Cfg.Multiplier);
+  AssertEquals('mako_fg_mode preserved', 'quality', Cfg.MakoFgMode);
+  AssertEquals('hdr_quality preserved', 'quality', Cfg.HdrQuality);
+  AssertTrue('anti_lag preserved', Cfg.AntiLag);
+  AssertTrue('overlay preserved', Cfg.Overlay);
+  AssertEquals('overlay_style preserved', 'bar', Cfg.OverlayStyle);
+  AssertEquals('overlay_position preserved', 'bottom-right', Cfg.OverlayPosition);
+  AssertEquals('overlay_bar_position preserved', 'bottom', Cfg.OverlayBarPosition);
+  AssertEquals('overlay_size preserved', 'large', Cfg.OverlaySize);
+  AssertEquals('overlay_opacity preserved', 75, Cfg.OverlayOpacity);
+  AssertTrue('scaling_enabled preserved', Cfg.ScalingEnabled);
+  AssertEquals('scaling_method preserved', 'mako', Cfg.ScalingMethod);
+  AssertTrue('scaling_supersampling preserved', Cfg.ScalingSupersampling);
+
+  AssertTrue('Env dump created', FileExists(EnvDumpFile));
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(EnvDumpFile);
+    Content := Lines.Text;
+    AssertTrue('ENABLE_MAKO_SPATIAL_SCALING=1 exported', Pos('ENABLE_MAKO_SPATIAL_SCALING=1', Content) > 0);
+    AssertTrue('MAKO_ANTI_LAG=1 exported', Pos('MAKO_ANTI_LAG=1', Content) > 0);
   finally
     Lines.Free;
   end;
