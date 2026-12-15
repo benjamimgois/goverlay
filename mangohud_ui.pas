@@ -2849,7 +2849,7 @@ begin
   // Three master cards: Rate Control & Sync, Telemetry, Energy & Visual.
   MakePerfCard(0, CARD0_TOP, CARD0_H, 'Rate Control', 'VSYNC', FPerfLimitSec, FPerfVsyncSec);
   MakePerfCard(1, CARD1_TOP, CARD1_H, 'Frame Rate', 'Frame Timing', FPerfInfoSec, FPerfFrametimeSec);
-  MakePerfCard(2, CARD2_TOP, CARD2_H, 'Idle Limiter (vkNemu)', 'Filters & LOD', FVkNemuSec, FPerfFiltersSec);
+  MakePerfCard(2, CARD2_TOP, CARD2_H, 'vkNemu (Radeon Chill)', 'Filters & LOD', FVkNemuSec, FPerfFiltersSec);
   FPerfCards[3] := nil;
 
   // ── Card 0: FPS Limiter toggle-key capture button ───────────────────────
@@ -3023,7 +3023,7 @@ begin
   FVkNemuSectionLbl := TLabel.Create(FForm);
   FVkNemuSectionLbl.Parent := FVkNemuSec;
   StyleLabel(FVkNemuSectionLbl, lrSectionTitle);
-  FVkNemuSectionLbl.Caption := '🌙 Idle Limiter (vkNemu)';
+  FVkNemuSectionLbl.Caption := '🌙 Idle Limiter';
   FVkNemuSectionLbl.AutoSize := False;
 
   FVkNemuFlowCard := TPanel.Create(FForm);
