@@ -92,7 +92,9 @@ modules:
       - NO_GETTEXT=1
     sources:
       - type: archive
-        url: https://mirrors.edge.kernel.org/pub/software/scm/git/git-2.48.1.tar.xz
+        url: https://www.kernel.org/pub/software/scm/git/git-2.48.1.tar.xz
+        mirror-urls:
+          - https://cdn.kernel.org/pub/software/scm/git/git-2.48.1.tar.xz
         sha256: 1c5d545f5dc1eb51e95d2c50d98fdf88b1a36ba1fa30e9ae5d5385c6024f82ad
     cleanup:
     - /share/git-core/templates
