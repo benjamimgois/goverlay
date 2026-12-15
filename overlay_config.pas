@@ -21,6 +21,10 @@ const
   MANGO_CAPTION_FPS_01PCT_LOW    = '0.1% low';
   MANGO_PCIDEV_BOTH_GPUS         = 'Use both GPUs';
 
+  // FPC marks faSymLink platform-specific. Goverlay only targets Unix, where
+  // this is its stable attribute bit, and FindFirst needs it to list symlinks.
+  FA_SYMLINK = $00000400;
+
 type
   TVkBasaltSettings = record
     BasaltFolder: string;
@@ -344,6 +348,22 @@ function FindGpuIndexByPciAddr(const AAddrs: TStrings; const APciAddr: string): 
 function SaveMangoHudConfigCore(const Settings: TMangoHudSettings; const AvFonts: TStrings; out ErrMsg: string): Boolean;
 function SyncBlacklistToMangoHud(const ABlacklist: TStrings = nil): Boolean;
 procedure EnsureDefaultConfigFiles(const GVersion, GChannel, VkbToggleKeyText: string);
+
+const
+  DEFAULT_BLACKLIST: array[0..11] of string = (
+    'zenity',
+    'protonplus',
+    'lsfg-vk-ui',
+    'bazzar',
+    'gnome-calculator',
+    'pamac-manager',
+    'lact',
+    'ghb',
+    'bitwig-studio',
+    'ptyxis',
+    'yumex',
+    'sunshine'
+  );
 
 implementation
 
@@ -907,7 +927,7 @@ var
 begin
   Result := True;
   if not DirectoryExists(ADir) then Exit;
-  if FindFirst(IncludeTrailingPathDelimiter(ADir) + '*', faAnyFile or faSymLink, SearchRec) = 0 then
+  if FindFirst(IncludeTrailingPathDelimiter(ADir) + '*', faAnyFile or FA_SYMLINK, SearchRec) = 0 then
   begin
     try
       repeat
@@ -941,7 +961,7 @@ begin
     Exit;
   end;
 
-  if FindFirst(IncludeTrailingPathDelimiter(ADir) + '*', faAnyFile or faSymLink, SearchRec) = 0 then
+  if FindFirst(IncludeTrailingPathDelimiter(ADir) + '*', faAnyFile or FA_SYMLINK, SearchRec) = 0 then
   begin
     try
       repeat
@@ -2900,20 +2920,6 @@ begin
 end;
 
 function SyncBlacklistToMangoHud(const ABlacklist: TStrings = nil): Boolean;
-const
-  DEFAULT_BLACKLIST: array[0..10] of string = (
-    'zenity',
-    'protonplus',
-    'lsfg-vk-ui',
-    'bazzar',
-    'gnome-calculator',
-    'pamac-manager',
-    'lact',
-    'ghb',
-    'bitwig-studio',
-    'ptyxis',
-    'yumex'
-  );
 var
   BlacklistFile, BlacklistVar: string;
   GlobalMangoHudFile, GlobalProfileMangoHudFile, FlatpakSteamConfigDir, FlatpakMangoHudFile: string;
@@ -3610,17 +3616,8 @@ begin
     try
       if not FileExists(BlacklistFile) then
       begin
-        BlacklistLines.Add('zenity');
-        BlacklistLines.Add('protonplus');
-        BlacklistLines.Add('lsfg-vk-ui');
-        BlacklistLines.Add('bazzar');
-        BlacklistLines.Add('gnome-calculator');
-        BlacklistLines.Add('pamac-manager');
-        BlacklistLines.Add('lact');
-        BlacklistLines.Add('ghb');
-        BlacklistLines.Add('bitwig-studio');
-        BlacklistLines.Add('ptyxis');
-        BlacklistLines.Add('yumex');
+        for i := Low(DEFAULT_BLACKLIST) to High(DEFAULT_BLACKLIST) do
+          BlacklistLines.Add(DEFAULT_BLACKLIST[i]);
         ForceDirectories(ExtractFilePath(BlacklistFile));
         BlacklistLines.SaveToFile(BlacklistFile);
       end
@@ -3676,6 +3673,7 @@ var
   VkSumiFolder, VkSumiCfgFile: string;
   DefaultConfigContent: TStringList;
   FileLines: TStringList;
+  i: Integer;
 begin
   ConfigFilePath := IncludeTrailingPathDelimiter(GetMangoHudConfigDir()) + 'MangoHud.conf';
   ConfigDir := ExtractFilePath(ConfigFilePath);
@@ -3765,17 +3763,8 @@ begin
   begin
     FileLines := TStringList.Create;
     try
-      FileLines.Add('zenity');
-      FileLines.Add('protonplus');
-      FileLines.Add('lsfg-vk-ui');
-      FileLines.Add('bazzar');
-      FileLines.Add('gnome-calculator');
-      FileLines.Add('pamac-manager');
-      FileLines.Add('lact');
-      FileLines.Add('ghb');
-      FileLines.Add('bitwig-studio');
-      FileLines.Add('ptyxis');
-      FileLines.Add('yumex');
+      for i := Low(DEFAULT_BLACKLIST) to High(DEFAULT_BLACKLIST) do
+        FileLines.Add(DEFAULT_BLACKLIST[i]);
       FileLines.SaveToFile(BlacklistFile);
     finally
       FileLines.Free;

@@ -5,7 +5,7 @@ unit urlutils;
 interface
 
 uses
-  Classes, SysUtils, LazHelpHTML, UTF8Process, LCLProc;
+  Classes, SysUtils, LazHelpHTML, UTF8Process, LazLogger;
 
 /// <summary>
 /// Opens a URL in the system's default web browser
@@ -21,14 +21,13 @@ var
   v: THTMLBrowserHelpViewer;
   BrowserPath, BrowserParams: string;
   p: LongInt;
-  BrowserProcess: TProcessUTF8;
 begin
   Result := False;
   v := THTMLBrowserHelpViewer.Create(nil);
   try
     try
       v.FindDefaultBrowser(BrowserPath, BrowserParams);
-      debugln(['Browser Path=', BrowserPath, ' Params=', BrowserParams]);
+      DebugLogger.DebugLn(['Browser Path=', BrowserPath, ' Params=', BrowserParams]);
 
       // Replace %s placeholder with actual URL
       p := System.Pos('%s', BrowserParams);
@@ -39,18 +38,12 @@ begin
       end;
 
       // Launch browser
-      BrowserProcess := TProcessUTF8.Create(nil);
-      try
-        BrowserProcess.CommandLine := BrowserPath + ' ' + BrowserParams;
-        BrowserProcess.Execute;
-        Result := True;
-      finally
-        BrowserProcess.Free;
-      end;
+      RunCmdFromPath(BrowserPath, BrowserParams);
+      Result := True;
     except
       on E: Exception do
       begin
-        debugln(['Error opening URL: ', E.Message]);
+        DebugLogger.DebugLn(['Error opening URL: ', E.Message]);
         Result := False;
       end;
     end;

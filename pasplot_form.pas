@@ -2203,11 +2203,11 @@ begin
       if IsChecked then
       begin
         if IsDark then
-          SS := Format('QPushButton { background-color: rgb(32,40,62); color: rgb(235,240,248); border: %dpx solid rgb(%d,%d,%d); border-radius: 14px; padding: 2px 46px 2px 10px; text-align: left; font-weight: bold; }',
-            [IfThen(IsFocused, 2, 1), RVal, GVal, BVal])
+          SS := WideString(Format('QPushButton { background-color: rgb(32,40,62); color: rgb(235,240,248); border: %dpx solid rgb(%d,%d,%d); border-radius: 14px; padding: 2px 46px 2px 10px; text-align: left; font-weight: bold; }',
+            [IfThen(IsFocused, 2, 1), RVal, GVal, BVal]))
         else
-          SS := Format('QPushButton { background-color: rgb(255,255,255); color: rgb(25,30,40); border: %dpx solid rgb(%d,%d,%d); border-radius: 14px; padding: 2px 46px 2px 10px; text-align: left; font-weight: bold; }',
-            [IfThen(IsFocused, 2, 1), RVal, GVal, BVal]);
+          SS := WideString(Format('QPushButton { background-color: rgb(255,255,255); color: rgb(25,30,40); border: %dpx solid rgb(%d,%d,%d); border-radius: 14px; padding: 2px 46px 2px 10px; text-align: left; font-weight: bold; }',
+            [IfThen(IsFocused, 2, 1), RVal, GVal, BVal]));
       end
       else
       begin

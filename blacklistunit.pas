@@ -309,6 +309,8 @@ end;
 procedure TblacklistForm.FormShow(Sender: TObject);
 const
   NewDarkBg = $00281A16;
+var
+  i: Integer;
 begin
   insertblacklistBitBtn.ModalResult := mrNone;
   removeblacklistBitBtn.ModalResult := mrNone;
@@ -359,17 +361,8 @@ begin
     begin
       // if file doesnt exist, create a new one
       ForceDirectories(ExtractFilePath(BlacklistFile)); // Ensure directory exists
-      FileLines.Add('zenity');
-      FileLines.Add('protonplus');
-      FileLines.Add('lsfg-vk-ui');
-      FileLines.Add('bazzar');
-      FileLines.Add('gnome-calculator');
-      FileLines.Add('pamac-manager');
-      FileLines.Add('lact');
-      FileLines.Add('ghb');
-      FileLines.Add('bitwig-studio');
-      FileLines.Add('ptyxis');
-      FileLines.Add('yumex');
+      for i := Low(DEFAULT_BLACKLIST) to High(DEFAULT_BLACKLIST) do
+        FileLines.Add(DEFAULT_BLACKLIST[i]);
       FileLines.SaveToFile(BlacklistFile);
     end;
 

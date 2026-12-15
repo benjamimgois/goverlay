@@ -7,14 +7,14 @@ LAZBUILDOPTS ?= --ws=qt6
 all: goverlay start_goverlay.sh bgmod bgmod-uninstaller pascube bgmod-splash
 
 goverlay: *.pas *.lfm goverlay.lpi goverlay.lpr goverlay.ico
-	lazbuild -B goverlay.lpi --bm=Release $(LAZBUILDOPTS)
+	lazbuild goverlay.lpi --bm=Release $(LAZBUILDOPTS)
 
 pascube: pascube_src/pascube.lpi pascube_src/pascube.lpr $(wildcard pascube_src/src/*.pas)
-	lazbuild -B pascube_src/pascube.lpi $(LAZBUILDOPTS)
+	lazbuild pascube_src/pascube.lpi $(LAZBUILDOPTS)
 	cp --remove-destination pascube_src/pascube ./pascube
 
 bgmod-splash: bgmod_splash_src/bgmod_splash.lpi bgmod_splash_src/bgmod_splash.lpr bgmod_splash_src/splash_form.pas tzguard.pas
-	lazbuild -B bgmod_splash_src/bgmod_splash.lpi $(LAZBUILDOPTS)
+	lazbuild bgmod_splash_src/bgmod_splash.lpi $(LAZBUILDOPTS)
 	cp bgmod_splash_src/bgmod-splash ./bgmod-splash
 	mkdir -p data/bgmod
 	cp bgmod-splash data/bgmod/bgmod-splash

@@ -360,7 +360,7 @@ var
       repeat
         if (SR.Name = '.') or (SR.Name = '..') then
           Continue;
-        if ((SR.Attr and faDirectory) = 0) or ((SR.Attr and faSymLink) <> 0) then
+        if ((SR.Attr and faDirectory) = 0) or ((SR.Attr and FA_SYMLINK) <> 0) then
           Continue;
         if IsSkippedSubdir(SR.Name) then
           Continue;
@@ -2248,6 +2248,7 @@ begin
       CardImage.Stretch := True;
       CardImage.Proportional := False;
       CardImage.Center := False;
+      CardImage.AntialiasingMode := amOn;
       CardImage.ShowHint := True;
       CardImage.OnMouseEnter := @GameCardMouseEnter;
       CardImage.OnMouseLeave := @GameCardMouseLeave;
@@ -2267,6 +2268,7 @@ begin
 
         // Steam icon badge (top-left corner, light gray)
         BdgImg := TImage.Create(CardPanel);
+        BdgImg.AntialiasingMode := amOn;
         BdgImg.Tag := 1;  // platform badge — preserve on uninstall
         BdgImg.Parent       := CardPanel;
         BdgImg.AutoSize     := False;
@@ -2346,6 +2348,7 @@ begin
 
         // Platform / launcher badge (top-left corner)
         BdgImg := TImage.Create(CardPanel);
+        BdgImg.AntialiasingMode := amOn;
         BdgImg.Tag := 1;  // platform badge — preserve on uninstall
         BdgImg.Parent       := CardPanel;
         BdgImg.AutoSize     := False;
@@ -2509,6 +2512,7 @@ begin
       if BadgeCount > 0 then
       begin
         BdgImg := TImage.Create(CardPanel);
+        BdgImg.AntialiasingMode := amOn;
         BdgImg.Tag := 2;  // GOverlay badge — remove on uninstall
         BdgImg.Parent      := CardPanel;
         BdgImg.AutoSize    := False;
@@ -3774,6 +3778,7 @@ begin
   ActionBtn.Tag := 9990;
   ActionBtn.Visible := False;
   ActionBtn.Transparent := True;
+  ActionBtn.AntialiasingMode := amOn;
   ActionBtn.Cursor := crHandPoint;
   ActionBtn.Hint := 'Game options';
   ActionBtn.ShowHint := True;
@@ -5213,6 +5218,7 @@ begin
             BdgImg.Proportional := True;
             BdgImg.Center      := True;
             BdgImg.Transparent := True;
+            BdgImg.AntialiasingMode := amOn;
 
             IconPath := GetAppBaseDir + 'assets/icons/goverlay.png';
             if not FileExists(IconPath) then

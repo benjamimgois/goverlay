@@ -861,6 +861,7 @@ type
     procedure OnSplashLogFormClose(Sender: TObject; var CloseAction: TCloseAction);
     procedure SplashFormPaint(Sender: TObject);
     procedure UpdateBootSplash(APercent: Integer; const AStatus: string);
+    procedure LoadSteamGamesAsync(Data: PtrInt);
     procedure StartupDownloadsAsync(Data: PtrInt);
     procedure BuildVkSumiTab;
     procedure VkSumiSliderChange(Sender: TObject);
@@ -1281,6 +1282,7 @@ type
     FNavIndicators:  array of TShape;    // left indicator bars
     FNavIcons:       array of TLabel;    // unicode icon labels
     FNavImgIcons:    array of TImage;    // PNG image icons
+    FNavIconActive:  array of Boolean;   // loaded icon variant per item
     FNavLabels:      array of TLabel;    // caption labels
     FNavActive:      Integer;            // index of active item (-1 = none)
     FNavHoveredIdx:  Integer;            // index of hovered item (-1 = none)
@@ -3836,6 +3838,13 @@ begin
   Application.ProcessMessages;
 end;
 
+procedure Tgoverlayform.LoadSteamGamesAsync(Data: PtrInt);
+begin
+  if FGamesLoaded then Exit;
+  FGamesLoaded := True;
+  LoadSteamGames;
+end;
+
 procedure Tgoverlayform.StartupDownloadsAsync(Data: PtrInt);
 var
   NeedsDownload: Boolean;
@@ -3929,7 +3938,6 @@ end;
 procedure Tgoverlayform.FormCreate(Sender: TObject);
 var
  // Process: TProcess;
-   AppHandle: THandle;
    saida, Output, FileLines, DefaultConfigContent: TStringList;
    i, FoundIndex: Integer;
    ConfigFilePath,ConfigFileBlacklistPath, ConfigDir,ConfigBlacklistDir: string;
@@ -5142,7 +5150,6 @@ end;
 
 procedure Tgoverlayform.FormShow(Sender: TObject);
 var
-  InitW: Integer;
   TabSS: WideString;
   GlobalSS: WideString;
   TabWidget: QWidgetH;
@@ -5152,23 +5159,6 @@ var
   OrigParent, OrigLabelParent: TWinControl;
 begin
   TestMode := GetEnvironmentVariable('GOVERLAY_TEST') = '1';
-  // Load Steam games grid once, after the form has its final dimensions
-  if not FGamesLoaded then
-  begin
-    FGamesLoaded := True;
-    LoadSteamGames;
-  end;
-
-  // Initial reflow now that the form has real dimensions
-  InitW := Max(1, Self.ClientWidth - goverlayPaintBox.Width);
-  ReflowPresetTab(InitW);
-  ReflowVisualTab(InitW, Self.ClientHeight);
-  ReflowPerformanceTab(InitW, Self.ClientHeight);
-  ReflowMetricsTab(InitW);
-  ReflowExtrasTab(InitW);
-  ReflowOptiScalerTabNew(InitW);
-  ReflowVkBasaltTab(InitW);
-  ReflowVkSumiTab(InitW);
 
   // Enable smooth rendering for all TImage controls
   ApplyImageAntialiasing;
@@ -5179,14 +5169,13 @@ begin
 
   // Style tab bar to match navy UI
   TabWidget := TQtWidget(goverlayPageControl.Handle).Widget;
-  TabSS := GetTabBarStyleSheet(True);
+  TabSS := WideString(GetTabBarStyleSheet(True));
   QWidget_setStyleSheet(TabWidget, @TabSS);
 
   // Apply global slate-navy Input stylesheet (QComboBox, QLineEdit, QSpinBox, QPushButton, QSlider) that overrides KDE/Breeze theme
   // This affects ALL input widgets across the entire application with custom sleek chevron arrows.
-  GlobalSS :=
-    GetComboBoxStyleSheet(True) + ' ' +
-    GetSpinBoxStyleSheet(True) + ' ' +
+  GlobalSS := WideString(GetComboBoxStyleSheet(True)) + ' ' +
+    WideString(GetSpinBoxStyleSheet(True)) + ' ' +
     GetModernScrollBarStylesheet + ' ' +
     'QLineEdit { background-color: rgb(38,46,72); color: rgb(255,255,255); ' +
     'border: 1px solid rgb(55,70,108); border-radius: 4px; padding: 2px 6px; } ' +
@@ -5230,6 +5219,11 @@ begin
   // Show first-run onboarding wizard on fresh installations
   if (not TestMode) and (not TConfigManager.IsFirstRunWizardCompleted) then
     ShowFirstRunSetupDialog(Self, True);
+
+  // Scan the game library after the first frame is painted. The games tab is
+  // not the initial tab, and discovery can be slow on large libraries. Queue
+  // it after the modal wizard so the scan does not run behind the dialog.
+  Application.QueueAsyncCall(@LoadSteamGamesAsync, 0);
 
   CleanupUnsolicitedDesktopFiles;
   UpdateTabModulePlaceholders;
@@ -9248,20 +9242,26 @@ begin
   goverlayPanel.Width := ContentW;
 
   if Length(FNavItems) > 0 then
+  begin
+    // ApplyNavWidth already reflows every tab (including the games grid).
     ApplyNavWidth(NavW);
+    ReflowLosslessScalingTab(ContentW);
+  end
+  else
+  begin
+    ReflowPresetTab(ContentW);
+    ReflowVisualTab(ContentW, ContentH);
+    ReflowPerformanceTab(ContentW, ContentH);
+    ReflowMetricsTab(ContentW);
+    ReflowExtrasTab(ContentW);
+    ReflowOptiScalerTabNew(ContentW);
+    ReflowLosslessScalingTab(ContentW);
+    ReflowVkBasaltTab(ContentW);
+    ReflowVkSumiTab(ContentW);
 
-  ReflowPresetTab(ContentW);
-  ReflowVisualTab(ContentW, ContentH);
-  ReflowPerformanceTab(ContentW, ContentH);
-  ReflowMetricsTab(ContentW);
-  ReflowExtrasTab(ContentW);
-  ReflowOptiScalerTabNew(ContentW);
-  ReflowLosslessScalingTab(ContentW);
-  ReflowVkBasaltTab(ContentW);
-  ReflowVkSumiTab(ContentW);
-
-  if FGamesLoaded then
-    ReflowGamesGrid;
+    if FGamesLoaded then
+      ReflowGamesGrid;
+  end;
 
   // Keep floating overlays visible and repositioned after every resize
   if Assigned(FFADock) then FFADock.BringToFront;
@@ -9788,7 +9788,7 @@ var
           TComboBox(Container.Controls[k]).Color := LighterBackgroundColor
         else
           TComboBox(Container.Controls[k]).Color := RGBToColor(38, 46, 72);
-        SS := GetComboBoxStyleSheet(CurrentTheme = tmDark);
+        SS := WideString(GetComboBoxStyleSheet(CurrentTheme = tmDark));
         QWidget_setStyleSheet(TQtWidget(TComboBox(Container.Controls[k]).Handle).Widget, @SS);
       end
       else if Container.Controls[k] is TEdit then
@@ -12611,7 +12611,9 @@ begin
     // Fallback: pgrep check
     ProcCheck := TProcess.Create(nil);
     try
-      ProcCheck.CommandLine := 'pgrep -x pascube';
+      ProcCheck.Executable := 'pgrep';
+      ProcCheck.Parameters.Add('-x');
+      ProcCheck.Parameters.Add('pascube');
       ProcCheck.Options := [poWaitOnExit];
       ProcCheck.Execute;
       ExitCode := ProcCheck.ExitStatus;
