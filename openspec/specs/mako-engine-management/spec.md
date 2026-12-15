@@ -80,11 +80,11 @@ The system dependency checker, implicit-layer sanitizer, library path resolver, 
 - **THEN** the Home tab Frame Generation module version label is updated to show `InstalledVer → RemoteVer` in update accent styling, consistent with OptiScaler.
 
 ### Requirement: GPU Headroom Configuration and Persistence
-The system SHALL allow users to configure and persist the MAKO GPU Headroom percentage (`gpu_headroom_percent`) across discrete choices (0% [Off], 5%, 10%, 15%, 20%) within the Lossless Scaling tab. The setting SHALL be serialized to `conf.toml` for the active game profile and exported as `MAKO_GPU_HEADROOM_PERCENT` in generated launch environment commands.
+The system SHALL allow users to configure and persist the MAKO GPU Headroom percentage (`gpu_headroom_percent`) across discrete choices (0% [Off], 5%, 10%, 15%, 20%) within the Lossless Scaling tab, defaulting to `0%` (`Off (0%)`). The setting SHALL be serialized to `conf.toml` for the active game profile and exported as `MAKO_GPU_HEADROOM_PERCENT` in generated launch environment commands. When the system detects that Goverlay is running on a handheld device or integrated APU (such as Steam Deck / SteamOS / Gamescope or an active integrated APU GPU) and the user selects a non-zero GPU Headroom value (`> 0%`) under MAKO, the UI SHALL display a contextual warning (an inline warning indicator adjacent to GPU Headroom whenever `> 0%`, plus a warning toast upon interactive selection) explaining that reserving GPU headroom on saturated APUs can prevent MAKO from stabilizing frame generation, while preserving the user's selected value without silently overriding it to `0%`.
 
 #### Scenario: Configuring GPU Headroom in Lossless Scaling tab
 - **WHEN** user selects MAKO as the interpolation method on the Lossless Scaling tab
-- **THEN** system displays the GPU Headroom selector with options: "Off (0%)", "5%", "10%", "15%", "20%".
+- **THEN** system displays the GPU Headroom selector with options: "Off (0%)", "5%", "10%", "15%", "20%", defaulting to "Off (0%)".
 
 #### Scenario: Persisting GPU Headroom to conf.toml
 - **WHEN** user changes the GPU Headroom setting and saves or launches the profile
@@ -94,3 +94,19 @@ The system SHALL allow users to configure and persist the MAKO GPU Headroom perc
 - **WHEN** launch options are assembled for a game using MAKO
 - **AND** GPU Headroom is set to a non-zero value (e.g., 10%)
 - **THEN** system includes `MAKO_GPU_HEADROOM_PERCENT=10` in the environment launch string.
+
+#### Scenario: Default 0% on handheld or APU shows no warning
+- **WHEN** Goverlay runs on a detected handheld or APU and GPU Headroom is set to "Off (0%)"
+- **THEN** no handheld/APU GPU Headroom warning indicator is shown.
+
+#### Scenario: Selecting non-zero GPU Headroom on handheld or APU shows contextual warning
+- **WHEN** Goverlay runs on a detected handheld or APU and the user interactively selects a non-zero GPU Headroom value (e.g., 5% or 10%)
+- **THEN** the UI displays the inline GPU Headroom warning indicator and shows a warning toast, while keeping and persisting the user's chosen percentage without silently resetting it to 0%.
+
+#### Scenario: Loading existing profile with non-zero GPU Headroom on handheld or APU
+- **WHEN** Goverlay loads a saved profile with `gpu_headroom_percent > 0` on a detected handheld or APU
+- **THEN** the UI displays the inline GPU Headroom warning indicator without emitting a startup/load toast.
+
+#### Scenario: Selecting non-zero GPU Headroom on discrete desktop GPU
+- **WHEN** Goverlay runs on a discrete desktop GPU (not a handheld or APU) and the user selects a non-zero GPU Headroom value
+- **THEN** no handheld/APU GPU Headroom warning indicator or toast is shown.

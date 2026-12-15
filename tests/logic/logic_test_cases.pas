@@ -139,6 +139,9 @@ type
     procedure TestBgmodNativeLinuxResolution;
     procedure TestBgmodMakoV55RoundTripAndLaunchEnv;
     procedure TestBgmodMakoGlobalPreviewOnlyProfilesPreserved;
+    procedure TestBgmodMakoStandaloneLayerAndSteamOverlayIsolation;
+    procedure TestBgmodMakoCoexistenceWithMangoHudPreservesImplicitLayers;
+    procedure TestBgmodMakoDisableSteamOverlayOptOut;
     procedure TestBgmodCentralToolLoggingSync;
     procedure TestBgmodDlssNrDeployment;
     procedure TestBgmodDlssNrResolvedArchDeployment;
@@ -247,6 +250,7 @@ type
     procedure TestDetectRDNAArchitectureFromTextUnsupported;
     procedure TestRDNAArchitectureToString;
     procedure TestGetBGModDlssNrPathArch;
+    procedure TestIsHandheldOrAPUFromSignals;
   end;
 
   TMangoHudBlacklistSyncTests = class(TTestCase)
@@ -3224,6 +3228,279 @@ begin
     AssertTrue('WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK=0 caller override preserved',
       Pos('WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK=0', Content) > 0);
     AssertEquals('PROTON_ENABLE_WAYLAND excluded', 0, Pos('PROTON_ENABLE_WAYLAND=', Content));
+  finally
+    Lines.Free;
+  end;
+end;
+
+procedure TBgmodSupervisorTests.TestBgmodMakoStandaloneLayerAndSteamOverlayIsolation;
+var
+  Proc: TProcess;
+  TestGameDir, ConfFile, TomlFile, EnvDumpFile, RunnerScript, PrivateLayerDir, SpatialLayerDir, Content: string;
+  F: TextFile;
+  Lines: TStringList;
+begin
+  EnsureBgmodBinary;
+  TestGameDir := IsolatedHome + '/.local/share/goverlay/gameconfig/MakoStandaloneIsoGame';
+  ForceDirectories(TestGameDir);
+  PrivateLayerDir := IsolatedHome + '/.local/share/mako-render/vulkan/implicit_layer.d';
+  SpatialLayerDir := IsolatedHome + '/.local/share/mako-render/vulkan/spatial_scaling.d';
+  ForceDirectories(PrivateLayerDir);
+  ForceDirectories(SpatialLayerDir);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := FindTestHelperExecutable('cp');
+    Proc.Parameters.Add('-f');
+    Proc.Parameters.Add(GetBgmodBinaryPath);
+    Proc.Parameters.Add(TestGameDir + '/bgmod');
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    fpChmod(PChar(TestGameDir + '/bgmod'), &755);
+  finally
+    Proc.Free;
+  end;
+
+  EnvDumpFile := IsolatedHome + '/mako_standalone_iso_env.txt';
+  RunnerScript := IsolatedHome + '/mako_standalone_iso_runner.sh';
+  AssignFile(F, RunnerScript);
+  Rewrite(F);
+  WriteLn(F, '#!/bin/sh');
+  WriteLn(F, 'env > "' + EnvDumpFile + '"');
+  WriteLn(F, 'exit 0');
+  CloseFile(F);
+  fpChmod(PChar(RunnerScript), &755);
+
+  ConfFile := TestGameDir + '/bgmod.conf';
+  AssignFile(F, ConfFile);
+  Rewrite(F);
+  WriteLn(F, '[Config]');
+  WriteLn(F, 'GOVERLAY_LOSSLESS=1');
+  WriteLn(F, 'INTERPOLATION_METHOD=mako');
+  WriteLn(F, 'MAKO_SCALING_ENABLED=true');
+  WriteLn(F, 'GOVERLAY_SPLASH=0');
+  CloseFile(F);
+
+  TomlFile := TestGameDir + '/conf.toml';
+  AssignFile(F, TomlFile);
+  Rewrite(F);
+  WriteLn(F, 'version = 2');
+  WriteLn(F, '[global]');
+  WriteLn(F, '[[profile]]');
+  WriteLn(F, 'name = "Default"');
+  WriteLn(F, 'scaling_enabled = true');
+  CloseFile(F);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := TestGameDir + '/bgmod';
+    Proc.Parameters.Add(RunnerScript);
+    Proc.Environment.Add('HOME=' + IsolatedHome);
+    Proc.Environment.Add('PATH=' + GetEnvironmentVariable('PATH'));
+    Proc.Environment.Add('ENABLE_GAMESCOPE_WSI=1');
+    Proc.Environment.Add('ENABLE_VK_LAYER_VALVE_steam_overlay_1=1');
+    Proc.Environment.Add('VK_INSTANCE_LAYERS=VK_LAYER_VALVE_steam_overlay_64:VK_LAYER_CUSTOM_TEST:VK_LAYER_VALVE_steam_overlay_32');
+    Proc.Environment.Add('LD_PRELOAD=/usr/lib/libkeep1.so:/home/deck/.local/share/Steam/ubuntu12_64/gameoverlayrenderer.so /usr/lib/libkeep2.so /home/deck/.local/share/Steam/ubuntu12_32/gameoverlayrenderer.so');
+    Proc.Environment.Add('VK_ADD_IMPLICIT_LAYER_PATH=/tmp/extra-layers');
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    AssertEquals('bgmod exits 0 for standalone MAKO isolation test', 0, Proc.ExitStatus);
+  finally
+    Proc.Free;
+  end;
+
+  AssertTrue('Env dump created for standalone isolation', FileExists(EnvDumpFile));
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(EnvDumpFile);
+    Content := Lines.Text;
+    AssertTrue('DISABLE_GAMESCOPE_WSI=1 exported', Pos('DISABLE_GAMESCOPE_WSI=1', Content) > 0);
+    AssertEquals('ENABLE_GAMESCOPE_WSI unset', 0, Pos('ENABLE_GAMESCOPE_WSI=', Content));
+    AssertTrue('DISABLE_AFMF=1 exported', Pos('DISABLE_AFMF=1', Content) > 0);
+    AssertTrue('DISABLE_VK_LAYER_VALVE_steam_overlay_1=1 exported', Pos('DISABLE_VK_LAYER_VALVE_steam_overlay_1=1', Content) > 0);
+    AssertEquals('ENABLE_VK_LAYER_VALVE_steam_overlay_1 unset', 0, Pos('ENABLE_VK_LAYER_VALVE_steam_overlay_1=', Content));
+    AssertTrue('VK_INSTANCE_LAYERS keeps custom layer only', Pos('VK_INSTANCE_LAYERS=VK_LAYER_CUSTOM_TEST', Content) > 0);
+    AssertEquals('VK_LAYER_VALVE_steam_overlay_64 stripped', 0, Pos('VK_LAYER_VALVE_steam_overlay_64', Content));
+    AssertEquals('VK_LAYER_VALVE_steam_overlay_32 stripped', 0, Pos('VK_LAYER_VALVE_steam_overlay_32', Content));
+    AssertTrue('LD_PRELOAD keeps non-overlay libs', Pos('LD_PRELOAD=/usr/lib/libkeep1.so:/usr/lib/libkeep2.so', Content) > 0);
+    AssertEquals('gameoverlayrenderer.so stripped', 0, Pos('gameoverlayrenderer.so', Content));
+    AssertTrue('VK_IMPLICIT_LAYER_PATH restricted to private MAKO + spatial dirs',
+      Pos('VK_IMPLICIT_LAYER_PATH=' + PrivateLayerDir + ':' + SpatialLayerDir, Content) > 0);
+    AssertEquals('VK_ADD_IMPLICIT_LAYER_PATH unset in standalone mode', 0, Pos('VK_ADD_IMPLICIT_LAYER_PATH=', Content));
+  finally
+    Lines.Free;
+  end;
+end;
+
+procedure TBgmodSupervisorTests.TestBgmodMakoCoexistenceWithMangoHudPreservesImplicitLayers;
+var
+  Proc: TProcess;
+  TestGameDir, ConfFile, TomlFile, EnvDumpFile, RunnerScript, PrivateLayerDir, Content: string;
+  F: TextFile;
+  Lines: TStringList;
+begin
+  EnsureBgmodBinary;
+  TestGameDir := IsolatedHome + '/.local/share/goverlay/gameconfig/MakoCoexistIsoGame';
+  ForceDirectories(TestGameDir);
+  PrivateLayerDir := IsolatedHome + '/.local/share/mako-render/vulkan/implicit_layer.d';
+  ForceDirectories(PrivateLayerDir);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := FindTestHelperExecutable('cp');
+    Proc.Parameters.Add('-f');
+    Proc.Parameters.Add(GetBgmodBinaryPath);
+    Proc.Parameters.Add(TestGameDir + '/bgmod');
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    fpChmod(PChar(TestGameDir + '/bgmod'), &755);
+  finally
+    Proc.Free;
+  end;
+
+  EnvDumpFile := IsolatedHome + '/mako_coexist_iso_env.txt';
+  RunnerScript := IsolatedHome + '/mako_coexist_iso_runner.sh';
+  AssignFile(F, RunnerScript);
+  Rewrite(F);
+  WriteLn(F, '#!/bin/sh');
+  WriteLn(F, 'env > "' + EnvDumpFile + '"');
+  WriteLn(F, 'exit 0');
+  CloseFile(F);
+  fpChmod(PChar(RunnerScript), &755);
+
+  ConfFile := TestGameDir + '/bgmod.conf';
+  AssignFile(F, ConfFile);
+  Rewrite(F);
+  WriteLn(F, '[Config]');
+  WriteLn(F, 'GOVERLAY_MANGOHUD=1');
+  WriteLn(F, 'GOVERLAY_LOSSLESS=1');
+  WriteLn(F, 'INTERPOLATION_METHOD=mako');
+  WriteLn(F, 'GOVERLAY_SPLASH=0');
+  CloseFile(F);
+
+  TomlFile := TestGameDir + '/conf.toml';
+  AssignFile(F, TomlFile);
+  Rewrite(F);
+  WriteLn(F, 'version = 2');
+  WriteLn(F, '[global]');
+  WriteLn(F, '[[profile]]');
+  WriteLn(F, 'name = "Default"');
+  CloseFile(F);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := TestGameDir + '/bgmod';
+    Proc.Parameters.Add(RunnerScript);
+    Proc.Environment.Add('HOME=' + IsolatedHome);
+    Proc.Environment.Add('PATH=' + GetEnvironmentVariable('PATH'));
+    Proc.Environment.Add('ENABLE_GAMESCOPE_WSI=1');
+    Proc.Environment.Add('VK_ADD_IMPLICIT_LAYER_PATH=/tmp/extra-layers');
+    Proc.Environment.Add('LD_PRELOAD=/home/deck/.local/share/Steam/ubuntu12_64/gameoverlayrenderer.so');
+    Proc.Environment.Add('VK_INSTANCE_LAYERS=VK_LAYER_VALVE_steam_overlay_64');
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    AssertEquals('bgmod exits 0 for MAKO coexistence test', 0, Proc.ExitStatus);
+  finally
+    Proc.Free;
+  end;
+
+  AssertTrue('Env dump created for coexistence test', FileExists(EnvDumpFile));
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(EnvDumpFile);
+    Content := Lines.Text;
+    AssertEquals('VK_IMPLICIT_LAYER_PATH not restricted to private MAKO dir', 0,
+      Pos('VK_IMPLICIT_LAYER_PATH=' + PrivateLayerDir, Content));
+    AssertTrue('VK_ADD_IMPLICIT_LAYER_PATH preserved', Pos('VK_ADD_IMPLICIT_LAYER_PATH=/tmp/extra-layers', Content) > 0);
+    AssertTrue('DISABLE_VK_LAYER_VALVE_steam_fossilize_1=1 exported', Pos('DISABLE_VK_LAYER_VALVE_steam_fossilize_1=1', Content) > 0);
+    AssertTrue('DISABLE_GAMESCOPE_WSI=1 still exported', Pos('DISABLE_GAMESCOPE_WSI=1', Content) > 0);
+    AssertTrue('DISABLE_VK_LAYER_VALVE_steam_overlay_1=1 still exported', Pos('DISABLE_VK_LAYER_VALVE_steam_overlay_1=1', Content) > 0);
+    AssertEquals('LD_PRELOAD removed when only gameoverlayrenderer.so present', 0, Pos('LD_PRELOAD=', Content));
+    AssertEquals('VK_INSTANCE_LAYERS removed when only steam overlay present', 0, Pos('VK_INSTANCE_LAYERS=', Content));
+  finally
+    Lines.Free;
+  end;
+end;
+
+procedure TBgmodSupervisorTests.TestBgmodMakoDisableSteamOverlayOptOut;
+var
+  Proc: TProcess;
+  TestGameDir, ConfFile, TomlFile, EnvDumpFile, RunnerScript, Content: string;
+  F: TextFile;
+  Lines: TStringList;
+begin
+  EnsureBgmodBinary;
+  TestGameDir := IsolatedHome + '/.local/share/goverlay/gameconfig/MakoOptOutGame';
+  ForceDirectories(TestGameDir);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := FindTestHelperExecutable('cp');
+    Proc.Parameters.Add('-f');
+    Proc.Parameters.Add(GetBgmodBinaryPath);
+    Proc.Parameters.Add(TestGameDir + '/bgmod');
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    fpChmod(PChar(TestGameDir + '/bgmod'), &755);
+  finally
+    Proc.Free;
+  end;
+
+  EnvDumpFile := IsolatedHome + '/mako_optout_env.txt';
+  RunnerScript := IsolatedHome + '/mako_optout_runner.sh';
+  AssignFile(F, RunnerScript);
+  Rewrite(F);
+  WriteLn(F, '#!/bin/sh');
+  WriteLn(F, 'env > "' + EnvDumpFile + '"');
+  WriteLn(F, 'exit 0');
+  CloseFile(F);
+  fpChmod(PChar(RunnerScript), &755);
+
+  ConfFile := TestGameDir + '/bgmod.conf';
+  AssignFile(F, ConfFile);
+  Rewrite(F);
+  WriteLn(F, '[Config]');
+  WriteLn(F, 'GOVERLAY_LOSSLESS=1');
+  WriteLn(F, 'INTERPOLATION_METHOD=mako');
+  WriteLn(F, 'GOVERLAY_SPLASH=0');
+  CloseFile(F);
+
+  TomlFile := TestGameDir + '/conf.toml';
+  AssignFile(F, TomlFile);
+  Rewrite(F);
+  WriteLn(F, 'version = 2');
+  WriteLn(F, '[global]');
+  WriteLn(F, '[[profile]]');
+  WriteLn(F, 'name = "Default"');
+  CloseFile(F);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := TestGameDir + '/bgmod';
+    Proc.Parameters.Add(RunnerScript);
+    Proc.Environment.Add('HOME=' + IsolatedHome);
+    Proc.Environment.Add('PATH=' + GetEnvironmentVariable('PATH'));
+    Proc.Environment.Add('MAKO_DISABLE_STEAM_OVERLAY=0');
+    Proc.Environment.Add('LD_PRELOAD=/path/gameoverlayrenderer.so');
+    Proc.Environment.Add('VK_INSTANCE_LAYERS=VK_LAYER_VALVE_steam_overlay_64');
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    AssertEquals('bgmod exits 0 for MAKO opt-out test', 0, Proc.ExitStatus);
+  finally
+    Proc.Free;
+  end;
+
+  AssertTrue('Env dump created for opt-out test', FileExists(EnvDumpFile));
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(EnvDumpFile);
+    Content := Lines.Text;
+    AssertEquals('DISABLE_VK_LAYER_VALVE_steam_overlay_1 not exported on opt-out', 0,
+      Pos('DISABLE_VK_LAYER_VALVE_steam_overlay_1=', Content));
+    AssertTrue('LD_PRELOAD keeps gameoverlayrenderer.so on opt-out',
+      Pos('LD_PRELOAD=/path/gameoverlayrenderer.so', Content) > 0);
+    AssertTrue('VK_INSTANCE_LAYERS keeps steam overlay on opt-out',
+      Pos('VK_INSTANCE_LAYERS=VK_LAYER_VALVE_steam_overlay_64', Content) > 0);
   finally
     Lines.Free;
   end;
@@ -7661,6 +7938,22 @@ begin
     GetBGModDlssNrPath('rdna3') + '-i686', GetBGModDlssNr32Path('rdna3'));
   AssertEquals('RDNA4 32-bit runtime sits next to the 64-bit one',
     GetBGModDlssNrPath('rdna4') + '-i686', GetBGModDlssNr32Path('rdna4'));
+end;
+
+procedure TRDNAArchitectureTests.TestIsHandheldOrAPUFromSignals;
+begin
+  AssertTrue('Steam Deck VANGOGH/0405 detected as handheld/APU',
+    IsHandheldOrAPUFromSignals('AMD Custom GPU 0405 (RADV VANGOGH)', 'AMD Custom APU 0405', 'SteamOS', '', '', '', ''));
+  AssertTrue('ROG Ally 780M/Z1 detected as handheld/APU',
+    IsHandheldOrAPUFromSignals('AMD Radeon 780M', 'AMD Ryzen Z1 Extreme', 'Bazzite', '', '', '', ''));
+  AssertTrue('Gamescope session detected as handheld/APU',
+    IsHandheldOrAPUFromSignals('AMD Radeon Graphics', 'AMD Ryzen 7 7840U', 'Fedora', '', '', 'gamescope-0', ''));
+  AssertTrue('SteamDeck=1 env detected as handheld/APU',
+    IsHandheldOrAPUFromSignals('Unknown GPU', 'Unknown CPU', 'Linux', '1', '', '', ''));
+  AssertFalse('Desktop RX 7900 XTX + Ryzen 7 7800X3D not misclassified as APU',
+    IsHandheldOrAPUFromSignals('AMD Radeon RX 7900 XTX', 'AMD Ryzen 7 7800X3D', 'Ubuntu 24.04', '', '', '', 'KDE'));
+  AssertFalse('Desktop RTX 4090 + Ryzen 9 7950X not misclassified as APU',
+    IsHandheldOrAPUFromSignals('NVIDIA GeForce RTX 4090', 'AMD Ryzen 9 7950X', 'Arch Linux', '', '', '', 'GNOME'));
 end;
 
 procedure TMangoHudBlacklistSyncTests.TestBlacklistSyncCreatesDefaultAndSyncs;

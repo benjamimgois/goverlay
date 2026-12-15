@@ -96,6 +96,18 @@ function DetectRDNAArchitectureFromText(const Haystack: string): TRDNAArchitectu
 function RDNAArchitectureToString(Arch: TRDNAArchitecture): string;
 
 /// <summary>
+/// Detects whether the provided hardware/session signals represent a handheld device or integrated APU
+/// without misclassifying desktop discrete-GPU + Ryzen systems.
+/// </summary>
+function IsHandheldOrAPUFromSignals(const AGpuText, ACpuText, ADistroText,
+  ASteamDeckEnv, ASteamGamepadUiEnv, AGamescopeWaylandEnv, AXdgCurrentDesktopEnv: string): Boolean;
+
+/// <summary>
+/// Detects whether the current host/session is a handheld device or integrated APU.
+/// </summary>
+function IsHandheldOrAPU: Boolean;
+
+/// <summary>
 /// Checks if NVIDIA kernel module is loaded
 /// </summary>
 /// <returns>True if nvidia module is loaded, False otherwise</returns>
@@ -523,6 +535,107 @@ begin
     rdna3: Result := 'RDNA3';
     else Result := 'Unsupported';
   end;
+end;
+
+function IsHandheldOrAPUFromSignals(const AGpuText, ACpuText, ADistroText,
+  ASteamDeckEnv, ASteamGamepadUiEnv, AGamescopeWaylandEnv, AXdgCurrentDesktopEnv: string): Boolean;
+var
+  LowGpu, LowCpu, LowDistro, LowDesktop: string;
+begin
+  LowGpu := LowerCase(AGpuText);
+  LowCpu := LowerCase(ACpuText);
+  LowDistro := LowerCase(ADistroText);
+  LowDesktop := LowerCase(AXdgCurrentDesktopEnv);
+
+  // 1. Session / OS handheld signals (highest priority)
+  if (Trim(ASteamDeckEnv) = '1') or
+     (Trim(ASteamGamepadUiEnv) = '1') or
+     (Trim(AGamescopeWaylandEnv) <> '') or
+     (Pos('gamescope', LowDesktop) > 0) or
+     (Pos('steamos', LowDistro) > 0) then
+  begin
+    Result := True;
+    Exit;
+  end;
+
+  // 2. Explicit integrated APU GPU identifiers
+  if (Pos('vangogh', LowGpu) > 0) or
+     (Pos('van gogh', LowGpu) > 0) or
+     (Pos('custom gpu 0405', LowGpu) > 0) or
+     (Pos('custom apu 0405', LowGpu) > 0) or
+     (Pos('0405', LowGpu) > 0) or
+     (Pos('custom apu 0932', LowGpu) > 0) or
+     (Pos('0932', LowGpu) > 0) or
+     (Pos('radeon 660m', LowGpu) > 0) or
+     (Pos('radeon 680m', LowGpu) > 0) or
+     (Pos('radeon 740m', LowGpu) > 0) or
+     (Pos('radeon 760m', LowGpu) > 0) or
+     (Pos('radeon 780m', LowGpu) > 0) or
+     (Pos('radeon 880m', LowGpu) > 0) or
+     (Pos('radeon 890m', LowGpu) > 0) or
+     (Pos('phoenix', LowGpu) > 0) or
+     (Pos('rembrandt', LowGpu) > 0) or
+     (Pos('cezanne', LowGpu) > 0) or
+     (Pos('renoir', LowGpu) > 0) or
+     (Pos('mendocino', LowGpu) > 0) or
+     (Pos('strix', LowGpu) > 0) or
+     (Pos('hawk point', LowGpu) > 0) or
+     (Pos('krackan', LowGpu) > 0) or
+     (Pos('aerith', LowGpu) > 0) or
+     (Pos('sephiroth', LowGpu) > 0) then
+  begin
+    Result := True;
+    Exit;
+  end;
+
+  // 3. Discrete GPU guard before CPU-only heuristics
+  if (Pos('rx ', LowGpu) > 0) or
+     (Pos('rtx ', LowGpu) > 0) or
+     (Pos('gtx ', LowGpu) > 0) or
+     (Pos('geforce', LowGpu) > 0) or
+     (Pos('radeon pro', LowGpu) > 0) or
+     (Pos('radeon w', LowGpu) > 0) or
+     (Pos('arc a', LowGpu) > 0) or
+     (Pos('arc b', LowGpu) > 0) or
+     (Pos('quadro', LowGpu) > 0) or
+     (Pos('titan', LowGpu) > 0) or
+     (Pos('navi 2', LowGpu) > 0) or
+     (Pos('navi 3', LowGpu) > 0) or
+     (Pos('navi 4', LowGpu) > 0) then
+  begin
+    Result := False;
+    Exit;
+  end;
+
+  // 4. Handheld APU CPU identifiers (only when no discrete GPU is present)
+  if (Pos('custom apu 0405', LowCpu) > 0) or
+     (Pos('custom apu 0932', LowCpu) > 0) or
+     (Pos('aerith', LowCpu) > 0) or
+     (Pos('sephiroth', LowCpu) > 0) or
+     (Pos('ryzen z1', LowCpu) > 0) or
+     (Pos('ryzen z2', LowCpu) > 0) or
+     (Pos('z1 extreme', LowCpu) > 0) or
+     (Pos('z2 extreme', LowCpu) > 0) or
+     (Pos('ryzen ai z2', LowCpu) > 0) then
+  begin
+    Result := True;
+    Exit;
+  end;
+
+  Result := False;
+end;
+
+function IsHandheldOrAPU: Boolean;
+begin
+  Result := IsHandheldOrAPUFromSignals(
+    GetSysGPUModel,
+    GetSysCPUModel,
+    GetSysLinuxDistribution,
+    GetEnvironmentVariable('SteamDeck'),
+    GetEnvironmentVariable('SteamGamepadUI'),
+    GetEnvironmentVariable('GAMESCOPE_WAYLAND_DISPLAY'),
+    GetEnvironmentVariable('XDG_CURRENT_DESKTOP')
+  );
 end;
 
 function IsNvidiaDriverLoaded: Boolean;

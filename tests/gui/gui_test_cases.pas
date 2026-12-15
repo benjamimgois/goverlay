@@ -156,6 +156,7 @@ type
     procedure TestLosslessScalingMakoTogglesLayoutAndNoScroll;
     procedure TestLosslessScalingMethodSwitching;
     procedure TestMakoV55FeaturesAndWaylandGuard;
+    procedure TestMakoGpuHeadroomHandheldApuWarning;
     procedure TestMakoUpdateNotificationPersistenceAndHomeSync;
     procedure TestUniversalRuntimeUpdateDowngradesSuppressed;
     procedure TestLsfgVkUpdateNotificationPersistenceAndHomeSync;
@@ -492,9 +493,12 @@ var
   DummyDll, GlobalDir, GameDir, GlobalToml, GameToml, GlobalConf, GameConf: string;
   Ini: TIniFile;
   DummyFileSL: TStringList;
+  OldRuntimeProfile: Boolean;
 begin
   Helper := TLosslessScalingTabHelper(goverlayform.FLosslessScalingHelper);
   AssertNotNull('FLosslessScalingHelper is allocated', Helper);
+  OldRuntimeProfile := goverlayform.FRuntimeProfile;
+  goverlayform.FRuntimeProfile := False;
 
   GlobalDir := goverlayform.GetGameConfigDir('');
   GameDir   := goverlayform.GetGameConfigDir('TestGameIso');
@@ -590,6 +594,7 @@ begin
 
   finally
     goverlayform.FActiveGameName := '';
+    goverlayform.FRuntimeProfile := OldRuntimeProfile;
     if FileExists(DummyDll) then DeleteFile(DummyDll);
     if FileExists(GlobalToml) then DeleteFile(GlobalToml);
     if FileExists(GameToml) then DeleteFile(GameToml);
@@ -1901,7 +1906,10 @@ var
   TestCard: TPanel;
   TestCardImg: TImage;
   Ini: TIniFile;
+  OldRuntimeProfile: Boolean;
 begin
+  OldRuntimeProfile := goverlayform.FRuntimeProfile;
+  goverlayform.FRuntimeProfile := False;
   // 1. Seed stable and bleeding-edge goverlay.vars for DLSS Enabler
   StableVarsPath := IsolatedHome + '/.local/share/goverlay/dlssenabler-stable/goverlay.vars';
   EdgeVarsPath   := IsolatedHome + '/.local/share/goverlay/dlssenabler-edge/goverlay.vars';
@@ -2037,6 +2045,7 @@ begin
     AssertEquals('Game DLSS Enabler version displays 4.9.0 after switch', '4.9.0', goverlayform.FOsStatVerLbls[2].Caption);
 
   finally
+    goverlayform.FRuntimeProfile := OldRuntimeProfile;
     goverlayform.gamesLabelClick(nil);
     goverlayform.FCardPanels.Remove(TestCard);
     TestCard.Free;
@@ -6549,22 +6558,31 @@ begin
 end;
 
 procedure TGoverlayGuiTests.TestSidebarTabPathResetGlobalMode;
+var
+  OldRuntimeProfile: Boolean;
 begin
-  goverlayform.FActiveGameName := 'TestGame';
-  goverlayform.mangohudLabel.OnClick(goverlayform.mangohudLabel);
-  AssertTrue('MANGOHUDCFGFILE points to game dir when active', Pos('TestGame', MANGOHUDCFGFILE) > 0);
+  OldRuntimeProfile := goverlayform.FRuntimeProfile;
+  goverlayform.FRuntimeProfile := False;
+  try
+    goverlayform.FActiveGameName := 'TestGame';
+    goverlayform.mangohudLabel.OnClick(goverlayform.mangohudLabel);
+    AssertTrue('MANGOHUDCFGFILE points to game dir when active', Pos('TestGame', MANGOHUDCFGFILE) > 0);
 
-  goverlayform.FActiveGameName := '';
-  goverlayform.mangohudLabel.OnClick(goverlayform.mangohudLabel);
-  AssertFalse('MANGOHUDCFGFILE reset to global dir when FActiveGameName empty', Pos('TestGame', MANGOHUDCFGFILE) > 0);
+    goverlayform.FActiveGameName := '';
+    goverlayform.mangohudLabel.OnClick(goverlayform.mangohudLabel);
+    AssertFalse('MANGOHUDCFGFILE reset to global dir when FActiveGameName empty', Pos('TestGame', MANGOHUDCFGFILE) > 0);
 
-  goverlayform.FActiveGameName := 'TestGame';
-  goverlayform.vkbasaltLabel.OnClick(goverlayform.vkbasaltLabel);
-  AssertTrue('VKBASALTCFGFILE points to game dir when active', Pos('TestGame', VKBASALTCFGFILE) > 0);
+    goverlayform.FActiveGameName := 'TestGame';
+    goverlayform.vkbasaltLabel.OnClick(goverlayform.vkbasaltLabel);
+    AssertTrue('VKBASALTCFGFILE points to game dir when active', Pos('TestGame', VKBASALTCFGFILE) > 0);
 
-  goverlayform.FActiveGameName := '';
-  goverlayform.vkbasaltLabel.OnClick(goverlayform.vkbasaltLabel);
-  AssertFalse('VKBASALTCFGFILE reset to global dir when FActiveGameName empty', Pos('TestGame', VKBASALTCFGFILE) > 0);
+    goverlayform.FActiveGameName := '';
+    goverlayform.vkbasaltLabel.OnClick(goverlayform.vkbasaltLabel);
+    AssertFalse('VKBASALTCFGFILE reset to global dir when FActiveGameName empty', Pos('TestGame', VKBASALTCFGFILE) > 0);
+  finally
+    goverlayform.FActiveGameName := '';
+    goverlayform.FRuntimeProfile := OldRuntimeProfile;
+  end;
 end;
 
 procedure TGoverlayGuiTests.TestTweaksResetOnMissingConfig;
@@ -6625,7 +6643,10 @@ procedure TGoverlayGuiTests.TestGameCardClickSynchronizesAllToolPaths;
 var
   Panel: TPanel;
   ExpectedDir: string;
+  OldRuntimeProfile: Boolean;
 begin
+  OldRuntimeProfile := goverlayform.FRuntimeProfile;
+  goverlayform.FRuntimeProfile := False;
   Panel := TPanel.Create(nil);
   try
     Panel.Hint := 'PathSyncGameTest';
@@ -6639,6 +6660,7 @@ begin
     AssertTrue('FFADock is visible on game card click', goverlayform.FFADock.Visible);
   finally
     Panel.Free;
+    goverlayform.FRuntimeProfile := OldRuntimeProfile;
     goverlayform.gamesLabelClick(nil);
   end;
 end;
@@ -8429,6 +8451,61 @@ begin
   AssertTrue('Wayland checkbox restored to checked', goverlayform.enwaylandCheckBox.Checked);
 end;
 
+procedure TGoverlayGuiTests.TestMakoGpuHeadroomHandheldApuWarning;
+var
+  Helper: TLosslessScalingTabHelper;
+begin
+  goverlayform.optiscalerLabelClick(nil);
+  goverlayform.goverlayPageControl.ActivePage := goverlayform.losslessScalingTabSheet;
+  goverlayform.losslessScalingTabSheetShow(nil);
+  Helper := TLosslessScalingTabHelper(goverlayform.FLosslessScalingHelper);
+  AssertNotNull('LosslessScalingTabHelper assigned', Helper);
+  AssertNotNull('GpuHeadroomComboBox assigned', Helper.GpuHeadroomComboBox);
+  AssertNotNull('GpuHeadroomWarnLbl assigned', Helper.GpuHeadroomWarnLbl);
+
+  Helper.SetInterpolationMethod(imMako);
+
+  // 1. Default 0% keeps warning hidden even on handheld/APU
+  Helper.IsHandheldOrAPU := True;
+  Helper.GpuHeadroomComboBox.ItemIndex := 0;
+  Helper.ControlStateChange(Helper.GpuHeadroomComboBox);
+  AssertFalse('Warning hidden when GPU headroom is Off (0%) on handheld/APU', Helper.GpuHeadroomWarnLbl.Visible);
+  AssertEquals('Headroom remains at 0%', 0, Helper.GpuHeadroomComboBox.ItemIndex);
+
+  // 2. Selecting > 0% on handheld/APU shows warning and preserves user selection
+  Helper.GpuHeadroomComboBox.ItemIndex := 2; // 10%
+  Helper.ControlStateChange(Helper.GpuHeadroomComboBox);
+  AssertTrue('Warning shown when GPU headroom > 0% on handheld/APU', Helper.GpuHeadroomWarnLbl.Visible);
+  AssertEquals('User headroom selection (10%) preserved without silent override', 2, Helper.GpuHeadroomComboBox.ItemIndex);
+
+  // 3. Discrete GPU hides warning even when headroom > 0%
+  Helper.IsHandheldOrAPU := False;
+  AssertFalse('Warning hidden on discrete GPU when headroom > 0%', Helper.GpuHeadroomWarnLbl.Visible);
+  AssertEquals('Headroom selection preserved on discrete GPU', 2, Helper.GpuHeadroomComboBox.ItemIndex);
+
+  // 4. Switching back to handheld/APU shows warning; switching away from MAKO hides it
+  Helper.IsHandheldOrAPU := True;
+  AssertTrue('Warning re-shown on handheld/APU when headroom > 0%', Helper.GpuHeadroomWarnLbl.Visible);
+  Helper.SetInterpolationMethod(imLsfg);
+  AssertFalse('Warning hidden in lsfg-vk mode', Helper.GpuHeadroomWarnLbl.Visible);
+  Helper.SetInterpolationMethod(imNone);
+  AssertFalse('Warning hidden in none mode', Helper.GpuHeadroomWarnLbl.Visible);
+
+  // 5. Reloading persisted config with > 0% headroom shows warning silently and preserves 10%
+  Helper.SetInterpolationMethod(imMako);
+  Helper.GpuHeadroomComboBox.ItemIndex := 2;
+  Helper.ControlStateChange(Helper.GpuHeadroomComboBox);
+  Helper.SaveLosslessConfig;
+  Helper.LoadLosslessConfig;
+  AssertEquals('Persisted 10% headroom reloaded without silent reset to 0%', 2, Helper.GpuHeadroomComboBox.ItemIndex);
+  AssertTrue('Warning shown after loading persisted > 0% headroom on handheld/APU', Helper.GpuHeadroomWarnLbl.Visible);
+
+  // Clean up back to default 0%
+  Helper.GpuHeadroomComboBox.ItemIndex := 0;
+  Helper.ControlStateChange(Helper.GpuHeadroomComboBox);
+  Helper.SaveLosslessConfig;
+end;
+
 procedure TGoverlayGuiTests.TestMakoUpdateNotificationPersistenceAndHomeSync;
 var
   Helper: TLosslessScalingTabHelper;
@@ -9451,8 +9528,11 @@ begin
   // Set up mock non-Steam games directory
   NonSteamDir := IsolatedHome + '/MockNonSteamGames';
   ForceDirectories(NonSteamDir + '/Zelda');
+  FileClose(FileCreate(NonSteamDir + '/Zelda/game.exe'));
   ForceDirectories(NonSteamDir + '/Baldur''s Gate 3');
+  FileClose(FileCreate(NonSteamDir + '/Baldur''s Gate 3/game.exe'));
   ForceDirectories(NonSteamDir + '/Ark');
+  FileClose(FileCreate(NonSteamDir + '/Ark/game.exe'));
 
   ConfDir := IncludeTrailingPathDelimiter(TConfigManager.GetGoverlayFolder);
   ForceDirectories(ConfDir);
@@ -10523,7 +10603,10 @@ end;
 procedure TGoverlayGuiTests.TestProfileSwitchAfmfToOptiscalerNoConflict;
 var
   CleanGameDir: string;
+  OldRuntimeProfile: Boolean;
 begin
+  OldRuntimeProfile := goverlayform.FRuntimeProfile;
+  goverlayform.FRuntimeProfile := False;
   // 1. In global mode, activate AFMF
   goverlayform.FActiveGameName := '';
   TLosslessScalingTabHelper(goverlayform.FLosslessScalingHelper).SetInterpolationMethod(imAfmf);
@@ -10548,6 +10631,7 @@ begin
       goverlayform.optiscalerRadioButton.Checked);
   finally
     goverlayform.FActiveGameName := '';
+    goverlayform.FRuntimeProfile := OldRuntimeProfile;
     if DirectoryExists(CleanGameDir) then
       DeleteDirectory(CleanGameDir, False);
   end;
@@ -10667,7 +10751,10 @@ var
   FoundLabel: Boolean;
   GameDir, SavedFile, SrcFile, SavedText, LoadedText: string;
   SL: TStringList;
+  OldRuntimeProfile: Boolean;
 begin
+  OldRuntimeProfile := goverlayform.FRuntimeProfile;
+  goverlayform.FRuntimeProfile := False;
   NavigateMangoHud;
   Helper := TMangoHudUiHelper(goverlayform.FMangoHelper);
   AssertTrue('MangoHud Helper is assigned', Assigned(Helper));
@@ -10742,6 +10829,7 @@ begin
     AssertTrue('Active MangoHud.conf contains arch from loaded file', Pos('arch', LoadedText) > 0);
   finally
     goverlayform.FActiveGameName := '';
+    goverlayform.FRuntimeProfile := OldRuntimeProfile;
     if DirectoryExists(GameDir) then
       DeleteDirectory(GameDir, False);
   end;

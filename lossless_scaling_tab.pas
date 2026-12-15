@@ -204,6 +204,8 @@ type
     FLsAdaptiveMaxMultComboBox: TComboBox;
     FLsGpuHeadroomTitleLbl: TLabel;
     FLsGpuHeadroomComboBox: TComboBox;
+    FLsGpuHeadroomWarnLbl: TLabel;
+    FIsHandheldOrAPU: Boolean;
     FLsSteady2xCapCheckBox: TCheckBox;
     FLsSteady2xCapToggle: TToggleSwitch;
     FLsSmoothCadenceCheckBox: TCheckBox;
@@ -345,6 +347,8 @@ type
     procedure ScalingFactorChange(Sender: TObject);
     procedure ScalingSharpnessChange(Sender: TObject);
     procedure LsScrollBoxResize(Sender: TObject);
+    procedure SetIsHandheldOrAPU(AValue: Boolean);
+    procedure UpdateGpuHeadroomWarning(ShowInteractiveToast: Boolean);
     
     procedure PopulateGpuList;
     function GetConfigFile: string;
@@ -483,6 +487,8 @@ type
     property AdaptiveMaxMultComboBox: TComboBox read FLsAdaptiveMaxMultComboBox;
     property GpuHeadroomTitleLbl: TLabel read FLsGpuHeadroomTitleLbl;
     property GpuHeadroomComboBox: TComboBox read FLsGpuHeadroomComboBox;
+    property GpuHeadroomWarnLbl: TLabel read FLsGpuHeadroomWarnLbl;
+    property IsHandheldOrAPU: Boolean read FIsHandheldOrAPU write SetIsHandheldOrAPU;
     property Steady2xCapCheckBox: TCheckBox read FLsSteady2xCapCheckBox;
     property Steady2xCapToggle: TToggleSwitch read FLsSteady2xCapToggle;
     property SmoothCadenceCheckBox: TCheckBox read FLsSmoothCadenceCheckBox;
@@ -1332,6 +1338,7 @@ begin
   FLsfgUpdateCheckedThisSession := False;
   FHideSteamBetaNotice := False;
   FHideSteamBetaNoticeLoaded := False;
+  FIsHandheldOrAPU := systemdetector.IsHandheldOrAPU;
 end;
 
 destructor TLosslessScalingTabHelper.Destroy;
@@ -2687,6 +2694,14 @@ begin
   if Assigned(FLsRefreshThresholdTitleLbl) then FLsRefreshThresholdTitleLbl.Font.Color := TextColor;
   if Assigned(FLsPacingTitleLbl) then FLsPacingTitleLbl.Font.Color := TextColor;
   if Assigned(FLsGpuTitleLbl) then FLsGpuTitleLbl.Font.Color := TextColor;
+  if Assigned(FLsGpuHeadroomTitleLbl) then FLsGpuHeadroomTitleLbl.Font.Color := TextColor;
+  if Assigned(FLsGpuHeadroomWarnLbl) then
+  begin
+    if IsDark then
+      FLsGpuHeadroomWarnLbl.Font.Color := RGBToColor(245, 166, 35)
+    else
+      FLsGpuHeadroomWarnLbl.Font.Color := RGBToColor(180, 95, 0);
+  end;
   if Assigned(FLsScalingMethodTitleLbl) then FLsScalingMethodTitleLbl.Font.Color := TextColor;
   if Assigned(FLsScalingFactorTitleLbl) then FLsScalingFactorTitleLbl.Font.Color := TextColor;
   if Assigned(FLsScalingSharpnessTitleLbl) then FLsScalingSharpnessTitleLbl.Font.Color := TextColor;
@@ -3487,6 +3502,16 @@ begin
   FLsGpuHeadroomComboBox.OnChange := @ControlStateChange;
   FLsGpuHeadroomComboBox.Visible := False;
   StyleInputControl(FLsGpuHeadroomComboBox);
+
+  FLsGpuHeadroomWarnLbl := TLabel.Create(FLsFrameGenCard);
+  FLsGpuHeadroomWarnLbl.Parent := FLsFrameGenCard;
+  FLsGpuHeadroomWarnLbl.Caption := 'Handheld/APU detected: GPU Headroom above 0% may cause freezes or instability on shared-memory APUs. Recommended: Off (0%).';
+  FLsGpuHeadroomWarnLbl.WordWrap := True;
+  FLsGpuHeadroomWarnLbl.AutoSize := False;
+  FLsGpuHeadroomWarnLbl.Font.Name := UI_FONT_FAMILY;
+  FLsGpuHeadroomWarnLbl.Font.Size := FONT_SZ_HINT;
+  FLsGpuHeadroomWarnLbl.Font.Style := [fsBold];
+  FLsGpuHeadroomWarnLbl.Visible := False;
 
   // ── Card 2: Spatial Scaling ───────────────────────────────────────────────
   FLsSpatialCard := TPanel.Create(FForm);
@@ -4373,7 +4398,8 @@ var
   CardInnerW, MethodW, SliderW, ExtrasH: Integer;
   OverlayToggleW, OverlayCol3X, SpatialCol4X: Integer;
   AfmfRow1H, AfmfRow2H, AfmfGridW, AfmfColW, AfmfCol2X: Integer;
-  IsAdaptive, IsBarStyle: Boolean;
+  IsAdaptive, IsBarStyle, ShowHeadroomWarn: Boolean;
+  WarnOffsetY: Integer;
 begin
   if not Assigned(FLsScrollBox) or not Assigned(FLsMethodCard) then Exit;
   
@@ -4510,6 +4536,7 @@ begin
     // Hide other Frame Gen controls
     if Assigned(FLsGpuTitleLbl) then FLsGpuTitleLbl.Visible := False;
     if Assigned(FLsGpuComboBox) then FLsGpuComboBox.Visible := False;
+    if Assigned(FLsGpuHeadroomWarnLbl) then FLsGpuHeadroomWarnLbl.Visible := False;
     FLsFgModeTitleLbl.Visible := False;
     FLsFgModeComboBox.Visible := False;
     if Assigned(FLsFgModelTitleLbl) then FLsFgModelTitleLbl.Visible := False;
@@ -4547,6 +4574,7 @@ begin
     FLsPacingComboBox.Visible := False;
     if Assigned(FLsGpuHeadroomTitleLbl) then FLsGpuHeadroomTitleLbl.Visible := False;
     if Assigned(FLsGpuHeadroomComboBox) then FLsGpuHeadroomComboBox.Visible := False;
+    if Assigned(FLsGpuHeadroomWarnLbl) then FLsGpuHeadroomWarnLbl.Visible := False;
 
     if Assigned(FLsPerfModeToggle) then FLsPerfModeToggle.SetBounds(PAD, 106, Col3W, 24);
     if Assigned(FLsHdrModeToggle) then FLsHdrModeToggle.SetBounds(PAD + Col3W + 12, 106, Col3W, 24);
@@ -4598,6 +4626,7 @@ begin
     FLsUltraPerfToggle.Visible := False;
     if Assigned(FLsGpuHeadroomTitleLbl) then FLsGpuHeadroomTitleLbl.Visible := False;
     if Assigned(FLsGpuHeadroomComboBox) then FLsGpuHeadroomComboBox.Visible := False;
+    if Assigned(FLsGpuHeadroomWarnLbl) then FLsGpuHeadroomWarnLbl.Visible := False;
 
     // Row 1: Sliders
     FLsMultiplierTitleLbl.Visible := True;
@@ -4733,76 +4762,89 @@ begin
       FLsGpuComboBox.SetBounds(PAD + Col3W + 12, 116, CardInnerW - Col3W - 12, ROW_H);
     end;
 
+    ShowHeadroomWarn := FIsHandheldOrAPU and Assigned(FLsGpuHeadroomComboBox) and
+      (IndexToGpuHeadroomPercent(FLsGpuHeadroomComboBox.ItemIndex) > 0);
+    if Assigned(FLsGpuHeadroomWarnLbl) then
+    begin
+      FLsGpuHeadroomWarnLbl.Visible := ShowHeadroomWarn;
+      if ShowHeadroomWarn then
+        FLsGpuHeadroomWarnLbl.SetBounds(PAD, 146, CardInnerW, 30);
+    end;
+    if ShowHeadroomWarn then
+      WarnOffsetY := 34
+    else
+      WarnOffsetY := 0;
+
     // Row 3: Multiplier (if fixed) or Target FPS (if adaptive) on left, Flow Scale on right
     FLsMultiplierTitleLbl.Visible := not IsAdaptive;
     FLsMultiplierTrackBar.Visible := not IsAdaptive;
     FLsMultiplierValueLabel.Visible := not IsAdaptive;
-    FLsMultiplierTitleLbl.SetBounds(PAD, 154, Col2W, 18);
-    FLsMultiplierTrackBar.SetBounds(PAD, 174, Col2W - 88, ROW_H);
-    FLsMultiplierValueLabel.SetBounds(PAD + Col2W - 82, 178, 82, 20);
+    FLsMultiplierTitleLbl.SetBounds(PAD, 154 + WarnOffsetY, Col2W, 18);
+    FLsMultiplierTrackBar.SetBounds(PAD, 174 + WarnOffsetY, Col2W - 88, ROW_H);
+    FLsMultiplierValueLabel.SetBounds(PAD + Col2W - 82, 178 + WarnOffsetY, 82, 20);
     if not IsAdaptive then FLsMultiplierTrackBar.BringToFront;
 
     FLsTargetFpsTitleLbl.Visible := IsAdaptive;
     FLsTargetFpsTrackBar.Visible := IsAdaptive;
     FLsTargetFpsValueLabel.Visible := IsAdaptive;
-    FLsTargetFpsTitleLbl.SetBounds(PAD, 154, Col2W, 18);
-    FLsTargetFpsTrackBar.SetBounds(PAD, 174, Col2W - 88, ROW_H);
-    FLsTargetFpsValueLabel.SetBounds(PAD + Col2W - 82, 178, 82, 20);
+    FLsTargetFpsTitleLbl.SetBounds(PAD, 154 + WarnOffsetY, Col2W, 18);
+    FLsTargetFpsTrackBar.SetBounds(PAD, 174 + WarnOffsetY, Col2W - 88, ROW_H);
+    FLsTargetFpsValueLabel.SetBounds(PAD + Col2W - 82, 178 + WarnOffsetY, 82, 20);
     if IsAdaptive then FLsTargetFpsTrackBar.BringToFront;
 
     FLsFlowScaleTitleLbl.Visible := True;
-    FLsFlowScaleTitleLbl.SetBounds(RightColX, 154, Col2W, 18);
+    FLsFlowScaleTitleLbl.SetBounds(RightColX, 154 + WarnOffsetY, Col2W, 18);
     FLsFlowScaleTrackBar.Visible := True;
-    FLsFlowScaleTrackBar.SetBounds(RightColX, 174, Col2W - 60, ROW_H);
+    FLsFlowScaleTrackBar.SetBounds(RightColX, 174 + WarnOffsetY, Col2W - 60, ROW_H);
     FLsFlowScaleValueLabel.Visible := True;
-    FLsFlowScaleValueLabel.SetBounds(RightColX + Col2W - 54, 178, 54, 20);
+    FLsFlowScaleValueLabel.SetBounds(RightColX + Col2W - 54, 178 + WarnOffsetY, 54, 20);
 
     // Row 4: Base FPS Cap (left) and Refresh Threshold (right)
     FLsBaseFpsCapTitleLbl.Visible := True;
-    FLsBaseFpsCapTitleLbl.SetBounds(PAD, 212, Col2W, 18);
+    FLsBaseFpsCapTitleLbl.SetBounds(PAD, 212 + WarnOffsetY, Col2W, 18);
     FLsBaseFpsCapTrackBar.Visible := True;
-    FLsBaseFpsCapTrackBar.SetBounds(PAD, 232, Col2W - 88, ROW_H);
+    FLsBaseFpsCapTrackBar.SetBounds(PAD, 232 + WarnOffsetY, Col2W - 88, ROW_H);
     FLsBaseFpsCapValueLabel.Visible := True;
-    FLsBaseFpsCapValueLabel.SetBounds(PAD + Col2W - 82, 236, 82, 20);
+    FLsBaseFpsCapValueLabel.SetBounds(PAD + Col2W - 82, 236 + WarnOffsetY, 82, 20);
 
     FLsRefreshThresholdTitleLbl.Visible := True;
-    FLsRefreshThresholdTitleLbl.SetBounds(RightColX, 212, Col2W, 18);
+    FLsRefreshThresholdTitleLbl.SetBounds(RightColX, 212 + WarnOffsetY, Col2W, 18);
     FLsRefreshThresholdTrackBar.Visible := True;
-    FLsRefreshThresholdTrackBar.SetBounds(RightColX, 232, Col2W - 88, ROW_H);
+    FLsRefreshThresholdTrackBar.SetBounds(RightColX, 232 + WarnOffsetY, Col2W - 88, ROW_H);
     FLsRefreshThresholdValueLabel.Visible := True;
-    FLsRefreshThresholdValueLabel.SetBounds(RightColX + Col2W - 82, 236, 82, 20);
+    FLsRefreshThresholdValueLabel.SetBounds(RightColX + Col2W - 82, 236 + WarnOffsetY, 82, 20);
 
     // Row 5: 4 toggles across the width
     if Assigned(FLsPerfModeToggle) then
     begin
       FLsPerfModeToggle.Visible := True;
-      FLsPerfModeToggle.SetBounds(PAD, 272, Col4W, 24);
+      FLsPerfModeToggle.SetBounds(PAD, 272 + WarnOffsetY, Col4W, 24);
     end;
     if Assigned(FLsUltraPerfToggle) then
     begin
       FLsUltraPerfToggle.Visible := True;
-      FLsUltraPerfToggle.SetBounds(PAD + Col4W + 12, 272, Col4W, 24);
+      FLsUltraPerfToggle.SetBounds(PAD + Col4W + 12, 272 + WarnOffsetY, Col4W, 24);
     end;
     if Assigned(FLsAllowFp16Toggle) then
     begin
       FLsAllowFp16Toggle.Visible := True;
-      FLsAllowFp16Toggle.SetBounds(PAD + (Col4W + 12) * 2, 272, Col4W, 24);
+      FLsAllowFp16Toggle.SetBounds(PAD + (Col4W + 12) * 2, 272 + WarnOffsetY, Col4W, 24);
     end;
     if Assigned(FLsFgLiveToggle) then
     begin
       FLsFgLiveToggle.Visible := True;
-      FLsFgLiveToggle.SetBounds(PAD + (Col4W + 12) * 3, 272, Col4W, 24);
+      FLsFgLiveToggle.SetBounds(PAD + (Col4W + 12) * 3, 272 + WarnOffsetY, Col4W, 24);
     end;
 
     // Keep hidden compatibility toggles valid for test assertion compatibility
     if Assigned(FLsHdrModeToggle) then
     begin
-      FLsHdrModeToggle.SetBounds(PAD + Col4W + 12, 272, Col4W, 24);
+      FLsHdrModeToggle.SetBounds(PAD + Col4W + 12, 272 + WarnOffsetY, Col4W, 24);
       FLsHdrModeToggle.Visible := False;
     end;
     if Assigned(FLsNoFp16Toggle) then
     begin
-      FLsNoFp16Toggle.SetBounds(PAD + (Col4W + 12) * 2, 272, Col4W, 24);
+      FLsNoFp16Toggle.SetBounds(PAD + (Col4W + 12) * 2, 272 + WarnOffsetY, Col4W, 24);
       FLsNoFp16Toggle.Visible := False;
     end;
 
@@ -4811,16 +4853,16 @@ begin
     FLsAdaptiveMaxMultComboBox.Visible := IsAdaptive;
     if IsAdaptive then
     begin
-      FLsAdaptiveMaxMultTitleLbl.SetBounds(PAD, 308, Col2W, 18);
-      FLsAdaptiveMaxMultComboBox.SetBounds(PAD, 328, Col2W, ROW_H);
+      FLsAdaptiveMaxMultTitleLbl.SetBounds(PAD, 308 + WarnOffsetY, Col2W, 18);
+      FLsAdaptiveMaxMultComboBox.SetBounds(PAD, 328 + WarnOffsetY, Col2W, ROW_H);
     end;
 
     FLsSteady2xCapToggle.Visible := IsAdaptive;
     if IsAdaptive then
-      FLsSteady2xCapToggle.SetBounds(RightColX, 308, Col2W, 24);
+      FLsSteady2xCapToggle.SetBounds(RightColX, 308 + WarnOffsetY, Col2W, 24);
     FLsSmoothCadenceToggle.Visible := IsAdaptive;
     if IsAdaptive then
-      FLsSmoothCadenceToggle.SetBounds(RightColX, 338, Col2W, 24);
+      FLsSmoothCadenceToggle.SetBounds(RightColX, 338 + WarnOffsetY, Col2W, 24);
 
     if Assigned(FLsOverridePresentModeToggle) then FLsOverridePresentModeToggle.Visible := False;
     if Assigned(FLsPreserveSwapchainToggle) then FLsPreserveSwapchainToggle.Visible := False;
@@ -4828,9 +4870,9 @@ begin
     if Assigned(FLsPacingComboBox) then FLsPacingComboBox.Visible := False;
 
     if IsAdaptive then
-      FgH := 374
+      FgH := 374 + WarnOffsetY
     else
-      FgH := 312;
+      FgH := 312 + WarnOffsetY;
 
     FLsFrameGenCard.SetBounds(MARGIN, TopCardsBottom, CW, FgH);
 
@@ -4905,6 +4947,7 @@ begin
 
     if Assigned(FLsGpuTitleLbl) then FLsGpuTitleLbl.Visible := False;
     if Assigned(FLsGpuComboBox) then FLsGpuComboBox.Visible := False;
+    if Assigned(FLsGpuHeadroomWarnLbl) then FLsGpuHeadroomWarnLbl.Visible := False;
 
     FAfmfPerfCard.Visible := True;
     FAfmfPacingCard.Visible := True;
@@ -6015,6 +6058,28 @@ begin
     SaveLosslessConfig;
 end;
 
+procedure TLosslessScalingTabHelper.SetIsHandheldOrAPU(AValue: Boolean);
+begin
+  FIsHandheldOrAPU := AValue;
+  UpdateGpuHeadroomWarning(False);
+end;
+
+procedure TLosslessScalingTabHelper.UpdateGpuHeadroomWarning(ShowInteractiveToast: Boolean);
+var
+  ShouldWarn, WasVisible: Boolean;
+begin
+  ShouldWarn := (FInterpolationMethod = imMako) and FIsHandheldOrAPU and
+    Assigned(FLsGpuHeadroomComboBox) and
+    (IndexToGpuHeadroomPercent(FLsGpuHeadroomComboBox.ItemIndex) > 0);
+  WasVisible := Assigned(FLsGpuHeadroomWarnLbl) and FLsGpuHeadroomWarnLbl.Visible;
+  if Assigned(FLsGpuHeadroomWarnLbl) then
+    FLsGpuHeadroomWarnLbl.Visible := ShouldWarn;
+  if ShouldWarn <> WasVisible then
+    ReflowLosslessScalingTab(FLsScrollBox.ClientWidth);
+  if ShouldWarn and ShowInteractiveToast and (Application.Title <> 'goverlay-gui-tests') then
+    ShowToast(ntWarning, 'Handheld/APU detected: GPU Headroom above 0% may cause instability on APUs. Recommended: Off (0%).', 4500);
+end;
+
 procedure TLosslessScalingTabHelper.ControlStateChange(Sender: TObject);
 begin
   if (FInterpolationMethod = imMako) and
@@ -6055,6 +6120,8 @@ begin
 
   UpdateControlsEnabled;
   if Assigned(FForm) and (FForm is Tgoverlayform) and Tgoverlayform(FForm).FLoadingConfig then Exit;
+  if Sender = FLsGpuHeadroomComboBox then
+    UpdateGpuHeadroomWarning(True);
   if Assigned(FForm) and (FForm is Tgoverlayform) then
     Tgoverlayform(FForm).StartAutoSaveTimer
   else
@@ -7027,6 +7094,7 @@ begin
     FLsAdaptiveMaxMultComboBox.ItemIndex := 1;
     if Assigned(FLsGpuHeadroomComboBox) then
       FLsGpuHeadroomComboBox.ItemIndex := 0;
+    UpdateGpuHeadroomWarning(False);
     FLsSteady2xCapCheckBox.Checked := False;
     FLsSmoothCadenceCheckBox.Checked := False;
 
@@ -7423,6 +7491,7 @@ begin
   UpdateDllStatus;
   UpdateEngineStatus;
   UpdateMigrationAlertState;
+  UpdateGpuHeadroomWarning(False);
   if Assigned(FLsDllPathEdit) then
   begin
     FLsDllPathEdit.SelStart := 0;

@@ -83,6 +83,138 @@ begin
   Result := '';
 end;
 
+procedure RemoveEnvVarFromList(EnvStrings: TStringList; const AKey: string);
+var
+  idx: Integer;
+  Prefix: string;
+begin
+  Prefix := AKey + '=';
+  for idx := EnvStrings.Count - 1 downto 0 do
+  begin
+    if Pos(Prefix, EnvStrings[idx]) = 1 then
+      EnvStrings.Delete(idx);
+  end;
+end;
+
+function StripPreloadBasename(const APreloadValue, ABasename: string): string;
+var
+  i, StartPos, Len: Integer;
+  Token, Kept: string;
+begin
+  Result := '';
+  Kept := '';
+  Len := Length(APreloadValue);
+  i := 1;
+  while i <= Len do
+  begin
+    while (i <= Len) and ((APreloadValue[i] = ':') or (APreloadValue[i] = ' ') or (APreloadValue[i] = #9)) do
+      Inc(i);
+    if i > Len then
+      Break;
+    StartPos := i;
+    while (i <= Len) and (APreloadValue[i] <> ':') and (APreloadValue[i] <> ' ') and (APreloadValue[i] <> #9) do
+      Inc(i);
+    Token := Copy(APreloadValue, StartPos, i - StartPos);
+    if (Token <> '') and (ExtractFileName(Token) <> ABasename) then
+    begin
+      if Kept <> '' then
+        Kept := Kept + ':' + Token
+      else
+        Kept := Token;
+    end;
+  end;
+  Result := Kept;
+end;
+
+function StripVulkanInstanceLayers(const ALayersValue: string; const ABlockedLayers: array of string): string;
+var
+  i, j, StartPos, Len: Integer;
+  Token, Kept: string;
+  IsBlocked: Boolean;
+begin
+  Result := '';
+  Kept := '';
+  Len := Length(ALayersValue);
+  i := 1;
+  while i <= Len do
+  begin
+    while (i <= Len) and (ALayersValue[i] = ':') do
+      Inc(i);
+    if i > Len then
+      Break;
+    StartPos := i;
+    while (i <= Len) and (ALayersValue[i] <> ':') do
+      Inc(i);
+    Token := Copy(ALayersValue, StartPos, i - StartPos);
+    if Token <> '' then
+    begin
+      IsBlocked := False;
+      for j := Low(ABlockedLayers) to High(ABlockedLayers) do
+      begin
+        if Token = ABlockedLayers[j] then
+        begin
+          IsBlocked := True;
+          Break;
+        end;
+      end;
+      if not IsBlocked then
+      begin
+        if Kept <> '' then
+          Kept := Kept + ':' + Token
+        else
+          Kept := Token;
+      end;
+    end;
+  end;
+  Result := Kept;
+end;
+
+function ResolveMakoPrivateLayerDir(const AHomeDir, AXdgDataHome: string): string;
+var
+  Candidate: string;
+begin
+  Result := '';
+  if AXdgDataHome <> '' then
+  begin
+    Candidate := IncludeTrailingPathDelimiter(AXdgDataHome) + 'mako-render/vulkan/implicit_layer.d';
+    if DirectoryExists(Candidate) then
+      Exit(Candidate);
+  end;
+  if AHomeDir <> '' then
+  begin
+    Candidate := IncludeTrailingPathDelimiter(AHomeDir) + '.local/share/mako-render/vulkan/implicit_layer.d';
+    if DirectoryExists(Candidate) then
+      Exit(Candidate);
+  end;
+  if DirectoryExists('/usr/share/mako-render/vulkan/implicit_layer.d') then
+    Exit('/usr/share/mako-render/vulkan/implicit_layer.d');
+  if DirectoryExists('/usr/local/share/mako-render/vulkan/implicit_layer.d') then
+    Exit('/usr/local/share/mako-render/vulkan/implicit_layer.d');
+end;
+
+function ResolveMakoVrrLeaseBinary(const AHomeDir, AXdgDataHome: string): string;
+var
+  Candidate: string;
+begin
+  Result := '';
+  if AXdgDataHome <> '' then
+  begin
+    Candidate := ExpandFileName(IncludeTrailingPathDelimiter(AXdgDataHome) + '../bin/mako-vrr-lease');
+    if FileExists(Candidate) and (fpAccess(PChar(Candidate), X_OK) = 0) then
+      Exit(Candidate);
+  end;
+  if AHomeDir <> '' then
+  begin
+    Candidate := IncludeTrailingPathDelimiter(AHomeDir) + '.local/bin/mako-vrr-lease';
+    if FileExists(Candidate) and (fpAccess(PChar(Candidate), X_OK) = 0) then
+      Exit(Candidate);
+  end;
+  if FileExists('/usr/bin/mako-vrr-lease') and (fpAccess('/usr/bin/mako-vrr-lease', X_OK) = 0) then
+    Exit('/usr/bin/mako-vrr-lease');
+  if FileExists('/usr/local/bin/mako-vrr-lease') and (fpAccess('/usr/local/bin/mako-vrr-lease', X_OK) = 0) then
+    Exit('/usr/local/bin/mako-vrr-lease');
+end;
+
 // tzguard rewrites TZ before the RTL parses the timezone file. When the
 // variable was already present, glibc can update the startup envp entry in
 // place, so an env snapshot taken after the guard may carry the guard's path.
@@ -5136,6 +5268,11 @@ var
   MakoOverlay, MakoOverlayStyle, MakoOverlayPos, MakoOverlayBarPos, MakoOverlaySize, MakoOverlayOpacity: string;
   MakoMailboxCompat, MakoSwapchainCompat, MakoGpuHeadroom, MakoHdrExposure: string;
   DxvkExisting, DxvkAntiLag, Vkd3dExisting, WineChildHackExisting: string;
+  MakoDisableSteamOverlay, MakoOrigLayers, MakoStrippedLayers, MakoOrigPreload, MakoStrippedPreload: string;
+  MakoEnvHome, MakoEnvXdgData, MakoPrivateLayerDir, MakoSpatialDir, MakoLayerPath: string;
+  MakoGamescopeWayland, MakoWaylandDisplay, MakoVrrBin, MakoVrrToken: string;
+  HasOtherGoverlayVkLayers: Boolean;
+  MakoVrrProc: TProcess;
   AfmfPerfMode, AfmfSearchMode, AfmfFastMotion, AfmfPacing, AfmfGovernor, AfmfPresentMode: string;
   AfmfMinFps, AfmfHudDetect, AfmfGamescope, AfmfDirectIngest, AfmfDirectOutput, AfmfAsync: string;
   AfmfStaticSad, AfmfLog, AfmfProfile: string;
@@ -7528,9 +7665,7 @@ begin
         TomlLines.SaveToFile(IncludeTrailingPathDelimiter(ConfigDir) + 'lsfg.toml');
         
         // Remove PROTON_ENABLE_WAYLAND when MAKO is active (Wayland conflict guard)
-        for i := EnvStrings.Count - 1 downto 0 do
-          if Pos('PROTON_ENABLE_WAYLAND=', EnvStrings[i]) = 1 then
-            EnvStrings.Delete(i);
+        RemoveEnvVarFromList(EnvStrings, 'PROTON_ENABLE_WAYLAND');
 
         SetEnvVarInList(EnvStrings, 'ENABLE_MAKO', '1');
         SetEnvVarInList(EnvStrings, 'MAKO_CONFIG', TomlPath);
@@ -7541,7 +7676,118 @@ begin
         end
         else
           SetEnvVarInList(EnvStrings, 'MAKO_DISABLE_HDR_EXPOSURE', '1');
+
+        // Gamescope WSI & AFMF isolation (mirrors mako-launch 5.5.0)
+        RemoveEnvVarFromList(EnvStrings, 'ENABLE_GAMESCOPE_WSI');
         SetEnvVarInList(EnvStrings, 'DISABLE_GAMESCOPE_WSI', '1');
+        SetEnvVarInList(EnvStrings, 'DISABLE_AFMF', '1');
+        Log('Unset: ENABLE_GAMESCOPE_WSI; Export: DISABLE_GAMESCOPE_WSI=1, DISABLE_AFMF=1');
+
+        // Steam Overlay isolation (opt-out with MAKO_DISABLE_STEAM_OVERLAY=0)
+        MakoDisableSteamOverlay := GetEnvVarFromList(EnvStrings, 'MAKO_DISABLE_STEAM_OVERLAY');
+        if MakoDisableSteamOverlay = '' then
+          MakoDisableSteamOverlay := GetEnvironmentVariable('MAKO_DISABLE_STEAM_OVERLAY');
+        if MakoDisableSteamOverlay <> '0' then
+        begin
+          RemoveEnvVarFromList(EnvStrings, 'ENABLE_VK_LAYER_VALVE_steam_overlay_1');
+          SetEnvVarInList(EnvStrings, 'DISABLE_VK_LAYER_VALVE_steam_overlay_1', '1');
+
+          MakoOrigLayers := GetEnvVarFromList(EnvStrings, 'VK_INSTANCE_LAYERS');
+          if MakoOrigLayers <> '' then
+          begin
+            MakoStrippedLayers := StripVulkanInstanceLayers(MakoOrigLayers,
+              ['VK_LAYER_VALVE_steam_overlay_64', 'VK_LAYER_VALVE_steam_overlay_32']);
+            if MakoStrippedLayers <> '' then
+              SetEnvVarInList(EnvStrings, 'VK_INSTANCE_LAYERS', MakoStrippedLayers)
+            else
+              RemoveEnvVarFromList(EnvStrings, 'VK_INSTANCE_LAYERS');
+            Log('MAKO Steam Overlay VK_INSTANCE_LAYERS sanitized: "' + MakoOrigLayers + '" -> "' + MakoStrippedLayers + '"');
+          end;
+
+          MakoOrigPreload := GetEnvVarFromList(EnvStrings, 'LD_PRELOAD');
+          if MakoOrigPreload <> '' then
+          begin
+            MakoStrippedPreload := StripPreloadBasename(MakoOrigPreload, 'gameoverlayrenderer.so');
+            if MakoStrippedPreload <> '' then
+              SetEnvVarInList(EnvStrings, 'LD_PRELOAD', MakoStrippedPreload)
+            else
+              RemoveEnvVarFromList(EnvStrings, 'LD_PRELOAD');
+            Log('MAKO Steam Overlay LD_PRELOAD sanitized: "' + MakoOrigPreload + '" -> "' + MakoStrippedPreload + '"');
+          end;
+
+          Log('MAKO Steam Overlay isolation applied (DISABLE_VK_LAYER_VALVE_steam_overlay_1=1)');
+        end
+        else
+          Log('MAKO Steam Overlay isolation skipped (MAKO_DISABLE_STEAM_OVERLAY=0)');
+
+        // Vulkan implicit-layer isolation: standalone vs Goverlay-managed layer coexistence
+        HasOtherGoverlayVkLayers := GOverlayMangoHud or GOverlayVkBasalt or GOverlayVkSumi or
+          GOverlayVkNemu or (GOverlayOptiscaler and (UpscalerType = 4));
+        MakoEnvHome := GetEnvVarFromList(EnvStrings, 'HOME');
+        if MakoEnvHome = '' then
+          MakoEnvHome := GetEnvironmentVariable('HOME');
+        MakoEnvXdgData := GetEnvVarFromList(EnvStrings, 'XDG_DATA_HOME');
+        if MakoEnvXdgData = '' then
+          MakoEnvXdgData := GetEnvironmentVariable('XDG_DATA_HOME');
+        MakoPrivateLayerDir := ResolveMakoPrivateLayerDir(MakoEnvHome, MakoEnvXdgData);
+
+        if (not HasOtherGoverlayVkLayers) and (MakoPrivateLayerDir <> '') then
+        begin
+          MakoLayerPath := MakoPrivateLayerDir;
+          if MakoScalingEnabled = 'true' then
+          begin
+            MakoSpatialDir := ExpandFileName(IncludeTrailingPathDelimiter(MakoPrivateLayerDir) + '../spatial_scaling.d');
+            if DirectoryExists(MakoSpatialDir) then
+              MakoLayerPath := MakoLayerPath + ':' + MakoSpatialDir;
+          end;
+          SetEnvVarInList(EnvStrings, 'VK_IMPLICIT_LAYER_PATH', MakoLayerPath);
+          RemoveEnvVarFromList(EnvStrings, 'VK_ADD_IMPLICIT_LAYER_PATH');
+          Log('MAKO standalone layer isolation: VK_IMPLICIT_LAYER_PATH=' + MakoLayerPath + ' (VK_ADD_IMPLICIT_LAYER_PATH unset)');
+        end
+        else
+        begin
+          SetEnvVarInList(EnvStrings, 'DISABLE_VK_LAYER_VALVE_steam_fossilize_1', '1');
+          Log('MAKO coexistence layer isolation: DISABLE_VK_LAYER_VALVE_steam_fossilize_1=1 (HasOtherGoverlayVkLayers=' +
+            BoolToStr(HasOtherGoverlayVkLayers, '1', '0') + ', PrivateDir=' + MakoPrivateLayerDir + ')');
+        end;
+
+        // Best-effort Gamescope VRR lease helper (non-fatal)
+        MakoGamescopeWayland := GetEnvVarFromList(EnvStrings, 'GAMESCOPE_WAYLAND_DISPLAY');
+        if MakoGamescopeWayland = '' then
+          MakoGamescopeWayland := GetEnvironmentVariable('GAMESCOPE_WAYLAND_DISPLAY');
+        MakoWaylandDisplay := GetEnvVarFromList(EnvStrings, 'WAYLAND_DISPLAY');
+        if MakoWaylandDisplay = '' then
+          MakoWaylandDisplay := GetEnvironmentVariable('WAYLAND_DISPLAY');
+        if (MakoGamescopeWayland <> '') and ((MakoWaylandDisplay = '') or (MakoWaylandDisplay = MakoGamescopeWayland)) then
+        begin
+          MakoVrrBin := ResolveMakoVrrLeaseBinary(MakoEnvHome, MakoEnvXdgData);
+          if MakoVrrBin <> '' then
+          begin
+            Randomize;
+            MakoVrrToken := IntToStr(fpGetPid) + '-' + IntToStr(Random(MaxInt)) + '-' + IntToStr(Random(MaxInt));
+            SetEnvVarInList(EnvStrings, 'MAKO_VRR_LEASE_TOKEN', MakoVrrToken);
+            try
+              MakoVrrProc := TProcess.Create(nil);
+              try
+                MakoVrrProc.Executable := '/bin/sh';
+                MakoVrrProc.Parameters.Add('-c');
+                MakoVrrProc.Parameters.Add('"$1" --start "$2" "$3" >/dev/null 2>&1');
+                MakoVrrProc.Parameters.Add('_');
+                MakoVrrProc.Parameters.Add(MakoVrrBin);
+                MakoVrrProc.Parameters.Add(IntToStr(fpGetPid));
+                MakoVrrProc.Parameters.Add(MakoVrrToken);
+                MakoVrrProc.Options := [poWaitOnExit, poNoConsole];
+                MakoVrrProc.Execute;
+                Log('MAKO VRR lease helper invoked: ' + MakoVrrBin + ' (exit=' + IntToStr(MakoVrrProc.ExitStatus) + ')');
+              finally
+                MakoVrrProc.Free;
+              end;
+            except
+              on E: Exception do
+                Log('MAKO VRR lease helper warning (non-fatal): ' + E.Message);
+            end;
+          end;
+        end;
 
         WineChildHackExisting := GetEnvVarFromList(EnvStrings, 'WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK');
         if WineChildHackExisting = '' then

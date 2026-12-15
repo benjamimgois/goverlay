@@ -130,11 +130,11 @@ The system SHALL render a Software Status card anchored at the bottom of the Los
 - **THEN** system SHALL NOT display an update arrow (`→`) in the status card, SHALL NOT show "Install update", and SHALL keep the status label clean.
 
 ### Requirement: MAKO Launch Environment and Layer Isolation
-The system SHALL configure the launch environment with `ENABLE_MAKO=1`, `MAKO_CONFIG`, `DISABLE_GAMESCOPE_WSI=1`, `WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK=1` (unless set by caller), conditional HDR exposure (`MAKO_DISABLE_HDR_EXPOSURE=0` + `DXVK_HDR=1` when enabled, `MAKO_DISABLE_HDR_EXPOSURE=1` when off), Anti-Lag variables when `anti_lag` is enabled, and `DISABLE_LSFG=1`/`DISABLE_LSFGVK=1` for MAKO, while configuring `LSFGVK_CONFIG` for `lsfg-vk` and omitting flags for "None".
+The system SHALL configure the launch environment with `ENABLE_MAKO=1`, `MAKO_CONFIG`, `DISABLE_GAMESCOPE_WSI=1` (with `ENABLE_GAMESCOPE_WSI` unset), `WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK=1` (unless set by caller), conditional HDR exposure (`MAKO_DISABLE_HDR_EXPOSURE=0` + `DXVK_HDR=1` when enabled, `MAKO_DISABLE_HDR_EXPOSURE=1` when off), Anti-Lag variables when `anti_lag` is enabled, and `DISABLE_LSFG=1`, `DISABLE_LSFGVK=1`, and `DISABLE_AFMF=1` for MAKO, while configuring `LSFGVK_CONFIG` for `lsfg-vk` and omitting flags for "None". Unless the caller explicitly sets `MAKO_DISABLE_STEAM_OVERLAY=0`, `bgmod` SHALL isolate the Steam Overlay by exporting `DISABLE_VK_LAYER_VALVE_steam_overlay_1=1`, unsetting `ENABLE_VK_LAYER_VALVE_steam_overlay_1`, removing `VK_LAYER_VALVE_steam_overlay_64` and `VK_LAYER_VALVE_steam_overlay_32` from `VK_INSTANCE_LAYERS` (unsetting if empty), and removing any `gameoverlayrenderer.so` entry from `LD_PRELOAD` while preserving other preload entries. When MAKO's private implicit-layer manifest directory exists (`$XDG_DATA_HOME/mako-render/vulkan/implicit_layer.d` or `~/.local/share/mako-render/vulkan/implicit_layer.d`, with fallback to `/usr/share/mako-render/vulkan/implicit_layer.d` and `/usr/local/share/mako-render/vulkan/implicit_layer.d`) and no additional Goverlay-managed Vulkan implicit layers (`MangoHud`, `vkBasalt`, `vkSumi`, `vkNemu`, or `DLSS-NR`) are enabled for the launch, `bgmod` SHALL set `VK_IMPLICIT_LAYER_PATH` exclusively to MAKO's private directory (appending `mako-render/vulkan/spatial_scaling.d` when `ENABLE_MAKO_SPATIAL_SCALING=1` and present) and unset `VK_ADD_IMPLICIT_LAYER_PATH`. When additional Goverlay-managed Vulkan layers ARE enabled alongside MAKO (or the private directory is absent), `bgmod` SHALL preserve implicit-layer discovery and explicitly export `DISABLE_VK_LAYER_VALVE_steam_fossilize_1=1`. Under an active Gamescope session (`GAMESCOPE_WAYLAND_DISPLAY` set and matching `WAYLAND_DISPLAY` or `WAYLAND_DISPLAY` empty), `bgmod` SHALL invoke `~/.local/bin/mako-vrr-lease` on a best-effort, non-fatal basis when executable, and log all applied isolation actions to `bgmod.log`.
 
 #### Scenario: Launching a game with Lossless Scaling enabled
 - **WHEN** a game is launched with GOverlay Lossless Scaling enabled and method set to MAKO
-- **THEN** the launch command exports `ENABLE_MAKO=1`, points `MAKO_CONFIG` to the game's `conf.toml`, sets `DISABLE_GAMESCOPE_WSI=1`, `WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK=1`, and suppresses legacy LSFG environment variables.
+- **THEN** the launch command exports `ENABLE_MAKO=1`, points `MAKO_CONFIG` to the game's `conf.toml`, sets `DISABLE_GAMESCOPE_WSI=1` (unsetting `ENABLE_GAMESCOPE_WSI`), sets `WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK=1`, and suppresses legacy LSFG and AFMF environment variables (`DISABLE_LSFG=1`, `DISABLE_LSFGVK=1`, `DISABLE_AFMF=1`).
 
 #### Scenario: Launching a game with lsfg-vk enabled
 - **WHEN** a game is launched with GOverlay Lossless Scaling enabled and method set to lsfg-vk
@@ -146,7 +146,7 @@ The system SHALL configure the launch environment with `ENABLE_MAKO=1`, `MAKO_CO
 
 #### Scenario: Launching a game with MAKO enabled (HDR off)
 - **WHEN** a game is launched with GOverlay Lossless Scaling enabled, method set to MAKO, and MAKO HDR disabled
-- **THEN** the launch command exports `ENABLE_MAKO=1`, `MAKO_CONFIG`, `DISABLE_GAMESCOPE_WSI=1`, `WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK=1`, `MAKO_DISABLE_HDR_EXPOSURE=1`, and suppresses legacy LSFG layers.
+- **THEN** the launch command exports `ENABLE_MAKO=1`, `MAKO_CONFIG`, `DISABLE_GAMESCOPE_WSI=1`, `WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK=1`, `MAKO_DISABLE_HDR_EXPOSURE=1`, and suppresses legacy LSFG and AFMF layers.
 
 #### Scenario: Launching a game with MAKO HDR enabled
 - **WHEN** a game is launched with MAKO enabled and MAKO HDR enabled
@@ -155,6 +155,22 @@ The system SHALL configure the launch environment with `ENABLE_MAKO=1`, `MAKO_CO
 #### Scenario: Caller explicitly overrides WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK
 - **WHEN** caller environment already sets `WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK=0`
 - **THEN** the launch environment preserves the caller value instead of overwriting it with `1`.
+
+#### Scenario: Standalone MAKO launch under SteamOS / Gamescope
+- **WHEN** `bgmod` launches a game with MAKO active, MAKO's private implicit-layer directory exists, and no other Goverlay-managed Vulkan layers (`MangoHud`, `vkBasalt`, `vkSumi`, `vkNemu`, `DLSS-NR`) are enabled
+- **THEN** `bgmod` sets `VK_IMPLICIT_LAYER_PATH` exclusively to MAKO's private implicit-layer directory (plus `spatial_scaling.d` if spatial scaling is enabled), unsets `VK_ADD_IMPLICIT_LAYER_PATH`, exports `DISABLE_VK_LAYER_VALVE_steam_overlay_1=1`, strips `gameoverlayrenderer.so` from `LD_PRELOAD`, strips `VK_LAYER_VALVE_steam_overlay_*` from `VK_INSTANCE_LAYERS`, unsets `ENABLE_GAMESCOPE_WSI`, and exports `DISABLE_AFMF=1`.
+
+#### Scenario: Coexistence when MangoHud or vkBasalt is enabled alongside MAKO
+- **WHEN** `bgmod` launches a game with MAKO active and at least one additional Goverlay-managed Vulkan layer (such as `MangoHud` or `vkBasalt`) enabled
+- **THEN** `bgmod` preserves standard implicit-layer discovery (`VK_IMPLICIT_LAYER_PATH` is not restricted exclusively to MAKO's private directory), exports `DISABLE_VK_LAYER_VALVE_steam_fossilize_1=1` and `DISABLE_VK_LAYER_VALVE_steam_overlay_1=1`, strips `gameoverlayrenderer.so` from `LD_PRELOAD`, and unsets `ENABLE_GAMESCOPE_WSI`.
+
+#### Scenario: Caller explicitly opts out of Steam Overlay isolation
+- **WHEN** caller environment sets `MAKO_DISABLE_STEAM_OVERLAY=0`
+- **THEN** `bgmod` preserves `LD_PRELOAD` `gameoverlayrenderer.so` entries and `VK_LAYER_VALVE_steam_overlay_*` without setting `DISABLE_VK_LAYER_VALVE_steam_overlay_1=1`.
+
+#### Scenario: Stripping gameoverlayrenderer.so from mixed LD_PRELOAD
+- **WHEN** `LD_PRELOAD` contains both `/path/to/gameoverlayrenderer.so` and `/usr/lib/libgamemodeauto.so.0`
+- **THEN** `bgmod` removes only the `gameoverlayrenderer.so` entry and retains `/usr/lib/libgamemodeauto.so.0` in `LD_PRELOAD`.
 
 ### Requirement: Canonical lsfg-vk 2.0 configuration serialization
 The system SHALL generate a canonical `conf.toml` file adhering to schema version 2 for `lsfg-vk`, containing a `[global]` section with `dll` and `allow_fp16`, and `[[profile]]` sections containing `name`, `active_in`, `multiplier`, `flow_scale`, `performance_mode`, `pacing`, `override_present_mode`, and `preserve_swapchain_image_count`, while strictly omitting MAKO-exclusive properties, and ensuring `active_in` contains the detected target executable name for both Windows PE (`.exe`) and native Linux binaries.
