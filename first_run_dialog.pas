@@ -47,6 +47,7 @@ type
 
     // Individual checkboxes (hidden, linked to TToggleSwitch for test/API compatibility)
     FMangoCheck: TCheckBox;
+    FVkNemuCheck: TCheckBox;
     FVkBasaltCheck: TCheckBox;
     FReShadeCheck: TCheckBox;
     FVkSumiCheck: TCheckBox;
@@ -90,6 +91,7 @@ type
     function GetCategorySummaryText(ACategoryIdx: Integer): string;
 
     property MangoCheck: TCheckBox read FMangoCheck;
+    property VkNemuCheck: TCheckBox read FVkNemuCheck;
     property VkBasaltCheck: TCheckBox read FVkBasaltCheck;
     property ReShadeCheck: TCheckBox read FReShadeCheck;
     property VkSumiCheck: TCheckBox read FVkSumiCheck;
@@ -248,6 +250,7 @@ begin
     begin
       // User dismissed dialog on first run; default safely to MangoHud only
       TConfigManager.SetFirstRunWizardCompleted(True);
+      TConfigManager.SetModuleEnabled(MODULE_VKNEMU, False);
       TConfigManager.SetModuleEnabled(MODULE_VKBASALT, False);
       TConfigManager.SetModuleEnabled(MODULE_RESHADE, False);
       TConfigManager.SetModuleEnabled(MODULE_VKSUMI, False);
@@ -715,6 +718,7 @@ var
 begin
   TConfigManager.SetFirstRunWizardCompleted(True);
 
+  TConfigManager.SetModuleEnabled(MODULE_VKNEMU, FVkNemuCheck.Checked);
   TConfigManager.SetModuleEnabled(MODULE_VKBASALT, FVkBasaltCheck.Checked);
   TConfigManager.SetModuleEnabled(MODULE_RESHADE, FReShadeCheck.Checked);
   TConfigManager.SetModuleEnabled(MODULE_VKSUMI, FVkSumiCheck.Checked);
@@ -748,8 +752,8 @@ begin
   if not FMakoCheck.Checked then UninstallUserModule(MODULE_MAKO);
   if not FAfmfCheck.Checked then UninstallUserModule(MODULE_AFMF);
 
-  if (not FOptiScalerCheck.Checked) and (not FDlssEnablerCheck.Checked) then
-    UninstallUserModule('vkNemu');
+  if not FVkNemuCheck.Checked then
+    UninstallUserModule(MODULE_VKNEMU);
 
   ModalResult := mrOk;
 end;
@@ -1010,6 +1014,9 @@ begin
   CreateLibraryCard('MangoHud',
     'Real-time overlay for FPS, frametimes, GPU/CPU telemetry, VRAM, and power metrics.',
     FMangoCheck, True, True);
+  CreateLibraryCard('vkNemu',
+    'Vulkan idle frame limiter layer that caps FPS when input is idle or unfocused.',
+    FVkNemuCheck, False, TConfigManager.IsModuleEnabled(MODULE_VKNEMU, False));
   Inc(CardTop, 10);
 
   // Category 2: Post-Processing & Shaders

@@ -7926,6 +7926,8 @@ begin
     TConfigManager.MigrateExistingInstallation(Ini);
     AssertFalse('fresh migration leaves wizard incomplete',
       Ini.ReadBool('General', KEY_FIRST_RUN_WIZARD, True));
+    AssertFalse('fresh migration disables vkNemu',
+      Ini.ReadBool(SECTION_MODULES, MODULE_VKNEMU, True));
     AssertFalse('fresh migration disables PostProcessing',
       Ini.ReadBool(SECTION_MODULES, MODULE_POSTPROCESSING, True));
     AssertFalse('fresh migration disables Upscalers',
@@ -7967,6 +7969,8 @@ begin
     TConfigManager.MigrateExistingInstallation(Ini);
     AssertTrue('existing migration marks wizard complete',
       Ini.ReadBool('General', KEY_FIRST_RUN_WIZARD, False));
+    AssertTrue('existing migration enables vkNemu',
+      Ini.ReadBool(SECTION_MODULES, MODULE_VKNEMU, False));
     AssertTrue('existing migration enables PostProcessing',
       Ini.ReadBool(SECTION_MODULES, MODULE_POSTPROCESSING, False));
     AssertTrue('existing migration enables Upscalers',
@@ -7984,6 +7988,7 @@ var
   Missing: TStringList;
 begin
   // 1. When all optional modules/libraries are disabled, HasMissingMandatoryLibraries returns False
+  TConfigManager.SetModuleEnabled(MODULE_VKNEMU, False);
   TConfigManager.SetModuleEnabled(MODULE_VKBASALT, False);
   TConfigManager.SetModuleEnabled(MODULE_RESHADE, False);
   TConfigManager.SetModuleEnabled(MODULE_VKSUMI, False);
@@ -8032,7 +8037,20 @@ begin
     Missing.Free;
   end;
 
+  // 3b. When only vkNemu is enabled (layer missing), vkNemu Vulkan layer is reported
+  TConfigManager.SetModuleEnabled(MODULE_VKBASALT, False);
+  TConfigManager.SetModuleEnabled(MODULE_VKNEMU, True);
+  Missing := nil;
+  try
+    AssertTrue('HasMissingMandatoryLibraries returns True when vkNemu enabled',
+      HasMissingMandatoryLibraries(Missing));
+    AssertTrue('vkNemu layer reported', Missing.IndexOf('vkNemu Vulkan layer') >= 0);
+  finally
+    Missing.Free;
+  end;
+
   // 4. Reset module states for test isolation
+  TConfigManager.SetModuleEnabled(MODULE_VKNEMU, True);
   TConfigManager.SetModuleEnabled(MODULE_VKBASALT, True);
   TConfigManager.SetModuleEnabled(MODULE_RESHADE, True);
   TConfigManager.SetModuleEnabled(MODULE_VKSUMI, True);

@@ -5882,6 +5882,13 @@ begin
       AMissingList.Add('MAKO layer');
   end;
 
+  // vkNemu
+  if TConfigManager.IsModuleEnabled(MODULE_VKNEMU) then
+  begin
+    if not IsVkNemuInstalled then
+      AMissingList.Add('vkNemu Vulkan layer');
+  end;
+
   Result := AMissingList.Count > 0;
 end;
 
@@ -11010,7 +11017,7 @@ begin
     SafeDeleteDir(GOverlayData + 'layers/vksumi');
   end;
 
-  if (AModuleName = 'vkNemu') or (AModuleName = 'ALL') then
+  if (AModuleName = MODULE_VKNEMU) or (AModuleName = 'ALL') then
   begin
     SafeDeleteFile(UserLayerDir + 'vknemu.json');
     SafeDeleteFile(XdgLayerDir + 'vknemu.json');

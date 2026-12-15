@@ -1854,11 +1854,40 @@ end;
 procedure Tgoverlayform.SetAllCheckBoxesToFalse;
 var
   i: Integer;
+  ParentControl: TWinControl;
 begin
   for i := 0 to ComponentCount - 1 do
   begin
     if Components[i] is TCheckBox then
-      (Components[i] as TCheckBox).Checked := False;
+    begin
+      if (Components[i] = FVkNemuCheckBox) or (Components[i] = FVkNemuUnfocusedCheckBox) then
+        Continue;
+      ParentControl := (Components[i] as TCheckBox).Parent;
+      while Assigned(ParentControl) do
+      begin
+        if (ParentControl = FVkNemuSec) or
+           (ParentControl = optiscalertabsheet) or
+           (ParentControl = vkbasalttabsheet) or
+           (ParentControl = tweakstabsheet) or
+           (ParentControl = losslessScalingTabSheet) or
+           (ParentControl = reshadeTabSheet) or
+           (ParentControl = vksumiTabSheet) or
+           (ParentControl = launchArgsTabSheet) then
+          Break;
+
+        if (ParentControl = presetTabSheet) or
+           (ParentControl = visualTabSheet) or
+           (ParentControl = performanceTabSheet) or
+           (ParentControl = metricsTabSheet) or
+           (ParentControl = extrasTabSheet) then
+        begin
+          (Components[i] as TCheckBox).Checked := False;
+          Break;
+        end;
+
+        ParentControl := ParentControl.Parent;
+      end;
+    end;
   end;
   if Assigned(FMangoHelper) then
     TMangoHudUiHelper(FMangoHelper).ResetMetricGraphs;
@@ -1869,25 +1898,32 @@ end;
 //Procedure to check all checkboxes
 procedure Tgoverlayform.SetAllCheckBoxesToTrue;
 var
-  i, j: Integer;
+  i: Integer;
   ParentControl: TWinControl;
 begin
   // List of MangoHud-related TabSheets where we want to select all checkboxes
-  // Exclude optiscalertabsheet, vkbasalttabsheet, and tweakstabsheet
+  // Exclude vkNemu, optiscalertabsheet, vkbasalttabsheet, and tweakstabsheet
   for i := 0 to ComponentCount - 1 do
   begin
     if Components[i] is TCheckBox then
     begin
+      if (Components[i] = FVkNemuCheckBox) or (Components[i] = FVkNemuUnfocusedCheckBox) then
+        Continue;
       // Get the parent control hierarchy to check if this checkbox is in a MangoHud tab
       ParentControl := (Components[i] as TCheckBox).Parent;
       
       // Walk up the parent chain to find if it's in a TabSheet
       while Assigned(ParentControl) do
       begin
-        // If we find one of the excluded tabs, skip this checkbox
-        if (ParentControl = optiscalertabsheet) or 
+        // If we find one of the excluded sections/tabs, skip this checkbox
+        if (ParentControl = FVkNemuSec) or
+           (ParentControl = optiscalertabsheet) or 
            (ParentControl = vkbasalttabsheet) or 
-           (ParentControl = tweakstabsheet) then
+           (ParentControl = tweakstabsheet) or
+           (ParentControl = losslessScalingTabSheet) or
+           (ParentControl = reshadeTabSheet) or
+           (ParentControl = vksumiTabSheet) or
+           (ParentControl = launchArgsTabSheet) then
         begin
           Break; // Don't set this checkbox
         end;
@@ -2500,6 +2536,7 @@ end;
 
 procedure Tgoverlayform.VkNemuToggleClick(Sender: TObject);
 begin
+  if not TConfigManager.IsModuleEnabled(MODULE_VKNEMU, False) then Exit;
   if Assigned(FVkNemuCheckBox) then
     FVkNemuCheckBox.Checked := not FVkNemuCheckBox.Checked
   else if Assigned(FVkNemuToggle) then
@@ -2562,8 +2599,13 @@ begin
 
   UpdateVkNemuFlowDiagram;
 
-  if Assigned(Sender) and (not FLoadingConfig) and (MANGOHUDCFGFILE <> '') then
-    TriggerAutoSave;
+  if Assigned(Sender) and (not FLoadingConfig) and (not FClosing) then
+  begin
+    SaveVkNemuConfig;
+    ShowSavedStatus;
+    if Assigned(FFADock) then
+      FFADock.TriggerSyncPulse;
+  end;
 end;
 
 procedure Tgoverlayform.UpdateVkNemuFlowDiagram;
@@ -2575,8 +2617,13 @@ end;
 procedure Tgoverlayform.VkNemuControlChange(Sender: TObject);
 begin
   UpdateVkNemuFlowDiagram;
-  if not FLoadingConfig then
-    TriggerAutoSave;
+  if (not FLoadingConfig) and (not FClosing) then
+  begin
+    SaveVkNemuConfig;
+    ShowSavedStatus;
+    if Assigned(FFADock) then
+      FFADock.TriggerSyncPulse;
+  end;
 end;
 
 function Tgoverlayform.GetVkNemuLaunchEnv: string;
@@ -2735,20 +2782,20 @@ begin
   WriteBgmod(BgmodPath);
 
   if FActiveGameName = '' then
-    WriteBgmod(GetGameConfigDir('') + 'bgmod.conf');
-
-  ConfigPath := GetConfigFilePath;
-  ForceDirectories(ExtractFilePath(ConfigPath));
-  Ini := TIniFile.Create(ConfigPath);
-  try
-    Ini.WriteString('vkNemu', VKNEMU_KEY_ENABLED, IfThen(AEnabled, '1', '0'));
-    Ini.WriteInteger('vkNemu', VKNEMU_KEY_IDLE_FPS, IdleFps);
-    Ini.WriteInteger('vkNemu', VKNEMU_KEY_TIMEOUT, TimeoutVal);
-    Ini.WriteString('vkNemu', VKNEMU_KEY_UNFOCUSED, IfThen(AUnfocused, '1', '0'));
-    Ini.WriteString('vkNemu', VKNEMU_KEY_INPUT, InputMode);
-    Ini.WriteInteger('vkNemu', VKNEMU_KEY_DELAY, DelayVal);
-  finally
-    Ini.Free;
+  begin
+    ConfigPath := GetConfigFilePath;
+    ForceDirectories(ExtractFilePath(ConfigPath));
+    Ini := TIniFile.Create(ConfigPath);
+    try
+      Ini.WriteString('vkNemu', VKNEMU_KEY_ENABLED, IfThen(AEnabled, '1', '0'));
+      Ini.WriteInteger('vkNemu', VKNEMU_KEY_IDLE_FPS, IdleFps);
+      Ini.WriteInteger('vkNemu', VKNEMU_KEY_TIMEOUT, TimeoutVal);
+      Ini.WriteString('vkNemu', VKNEMU_KEY_UNFOCUSED, IfThen(AUnfocused, '1', '0'));
+      Ini.WriteString('vkNemu', VKNEMU_KEY_INPUT, InputMode);
+      Ini.WriteInteger('vkNemu', VKNEMU_KEY_DELAY, DelayVal);
+    finally
+      Ini.Free;
+    end;
   end;
 end;
 
@@ -2967,7 +3014,10 @@ begin
   UpdatePerfCardTheme;
   if Assigned(FMangoHelper) then
     TMangoHudUiHelper(FMangoHelper).SyncPerformanceToggles;
-  VkNemuToggleChange(nil);
+  if Assigned(FVkNemuSec) then
+    SetControlTreeEnabled(FVkNemuSec, True)
+  else
+    VkNemuToggleChange(nil);
 end;
 
 procedure Tgoverlayform.visualTabSheetShow(Sender: TObject);
@@ -11878,6 +11928,18 @@ procedure Tgoverlayform.ModulesMenuItemClick(Sender: TObject);
 begin
   if ShowFirstRunSetupDialog(Self, False) then
   begin
+    if not TConfigManager.IsModuleEnabled(MODULE_VKNEMU, False) then
+    begin
+      if Assigned(FVkNemuCheckBox) and FVkNemuCheckBox.Checked then
+      begin
+        FVkNemuCheckBox.Checked := False;
+        if Assigned(FVkNemuToggle) then FVkNemuToggle.Checked := False;
+        VkNemuToggleChange(nil);
+        SaveVkNemuConfig;
+      end;
+    end;
+    if Assigned(FVkNemuSec) then
+      SetControlTreeEnabled(FVkNemuSec, True);
     UpdateTabModulePlaceholders;
     InvalidateDependenciesCache;
     UpdateToolMissingDependencyBanners;
@@ -12121,7 +12183,8 @@ begin
     if TConfigManager.IsModuleEnabled(MODULE_AFMF) then
       CheckAndInstallAfmf(False, @OnDownloadProgress);                      // afmf-linux layer (88% - 90%)
 
-    if (GetEnvironmentVariable('GOVERLAY_TEST') <> '1') then
+    if (GetEnvironmentVariable('GOVERLAY_TEST') <> '1') and
+       TConfigManager.IsModuleEnabled(MODULE_VKNEMU) then
       CheckAndInstallVkNemu(False, @OnDownloadProgress);                    // vkNemu idle frame limiter layer
 
     // DLSS-NR's 32-bit runtime (ReShade route for 32-bit DirectX 8/9 games) for

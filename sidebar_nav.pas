@@ -861,6 +861,22 @@ procedure TSidebarNavHelper.SetControlTreeEnabled(ACtrl: TWinControl; AEnabled: 
 var
   i: Integer;
   Child: TControl;
+  VkNemuModEnabled: Boolean;
+
+  function IsAncestorOfVkNemu(C: TControl): Boolean;
+  var
+    P: TWinControl;
+  begin
+    Result := False;
+    if (not Assigned(FForm.FVkNemuSec)) or (C = nil) then Exit;
+    P := FForm.FVkNemuSec.Parent;
+    while Assigned(P) and (P <> FForm) do
+    begin
+      if P = C then Exit(True);
+      P := P.Parent;
+    end;
+  end;
+
 begin
   if (ACtrl = FForm.FMangoHudMissingBanner) or (ACtrl = FForm.FVkBasaltMissingBanner) or
      (ACtrl = FForm.FReshadeMissingBanner) or
@@ -871,10 +887,11 @@ begin
     ACtrl.Enabled := True;
     Exit;
   end;
+  VkNemuModEnabled := TConfigManager.IsModuleEnabled(MODULE_VKNEMU, False);
   if (ACtrl = FForm.FVkNemuSec) then
   begin
-    ACtrl.Enabled := AEnabled;
-    if not AEnabled then
+    ACtrl.Enabled := VkNemuModEnabled;
+    if not VkNemuModEnabled then
     begin
       for i := 0 to ACtrl.ControlCount - 1 do
         ACtrl.Controls[i].Enabled := False;
@@ -888,7 +905,10 @@ begin
     end;
     Exit;
   end;
-  ACtrl.Enabled := AEnabled;
+  if VkNemuModEnabled and IsAncestorOfVkNemu(ACtrl) then
+    ACtrl.Enabled := True
+  else
+    ACtrl.Enabled := AEnabled;
   for i := 0 to ACtrl.ControlCount - 1 do
   begin
     Child := ACtrl.Controls[i];
@@ -911,7 +931,10 @@ begin
       Child.Enabled := False;
       Continue;
     end;
-    Child.Enabled := AEnabled;
+    if VkNemuModEnabled and IsAncestorOfVkNemu(Child) then
+      Child.Enabled := True
+    else
+      Child.Enabled := AEnabled;
     if Child is TWinControl then
       SetControlTreeEnabled(TWinControl(Child), AEnabled);
   end;

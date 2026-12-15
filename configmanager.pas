@@ -9,6 +9,7 @@ uses
 
 const
   MODULE_MANGOHUD = 'MangoHud';
+  MODULE_VKNEMU = 'vkNemu';
   MODULE_VKBASALT = 'vkBasalt';
   MODULE_RESHADE = 'ReShade';
   MODULE_VKSUMI = 'vkSumi';
@@ -490,6 +491,7 @@ begin
   if HasExistingConfig or HasExistingComponents then
   begin
     AIni.WriteBool('General', KEY_FIRST_RUN_WIZARD, True);
+    AIni.WriteBool(SECTION_MODULES, MODULE_VKNEMU, True);
     AIni.WriteBool(SECTION_MODULES, MODULE_VKBASALT, True);
     AIni.WriteBool(SECTION_MODULES, MODULE_RESHADE, True);
     AIni.WriteBool(SECTION_MODULES, MODULE_VKSUMI, True);
@@ -506,6 +508,7 @@ begin
   else
   begin
     AIni.WriteBool('General', KEY_FIRST_RUN_WIZARD, False);
+    AIni.WriteBool(SECTION_MODULES, MODULE_VKNEMU, False);
     AIni.WriteBool(SECTION_MODULES, MODULE_VKBASALT, False);
     AIni.WriteBool(SECTION_MODULES, MODULE_RESHADE, False);
     AIni.WriteBool(SECTION_MODULES, MODULE_VKSUMI, False);

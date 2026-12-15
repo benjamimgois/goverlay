@@ -7202,6 +7202,53 @@ begin
   AssertEquals('Timeout restored from config', 5, goverlayform.FVkNemuTimeoutSpin.Value);
   AssertEquals('Delay restored from config', 3, goverlayform.FVkNemuDelaySpin.Value);
   AssertTrue('vkNemu remains enabled after load', goverlayform.FVkNemuToggle.Checked);
+
+  // Issue #506 regression 1: MangoHud presets (Full / SetAllCheckBoxesToFalse) must not flip vkNemu
+  goverlayform.FVkNemuCheckBox.Checked := False;
+  goverlayform.VkNemuToggleChange(nil);
+  goverlayform.fullBitBtnClick(nil);
+  AssertFalse('Full preset must not enable vkNemu checkbox', goverlayform.FVkNemuCheckBox.Checked);
+  AssertFalse('Full preset must not enable vkNemu toggle', goverlayform.FVkNemuToggle.Checked);
+
+  goverlayform.FVkNemuCheckBox.Checked := True;
+  goverlayform.VkNemuToggleChange(nil);
+  goverlayform.SetAllCheckBoxesToFalse;
+  AssertTrue('SetAllCheckBoxesToFalse must not disable vkNemu checkbox', goverlayform.FVkNemuCheckBox.Checked);
+  AssertTrue('SetAllCheckBoxesToFalse must not disable vkNemu toggle', goverlayform.FVkNemuToggle.Checked);
+
+  // Issue #506 regression 2 (Option A): disabling MangoHud keeps vkNemu unlocked when MODULE_VKNEMU is enabled
+  TConfigManager.SetModuleEnabled(MODULE_VKNEMU, True);
+  goverlayform.SetControlTreeEnabled(goverlayform.performanceTabSheet, False);
+  AssertTrue('performanceTabSheet stays enabled for vkNemu ancestor chain', goverlayform.performanceTabSheet.Enabled);
+  AssertTrue('FVkNemuSec stays enabled when MangoHud disabled', goverlayform.FVkNemuSec.Enabled);
+  AssertTrue('FVkNemuToggleBtn stays enabled when MangoHud disabled', goverlayform.FVkNemuToggleBtn.Enabled);
+  AssertFalse('MangoHud sibling FPerfFiltersSec is disabled when MangoHud disabled', goverlayform.FPerfFiltersSec.Enabled);
+  goverlayform.SetControlTreeEnabled(goverlayform.performanceTabSheet, True);
+
+  // Issue #506 regression 3: disabling MODULE_VKNEMU locks FVkNemuSec
+  TConfigManager.SetModuleEnabled(MODULE_VKNEMU, False);
+  goverlayform.SetControlTreeEnabled(goverlayform.FVkNemuSec, True);
+  AssertFalse('FVkNemuSec disabled when MODULE_VKNEMU disabled', goverlayform.FVkNemuSec.Enabled);
+  AssertFalse('FVkNemuToggleBtn disabled when MODULE_VKNEMU disabled', goverlayform.FVkNemuToggleBtn.Enabled);
+  TConfigManager.SetModuleEnabled(MODULE_VKNEMU, True);
+  goverlayform.SetControlTreeEnabled(goverlayform.FVkNemuSec, True);
+
+  // Issue #506 regression 4: per-game SaveVkNemuConfig must not leak into global goverlay.conf
+  goverlayform.FVkNemuCheckBox.Checked := False;
+  goverlayform.VkNemuToggleChange(nil);
+  goverlayform.SaveVkNemuConfig;
+  EnvStr := goverlayform.FActiveGameName;
+  goverlayform.FActiveGameName := 'VkNemuIsolationTestGame';
+  try
+    goverlayform.FVkNemuCheckBox.Checked := True;
+    goverlayform.VkNemuToggleChange(nil);
+    goverlayform.SaveVkNemuConfig;
+  finally
+    goverlayform.FActiveGameName := EnvStr;
+    goverlayform.FVkNemuCheckBox.Checked := False;
+    goverlayform.VkNemuToggleChange(nil);
+    goverlayform.SaveVkNemuConfig;
+  end;
 end;
 
 procedure TGoverlayGuiTests.TestVkNemuInstallationAndIdempotency;
@@ -10310,6 +10357,7 @@ begin
   try
     AssertTrue('Mango check exists and is checked', Dlg.MangoCheck.Checked);
     AssertFalse('Mango check is disabled/locked', Dlg.MangoCheck.Enabled);
+    AssertTrue('vkNemu check exists', Assigned(Dlg.VkNemuCheck));
     AssertTrue('vkBasalt check exists', Assigned(Dlg.VkBasaltCheck));
     AssertTrue('ReShade check exists', Assigned(Dlg.ReShadeCheck));
     AssertTrue('vkSumi check exists', Assigned(Dlg.VkSumiCheck));
@@ -10323,7 +10371,7 @@ begin
     AssertTrue('HeaderIconBox exists', Assigned(Dlg.HeaderIconBox));
     AssertTrue('HeaderIconImg exists', Assigned(Dlg.HeaderIconImg));
     AssertTrue('TotalCountLabel exists', Assigned(Dlg.TotalCountLabel));
-    AssertEquals('CardCount is 10', 10, Dlg.CardCount);
+    AssertEquals('CardCount is 11', 11, Dlg.CardCount);
     AssertTrue('MangoHud toggle switch exists and is checked', Assigned(Dlg.GetCardToggle(0)) and Dlg.GetCardToggle(0).Checked);
     AssertEquals('Toggle switch has empty caption', '', Dlg.GetCardToggle(0).Caption);
     AssertEquals('Toggle switch placed on left side', 16, Dlg.GetCardToggle(0).Left);
@@ -10338,34 +10386,38 @@ begin
     // Ensure non-all-selected state first, then test Select All -> Deselect All toggle
     Dlg.VkBasaltCheck.Checked := False;
     Dlg.SelectAllBtn.OnClick(Dlg.SelectAllBtn);
+    AssertTrue('vkNemu checked after Select All', Dlg.VkNemuCheck.Checked);
     AssertTrue('vkBasalt checked after Select All', Dlg.VkBasaltCheck.Checked);
-    AssertTrue('vkBasalt toggle switch synced after Select All', Dlg.GetCardToggle(1).Checked);
-    AssertEquals('vkBasalt toggle keeps empty caption after Select All', '', Dlg.GetCardToggle(1).Caption);
-    AssertEquals('vkBasalt toggle keeps compact width after Select All', 40, Dlg.GetCardToggle(1).Width);
+    AssertTrue('vkBasalt toggle switch synced after Select All', Dlg.GetCardToggle(2).Checked);
+    AssertEquals('vkBasalt toggle keeps empty caption after Select All', '', Dlg.GetCardToggle(2).Caption);
+    AssertEquals('vkBasalt toggle keeps compact width after Select All', 40, Dlg.GetCardToggle(2).Width);
     AssertTrue('OptiScaler checked after Select All', Dlg.OptiScalerCheck.Checked);
     AssertTrue('MAKO checked after Select All', Dlg.MakoCheck.Checked);
     AssertEquals('SelectAllBtn flips to Deselect All', 'Deselect All', Dlg.SelectAllBtn.Caption);
-    AssertEquals('TotalCountLabel shows 10 of 10 active', '10 of 10 active', Dlg.TotalCountLabel.Caption);
+    AssertEquals('TotalCountLabel shows 11 of 11 active', '11 of 11 active', Dlg.TotalCountLabel.Caption);
     AssertEquals('Post-Processing category summary is 3 / 3 active', '3 / 3 active', Dlg.GetCategorySummaryText(1));
 
     // Clicking a toggle switch directly syncs underlying checkbox and counters
-    Dlg.GetCardToggle(1).Checked := False;
+    Dlg.GetCardToggle(2).Checked := False;
     AssertFalse('vkBasalt checkbox synced when toggle clicked off', Dlg.VkBasaltCheck.Checked);
     AssertEquals('Post-Processing category summary updates to 2 / 3 active', '2 / 3 active', Dlg.GetCategorySummaryText(1));
-    AssertEquals('TotalCountLabel updates to 9 of 10 active', '9 of 10 active', Dlg.TotalCountLabel.Caption);
+    AssertEquals('TotalCountLabel updates to 10 of 11 active', '10 of 11 active', Dlg.TotalCountLabel.Caption);
     AssertEquals('SelectAllBtn flips back to Select All', 'Select All', Dlg.SelectAllBtn.Caption);
 
     // Clicking SelectAllBtn when partially selected selects all again, then clicking again deselects all optional
     Dlg.SelectAllBtn.OnClick(Dlg.SelectAllBtn);
-    AssertEquals('All 10 active again', '10 of 10 active', Dlg.TotalCountLabel.Caption);
+    AssertEquals('All 11 active again', '11 of 11 active', Dlg.TotalCountLabel.Caption);
     Dlg.SelectAllBtn.OnClick(Dlg.SelectAllBtn);
     AssertTrue('MangoHud remains locked checked after Deselect All', Dlg.MangoCheck.Checked);
+    AssertFalse('vkNemu unchecked after Deselect All', Dlg.VkNemuCheck.Checked);
     AssertFalse('vkBasalt unchecked after Deselect All', Dlg.VkBasaltCheck.Checked);
-    AssertEquals('TotalCountLabel shows 1 of 10 active after Deselect All', '1 of 10 active', Dlg.TotalCountLabel.Caption);
+    AssertEquals('TotalCountLabel shows 1 of 11 active after Deselect All', '1 of 11 active', Dlg.TotalCountLabel.Caption);
     Dlg.ConfirmBtn.OnClick(Dlg.ConfirmBtn);
 
     AssertTrue('FirstRunWizardCompleted is true after Save and Continue',
       TConfigManager.IsFirstRunWizardCompleted);
+    AssertFalse('vkNemu is disabled when unchecked',
+      TConfigManager.IsModuleEnabled(MODULE_VKNEMU));
     AssertFalse('OptiScaler is disabled when unchecked',
       TConfigManager.IsModuleEnabled(MODULE_OPTISCALER));
     AssertFalse('vkBasalt is disabled when unchecked',
@@ -10376,6 +10428,7 @@ begin
       TConfigManager.IsModuleEnabled(MODULE_POSTPROCESSING));
 
     // Test confirm button click with custom individual toggles
+    Dlg.VkNemuCheck.Checked := True;
     Dlg.VkBasaltCheck.Checked := False;
     Dlg.ReShadeCheck.Checked := True;
     Dlg.VkSumiCheck.Checked := False;
@@ -10387,6 +10440,7 @@ begin
     Dlg.AfmfCheck.Checked := False;
     Dlg.ConfirmBtn.OnClick(Dlg.ConfirmBtn);
 
+    AssertTrue('vkNemu is enabled', TConfigManager.IsModuleEnabled(MODULE_VKNEMU));
     AssertFalse('vkBasalt is disabled', TConfigManager.IsModuleEnabled(MODULE_VKBASALT));
     AssertTrue('ReShade is enabled', TConfigManager.IsModuleEnabled(MODULE_RESHADE));
     AssertFalse('vkSumi is disabled', TConfigManager.IsModuleEnabled(MODULE_VKSUMI));
