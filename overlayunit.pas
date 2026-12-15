@@ -5218,13 +5218,14 @@ begin
   // used section and avoids an unnecessary extra click on every launch.
   mangohudLabelClick(nil);
 
-  // Scan the game library after the first frame is painted. The games tab is
-  // not the initial tab, and discovery can be slow on large libraries.
-  Application.QueueAsyncCall(@LoadSteamGamesAsync, 0);
-
   // Show first-run onboarding wizard on fresh installations
   if (not TestMode) and (not TConfigManager.IsFirstRunWizardCompleted) then
     ShowFirstRunSetupDialog(Self, True);
+
+  // Scan the game library after the first frame is painted. The games tab is
+  // not the initial tab, and discovery can be slow on large libraries. Queue
+  // it after the modal wizard so the scan does not run behind the dialog.
+  Application.QueueAsyncCall(@LoadSteamGamesAsync, 0);
 
   CleanupUnsolicitedDesktopFiles;
   UpdateTabModulePlaceholders;

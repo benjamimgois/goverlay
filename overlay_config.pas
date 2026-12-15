@@ -345,6 +345,22 @@ function SaveMangoHudConfigCore(const Settings: TMangoHudSettings; const AvFonts
 function SyncBlacklistToMangoHud(const ABlacklist: TStrings = nil): Boolean;
 procedure EnsureDefaultConfigFiles(const GVersion, GChannel, VkbToggleKeyText: string);
 
+const
+  DEFAULT_BLACKLIST: array[0..11] of string = (
+    'zenity',
+    'protonplus',
+    'lsfg-vk-ui',
+    'bazzar',
+    'gnome-calculator',
+    'pamac-manager',
+    'lact',
+    'ghb',
+    'bitwig-studio',
+    'ptyxis',
+    'yumex',
+    'sunshine'
+  );
+
 implementation
 
 {$IFDEF UNIX}
@@ -2900,21 +2916,6 @@ begin
 end;
 
 function SyncBlacklistToMangoHud(const ABlacklist: TStrings = nil): Boolean;
-const
-  DEFAULT_BLACKLIST: array[0..11] of string = (
-    'zenity',
-    'protonplus',
-    'lsfg-vk-ui',
-    'bazzar',
-    'gnome-calculator',
-    'pamac-manager',
-    'lact',
-    'ghb',
-    'bitwig-studio',
-    'ptyxis',
-    'yumex',
-    'sunshine'
-  );
 var
   BlacklistFile, BlacklistVar: string;
   GlobalMangoHudFile, GlobalProfileMangoHudFile, FlatpakSteamConfigDir, FlatpakMangoHudFile: string;
@@ -3611,17 +3612,8 @@ begin
     try
       if not FileExists(BlacklistFile) then
       begin
-        BlacklistLines.Add('zenity');
-        BlacklistLines.Add('protonplus');
-        BlacklistLines.Add('lsfg-vk-ui');
-        BlacklistLines.Add('bazzar');
-        BlacklistLines.Add('gnome-calculator');
-        BlacklistLines.Add('pamac-manager');
-        BlacklistLines.Add('lact');
-        BlacklistLines.Add('ghb');
-        BlacklistLines.Add('bitwig-studio');
-        BlacklistLines.Add('ptyxis');
-        BlacklistLines.Add('yumex');
+        for i := Low(DEFAULT_BLACKLIST) to High(DEFAULT_BLACKLIST) do
+          BlacklistLines.Add(DEFAULT_BLACKLIST[i]);
         ForceDirectories(ExtractFilePath(BlacklistFile));
         BlacklistLines.SaveToFile(BlacklistFile);
       end
@@ -3677,6 +3669,7 @@ var
   VkSumiFolder, VkSumiCfgFile: string;
   DefaultConfigContent: TStringList;
   FileLines: TStringList;
+  i: Integer;
 begin
   ConfigFilePath := IncludeTrailingPathDelimiter(GetMangoHudConfigDir()) + 'MangoHud.conf';
   ConfigDir := ExtractFilePath(ConfigFilePath);
@@ -3766,17 +3759,8 @@ begin
   begin
     FileLines := TStringList.Create;
     try
-      FileLines.Add('zenity');
-      FileLines.Add('protonplus');
-      FileLines.Add('lsfg-vk-ui');
-      FileLines.Add('bazzar');
-      FileLines.Add('gnome-calculator');
-      FileLines.Add('pamac-manager');
-      FileLines.Add('lact');
-      FileLines.Add('ghb');
-      FileLines.Add('bitwig-studio');
-      FileLines.Add('ptyxis');
-      FileLines.Add('yumex');
+      for i := Low(DEFAULT_BLACKLIST) to High(DEFAULT_BLACKLIST) do
+        FileLines.Add(DEFAULT_BLACKLIST[i]);
       FileLines.SaveToFile(BlacklistFile);
     finally
       FileLines.Free;
