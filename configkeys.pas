@@ -238,6 +238,7 @@ const
   BGMOD_KEY_RUNTIME_PROFILE     = 'RUNTIME_PROFILE';
   // [General] key in goverlay.conf mirroring the setting for the UI
   GOVERLAY_KEY_RUNTIME_PROFILE  = 'RuntimeProfile';
+  GOVERLAY_KEY_GAMEPAD_NAV      = 'GamepadNavigation';
 
 // ============================================================================
 // MANGOHUD CONFIG KEYS (complement to constants.pas)

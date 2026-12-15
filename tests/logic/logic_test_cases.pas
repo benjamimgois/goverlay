@@ -328,10 +328,19 @@ type
     procedure TestSystemFolderCandidatesIgnoredInPathMatch;
   end;
 
+  TGamepadInputTests = class(TTestCase)
+  published
+    procedure TestNormalizeStickAxisDeadzoneAndClamp;
+    procedure TestUpdateDirectionRepeatTiming;
+    procedure TestApplyJsEventToState;
+    procedure TestApplyEvdevEventToState;
+    procedure TestMissingSDL2GracefulFallback;
+  end;
+
 implementation
 
 uses
-  themeunit, configfile, configkeys, test_isolation, overlay_config, overlay_utils, configmanager, IniFiles, optiscaler_update, apputils, bgmod_resources, Process, BaseUnix, systemdetector, mangohud_ui, lossless_scaling_tab, Graphics, FileUtil, constants, game_discovery, tzguard;
+  themeunit, configfile, configkeys, test_isolation, overlay_config, overlay_utils, configmanager, IniFiles, optiscaler_update, apputils, bgmod_resources, Process, BaseUnix, systemdetector, mangohud_ui, lossless_scaling_tab, Graphics, FileUtil, constants, game_discovery, tzguard, gamepad_input;
 
 procedure TDriverPreferenceTests.TestRoundTrip;
 begin
@@ -10169,6 +10178,115 @@ begin
   AssertTrue('reason mentions safe skip: ' + Reason, Pos('safe skip', Reason) > 0);
 end;
 
+procedure TGamepadInputTests.TestNormalizeStickAxisDeadzoneAndClamp;
+begin
+  AssertEquals('Center is 0', 0.0, NormalizeStickAxis(0), 0.001);
+  AssertEquals('Inside deadzone is 0', 0.0, NormalizeStickAxis(8000), 0.001);
+  AssertEquals('Negative deadzone is 0', 0.0, NormalizeStickAxis(-7999), 0.001);
+  AssertEquals('Max positive is 1.0', 1.0, NormalizeStickAxis(32767), 0.001);
+  AssertEquals('Max negative is -1.0', -1.0, NormalizeStickAxis(-32768), 0.001);
+  AssertTrue('Mid-range positive > 0 and < 1', (NormalizeStickAxis(20383) > 0.4) and (NormalizeStickAxis(20383) < 0.6));
+end;
+
+procedure TGamepadInputTests.TestUpdateDirectionRepeatTiming;
+var
+  HeldDir: TGamepadAction;
+  HeldSince, LastRepeat: QWord;
+begin
+  HeldDir := gaNone;
+  HeldSince := 0;
+  LastRepeat := 0;
+
+  AssertEquals('Initial press fires immediately', Ord(gaDown),
+    Ord(UpdateDirectionRepeat(gaDown, 1000, HeldDir, HeldSince, LastRepeat)));
+  AssertEquals('Held before initial delay suppressed', Ord(gaNone),
+    Ord(UpdateDirectionRepeat(gaDown, 1200, HeldDir, HeldSince, LastRepeat)));
+  AssertEquals('Repeat fires at 350ms', Ord(gaDown),
+    Ord(UpdateDirectionRepeat(gaDown, 1350, HeldDir, HeldSince, LastRepeat)));
+  AssertEquals('Suppressed before 110ms interval', Ord(gaNone),
+    Ord(UpdateDirectionRepeat(gaDown, 1410, HeldDir, HeldSince, LastRepeat)));
+  AssertEquals('Repeat fires at +110ms', Ord(gaDown),
+    Ord(UpdateDirectionRepeat(gaDown, 1460, HeldDir, HeldSince, LastRepeat)));
+  AssertEquals('Direction change fires immediately', Ord(gaRight),
+    Ord(UpdateDirectionRepeat(gaRight, 1470, HeldDir, HeldSince, LastRepeat)));
+  AssertEquals('Release resets held dir', Ord(gaNone),
+    Ord(UpdateDirectionRepeat(gaNone, 1480, HeldDir, HeldSince, LastRepeat)));
+  AssertEquals('HeldDir reset to gaNone', Ord(gaNone), Ord(HeldDir));
+end;
+
+procedure TGamepadInputTests.TestApplyJsEventToState;
+var
+  Ev: TJsEvent;
+  St: TGamepadState;
+begin
+  FillChar(St, SizeOf(St), 0);
+  Ev.Time := 1;
+  Ev.EventType := $81; // init + button
+  Ev.Number := 0; // A
+  Ev.Value := 1;
+  ApplyJsEventToState(Ev, St);
+  AssertTrue('gbA pressed with init flag', gbA in St.Buttons);
+
+  Ev.EventType := 1;
+  Ev.Number := 4; // LB
+  Ev.Value := 1;
+  ApplyJsEventToState(Ev, St);
+  AssertTrue('gbLB pressed', gbLB in St.Buttons);
+
+  Ev.EventType := 2; // axis
+  Ev.Number := 6; // D-pad X
+  Ev.Value := -32767;
+  ApplyJsEventToState(Ev, St);
+  AssertTrue('gbDpadLeft pressed', gbDpadLeft in St.Buttons);
+
+  Ev.Value := 0;
+  ApplyJsEventToState(Ev, St);
+  AssertFalse('gbDpadLeft released', gbDpadLeft in St.Buttons);
+end;
+
+procedure TGamepadInputTests.TestApplyEvdevEventToState;
+var
+  Ev: TEvdevInputEvent;
+  St: TGamepadState;
+begin
+  FillChar(St, SizeOf(St), 0);
+  Ev.TvSec := 0;
+  Ev.TvUsec := 0;
+  Ev.EvType := 1; // EV_KEY
+  Ev.EvCode := $131; // BTN_EAST (B)
+  Ev.EvValue := 1;
+  ApplyEvdevEventToState(Ev, St);
+  AssertTrue('BTN_EAST sets gbB', gbB in St.Buttons);
+
+  Ev.EvType := 3; // EV_ABS
+  Ev.EvCode := $11; // ABS_HAT0Y
+  Ev.EvValue := 1;
+  ApplyEvdevEventToState(Ev, St);
+  AssertTrue('ABS_HAT0Y=1 sets gbDpadDown', gbDpadDown in St.Buttons);
+
+  Ev.EvCode := $02; // ABS_Z (0..255 trigger)
+  Ev.EvValue := 255;
+  ApplyEvdevEventToState(Ev, St);
+  AssertEquals('ABS_Z 255 scaled to 32767', 32767, St.LeftTrigger);
+end;
+
+procedure TGamepadInputTests.TestMissingSDL2GracefulFallback;
+var
+  Inp: TGamepadInput;
+  Actions: TGamepadActionArray;
+  RX, RY: Single;
+begin
+  Inp := TGamepadInput.Create(False);
+  try
+    AssertFalse('Missing SDL2 library returns False cleanly', Inp.LoadSDL2('libSDL2_nonexistent_test_999.so'));
+    AssertEquals('BackendKind remains gbkNone', Ord(gbkNone), Ord(Inp.BackendKind));
+    AssertFalse('Poll with probing disabled returns False cleanly', Inp.Poll(1000, Actions, RX, RY));
+    AssertEquals('No actions emitted', 0, Length(Actions));
+  finally
+    Inp.Free;
+  end;
+end;
+
 initialization
   RegisterTest(TDriverPreferenceTests);
   RegisterTest(TOptiScalerIniTests);
@@ -10197,5 +10315,6 @@ initialization
   RegisterTest(TGamesIndexAndIdentityTests);
   RegisterTest(TBgmodUnifiedLauncherTests);
   RegisterTest(TTzGuardTests);
+  RegisterTest(TGamepadInputTests);
 
 end.

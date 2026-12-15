@@ -18,7 +18,8 @@ uses
   qtwidgets, fpreadjpeg, configmanager, IntfGraphics, GraphType, FPImage, Grids,
   configkeys, configfile, uihelpers, apputils, overlay_config, overlay_utils,
   goverlay_strings, toggle_switch,
-  floating_dock, finish_dialog, floating_overlay, pasplot_form, first_run_dialog, profile_pill;
+  floating_dock, finish_dialog, floating_overlay, pasplot_form, first_run_dialog, profile_pill,
+  gamepad_input, gamepad_nav;
 
 
 
@@ -1368,6 +1369,11 @@ type
     FGameProfilePill: TGameProfilePill;
     FRuntimeProfileItem: TMenuItem;
     FRuntimeProfile: Boolean;
+    FGamepadNavItem: TMenuItem;
+    FGamepadNavEnabled: Boolean;
+    FGamepadInput: TGamepadInput;
+    FGamepadNav: TGamepadNavManager;
+    FGamepadPollTimer: TTimer;
     FGameSpecificMenuItem: TMenuItem;
     FTweaksBannerPinned: Boolean;
     FDlssNrMissingBanner: TPanel;
@@ -1385,6 +1391,10 @@ type
     procedure RuntimeProfileMenuItemClick(Sender: TObject);
     procedure LoadRuntimeProfileConfig;
     procedure SaveRuntimeProfileConfig;
+    procedure GamepadNavMenuItemClick(Sender: TObject);
+    procedure LoadGamepadNavConfig;
+    procedure SaveGamepadNavConfig;
+    procedure GamepadPollTimerTick(Sender: TObject);
     procedure UseGlobalBtnClick(Sender: TObject);
     procedure UseCustomProfileClick(Sender: TObject);
     procedure UpdateGameProfileStatusUI;
@@ -3355,6 +3365,10 @@ begin
   FreeAndNil(FLosslessScalingHelper);
   FreeAndNil(FReshadeHelper);
   FreeAndNil(FHomeHelper);
+  if Assigned(FGamepadPollTimer) then
+    FGamepadPollTimer.Enabled := False;
+  FreeAndNil(FGamepadNav);
+  FreeAndNil(FGamepadInput);
   FreeAndNil(FNavHelper);
   FreeAndNil(FTweaksHelper);
   FreeAndNil(FGamesHelper);
@@ -4007,6 +4021,7 @@ begin
   LoadWindowGeometry;
   LoadLaunchSplashConfig;
   LoadRuntimeProfileConfig;
+  LoadGamepadNavConfig;
 
   //Set initial TAB
   goverlayPageControl.ActivePage:=gamesTabsheet;
@@ -4337,6 +4352,16 @@ begin
 
   // Create the floating action dock (replaces goverlaybarPanel for actions)
   InitFloatingDock;
+
+  // Initialize gamepad navigation subsystem (zero hard dependencies; idle until controller active)
+  FGamepadInput := TGamepadInput.Create(GetEnvironmentVariable('GOVERLAY_TEST') <> '1');
+  FGamepadNav := TGamepadNavManager.Create(Self);
+  FGamepadNav.Enabled := FGamepadNavEnabled;
+  FGamepadNav.ApplyTheme(SavedTheme = tmDark);
+  FGamepadPollTimer := TTimer.Create(Self);
+  FGamepadPollTimer.Interval := 2000;
+  FGamepadPollTimer.OnTimer := @GamepadPollTimerTick;
+  FGamepadPollTimer.Enabled := FGamepadNavEnabled and (GetEnvironmentVariable('GOVERLAY_TEST') <> '1');
 
   // Hide the legacy bottom bar — the floating dock replaces it on all tabs
   goverlaybarPanel.Visible := False;
@@ -11792,6 +11817,97 @@ begin
   if Assigned(commandPaintBox) then
     commandPaintBox.Invalidate;
   UpdateGameProfileStatusUI;
+end;
+
+procedure Tgoverlayform.LoadGamepadNavConfig;
+var
+  IniFile: TIniFile;
+  ConfigPath: string;
+begin
+  FGamepadNavEnabled := True;
+  try
+    ConfigPath := GetConfigFilePath;
+    if FileExists(ConfigPath) then
+    begin
+      IniFile := TIniFile.Create(ConfigPath);
+      try
+        FGamepadNavEnabled := IniFile.ReadBool('General', GOVERLAY_KEY_GAMEPAD_NAV, True);
+      finally
+        IniFile.Free;
+      end;
+    end;
+  except
+  end;
+  if Assigned(FGamepadNavItem) then
+    FGamepadNavItem.Checked := FGamepadNavEnabled;
+  if Assigned(FGamepadNav) then
+    FGamepadNav.Enabled := FGamepadNavEnabled;
+  if Assigned(FGamepadPollTimer) then
+    FGamepadPollTimer.Enabled := FGamepadNavEnabled and (GetEnvironmentVariable('GOVERLAY_TEST') <> '1');
+end;
+
+procedure Tgoverlayform.SaveGamepadNavConfig;
+var
+  IniFile: TIniFile;
+  ConfigPath: string;
+begin
+  try
+    ConfigPath := GetConfigFilePath;
+    ForceDirectories(ExtractFilePath(ConfigPath));
+    IniFile := TIniFile.Create(ConfigPath);
+    try
+      IniFile.WriteBool('General', GOVERLAY_KEY_GAMEPAD_NAV, FGamepadNavEnabled);
+    finally
+      IniFile.Free;
+    end;
+  except
+  end;
+end;
+
+procedure Tgoverlayform.GamepadNavMenuItemClick(Sender: TObject);
+begin
+  if Assigned(FGamepadNavItem) then
+    FGamepadNavEnabled := FGamepadNavItem.Checked
+  else
+    FGamepadNavEnabled := not FGamepadNavEnabled;
+  SaveGamepadNavConfig;
+  if Assigned(FGamepadNav) then
+    FGamepadNav.Enabled := FGamepadNavEnabled;
+  if Assigned(FGamepadPollTimer) then
+    FGamepadPollTimer.Enabled := FGamepadNavEnabled and (GetEnvironmentVariable('GOVERLAY_TEST') <> '1');
+end;
+
+procedure Tgoverlayform.GamepadPollTimerTick(Sender: TObject);
+var
+  Actions: TGamepadActionArray;
+  RX, RY: Single;
+  i: Integer;
+  ActiveNow: Boolean;
+begin
+  if (not FGamepadNavEnabled) or not Assigned(FGamepadInput) or not Assigned(FGamepadNav) then
+    Exit;
+
+  FGamepadInput.Poll(GetTickCount64, Actions, RX, RY);
+  ActiveNow := FGamepadNav.IsApplicationActive;
+
+  if FGamepadInput.Connected then
+  begin
+    if ActiveNow then
+      FGamepadPollTimer.Interval := 16
+    else
+      FGamepadPollTimer.Interval := 500;
+  end
+  else
+    FGamepadPollTimer.Interval := 2000;
+
+  if not ActiveNow then
+    Exit;
+
+  for i := 0 to High(Actions) do
+    FGamepadNav.HandleAction(Actions[i]);
+
+  if (Abs(RX) > 0.01) or (Abs(RY) > 0.01) then
+    FGamepadNav.HandleRightStick(RX, RY);
 end;
 
 procedure Tgoverlayform.UpdateGameProfileStatusUI;

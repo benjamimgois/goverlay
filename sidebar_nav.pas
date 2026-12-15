@@ -392,9 +392,18 @@ begin
   FForm.FModulesMenuItem.OnClick := @FForm.ModulesMenuItemClick;
   FForm.settingsMenu.Items.Insert(9, FForm.FModulesMenuItem);
 
+  // Gamepad / controller UI navigation toggle
+  FForm.FGamepadNavItem := TMenuItem.Create(FForm.settingsMenu);
+  FForm.FGamepadNavItem.Caption := 'Gamepad navigation';
+  FForm.FGamepadNavItem.Hint := 'Navigate Goverlay with a gamepad (D-Pad/Stick spatial focus + Right Stick mouse fallback)';
+  FForm.FGamepadNavItem.AutoCheck := True;
+  FForm.FGamepadNavItem.Checked := FForm.FGamepadNavEnabled;
+  FForm.FGamepadNavItem.OnClick := @FForm.GamepadNavMenuItemClick;
+  FForm.settingsMenu.Items.Insert(10, FForm.FGamepadNavItem);
+
   Sep := TMenuItem.Create(FForm.settingsMenu);
   Sep.Caption := '-';
-  FForm.settingsMenu.Items.Insert(10, Sep);
+  FForm.settingsMenu.Items.Insert(11, Sep);
 
   // Video tutorial — submenu with Steam and Heroic
   FForm.FHowToMenuItem := TMenuItem.Create(FForm.settingsMenu);
@@ -414,12 +423,12 @@ begin
   HeroicItem.OnClick := @FForm.howtoHeroicClick;
   FForm.FHowToMenuItem.Add(HeroicItem);
 
-  FForm.settingsMenu.Items.Insert(11, FForm.FHowToMenuItem);
+  FForm.settingsMenu.Items.Insert(12, FForm.FHowToMenuItem);
 
   Sep := TMenuItem.Create(FForm.settingsMenu);
   Sep.Caption := '-';
   Sep.Visible := False;
-  FForm.settingsMenu.Items.Insert(12, Sep);
+  FForm.settingsMenu.Items.Insert(13, Sep);
 end;
 
 procedure TSidebarNavHelper.SettingsBtnMouseEnter(Sender: TObject);

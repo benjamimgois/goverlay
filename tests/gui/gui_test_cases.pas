@@ -5,7 +5,7 @@ unit gui_test_cases;
 interface
 
 uses
-  Classes, SysUtils, Buttons, fpcunit, testregistry;
+  Classes, SysUtils, Buttons, fpcunit, testregistry, gamepad_input, gamepad_nav;
 
 type
   TGoverlayGuiTests = class(TTestCase)
@@ -216,6 +216,8 @@ type
     procedure TestGameCardActionButtonAndRightClick;
     procedure TestSteamNonSteamShortcutsCardAndIndex;
     procedure TestPostProcessingPlatformClarityAndStatus;
+    procedure TestGamepadNavigationSpatialEditModeAndGuards;
+    procedure TestGamepadNavigationSettingsPersistence;
   end;
 
 implementation
@@ -12068,6 +12070,145 @@ begin
     Helper.LoadConfig;
     if DirectoryExists(NativeDir) then DeleteDirectory(NativeDir, False);
     if DirectoryExists(DualDir) then DeleteDirectory(DualDir, False);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestGamepadNavigationSpatialEditModeAndGuards;
+var
+  Nav: TGamepadNavManager;
+  Helper: TLosslessScalingTabHelper;
+  PrevFocus: TControl;
+  PrevPos, PrevIdx: Integer;
+  PrevChecked: Boolean;
+  PrevPage: TTabSheet;
+begin
+  Nav := goverlayform.FGamepadNav;
+  AssertNotNull('FGamepadNav is assigned', Nav);
+
+  try
+    // 1. HintBar starts hidden on desktop until gamepad input arrives
+    AssertFalse('HintBar hidden before gamepad input', Nav.HintBar.Visible);
+
+    // 2. Active-window guard suppresses input when unfocused
+    Nav.ActiveWindowOverride := 0;
+    AssertFalse('HandleAction returns False when application is inactive', Nav.HandleAction(gaDown));
+    AssertFalse('HintBar stays hidden when inactive', Nav.HintBar.Visible);
+
+    // 3. Activate window and navigate to Lossless/MAKO tab
+    Nav.ActiveWindowOverride := 1;
+    goverlayform.FNavToolEnabled[2] := True;
+    goverlayform.ApplyToolEnabledState(2, True);
+    goverlayform.optiscalerLabelClick(nil);
+    goverlayform.goverlayPageControl.ActivePage := goverlayform.losslessScalingTabSheet;
+    goverlayform.losslessScalingTabSheetShow(nil);
+    Helper := TLosslessScalingTabHelper(goverlayform.FLosslessScalingHelper);
+    Helper.SetInterpolationMethod(imMako);
+    Helper.MultiplierTrackBar.Position := 2;
+    Helper.MultiplierTrackBar.OnChange(Helper.MultiplierTrackBar);
+    Application.ProcessMessages;
+
+    AssertTrue('HandleAction(gaDown) succeeds when active', Nav.HandleAction(gaDown));
+    AssertTrue('HintBar becomes visible after gamepad input', Nav.HintBar.Visible);
+    AssertNotNull('FocusedControl assigned', Nav.FocusedControl);
+    AssertTrue('FocusRing visible in spatial mode', Nav.FocusRing.Visible);
+    AssertEquals('FocusRing is cyan in navigation mode', TColor(GAMEPAD_FOCUS_COLOR_NAV), Nav.FocusRing.CurrentColor);
+
+    PrevFocus := Nav.FocusedControl;
+    Nav.HandleAction(gaDown);
+    AssertTrue('Spatial navigation moves focus or stays valid', Assigned(Nav.FocusedControl));
+
+    // 4. TTrackBar Edit Mode (A enters amber edit mode, Right steps value, B exits)
+    Nav.FocusControlExplicit(Helper.FlowScaleTrackBar);
+    PrevPos := Helper.FlowScaleTrackBar.Position;
+    AssertTrue('gaConfirm enters EditMode on TTrackBar', Nav.HandleAction(gaConfirm));
+    AssertTrue('EditMode is True on TTrackBar', Nav.EditMode);
+    AssertEquals('FocusRing turns amber in EditMode', TColor(GAMEPAD_FOCUS_COLOR_EDIT), Nav.FocusRing.CurrentColor);
+    AssertTrue('gaLeft steps TTrackBar down', Nav.HandleAction(gaLeft));
+    AssertTrue('TTrackBar Position decreased', Helper.FlowScaleTrackBar.Position < PrevPos);
+    AssertTrue('gaBack exits EditMode', Nav.HandleAction(gaBack));
+    AssertFalse('EditMode is False after gaBack', Nav.EditMode);
+    AssertEquals('FocusRing returns to cyan', TColor(GAMEPAD_FOCUS_COLOR_NAV), Nav.FocusRing.CurrentColor);
+
+    // 5. TComboBox Edit Mode (A enters, Right cycles ItemIndex, A exits)
+    Nav.FocusControlExplicit(Helper.GpuHeadroomComboBox);
+    PrevIdx := Helper.GpuHeadroomComboBox.ItemIndex;
+    AssertTrue('gaConfirm enters EditMode on TComboBox', Nav.HandleAction(gaConfirm));
+    AssertTrue('EditMode is True on TComboBox', Nav.EditMode);
+    AssertTrue('gaRight steps TComboBox ItemIndex', Nav.HandleAction(gaRight));
+    AssertEquals('TComboBox ItemIndex incremented', PrevIdx + 1, Helper.GpuHeadroomComboBox.ItemIndex);
+    AssertTrue('gaConfirm exits EditMode on TComboBox', Nav.HandleAction(gaConfirm));
+    AssertFalse('EditMode is False after gaConfirm', Nav.EditMode);
+
+    // 6. TToggleSwitch activation
+    Nav.FocusControlExplicit(Helper.PerfModeToggle);
+    PrevChecked := Helper.PerfModeToggle.Checked;
+    AssertTrue('gaConfirm toggles TToggleSwitch', Nav.HandleAction(gaConfirm));
+    AssertEquals('TToggleSwitch Checked toggled', not PrevChecked, Helper.PerfModeToggle.Checked);
+
+    // 7. Right Stick virtual mouse fallback + D-Pad return to spatial focus
+    Nav.HandleRightStick(0.8, 0.2);
+    AssertTrue('VirtualMouseActive becomes True on Right Stick', Nav.VirtualMouseActive);
+    AssertFalse('FocusRing hides in virtual mouse mode', Nav.FocusRing.Visible);
+    AssertTrue('HintBar mentions Click in virtual mouse mode', Pos('Click', Nav.HintBar.HintText) > 0);
+    Nav.HandleAction(gaDown);
+    AssertFalse('D-Pad exits VirtualMouseActive back to spatial focus', Nav.VirtualMouseActive);
+    AssertTrue('FocusRing re-appears in spatial focus', Nav.FocusRing.Visible);
+
+    // 8. Sub-tab switching on MangoHud tabs (LB/RB)
+    goverlayform.mangohudLabelClick(nil);
+    Application.ProcessMessages;
+    PrevPage := goverlayform.goverlayPageControl.ActivePage;
+    AssertTrue('gaNextSubTab switches MangoHud sub-tab', Nav.HandleAction(gaNextSubTab));
+    AssertTrue('ActivePage changed after gaNextSubTab', goverlayform.goverlayPageControl.ActivePage <> PrevPage);
+    AssertTrue('gaPrevSubTab switches back', Nav.HandleAction(gaPrevSubTab));
+    AssertTrue('ActivePage restored after gaPrevSubTab', goverlayform.goverlayPageControl.ActivePage = PrevPage);
+
+    // 9. TEdit SteamOS virtual keyboard trigger (using visible DllPathEdit in imLsfg)
+    Nav.SimulatedHandheldForTest := 1;
+    goverlayform.optiscalerLabelClick(nil);
+    goverlayform.goverlayPageControl.ActivePage := goverlayform.losslessScalingTabSheet;
+    goverlayform.losslessScalingTabSheetShow(nil);
+    Helper.SetInterpolationMethod(imLsfg);
+    Application.ProcessMessages;
+    Nav.FocusControlExplicit(Helper.DllPathEdit);
+    AssertTrue('gaConfirm on TEdit succeeds', Nav.HandleAction(gaConfirm));
+    AssertTrue('SteamOS virtual keyboard triggered on TEdit', Nav.LastVirtualKeyboardTriggered);
+  finally
+    Nav.SimulatedHandheldForTest := -1;
+    Nav.ActiveWindowOverride := -1;
+    Nav.NotifyRealMouseMove;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestGamepadNavigationSettingsPersistence;
+var
+  Ini: TIniFile;
+  CfgPath: string;
+begin
+  AssertNotNull('FGamepadNavItem is assigned', goverlayform.FGamepadNavItem);
+  AssertTrue('Gamepad navigation defaults to enabled', goverlayform.FGamepadNavEnabled);
+
+  CfgPath := GetConfigFilePath;
+  try
+    goverlayform.FGamepadNavItem.Checked := False;
+    goverlayform.GamepadNavMenuItemClick(goverlayform.FGamepadNavItem);
+    AssertFalse('FGamepadNavEnabled updated to False', goverlayform.FGamepadNavEnabled);
+    AssertFalse('FGamepadNav.Enabled updated to False', goverlayform.FGamepadNav.Enabled);
+
+    Ini := TIniFile.Create(CfgPath);
+    try
+      AssertFalse('GamepadNavigation=0 persisted to goverlay.conf',
+        Ini.ReadBool('General', GOVERLAY_KEY_GAMEPAD_NAV, True));
+    finally
+      Ini.Free;
+    end;
+
+    goverlayform.FGamepadNavEnabled := True;
+    goverlayform.LoadGamepadNavConfig;
+    AssertFalse('LoadGamepadNavConfig restores False from goverlay.conf', goverlayform.FGamepadNavEnabled);
+  finally
+    goverlayform.FGamepadNavItem.Checked := True;
+    goverlayform.GamepadNavMenuItemClick(goverlayform.FGamepadNavItem);
   end;
 end;
 
