@@ -1823,10 +1823,20 @@ begin
   else if UpscalerType = 4 then
   begin
     if (not FileExists(LocalPath + DllName)) or
-       (not FileExists(LocalPath + 'dlssnr_core.dll')) or
-       (not DirectoryExists(LocalPath + 'dlssnr-amd')) then
+       (not DirectoryExists(LocalPath + 'dlssnr-amd')) or
+       ((FileExists(SourceDir + 'optiscaler' + PathDelim + 'dlssnr_core.dll') or
+         FileExists(SourceDir + 'dlssnr_core.dll')) and
+        (not FileExists(LocalPath + 'dlssnr_core.dll'))) or
+       (FileExists(SourceDir + 'optiscaler' + PathDelim + 'asi' + PathDelim + 'dlssnr-amd.asi') and
+        ((not FileExists(LocalPath + 'OptiScaler' + PathDelim + 'plugins' + PathDelim + 'dlssnr-amd.asi')) or
+         (GetFileSize(LocalPath + 'OptiScaler' + PathDelim + 'plugins' + PathDelim + 'dlssnr-amd.asi') <>
+          GetFileSize(SourceDir + 'optiscaler' + PathDelim + 'asi' + PathDelim + 'dlssnr-amd.asi')))) or
+       (FileExists(SourceDir + 'optiscaler' + PathDelim + 'asi' + PathDelim + 'nr_present_probe.exe') and
+        ((not FileExists(LocalPath + 'dlssnr-amd' + PathDelim + 'nr_present_probe.exe')) or
+         (GetFileSize(LocalPath + 'dlssnr-amd' + PathDelim + 'nr_present_probe.exe') <>
+          GetFileSize(SourceDir + 'optiscaler' + PathDelim + 'asi' + PathDelim + 'nr_present_probe.exe')))) then
     begin
-      Log('DLSS-NR files missing in game directory, update needed.');
+      Log('DLSS-NR files missing or outdated in game directory, update needed.');
       Result := True;
       Exit;
     end;
@@ -6421,6 +6431,17 @@ begin
               CopyDirectory(SourceDir + 'dlssnr-amd', IncludeTrailingPathDelimiter(GameDir) + 'dlssnr-amd');
             ForceDirectories(IncludeTrailingPathDelimiter(GameDir) + 'dlssnr-amd');
 
+            // 0.1.1+ NR Control helper probe (dlssnr-amd\nr_present_probe.exe)
+            if FileExists(SourceDir + 'optiscaler' + PathDelim + 'asi' + PathDelim + 'nr_present_probe.exe') then
+              SafeCopyFile(SourceDir + 'optiscaler' + PathDelim + 'asi' + PathDelim + 'nr_present_probe.exe',
+                           IncludeTrailingPathDelimiter(GameDir) + 'dlssnr-amd' + PathDelim + 'nr_present_probe.exe')
+            else if FileExists(ConfigDir + 'optiscaler' + PathDelim + 'asi' + PathDelim + 'nr_present_probe.exe') then
+              SafeCopyFile(ConfigDir + 'optiscaler' + PathDelim + 'asi' + PathDelim + 'nr_present_probe.exe',
+                           IncludeTrailingPathDelimiter(GameDir) + 'dlssnr-amd' + PathDelim + 'nr_present_probe.exe')
+            else if FileExists(ConfigDir + 'dlssnr-amd' + PathDelim + 'nr_present_probe.exe') then
+              SafeCopyFile(ConfigDir + 'dlssnr-amd' + PathDelim + 'nr_present_probe.exe',
+                           IncludeTrailingPathDelimiter(GameDir) + 'dlssnr-amd' + PathDelim + 'nr_present_probe.exe');
+
             // Central neural model weights
             DlssNrModelsDir := IncludeTrailingPathDelimiter(GetGOverlayBaseDataPath(BgmodPath)) + 'dlss-nr-models';
             if FileExists(IncludeTrailingPathDelimiter(DlssNrModelsDir) + 'CC_SILVER_AARDWOLD.bin') then
@@ -6443,6 +6464,9 @@ begin
               SafeCopyFile(IncludeTrailingPathDelimiter(ConfigDir) + 'dlssnr-amd.ini', IncludeTrailingPathDelimiter(GameDir) + 'dlssnr-amd.ini')
             else if FileExists(SourceDir + 'ini' + PathDelim + 'dlssnr-amd-optiscaler.ini') then
               SafeCopyFile(SourceDir + 'ini' + PathDelim + 'dlssnr-amd-optiscaler.ini', IncludeTrailingPathDelimiter(GameDir) + 'dlssnr-amd.ini');
+            if FileExists(IncludeTrailingPathDelimiter(GameDir) + 'dlssnr-amd.ini') then
+              SafeCopyFile(IncludeTrailingPathDelimiter(GameDir) + 'dlssnr-amd.ini',
+                           IncludeTrailingPathDelimiter(GameDir) + 'dlssnr-amd' + PathDelim + 'dlssnr-amd.default.ini');
 
             // FakeNVAPI for DLSS-NR (NVAPI spoofing on AMD/Intel GPUs)
             if FileExists(ConfigDir + 'fakenvapi.dll') then
@@ -6526,7 +6550,13 @@ begin
                   OptiIni.WriteString('Libraries', 'NvngxPath', UnixPathToWinePath(IncludeTrailingPathDelimiter(GameDir) + 'dlssnr_core.dll'));
                 if FileExists(IncludeTrailingPathDelimiter(GameDir) + 'OptiScaler' + PathDelim + 'plugins' + PathDelim + 'dlssnr-amd.asi') or
                    FileExists(IncludeTrailingPathDelimiter(GameDir) + 'plugins' + PathDelim + 'dlssnr-amd.asi') then
+                begin
                   OptiIni.WriteString('Plugins', 'LoadAsiPlugins', 'true');
+                  // OptiScaler's default FGShortcutKey (auto) binds End, colliding with NR Control's End key.
+                  if SameText(Trim(OptiIni.ReadString('Menu', 'FGShortcutKey', 'auto')), 'auto') or
+                     (Trim(OptiIni.ReadString('Menu', 'FGShortcutKey', '')) = '') then
+                    OptiIni.WriteString('Menu', 'FGShortcutKey', '-1');
+                end;
                 OptiIni.WriteString('Log', 'LogToFile', 'true');
                 OptiIni.WriteString('Menu', 'OverlayMenu', 'true');
                 OptiIni.WriteString('Menu', 'DisableSplash', 'false');

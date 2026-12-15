@@ -146,6 +146,7 @@ type
     procedure TestBgmodMakoDisableSteamOverlayOptOut;
     procedure TestBgmodCentralToolLoggingSync;
     procedure TestBgmodDlssNrDeployment;
+    procedure TestBgmodDlssNr011NrControlProbeDeployment;
     procedure TestBgmodDlssNrResolvedArchDeployment;
     procedure TestBgmodVkNemuEnvironmentExport;
     procedure TestBgmodReShadeOnlyDoesNotDeleteVendorDlls;
@@ -5606,6 +5607,119 @@ begin
     AssertFalse('Uninstaller removed vk-override/', DirectoryExists(GameDir + '/vk-override'));
     AssertFalse('Uninstaller removed the manifest', FileExists(GameDir + '/dlssnr-amd-install.txt'));
     AssertTrue('Uninstaller kept the game', FileExists(Exe));
+  end;
+end;
+
+procedure TBgmodSupervisorTests.TestBgmodDlssNr011NrControlProbeDeployment;
+var
+  Proc: TProcess;
+  TestGameDir, MockGameDir, RuntimeDir, OptiIniPath, MockExe, MockRunner: string;
+  Ini: TIniFile;
+
+  procedure RunBgmod;
+  var
+    EnvIndex: Integer;
+  begin
+    Proc := TProcess.Create(nil);
+    try
+      Proc.Executable := TestGameDir + '/bgmod';
+      Proc.Parameters.Add(MockRunner);
+      Proc.Parameters.Add(MockExe);
+      Proc.Options := [poWaitOnExit];
+      for EnvIndex := 1 to GetEnvironmentVariableCount do
+        Proc.Environment.Add(GetEnvironmentString(EnvIndex));
+      Proc.Environment.Add('STEAM_COMPAT_INSTALL_PATH=' + MockGameDir);
+      Proc.Execute;
+      AssertEquals('bgmod should return exit status 0', 0, Proc.ExitStatus);
+    finally
+      Proc.Free;
+    end;
+  end;
+
+begin
+  EnsureBgmodBinary;
+  TestGameDir := IsolatedHome + '/.local/share/goverlay/gameconfig/DlssNr011TestGame';
+  ForceDirectories(TestGameDir);
+  MockGameDir := IsolatedHome + '/.local/share/goverlay/mock_game_dlssnr_011';
+  ForceDirectories(MockGameDir);
+  RuntimeDir := IsolatedHome + '/.local/share/goverlay/dlss-nr-rdna3';
+  if DirectoryExists(RuntimeDir) then
+    DeleteDirectory(RuntimeDir, False);
+  ForceDirectories(RuntimeDir + '/optiscaler/release');
+  ForceDirectories(RuntimeDir + '/optiscaler/asi');
+  ForceDirectories(RuntimeDir + '/dlssnr-amd/shaders');
+  ForceDirectories(RuntimeDir + '/ini');
+
+  try
+    WriteDlssNr32TestText(RuntimeDir + '/goverlay.vars', 'OPTISCALER_DLSSNR_VERSION=v0.1.1-z1e.6');
+    WriteDlssNr32TestText(RuntimeDir + '/optiscaler/release/OptiScaler.dll', 'OPTISCALER_011_DLL');
+    WriteDlssNr32TestText(RuntimeDir + '/optiscaler/release/OptiScaler.ini',
+      '[General]' + LineEnding +
+      'Logging=true' + LineEnding +
+      '[Menu]' + LineEnding +
+      'FGShortcutKey=auto' + LineEnding);
+    WriteDlssNr32TestText(RuntimeDir + '/optiscaler/asi/dlssnr-amd.asi', 'DLSSNR_ASI_011');
+    WriteDlssNr32TestText(RuntimeDir + '/optiscaler/asi/nr_present_probe.exe', 'NR_PRESENT_PROBE_011');
+    WriteDlssNr32TestText(RuntimeDir + '/dlssnr-amd/shaders/test.spv', 'SHADER_SPV');
+    WriteDlssNr32TestText(RuntimeDir + '/ini/dlssnr-amd-optiscaler.ini', '[General]' + LineEnding + 'Enabled=1');
+
+    CopyBgmodForDlssNr32Test(TestGameDir);
+
+    MockExe := MockGameDir + '/game.exe';
+    WritePEImportTestStub(MockExe, True, 'd3d12.dll');
+
+    MockRunner := TestGameDir + '/mock_runner.sh';
+    WriteDlssNr32TestText(MockRunner, '#!' + FindTestHelperExecutable('sh') + LineEnding + 'exit 0');
+    fpChmod(PChar(MockRunner), &755);
+
+    WriteDlssNr32TestText(TestGameDir + '/bgmod.conf',
+      '[Config]' + LineEnding +
+      'GOVERLAY_OPTISCALER=1' + LineEnding +
+      'UPSCALER_TYPE=4' + LineEnding +
+      'DLSSNR_ARCH=0' + LineEnding +
+      'DLL=dxgi.dll' + LineEnding +
+      'PRESERVE_INI=true' + LineEnding +
+      'SHOW_LAUNCH_SPLASH=0' + LineEnding +
+      'TARGET_EXE=game.exe');
+
+    RunBgmod;
+
+    AssertTrue('OptiScaler/plugins/dlssnr-amd.asi deployed',
+      FileExists(MockGameDir + '/OptiScaler/plugins/dlssnr-amd.asi'));
+    AssertEquals('dlssnr-amd.asi content matches', 'DLSSNR_ASI_011',
+      ReadDlssNr32TestText(MockGameDir + '/OptiScaler/plugins/dlssnr-amd.asi'));
+    AssertTrue('dlssnr-amd/nr_present_probe.exe deployed',
+      FileExists(MockGameDir + '/dlssnr-amd/nr_present_probe.exe'));
+    AssertEquals('nr_present_probe.exe content matches', 'NR_PRESENT_PROBE_011',
+      ReadDlssNr32TestText(MockGameDir + '/dlssnr-amd/nr_present_probe.exe'));
+    AssertTrue('dlssnr-amd/dlssnr-amd.default.ini deployed',
+      FileExists(MockGameDir + '/dlssnr-amd/dlssnr-amd.default.ini'));
+
+    OptiIniPath := MockGameDir + '/OptiScaler.ini';
+    AssertTrue('OptiScaler.ini exists', FileExists(OptiIniPath));
+    Ini := TIniFile.Create(OptiIniPath);
+    try
+      AssertEquals('[Plugins] LoadAsiPlugins=true', 'true', Ini.ReadString('Plugins', 'LoadAsiPlugins', ''));
+      AssertEquals('[Menu] FGShortcutKey=-1', '-1', Ini.ReadString('Menu', 'FGShortcutKey', ''));
+    finally
+      Ini.Free;
+    end;
+
+    // Delete nr_present_probe.exe while keeping matching goverlay.vars and verify NeedsGameDirUpdate re-deploys it
+    AssertTrue('Delete nr_present_probe.exe succeeds',
+      DeleteFile(MockGameDir + '/dlssnr-amd/nr_present_probe.exe'));
+    AssertFalse('nr_present_probe.exe deleted before rerun',
+      FileExists(MockGameDir + '/dlssnr-amd/nr_present_probe.exe'));
+
+    RunBgmod;
+
+    AssertTrue('nr_present_probe.exe re-deployed after deletion',
+      FileExists(MockGameDir + '/dlssnr-amd/nr_present_probe.exe'));
+    AssertEquals('Re-deployed nr_present_probe.exe content matches', 'NR_PRESENT_PROBE_011',
+      ReadDlssNr32TestText(MockGameDir + '/dlssnr-amd/nr_present_probe.exe'));
+  finally
+    if DirectoryExists(RuntimeDir) then
+      DeleteDirectory(RuntimeDir, False);
   end;
 end;
 
