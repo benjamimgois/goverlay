@@ -1072,6 +1072,10 @@ procedure TTweaksMD3Helper.Paint(Sender: TObject);
   const
     DEL_W = 22;
   begin
+    BadgeBg := RGBToColor(30, 36, 50);
+    BadgeBorder := RGBToColor(80, 90, 110);
+    BadgeTxtColor := clWhite;
+
     // Item Background (hover or active feedback)
     if AHover then
     begin

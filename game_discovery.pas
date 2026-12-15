@@ -1215,6 +1215,7 @@ var
     Tag: Byte;
     Key, DummyStr: string;
   begin
+    Result := False;
     while PosIdx < DataLen do
     begin
       if not ReadByte(Tag) then Exit(False);

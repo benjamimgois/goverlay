@@ -1677,7 +1677,7 @@ begin
   pcidevComboBox.Height  := 28;
   pcidevComboBox.Color       := BarBg;
   pcidevComboBox.Font.Color  := TextColor;
-  SS := GetComboBoxStyleSheet(CurrentTheme = tmDark);
+  SS := WideString(GetComboBoxStyleSheet(CurrentTheme = tmDark));
   QWidget_setStyleSheet(TQtWidget(pcidevComboBox.Handle).Widget, @SS);
 
   SyncVisualPills;
@@ -2433,7 +2433,7 @@ begin
 
   pcidevComboBox.Color      := CardBg;
   pcidevComboBox.Font.Color := TextColor;
-  SS := GetComboBoxStyleSheet(CurrentTheme = tmDark);
+  SS := WideString(GetComboBoxStyleSheet(CurrentTheme = tmDark));
   QWidget_setStyleSheet(TQtWidget(pcidevComboBox.Handle).Widget, @SS);
 
   hudtitleEdit.Color      := CardBg;
@@ -3612,7 +3612,7 @@ begin
   begin
     fpscolor2SpinEdit.Font.Color := TextColor;
     fpscolor2SpinEdit.Color := IfThen(CurrentTheme = tmLight, $00F5F5F5, RGBToColor(38, 46, 72));
-    SS := GetSpinBoxStyleSheet(CurrentTheme = tmDark);
+    SS := WideString(GetSpinBoxStyleSheet(CurrentTheme = tmDark));
     QWidget_setStyleSheet(TQtWidget(fpscolor2SpinEdit.Handle).Widget, @SS);
   end;
 
@@ -3620,7 +3620,7 @@ begin
   begin
     fpscolor3SpinEdit.Font.Color := TextColor;
     fpscolor3SpinEdit.Color := IfThen(CurrentTheme = tmLight, $00F5F5F5, RGBToColor(38, 46, 72));
-    SS := GetSpinBoxStyleSheet(CurrentTheme = tmDark);
+    SS := WideString(GetSpinBoxStyleSheet(CurrentTheme = tmDark));
     QWidget_setStyleSheet(TQtWidget(fpscolor3SpinEdit.Handle).Widget, @SS);
   end;
 

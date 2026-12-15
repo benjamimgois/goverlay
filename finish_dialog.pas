@@ -544,6 +544,7 @@ var
 begin
   FCmdPanel.Canvas.Brush.Color := RGBToColor(12, 16, 26);
   FCmdPanel.Canvas.Brush.Style := bsSolid;
+  BorderClr := RGBToColor(80, 80, 80);
   case FPlatform of
     fpSteam:   BorderClr := RGBToColor(48, 140, 220);
     fpHeroic:  BorderClr := RGBToColor(35, 180, 160);
@@ -806,6 +807,7 @@ procedure TFinishDialogForm.CopyBtnClick(Sender: TObject);
 var
   CmdText: string;
 begin
+  CmdText := '';
   case FPlatform of
     fpSteam:   CmdText := FLaunchCommand;
     fpHeroic:  CmdText := BuildHeroicCommand;

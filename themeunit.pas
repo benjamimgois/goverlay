@@ -319,7 +319,7 @@ begin
   Wdgt := TQtWidget(APageControl.Handle).Widget;
   if Wdgt = nil then Exit;
 
-  SS := GetTabBarStyleSheet(AIsDark);
+  SS := WideString(GetTabBarStyleSheet(AIsDark));
   QWidget_setStyleSheet(Wdgt, @SS);
 end;
 
@@ -475,8 +475,8 @@ begin
       end;
       if TEdit(ctrl).HandleAllocated then
       begin
-        SS := 'QLineEdit { background-color: ' + ColorToRGBString(TEdit(ctrl).Color) +
-              '; color: ' + ColorToRGBString(TEdit(ctrl).Font.Color) + '; }';
+        SS := WideString('QLineEdit { background-color: ' + ColorToRGBString(TEdit(ctrl).Color) +
+              '; color: ' + ColorToRGBString(TEdit(ctrl).Font.Color) + '; }');
         QWidget_setStyleSheet(TQtWidget(TEdit(ctrl).Handle).Widget, @SS);
       end;
     end
@@ -870,11 +870,11 @@ begin
   if (AControl is TWinControl) and TWinControl(AControl).HandleAllocated then
   begin
     if CurrentTheme = tmDark then
-      SS := GetComboBoxStyleSheet(True) + ' ' + GetSpinBoxStyleSheet(True) + ' ' +
-            'QLineEdit { background-color: rgb(38,46,72); color: rgb(255,255,255); border: 1px solid rgb(55,70,108); border-radius: 4px; padding: 2px 6px; }'
+      SS := WideString(GetComboBoxStyleSheet(True) + ' ' + GetSpinBoxStyleSheet(True) + ' ' +
+            'QLineEdit { background-color: rgb(38,46,72); color: rgb(255,255,255); border: 1px solid rgb(55,70,108); border-radius: 4px; padding: 2px 6px; }')
     else
-      SS := GetComboBoxStyleSheet(False) + ' ' + GetSpinBoxStyleSheet(False) + ' ' +
-            'QLineEdit { border: 1px solid rgb(200,200,200); border-radius: 4px; padding: 2px 6px; }';
+      SS := WideString(GetComboBoxStyleSheet(False) + ' ' + GetSpinBoxStyleSheet(False) + ' ' +
+            'QLineEdit { border: 1px solid rgb(200,200,200); border-radius: 4px; padding: 2px 6px; }');
     QWidget_setStyleSheet(TQtWidget(TWinControl(AControl).Handle).Widget, @SS);
   end;
 end;

@@ -360,7 +360,7 @@ var
       repeat
         if (SR.Name = '.') or (SR.Name = '..') then
           Continue;
-        if ((SR.Attr and faDirectory) = 0) or ((SR.Attr and faSymLink) <> 0) then
+        if ((SR.Attr and faDirectory) = 0) or ((SR.Attr and FA_SYMLINK) <> 0) then
           Continue;
         if IsSkippedSubdir(SR.Name) then
           Continue;

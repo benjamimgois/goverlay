@@ -269,6 +269,7 @@ begin
   CleanTargetSec := CleanSectionName(ASection);
   if CleanTargetSec = '' then Exit;
 
+  SectionName := '';
   for i := 0 to FLines.Count - 1 do
   begin
     if IsSectionHeader(FLines[i], SectionName) and (CleanSectionName(SectionName) = CleanTargetSec) then

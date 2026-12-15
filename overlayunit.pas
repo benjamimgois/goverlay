@@ -3938,7 +3938,6 @@ end;
 procedure Tgoverlayform.FormCreate(Sender: TObject);
 var
  // Process: TProcess;
-   AppHandle: THandle;
    saida, Output, FileLines, DefaultConfigContent: TStringList;
    i, FoundIndex: Integer;
    ConfigFilePath,ConfigFileBlacklistPath, ConfigDir,ConfigBlacklistDir: string;
@@ -5170,14 +5169,13 @@ begin
 
   // Style tab bar to match navy UI
   TabWidget := TQtWidget(goverlayPageControl.Handle).Widget;
-  TabSS := GetTabBarStyleSheet(True);
+  TabSS := WideString(GetTabBarStyleSheet(True));
   QWidget_setStyleSheet(TabWidget, @TabSS);
 
   // Apply global slate-navy Input stylesheet (QComboBox, QLineEdit, QSpinBox, QPushButton, QSlider) that overrides KDE/Breeze theme
   // This affects ALL input widgets across the entire application with custom sleek chevron arrows.
-  GlobalSS :=
-    GetComboBoxStyleSheet(True) + ' ' +
-    GetSpinBoxStyleSheet(True) + ' ' +
+  GlobalSS := WideString(GetComboBoxStyleSheet(True)) + ' ' +
+    WideString(GetSpinBoxStyleSheet(True)) + ' ' +
     GetModernScrollBarStylesheet + ' ' +
     'QLineEdit { background-color: rgb(38,46,72); color: rgb(255,255,255); ' +
     'border: 1px solid rgb(55,70,108); border-radius: 4px; padding: 2px 6px; } ' +
@@ -9790,7 +9788,7 @@ var
           TComboBox(Container.Controls[k]).Color := LighterBackgroundColor
         else
           TComboBox(Container.Controls[k]).Color := RGBToColor(38, 46, 72);
-        SS := GetComboBoxStyleSheet(CurrentTheme = tmDark);
+        SS := WideString(GetComboBoxStyleSheet(CurrentTheme = tmDark));
         QWidget_setStyleSheet(TQtWidget(TComboBox(Container.Controls[k]).Handle).Widget, @SS);
       end
       else if Container.Controls[k] is TEdit then
@@ -12613,7 +12611,9 @@ begin
     // Fallback: pgrep check
     ProcCheck := TProcess.Create(nil);
     try
-      ProcCheck.CommandLine := 'pgrep -x pascube';
+      ProcCheck.Executable := 'pgrep';
+      ProcCheck.Parameters.Add('-x');
+      ProcCheck.Parameters.Add('pascube');
       ProcCheck.Options := [poWaitOnExit];
       ProcCheck.Execute;
       ExitCode := ProcCheck.ExitStatus;

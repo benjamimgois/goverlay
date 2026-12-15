@@ -1749,6 +1749,7 @@ begin
     {$ENDIF}
 
     ItemH := 44;
+    Col := 0;
     Y := -FVkReshadeScrollPos;
     Is2Col := PB.Width >= 500;
     ColWidth := PB.Width div 2;

@@ -386,7 +386,7 @@ type
     function WriteDefaultLsfgToml(const ATargetDir: string = ''): string;
     function DetectSteamLosslessDll(ForLsfg: Boolean = False): string;
     function CheckSteamBetaDllHealth(out ADllPath: string): Boolean;
-    function CheckLegacySystemLayersHealth(out AFoundFiles: TStringList): Boolean;
+    function CheckLegacySystemLayersHealth(AFoundFiles: TStringList): Boolean;
     function CheckUserConfigHealth(out AConfigPath: string): Boolean;
     function CheckMigrationHazards(out HasBetaIssue, HasLegacyFiles, HasConfigIssue: Boolean): Boolean;
     function ModernizeUserConfig(out ABackupPath: string): Boolean;
@@ -683,7 +683,7 @@ begin
         else if Key = 'multiplier' then
           ACfg.Multiplier := StrToIntDef(Val, ACfg.Multiplier)
         else if Key = 'flow_scale' then
-          ACfg.FlowScale := StrToFloatDef(StringReplace(Val, '.', DecimalSeparator, []), ACfg.FlowScale)
+          ACfg.FlowScale := StrToFloatDef(StringReplace(Val, '.', DefaultFormatSettings.DecimalSeparator, []), ACfg.FlowScale)
         else if Key = 'performance_mode' then
           ACfg.PerformanceMode := (LowerCase(Val) = 'true') or (Val = '1')
         else if Key = 'ultra_performance' then
@@ -750,9 +750,9 @@ begin
         else if Key = 'scaling_method' then
           ACfg.ScalingMethod := LowerCase(Val)
         else if Key = 'scaling_factor' then
-          ACfg.ScalingFactor := StrToFloatDef(StringReplace(Val, '.', DecimalSeparator, []), ACfg.ScalingFactor)
+          ACfg.ScalingFactor := StrToFloatDef(StringReplace(Val, '.', DefaultFormatSettings.DecimalSeparator, []), ACfg.ScalingFactor)
         else if Key = 'scaling_sharpness' then
-          ACfg.ScalingSharpness := StrToFloatDef(StringReplace(Val, '.', DecimalSeparator, []), ACfg.ScalingSharpness)
+          ACfg.ScalingSharpness := StrToFloatDef(StringReplace(Val, '.', DefaultFormatSettings.DecimalSeparator, []), ACfg.ScalingSharpness)
         else if Key = 'scaling_supersampling' then
           ACfg.ScalingSupersampling := (LowerCase(Val) = 'true') or (Val = '1')
         else if (Key = 'pacing') or (Key = 'experimental_present_mode') then
@@ -2275,16 +2275,14 @@ begin
   Result := CheckSteamBetaDllHealth(BetaDll);
 end;
 
-function TLosslessScalingTabHelper.CheckLegacySystemLayersHealth(out AFoundFiles: TStringList): Boolean;
+function TLosslessScalingTabHelper.CheckLegacySystemLayersHealth(AFoundFiles: TStringList): Boolean;
 var
   CandidatePaths: array[0..5] of string;
   i: Integer;
   P: string;
 begin
   Result := False;
-  if not Assigned(AFoundFiles) then
-    AFoundFiles := TStringList.Create;
-  AFoundFiles.Clear;
+  AFoundFiles.Clear;  // callers own and create the list
   CandidatePaths[0] := '/etc/vulkan/implicit_layer.d/VkLayer_LS_frame_generation.json';
   CandidatePaths[1] := '/usr/lib/liblsfg-vk.so';
   CandidatePaths[2] := '/usr/lib64/liblsfg-vk.so';
@@ -2640,7 +2638,7 @@ begin
   UpdateMethodImageOpacity;
 
   // QComboBoxes
-  SS := GetComboBoxStyleSheet(IsDark);
+  SS := WideString(GetComboBoxStyleSheet(IsDark));
   if Assigned(FLsFgModeComboBox) and FLsFgModeComboBox.HandleAllocated then
     QWidget_setStyleSheet(TQtWidget(FLsFgModeComboBox.Handle).Widget, @SS);
   if Assigned(FLsFgModelComboBox) and FLsFgModelComboBox.HandleAllocated then
@@ -4515,11 +4513,9 @@ begin
   Y1 := Y0 + ROW_H + 6;
   Y2 := Y1 + ROW_H + 6;
   Y3 := Y2 + ROW_H + 6;
+  Y4 := Y3 + ROW_H + 6;
   if Assigned(FLsProgressBar) and FLsProgressBar.Visible then
-  begin
-    Y4 := Y3 + ROW_H + 6;
-    StatusCardH := Y4 + 36;
-  end
+    StatusCardH := Y4 + 36
   else
     StatusCardH := Y3 + ROW_H + 10;
 
@@ -7439,7 +7435,7 @@ begin
         if FlowVal <> '' then
         begin
           if Pos('.', FlowVal) > 0 then
-            FlowInt := Round(StrToFloatDef(StringReplace(FlowVal, '.', DecimalSeparator, []), 0.90) * 100)
+            FlowInt := Round(StrToFloatDef(StringReplace(FlowVal, '.', DefaultFormatSettings.DecimalSeparator, []), 0.90) * 100)
           else
             FlowInt := StrToIntDef(FlowVal, 90);
           if FlowInt < 25 then FlowInt := 25;

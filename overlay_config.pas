@@ -21,6 +21,10 @@ const
   MANGO_CAPTION_FPS_01PCT_LOW    = '0.1% low';
   MANGO_PCIDEV_BOTH_GPUS         = 'Use both GPUs';
 
+  // FPC marks faSymLink platform-specific. Goverlay only targets Unix, where
+  // this is its stable attribute bit, and FindFirst needs it to list symlinks.
+  FA_SYMLINK = $00000400;
+
 type
   TVkBasaltSettings = record
     BasaltFolder: string;
@@ -923,7 +927,7 @@ var
 begin
   Result := True;
   if not DirectoryExists(ADir) then Exit;
-  if FindFirst(IncludeTrailingPathDelimiter(ADir) + '*', faAnyFile or faSymLink, SearchRec) = 0 then
+  if FindFirst(IncludeTrailingPathDelimiter(ADir) + '*', faAnyFile or FA_SYMLINK, SearchRec) = 0 then
   begin
     try
       repeat
@@ -957,7 +961,7 @@ begin
     Exit;
   end;
 
-  if FindFirst(IncludeTrailingPathDelimiter(ADir) + '*', faAnyFile or faSymLink, SearchRec) = 0 then
+  if FindFirst(IncludeTrailingPathDelimiter(ADir) + '*', faAnyFile or FA_SYMLINK, SearchRec) = 0 then
   begin
     try
       repeat
