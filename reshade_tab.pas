@@ -205,6 +205,8 @@ const
     )
   );
 
+function IsD3DCompiler47Installed(const AGamePath, AAppId: string): Boolean;
+
 implementation
 
 uses
@@ -1811,7 +1813,9 @@ begin
       for i := 0 to SL.Count - 1 do
       begin
         Line := LowerCase(Trim(SL[i]));
-        if (Pos('"d3dcompiler_47"', Line) = 1) and (Pos('native', Line) > 0) then
+        // winetricks/protontricks prefix the DLL name with '*'
+        if ((Pos('"d3dcompiler_47"', Line) = 1) or (Pos('"*d3dcompiler_47"', Line) = 1)) and
+           (Pos('native', Line) > 0) then
           Exit(True);
       end;
     except
