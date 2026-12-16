@@ -10570,6 +10570,8 @@ begin
       Cfg.ShowRamUsed := True;
       Cfg.ShowRamTotal := True;
       Cfg.TrimBackground := True;
+      Cfg.GpuLabel := 'RX 9070 XT';
+      Cfg.CpuLabel := 'Ryzen 9';
 
       Cfg.SaveToFile(StateFile);
       Loaded.LoadFromFile(StateFile, YamlFile);
@@ -10580,6 +10582,8 @@ begin
       AssertTrue('RememberFocus round-trip', Loaded.RememberFocus);
       AssertEquals('Blacklist count round-trip', 2, Loaded.Blacklist.Count);
       AssertTrue('ShowRamTotal round-trip', Loaded.ShowRamTotal);
+      AssertEquals('GpuLabel round-trip', 'RX 9070 XT', Loaded.GpuLabel);
+      AssertEquals('CpuLabel round-trip', 'Ryzen 9', Loaded.CpuLabel);
 
       YamlOut := Loaded.GenerateYaml;
       AssertTrue('Contains options block', Pos('options:', YamlOut) > 0);
@@ -10588,6 +10592,8 @@ begin
       AssertTrue('Contains blacklist sequence', Pos('  blacklist:', YamlOut) > 0);
       AssertTrue('Contains formatted RAM cell', Pos('values: [[RAM, USED], [RAM, TOTAL]]', YamlOut) > 0);
       AssertTrue('Contains trim_background: true', Pos('trim_background: true', YamlOut) > 0);
+      AssertTrue('Contains custom GpuLabel in YAML', Pos('RX 9070 XT', YamlOut) > 0);
+      AssertTrue('Contains custom CpuLabel in YAML', Pos('Ryzen 9', YamlOut) > 0);
 
       AssertTrue('WriteYamlFile succeeds when CustomYaml=False', Loaded.WriteYamlFile(YamlFile));
       AssertTrue('MangoHud.yml exists', FileExists(YamlFile));
@@ -10627,9 +10633,20 @@ begin
       SL.LoadFromFile(YamlFile);
       AssertTrue('Manual YAML content preserved', Pos('font_size: 32', SL.Text) > 0);
 
-      // Multi-window preset
+      // Multi-window preset preserves active ColorTheme
       Cfg.CustomYaml := False;
+      Cfg.ApplyColorTheme(mncGoverlay);
+      AssertEquals('Goverlay color theme sets GpuColor', '38bdf8', Cfg.GpuColor);
       Cfg.ApplyPreset(mnpMultiWindow);
+      AssertTrue('ApplyPreset preserves ActiveColorTheme', Cfg.ActiveColorTheme = mncGoverlay);
+      AssertEquals('ApplyPreset preserves GpuColor from theme', '38bdf8', Cfg.GpuColor);
+
+      Cfg.ApplyColorTheme(mncAfterburner);
+      Cfg.SaveToFile(StateFile);
+      Cfg.LoadFromFile(StateFile, YamlFile);
+      AssertTrue('ColorTheme round-trip restores mncAfterburner', Cfg.ActiveColorTheme = mncAfterburner);
+      AssertEquals('Afterburner EngineColor restored', 'ffff00', Cfg.EngineColor);
+
       YamlOut := Cfg.GenerateYaml;
       AssertTrue('MultiWindow emits second window position', Pos('position: [10, 160]', YamlOut) > 0);
 

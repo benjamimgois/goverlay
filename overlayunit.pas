@@ -5614,6 +5614,8 @@ begin
 
   if (goverlayPageControl.ActivePage = presetTabSheet) and (presetTabSheet.ClientWidth > 0) then
     ReflowPresetTab(presetTabSheet.ClientWidth);
+  if IsActivePageMangoHudNext and Assigned(FMangoHudNextUi) and (goverlayPageControl.ActivePage.ClientWidth > 0) then
+    FMangoHudNextUi.Reflow(goverlayPanel.ClientWidth, goverlayPanel.ClientHeight);
 
   // 2. vkBasalt Banner
   if Assigned(FReshadeHelper) then
@@ -10145,7 +10147,9 @@ begin
   begin
     if Assigned(FFADock) then
       FFADock.UpdateForTab(False, False, False, False, False);
-  end;
+  end
+  else if IsActivePageMangoHudNext and Assigned(FMangoHudNextUi) then
+    FMangoHudNextUi.Reflow(goverlayPanel.ClientWidth, goverlayPanel.ClientHeight);
 
   UpdateToolMissingDependencyBanners;
 end;

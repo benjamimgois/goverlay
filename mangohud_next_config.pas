@@ -16,11 +16,19 @@ type
     mnpMultiWindow
   );
 
+  TMangoHudNextColorTheme = (
+    mncStock,
+    mncGoverlay,
+    mncSimpleWhite,
+    mncAfterburner
+  );
+
   { TMangoHudNextConfig }
   TMangoHudNextConfig = class(TObject)
   public
     // Meta
     ActivePreset: TMangoHudNextPreset;
+    ActiveColorTheme: TMangoHudNextColorTheme;
     CustomYaml: Boolean;
 
     // Options (mangohud-next server/config.h)
@@ -69,6 +77,7 @@ type
 
     // GPU Metrics
     GpuIndex: Integer;
+    GpuLabel: string;
     ShowGpuName: Boolean;
     ShowGpuLoad: Boolean;
     ShowGpuTemp: Boolean;
@@ -87,6 +96,7 @@ type
     ShowProcessVram: Boolean;
 
     // CPU & RAM Metrics
+    CpuLabel: string;
     ShowCpuLoad: Boolean;
     ShowCpuMaxLoad: Boolean;
     ShowCpuFreq: Boolean;
@@ -121,6 +131,7 @@ type
 
     procedure SetDefaults;
     procedure ApplyPreset(APreset: TMangoHudNextPreset);
+    procedure ApplyColorTheme(ATheme: TMangoHudNextColorTheme);
     procedure Assign(ASource: TMangoHudNextConfig);
     procedure LoadFromFile(const AStateFile: string; const AYamlFile: string = '');
     procedure SaveToFile(const AStateFile: string);
@@ -131,6 +142,8 @@ type
 
 function PresetToString(APreset: TMangoHudNextPreset): string;
 function StringToPreset(const S: string): TMangoHudNextPreset;
+function ColorThemeToString(ATheme: TMangoHudNextColorTheme): string;
+function StringToColorTheme(const S: string): TMangoHudNextColorTheme;
 function YamlQuote(const S: string): string;
 function SanitizeHexColor(const S, AFallback: string): string;
 
@@ -159,6 +172,29 @@ begin
   else if Lower = 'detailed' then Result := mnpDetailed
   else if Lower = 'multi_window' then Result := mnpMultiWindow
   else Result := mnpDefault;
+end;
+
+function ColorThemeToString(ATheme: TMangoHudNextColorTheme): string;
+begin
+  case ATheme of
+    mncStock:       Result := 'stock';
+    mncGoverlay:    Result := 'goverlay';
+    mncSimpleWhite: Result := 'simple_white';
+    mncAfterburner: Result := 'afterburner';
+  else
+    Result := 'stock';
+  end;
+end;
+
+function StringToColorTheme(const S: string): TMangoHudNextColorTheme;
+var
+  Lower: string;
+begin
+  Lower := LowerCase(Trim(S));
+  if Lower = 'goverlay' then Result := mncGoverlay
+  else if Lower = 'simple_white' then Result := mncSimpleWhite
+  else if Lower = 'afterburner' then Result := mncAfterburner
+  else Result := mncStock;
 end;
 
 function YamlQuote(const S: string): string;
@@ -207,6 +243,7 @@ end;
 procedure TMangoHudNextConfig.SetDefaults;
 begin
   ActivePreset := mnpDefault;
+  ActiveColorTheme := mncStock;
   CustomYaml := False;
 
   Font := 'default';
@@ -253,6 +290,7 @@ begin
 
   // GPU
   GpuIndex := 0;
+  GpuLabel := '';
   ShowGpuName := False;
   ShowGpuLoad := True;
   ShowGpuTemp := True;
@@ -271,6 +309,7 @@ begin
   ShowProcessVram := False;
 
   // CPU & RAM
+  CpuLabel := '';
   ShowCpuLoad := True;
   ShowCpuMaxLoad := False;
   ShowCpuFreq := True;
@@ -301,10 +340,56 @@ begin
   CustomExecCommand := '';
 end;
 
+procedure TMangoHudNextConfig.ApplyColorTheme(ATheme: TMangoHudNextColorTheme);
+begin
+  ActiveColorTheme := ATheme;
+  case ATheme of
+    mncStock:
+      begin
+        GpuColor := '2e9762';
+        CpuColor := '2e97cb';
+        VramColor := 'ad64c1';
+        RamColor := 'c26693';
+        EngineColor := 'eb5b5b';
+        TextColor := 'ffffff';
+      end;
+    mncGoverlay:
+      begin
+        GpuColor := '38bdf8';
+        CpuColor := '818cf8';
+        VramColor := 'c084fc';
+        RamColor := 'f472b6';
+        EngineColor := '22d3ee';
+        TextColor := 'ffffff';
+      end;
+    mncSimpleWhite:
+      begin
+        GpuColor := 'ffffff';
+        CpuColor := 'e2e8f0';
+        VramColor := 'cbd5e1';
+        RamColor := 'cbd5e1';
+        EngineColor := 'ffffff';
+        TextColor := 'ffffff';
+      end;
+    mncAfterburner:
+      begin
+        GpuColor := 'ff6600';
+        CpuColor := 'ffaa00';
+        VramColor := 'ff00ff';
+        RamColor := 'ff66cc';
+        EngineColor := 'ffff00';
+        TextColor := 'ffffff';
+      end;
+  end;
+end;
+
 procedure TMangoHudNextConfig.ApplyPreset(APreset: TMangoHudNextPreset);
 var
   SavedBlacklist: TStringList;
   SavedOutput, SavedFont, SavedCpuSensor: string;
+  SavedGpuLabel, SavedCpuLabel: string;
+  SavedGpuCol, SavedCpuCol, SavedVramCol, SavedRamCol, SavedEngCol, SavedTxtCol: string;
+  SavedColorTheme: TMangoHudNextColorTheme;
   SavedFontSize: Integer;
   SavedFpsLimit: Double;
 begin
@@ -316,6 +401,15 @@ begin
     SavedFontSize := FontSize;
     SavedFpsLimit := FpsLimit;
     SavedCpuSensor := CpuSensor;
+    SavedGpuLabel := GpuLabel;
+    SavedCpuLabel := CpuLabel;
+    SavedColorTheme := ActiveColorTheme;
+    SavedGpuCol := GpuColor;
+    SavedCpuCol := CpuColor;
+    SavedVramCol := VramColor;
+    SavedRamCol := RamColor;
+    SavedEngCol := EngineColor;
+    SavedTxtCol := TextColor;
 
     SetDefaults;
     ActivePreset := APreset;
@@ -325,6 +419,15 @@ begin
     FontSize := SavedFontSize;
     FpsLimit := SavedFpsLimit;
     CpuSensor := SavedCpuSensor;
+    GpuLabel := SavedGpuLabel;
+    CpuLabel := SavedCpuLabel;
+    ActiveColorTheme := SavedColorTheme;
+    GpuColor := SavedGpuCol;
+    CpuColor := SavedCpuCol;
+    VramColor := SavedVramCol;
+    RamColor := SavedRamCol;
+    EngineColor := SavedEngCol;
+    TextColor := SavedTxtCol;
 
     case APreset of
       mnpDefault:
@@ -403,6 +506,7 @@ procedure TMangoHudNextConfig.Assign(ASource: TMangoHudNextConfig);
 begin
   if not Assigned(ASource) then Exit;
   ActivePreset := ASource.ActivePreset;
+  ActiveColorTheme := ASource.ActiveColorTheme;
   CustomYaml := ASource.CustomYaml;
   Font := ASource.Font;
   FontSize := ASource.FontSize;
@@ -446,6 +550,7 @@ begin
   ShowResolution := ASource.ShowResolution;
 
   GpuIndex := ASource.GpuIndex;
+  GpuLabel := ASource.GpuLabel;
   ShowGpuName := ASource.ShowGpuName;
   ShowGpuLoad := ASource.ShowGpuLoad;
   ShowGpuTemp := ASource.ShowGpuTemp;
@@ -463,6 +568,7 @@ begin
   ShowProcessGpuLoad := ASource.ShowProcessGpuLoad;
   ShowProcessVram := ASource.ShowProcessVram;
 
+  CpuLabel := ASource.CpuLabel;
   ShowCpuLoad := ASource.ShowCpuLoad;
   ShowCpuMaxLoad := ASource.ShowCpuMaxLoad;
   ShowCpuFreq := ASource.ShowCpuFreq;
@@ -539,6 +645,7 @@ begin
     HorizontalLayout := Ini.ReadBool('Visual', 'HorizontalLayout', HorizontalLayout);
     MultiWindow := Ini.ReadBool('Visual', 'MultiWindow', MultiWindow);
     UseIcons := Ini.ReadBool('Visual', 'UseIcons', UseIcons);
+    ActiveColorTheme := StringToColorTheme(Ini.ReadString('Visual', 'ColorTheme', 'stock'));
     GpuColor := SanitizeHexColor(Ini.ReadString('Visual', 'GpuColor', GpuColor), GpuColor);
     CpuColor := SanitizeHexColor(Ini.ReadString('Visual', 'CpuColor', CpuColor), CpuColor);
     VramColor := SanitizeHexColor(Ini.ReadString('Visual', 'VramColor', VramColor), VramColor);
@@ -561,6 +668,7 @@ begin
     ShowResolution := Ini.ReadBool('Performance', 'ShowResolution', ShowResolution);
 
     GpuIndex := Ini.ReadInteger('Metrics', 'GpuIndex', GpuIndex);
+    GpuLabel := Ini.ReadString('Metrics', 'GpuLabel', GpuLabel);
     ShowGpuName := Ini.ReadBool('Metrics', 'ShowGpuName', ShowGpuName);
     ShowGpuLoad := Ini.ReadBool('Metrics', 'ShowGpuLoad', ShowGpuLoad);
     ShowGpuTemp := Ini.ReadBool('Metrics', 'ShowGpuTemp', ShowGpuTemp);
@@ -578,6 +686,7 @@ begin
     ShowProcessGpuLoad := Ini.ReadBool('Metrics', 'ShowProcessGpuLoad', ShowProcessGpuLoad);
     ShowProcessVram := Ini.ReadBool('Metrics', 'ShowProcessVram', ShowProcessVram);
 
+    CpuLabel := Ini.ReadString('Metrics', 'CpuLabel', CpuLabel);
     ShowCpuLoad := Ini.ReadBool('Metrics', 'ShowCpuLoad', ShowCpuLoad);
     ShowCpuMaxLoad := Ini.ReadBool('Metrics', 'ShowCpuMaxLoad', ShowCpuMaxLoad);
     ShowCpuFreq := Ini.ReadBool('Metrics', 'ShowCpuFreq', ShowCpuFreq);
@@ -648,6 +757,7 @@ begin
     Ini.WriteBool('Visual', 'HorizontalLayout', HorizontalLayout);
     Ini.WriteBool('Visual', 'MultiWindow', MultiWindow);
     Ini.WriteBool('Visual', 'UseIcons', UseIcons);
+    Ini.WriteString('Visual', 'ColorTheme', ColorThemeToString(ActiveColorTheme));
     Ini.WriteString('Visual', 'GpuColor', GpuColor);
     Ini.WriteString('Visual', 'CpuColor', CpuColor);
     Ini.WriteString('Visual', 'VramColor', VramColor);
@@ -670,6 +780,7 @@ begin
     Ini.WriteBool('Performance', 'ShowResolution', ShowResolution);
 
     Ini.WriteInteger('Metrics', 'GpuIndex', GpuIndex);
+    Ini.WriteString('Metrics', 'GpuLabel', GpuLabel);
     Ini.WriteBool('Metrics', 'ShowGpuName', ShowGpuName);
     Ini.WriteBool('Metrics', 'ShowGpuLoad', ShowGpuLoad);
     Ini.WriteBool('Metrics', 'ShowGpuTemp', ShowGpuTemp);
@@ -687,6 +798,7 @@ begin
     Ini.WriteBool('Metrics', 'ShowProcessGpuLoad', ShowProcessGpuLoad);
     Ini.WriteBool('Metrics', 'ShowProcessVram', ShowProcessVram);
 
+    Ini.WriteString('Metrics', 'CpuLabel', CpuLabel);
     Ini.WriteBool('Metrics', 'ShowCpuLoad', ShowCpuLoad);
     Ini.WriteBool('Metrics', 'ShowCpuMaxLoad', ShowCpuMaxLoad);
     Ini.WriteBool('Metrics', 'ShowCpuFreq', ShowCpuFreq);
@@ -724,6 +836,7 @@ var
   SL: TStringList;
   FS: TFormatSettings;
   GpuCol, CpuCol, VramCol, RamCol, EngCol, TxtCol: string;
+  GpuText, CpuText: string;
   GpuIdxStr, OutMode, FontVal: string;
   i: Integer;
   BlackItem: string;
@@ -818,7 +931,7 @@ var
     if ShowProcessGpuLoad then PushVal('{value: [GPU, ' + GpuIdxStr + ', PROCESS_LOAD]}');
     if Count > 0 then
     begin
-      EmitPairRows(AIndent, 'GPU', GpuCol, 'tachometer', Vals);
+      EmitPairRows(AIndent, GpuText, GpuCol, 'tachometer', Vals);
       Inc(ARowCount);
     end;
 
@@ -858,7 +971,7 @@ var
     end;
     if Count > 0 then
     begin
-      EmitPairRows(AIndent, 'CPU', CpuCol, 'cogs', Vals);
+      EmitPairRows(AIndent, CpuText, CpuCol, 'cogs', Vals);
       Inc(ARowCount);
     end;
 
@@ -979,13 +1092,13 @@ var
     SetLength(Cells, 0); Count := 0;
     if ShowGpuLoad or ShowGpuTemp then
     begin
-      PushCell('{text: "GPU", color: "' + GpuCol + '"}');
+      PushCell('{text: ' + YamlQuote(GpuText) + ', color: "' + GpuCol + '"}');
       if ShowGpuLoad then PushCell('{value: [GPU, ' + GpuIdxStr + ', LOAD]}');
       if ShowGpuTemp then PushCell('{value: [GPU, ' + GpuIdxStr + ', TEMP], separator: "|"}');
     end;
     if ShowCpuLoad or ShowCpuTemp then
     begin
-      PushCell('{text: "CPU", color: "' + CpuCol + '"}');
+      PushCell('{text: ' + YamlQuote(CpuText) + ', color: "' + CpuCol + '"}');
       if ShowCpuLoad then PushCell('{value: [CPU, LOAD]}');
       if ShowCpuTemp then PushCell('{value: [CPU, TEMP], separator: "|"}');
     end;
@@ -1014,6 +1127,10 @@ begin
   RamCol := SanitizeHexColor(RamColor, 'c26693');
   EngCol := SanitizeHexColor(EngineColor, 'eb5b5b');
   TxtCol := SanitizeHexColor(TextColor, 'ffffff');
+  GpuText := Trim(GpuLabel);
+  if GpuText = '' then GpuText := 'GPU';
+  CpuText := Trim(CpuLabel);
+  if CpuText = '' then CpuText := 'CPU';
   if GpuIndex < 0 then GpuIdxStr := '0' else GpuIdxStr := IntToStr(GpuIndex);
 
   OutMode := LowerCase(Trim(OutputMode));

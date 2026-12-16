@@ -12536,6 +12536,16 @@ begin
     AssertTrue('FPS Only preset emits FPS metric', Pos('FPS', SL.Text) > 0);
     AssertFalse('FPS Only preset omits frametime graph', Pos('FRAMETIMES', SL.Text) > 0);
 
+    // Color theme selection updates YAML and repaints cleanly
+    goverlayform.FMangoHudNextUi.SelectColorTheme(mncGoverlay);
+    Application.ProcessMessages;
+    SL.LoadFromFile(YamlPath);
+    AssertTrue('Goverlay color theme writes 38bdf8 or 22d3ee into MangoHud.yml',
+      (Pos('22d3ee', SL.Text) > 0) or (Pos('38bdf8', SL.Text) > 0));
+
+    goverlayform.themeMenuItemClick(nil);
+    goverlayform.themeMenuItemClick(nil);
+
     // Custom YAML preservation
     goverlayform.FMangoHudNextUi.SetCustomYamlMode(True);
     SL.Text := '# custom manual yaml' + LineEnding + 'options:' + LineEnding + '  font_size: 30' + LineEnding;
