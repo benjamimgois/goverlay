@@ -71,6 +71,21 @@
     </screenshots>
 
     <releases>
+        <release version="2.1.1" date="2026-12-16">
+            <description>
+                <p>Improvements</p>
+                <ul>
+                    <li>Added automatic ReShade update checks on startup with reshade.me-first discovery (ReShade 6.9.0) and inline update indicators on the ReShade and Home tabs</li>
+                    <li>Raised the vkNemu idle timeout limit from 60 to 600 seconds to avoid capping frame rates during cutscenes</li>
+                </ul>
+                <p>Bug Fixes</p>
+                <ul>
+                    <li>Fixed an access violation crash after closing popups with gamepad navigation, hardened popup teardown, and hid the focus ring and hint bar on controller disconnect</li>
+                    <li>Fixed ReShade Add-on version parsing from reshade.me when multiple installer links are present</li>
+                    <li>Fixed d3dcompiler_47 detection for protontricks/winetricks overrides in user.reg to prevent repeated installation prompts</li>
+                </ul>
+            </description>
+        </release>
         <release version="2.1" date="2026-12-15">
             <description>
                 <p>New Features</p>
