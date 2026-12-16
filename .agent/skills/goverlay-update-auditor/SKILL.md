@@ -40,7 +40,7 @@ The repository catalog is defined in [`references/repositories.json`](./referenc
 | `helixsr` | HelixSR | `lonewolf0622/HelixSR` | `optiscaler_tab.pas`, `helixsr_license_dialog.pas` |
 | `vkbasalt` | vkBasalt | `DadSchoorse/vkBasalt` | `vkbasalt_tab.pas`, `configkeys.pas` |
 | `vksumi` | vkSumi | `reakjra/vkSumi` | `vkbasalt_tab.pas`, `constants.pas` |
-| `reshade` | ReShade | `crosire/reshade` | `reshade_tab.pas`, `constants.pas` |
+| `reshade` | ReShade | `crosire/reshade` + `reshade.me` | `optiscaler_update.pas`, `reshade_tab.pas`, `constants.pas`, `bgmod.lpr` |
 | `gamemode` | GameMode | `FeralInteractive/gamemode` | `tweaks_md3.pas`, `configkeys.pas` |
 | `protontricks`| Protontricks| `Matoking/protontricks` | `protontricksunit.pas`, `constants.pas` |
 | `proton-cachyos`| Proton-CachyOS| `CachyOS/proton-cachyos` | `tweaks_md3.pas`, `configkeys.pas` |
@@ -58,6 +58,9 @@ Execute the Python auditor helper to gather real-time intelligence from GitHub:
 ```bash
 # Audit a single tool (e.g. MangoHud)
 python3 .agent/skills/goverlay-update-auditor/scripts/audit_upstream.py --tool mangohud --format markdown
+
+# Audit ReShade (version parity + installer/7z/shader blocker checks)
+python3 .agent/skills/goverlay-update-auditor/scripts/audit_upstream.py --tool reshade --format markdown
 
 # Audit Proton release notes across the last 10 releases (grouped by env var prefix)
 python3 .agent/skills/goverlay-update-auditor/scripts/audit_upstream.py --tool proton-cachyos --releases 10 --format markdown
@@ -88,6 +91,24 @@ Whenever running an update audit (`--all` or `--tool dlss-enabler`), `dlss-enabl
    ```
    (Use `--channel stable|edge` or `--version X.Y.Z` only if auto-detection needs an override, and `--force` to replace an existing tag's asset.)
 3. **Review the output**: the script downloads and validates the ZIP (`>10KB`, `testzip`, `version.dll` present), normalizes the asset name (`DLSS-Enabler-<ver>-STABLE.zip` or `DLSS-Enabler-<ver>-EDGE.zip`), publishes the GitHub Release on `benjamimgois/OptiScaler-builds`, atomically updates `versions.json` on `nightly-action`, and prints the archive file inventory so you can check for any new DLLs, `.ini` files, or packaging changes.
+
+### Step 2c: ReShade Update & Installation Blocker Audit
+
+When auditing `reshade` (`audit_mode: "reshade_installer"`), the auditor performs both version discovery and end-to-end installation integrity checks matching `GetReShadeLatestRemoteVersion` / `CheckAndInstallReShade` in `optiscaler_update.pas`:
+
+1. **Version Parity Check**:
+   - Compares `FALLBACK_RESHADE_VERSION` in `constants.pas`, the latest tag in `crosire/reshade`, and the `_Addon.exe` version parsed from `https://reshade.me` using `ParseReShadeMeHtml` parity logic.
+   - Flags when `reshade.me` is ahead of GitHub tags (since Goverlay queries `URL_RESHADE_TAGS_API` first) or when `FALLBACK_RESHADE_VERSION` is outdated.
+2. **Blocking Installation Checks** (pass `--skip-download` to skip downloading/extracting the `.exe`):
+   - **HTML Parser Parity**: Verifies `ParseReShadeMeHtml` extracts a valid `_Addon.exe` version from `reshade.me`.
+   - **Installer Download & PE Check**: Downloads `ReShade_Setup_<ver>_Addon.exe` and verifies HTTP 200, size >= 100 KB, and `MZ` PE header.
+   - **`7z` Extraction & Payload Layout**: Runs `7z x` (matching `ExtractArchive7z`) and confirms `ReShade64.dll` and `ReShade32.dll` exist at the flat extraction root (case-sensitive), plus checks optional `ReShade64.json` / `ReShade32.json` Vulkan layer manifests.
+   - **Standard Shaders & Core Headers**: Verifies `crosire/reshade-shaders` (`slim` branch) tarball and `Shaders/ReShade.fxh` + `Shaders/ReShadeUI.fxh` (required by `AreReShadeCoreHeadersPresent`).
+   - **Recent Upstream Commits**: Scans `crosire/reshade` commits for installer, Vulkan layer, or `ReShade.ini` path changes.
+3. **Remediation Mapping**:
+   - Parser failure on `reshade.me` -> update `ParseReShadeMeHtml` in `optiscaler_update.pas` and `TestParseReShadeMeHtml` in `tests/logic/logic_test_cases.pas`.
+   - `7z` extraction failure or moved/renamed DLLs -> update `ExtractArchive7z` / `CheckAndInstallReShade` in `optiscaler_update.pas` and deployment lists in `bgmod.lpr`.
+   - Missing `slim` tarball or `ReShade.fxh`/`ReShadeUI.fxh` -> update `EnsureReShadeStandardShaders` / `AreReShadeCoreHeadersPresent` in `optiscaler_update.pas`.
 
 ### Step 3: Triage & Classify Findings
 

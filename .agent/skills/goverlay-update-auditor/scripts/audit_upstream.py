@@ -11,18 +11,20 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.request
 from pathlib import Path
-from typing import Dict, List, Optional, Set, Any
+from typing import Dict, List, Optional, Set, Any, Tuple
 
 ROOT_DIR = Path(__file__).resolve().parents[4]  # /mnt/NVME/Software/goverlay
 SKILL_DIR = Path(__file__).resolve().parent.parent
 CATALOG_FILE = SKILL_DIR / "references" / "repositories.json"
 
 
-def run_command(cmd: List[str]) -> tuple[int, str, str]:
+def run_command(cmd: List[str], timeout: int = 30) -> Tuple[int, str, str]:
     """Execute a system command and return (returncode, stdout, stderr)."""
     try:
         proc = subprocess.run(
@@ -30,7 +32,7 @@ def run_command(cmd: List[str]) -> tuple[int, str, str]:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
-            timeout=30,
+            timeout=timeout,
         )
         return proc.returncode, proc.stdout.strip(), proc.stderr.strip()
     except Exception as e:
@@ -271,7 +273,300 @@ def analyze_release_body(body: str) -> List[str]:
     return list(dict.fromkeys(flags))
 
 
-def audit_tool(tool: Dict[str, Any], check_keys: bool = True, releases_limit: int = 5) -> Dict[str, Any]:
+def parse_version_tuple(version: str) -> Tuple[int, ...]:
+    """Parse a dotted numeric version string (stripping leading 'v') into a comparable tuple."""
+    if not version:
+        return ()
+    cleaned = version.strip().lstrip("vV")
+    m = re.match(r"^(\d+(?:\.\d+)*)", cleaned)
+    if not m:
+        return ()
+    return tuple(int(part) for part in m.group(1).split("."))
+
+
+def read_goverlay_constant(const_name: str, rel_path: str = "constants.pas") -> Optional[str]:
+    """Read a Pascal string constant from a Goverlay source file."""
+    target = ROOT_DIR / rel_path
+    if not target.exists():
+        return None
+    try:
+        content = target.read_text(encoding="utf-8", errors="ignore")
+    except Exception:
+        return None
+    m = re.search(rf"\b{re.escape(const_name)}\s*=\s*'([^']+)'", content)
+    return m.group(1) if m else None
+
+
+def parse_reshade_me_html(html: str) -> Tuple[Optional[str], Optional[str], List[str]]:
+    """Mirror Goverlay's ParseReShadeMeHtml logic and collect all ReShade_Setup_ links."""
+    prefix = "ReShade_Setup_"
+    suffix = "_Addon.exe"
+    all_setup_links = list(dict.fromkeys(re.findall(r"ReShade_Setup_[^\s\"'<>]+", html or "")))
+
+    if not html:
+        return None, None, all_setup_links
+
+    pos = html.find(prefix)
+    while pos != -1:
+        p_start = pos + len(prefix)
+        p_end = p_start
+        while p_end < len(html) and html[p_end] in "0123456789.":
+            p_end += 1
+        if (
+            p_end > p_start
+            and html[p_start].isdigit()
+            and html[p_end:p_end + len(suffix)].lower() == suffix.lower()
+        ):
+            ver = html[p_start:p_end]
+            return ver, f"https://reshade.me/downloads/ReShade_Setup_{ver}{suffix}", all_setup_links
+        pos = html.find(prefix, p_start)
+
+    return None, None, all_setup_links
+
+
+def fetch_url_with_status(url: str, timeout: int = 15) -> Tuple[int, str, str]:
+    """Fetch a URL via curl and return (http_status, body, stderr)."""
+    rc, stdout, stderr = run_command(
+        [
+            "curl", "-sSL",
+            "--max-time", str(timeout),
+            "-H", "User-Agent: Goverlay-Update-Auditor",
+            "-w", "\n%{http_code}",
+            url,
+        ],
+        timeout=timeout + 5,
+    )
+    if rc != 0 and not stdout:
+        return 0, "", stderr
+    lines = stdout.rsplit("\n", 1)
+    if len(lines) == 2 and lines[1].strip().isdigit():
+        return int(lines[1].strip()), lines[0], stderr
+    if stdout.strip().isdigit():
+        return int(stdout.strip()), "", stderr
+    return 0, stdout, stderr
+
+
+def find_7z_executable() -> Optional[str]:
+    """Find 7z/7za/7zr using the same lookup order as ExtractArchive7z in optiscaler_update.pas."""
+    return shutil.which("7z") or shutil.which("7za") or shutil.which("7zr")
+
+
+def inspect_reshade_installer(
+    url: str, required_files: List[str], optional_files: List[str]
+) -> Dict[str, Any]:
+    """Download and 7z-extract the ReShade Add-on installer to verify Goverlay install compatibility."""
+    result: Dict[str, Any] = {
+        "skipped": False,
+        "url": url,
+        "http_status": 0,
+        "size_bytes": 0,
+        "is_pe_executable": False,
+        "seven_zip_bin": None,
+        "extraction_ok": None,
+        "root_files": [],
+        "nested_files": [],
+        "missing_required": [],
+        "missing_optional": [],
+        "blockers": [],
+        "warnings": [],
+    }
+
+    with tempfile.TemporaryDirectory(prefix="goverlay_reshade_audit_") as tmpdir:
+        tmp_path = Path(tmpdir)
+        exe_path = tmp_path / "ReShade_Setup_Addon.exe"
+        extract_dir = tmp_path / "extracted"
+        extract_dir.mkdir(parents=True, exist_ok=True)
+
+        rc, stdout, stderr = run_command(
+            [
+                "curl", "-sSL",
+                "--max-time", "45",
+                "-H", "User-Agent: Goverlay-Update-Auditor",
+                "-w", "%{http_code}",
+                "-o", str(exe_path),
+                url,
+            ],
+            timeout=55,
+        )
+        http_status = int(stdout.strip()) if stdout.strip().isdigit() else 0
+        result["http_status"] = http_status
+
+        if rc != 0 or http_status != 200 or not exe_path.exists():
+            detail = stderr or f"curl rc={rc}"
+            result["blockers"].append(
+                f"Failed to download ReShade Add-on installer from {url} (HTTP {http_status}; {detail})"
+            )
+            return result
+
+        size_bytes = exe_path.stat().st_size
+        result["size_bytes"] = size_bytes
+        with exe_path.open("rb") as fh:
+            magic = fh.read(2)
+        is_pe = magic == b"MZ"
+        result["is_pe_executable"] = is_pe
+
+        if size_bytes < 100_000 or not is_pe:
+            result["blockers"].append(
+                f"Downloaded ReShade installer is invalid (size={size_bytes} bytes, MZ_header={is_pe})"
+            )
+            return result
+
+        seven_zip = find_7z_executable()
+        result["seven_zip_bin"] = seven_zip
+        if not seven_zip:
+            result["warnings"].append(
+                "No 7z/7za/7zr binary found on PATH; skipped local installer extraction check"
+            )
+            return result
+
+        ext_rc, ext_out, ext_err = run_command(
+            [seven_zip, "x", "-y", f"-o{extract_dir}", str(exe_path)],
+            timeout=60,
+        )
+        result["extraction_ok"] = ext_rc == 0
+        if ext_rc != 0:
+            err_msg = (ext_err or ext_out or f"exit {ext_rc}").splitlines()[-1]
+            result["blockers"].append(
+                f"7z extraction of ReShade installer failed ({err_msg}) — ExtractArchive7z in optiscaler_update.pas would fail"
+            )
+            return result
+
+        root_files: List[str] = []
+        nested_files: List[str] = []
+        for item in sorted(extract_dir.rglob("*")):
+            if item.is_file():
+                rel = item.relative_to(extract_dir).as_posix()
+                if "/" not in rel:
+                    root_files.append(rel)
+                else:
+                    nested_files.append(rel)
+
+        result["root_files"] = root_files
+        result["nested_files"] = nested_files
+
+        root_set = set(root_files)
+        root_lower = {f.lower(): f for f in root_files}
+        nested_lower = {Path(f).name.lower(): f for f in nested_files}
+
+        missing_req: List[str] = []
+        for req_name in required_files:
+            if req_name in root_set:
+                continue
+            missing_req.append(req_name)
+            if req_name.lower() in root_lower:
+                result["blockers"].append(
+                    f"Required file '{req_name}' changed casing to '{root_lower[req_name.lower()]}' at extraction root (Linux FileExists check is case-sensitive)"
+                )
+            elif req_name.lower() in nested_lower:
+                result["blockers"].append(
+                    f"Required file '{req_name}' moved into subdirectory '{nested_lower[req_name.lower()]}' (CheckAndInstallReShade expects flat extraction root)"
+                )
+            else:
+                result["blockers"].append(
+                    f"Required file '{req_name}' missing from extracted ReShade installer payload"
+                )
+        result["missing_required"] = missing_req
+
+        missing_opt: List[str] = []
+        for opt_name in optional_files:
+            if opt_name not in root_set:
+                missing_opt.append(opt_name)
+                result["warnings"].append(
+                    f"Optional Vulkan manifest '{opt_name}' not found at extraction root"
+                )
+        result["missing_optional"] = missing_opt
+
+    return result
+
+
+def check_reshade_shaders_source(
+    shaders_repo: str, branch: str, expected_headers: List[str]
+) -> Dict[str, Any]:
+    """Verify crosire/reshade-shaders slim tarball and core headers required by Goverlay."""
+    tarball_url = f"https://github.com/{shaders_repo}/archive/refs/heads/{branch}.tar.gz"
+    rc, stdout, stderr = run_command(
+        [
+            "curl", "-sSLI",
+            "--max-time", "15",
+            "-H", "User-Agent: Goverlay-Update-Auditor",
+            "-o", "/dev/null",
+            "-w", "%{http_code}",
+            tarball_url,
+        ],
+        timeout=20,
+    )
+    tarball_status = int(stdout.strip()) if stdout.strip().isdigit() else 0
+    blockers: List[str] = []
+    if rc != 0 or tarball_status != 200:
+        detail = stderr or f"curl rc={rc}"
+        blockers.append(
+            f"ReShade shaders archive {tarball_url} returned HTTP {tarball_status} ({detail})"
+        )
+
+    headers_status: Dict[str, int] = {}
+    for header in expected_headers:
+        raw_url = f"https://raw.githubusercontent.com/{shaders_repo}/{branch}/{header.lstrip('/')}"
+        h_rc, h_out, _ = run_command(
+            [
+                "curl", "-sSLI",
+                "--max-time", "15",
+                "-H", "User-Agent: Goverlay-Update-Auditor",
+                "-o", "/dev/null",
+                "-w", "%{http_code}",
+                raw_url,
+            ],
+            timeout=20,
+        )
+        h_status = int(h_out.strip()) if h_out.strip().isdigit() else 0
+        headers_status[header] = h_status
+        if h_rc != 0 or h_status != 200:
+            blockers.append(
+                f"Core shader header '{header}' missing on {shaders_repo}@{branch} (HTTP {h_status}) — AreReShadeCoreHeadersPresent will fail"
+            )
+
+    return {
+        "repo": shaders_repo,
+        "branch": branch,
+        "tarball_url": tarball_url,
+        "tarball_http_status": tarball_status,
+        "headers_status": headers_status,
+        "blockers": blockers,
+    }
+
+
+def scan_reshade_recent_commits(repo: str, limit: int = 15) -> List[Dict[str, str]]:
+    """Scan recent commits on crosire/reshade for installer, Vulkan layer, or path changes."""
+    commits_data = fetch_github_api(f"repos/{repo}/commits?per_page={limit}")
+    if not isinstance(commits_data, list):
+        return []
+    keyword_re = re.compile(
+        r"(?i)\b(setup|installer|reshade64|reshade32|reshade\.ini|effectsearchpaths|"
+        r"texturesearchpaths|vulkan|layer|addon|add-on|breaking|deprecat|remove|rename)\b"
+    )
+    matches: List[Dict[str, str]] = []
+    for entry in commits_data:
+        if not isinstance(entry, dict):
+            continue
+        sha = entry.get("sha", "")
+        commit_obj = entry.get("commit") or {}
+        message = commit_obj.get("message") or ""
+        first_line = message.splitlines()[0].strip() if message else ""
+        date = ((commit_obj.get("author") or {}).get("date") or "")[:10]
+        if keyword_re.search(message):
+            matches.append({
+                "sha": sha[:8],
+                "date": date,
+                "message": first_line,
+            })
+    return matches
+
+
+def audit_tool(
+    tool: Dict[str, Any],
+    check_keys: bool = True,
+    releases_limit: int = 5,
+    skip_download: bool = False,
+) -> Dict[str, Any]:
     """Audit a single tool."""
     tool_id = tool["id"]
     repo = tool["repo"]
@@ -284,6 +579,8 @@ def audit_tool(tool: Dict[str, Any], check_keys: bool = True, releases_limit: in
     missing_env_vars: List[Dict[str, str]] = []
     scanned_releases: List[str] = []
     manifest_versions: Optional[Dict[str, Dict[str, str]]] = None
+    reshade_audit: Optional[Dict[str, Any]] = None
+    all_blockers: List[str] = []
 
     if audit_mode == "discord_manifest":
         manifest_url = tool.get(
@@ -335,6 +632,113 @@ def audit_tool(tool: Dict[str, Any], check_keys: bool = True, releases_limit: in
                 if item["base_key"].lower() not in goverlay_keys:
                     missing_env_vars.append(item)
                     missing_keys.append(item)
+    elif audit_mode == "reshade_installer":
+        fallback_ver = read_goverlay_constant("FALLBACK_RESHADE_VERSION", "constants.pas") or "unknown"
+        github_info = get_latest_release_or_tag(repo)
+        github_tag = github_info.get("tag") or "unknown"
+        github_ver = github_tag.lstrip("vV") if github_tag != "unknown" else None
+
+        homepage_url = tool.get("homepage_url", "https://reshade.me")
+        hp_status, hp_html, hp_err = fetch_url_with_status(homepage_url)
+        homepage_ver: Optional[str] = None
+        homepage_exe_url: Optional[str] = None
+        setup_links: List[str] = []
+        flags = []
+
+        if hp_status != 200 or not hp_html:
+            msg = f"Failed to fetch {homepage_url} homepage (HTTP {hp_status}; {hp_err or 'empty response'})"
+            all_blockers.append(msg)
+            flags.append(f"🚨 BLOCKING: {msg}")
+        else:
+            homepage_ver, homepage_exe_url, setup_links = parse_reshade_me_html(hp_html)
+            if homepage_ver is None:
+                msg = (
+                    "ParseReShadeMeHtml failed to extract an _Addon.exe version from reshade.me "
+                    "(HTML layout or filename convention changed)"
+                )
+                all_blockers.append(msg)
+                flags.append(f"🚨 BLOCKING: {msg}")
+
+        hp_tuple = parse_version_tuple(homepage_ver or "")
+        gh_tuple = parse_version_tuple(github_ver or "")
+        fb_tuple = parse_version_tuple(fallback_ver)
+
+        if hp_tuple and gh_tuple:
+            effective_ver = homepage_ver if hp_tuple >= gh_tuple else github_ver
+        else:
+            effective_ver = homepage_ver or github_ver
+
+        eff_tuple = parse_version_tuple(effective_ver or "")
+        rel_info = {
+            "type": "reshade_installer",
+            "tag": effective_ver or "unknown",
+            "name": effective_ver or "unknown",
+            "published_at": None,
+            "html_url": homepage_url,
+            "body": "",
+        }
+
+        if hp_tuple and gh_tuple and hp_tuple > gh_tuple:
+            flags.append(
+                f"ℹ️ reshade.me ({homepage_ver}) is ahead of GitHub tags ({github_ver}) — "
+                f"Goverlay queries reshade.me first, so users receive {homepage_ver} directly"
+            )
+        if eff_tuple and fb_tuple and eff_tuple > fb_tuple:
+            flags.append(
+                f"🆕 New ReShade version available: {effective_ver} "
+                f"(Goverlay FALLBACK_RESHADE_VERSION is {fallback_ver} in constants.pas)"
+            )
+
+        installer_url = homepage_exe_url or (
+            f"https://reshade.me/downloads/ReShade_Setup_{effective_ver}_Addon.exe"
+            if effective_ver
+            else ""
+        )
+        if installer_url and not skip_download:
+            installer_report = inspect_reshade_installer(
+                installer_url,
+                tool.get("expected_installer_files", ["ReShade64.dll", "ReShade32.dll"]),
+                tool.get("optional_installer_files", ["ReShade64.json", "ReShade32.json"]),
+            )
+            for b in installer_report.get("blockers", []):
+                all_blockers.append(b)
+                flags.append(f"🚨 BLOCKING: {b}")
+            for w in installer_report.get("warnings", []):
+                flags.append(f"⚠️ {w}")
+        else:
+            installer_report = {
+                "skipped": True,
+                "url": installer_url,
+                "blockers": [],
+                "warnings": [],
+            }
+            if skip_download:
+                flags.append("ℹ️ Installer download/7z check skipped (--skip-download)")
+
+        shaders_report = check_reshade_shaders_source(
+            tool.get("shaders_repo", "crosire/reshade-shaders"),
+            tool.get("shaders_branch", "slim"),
+            tool.get("expected_shader_headers", ["Shaders/ReShade.fxh", "Shaders/ReShadeUI.fxh"]),
+        )
+        for b in shaders_report.get("blockers", []):
+            all_blockers.append(b)
+            flags.append(f"🚨 BLOCKING: {b}")
+
+        relevant_commits = scan_reshade_recent_commits(repo)
+        reshade_audit = {
+            "fallback_version": fallback_ver,
+            "github_tag": github_tag,
+            "github_version": github_ver,
+            "homepage_url": homepage_url,
+            "homepage_http_status": hp_status,
+            "homepage_version": homepage_ver,
+            "homepage_setup_links": setup_links,
+            "effective_version": effective_ver,
+            "installer_check": installer_report,
+            "shaders_check": shaders_report,
+            "relevant_commits": relevant_commits,
+            "blockers": all_blockers,
+        }
     else:
         rel_info = get_latest_release_or_tag(repo)
         flags = analyze_release_body(rel_info.get("body", ""))
@@ -359,7 +763,14 @@ def audit_tool(tool: Dict[str, Any], check_keys: bool = True, releases_limit: in
     status = "UP_TO_DATE"
     if audit_mode == "discord_manifest":
         status = "MANUAL_DISCORD_CHECK_REQUIRED"
-    elif any("Breaking" in f or "Deprecation" in f or "rename" in f for f in flags):
+    elif audit_mode == "reshade_installer":
+        if all_blockers:
+            status = "ATTENTION_REQUIRED"
+        elif reshade_audit and parse_version_tuple(reshade_audit.get("effective_version") or "") > parse_version_tuple(reshade_audit.get("fallback_version") or ""):
+            status = "UPSTREAM_RELEASE_FOUND"
+        else:
+            status = "UP_TO_DATE"
+    elif any("BLOCKING" in f or "Breaking" in f or "Deprecation" in f or "rename" in f for f in flags):
         status = "ATTENTION_REQUIRED"
     elif missing_keys:
         status = "NEW_OPTIONS_AVAILABLE"
@@ -379,6 +790,8 @@ def audit_tool(tool: Dict[str, Any], check_keys: bool = True, releases_limit: in
     }
     if manifest_versions is not None:
         result["manifest_versions"] = manifest_versions
+    if reshade_audit is not None:
+        result["reshade_audit"] = reshade_audit
     if audit_mode == "release_notes_env":
         result["scanned_releases"] = scanned_releases
         result["missing_env_vars"] = missing_env_vars
@@ -392,6 +805,7 @@ def main():
     parser.add_argument("--format", "-f", choices=["markdown", "json", "compact"], default="markdown", help="Output format")
     parser.add_argument("--releases", "-r", type=int, default=5, help="Number of recent releases to scan for release_notes_env tools (default: 5)")
     parser.add_argument("--check-keys", action="store_true", default=True, help="Compare configuration keys with upstream")
+    parser.add_argument("--skip-download", action="store_true", help="Skip downloading and 7z-extracting the ReShade installer")
     parser.add_argument("--output", "-o", type=str, help="Write output to specified file")
     args = parser.parse_args()
 
@@ -413,7 +827,12 @@ def main():
 
     results = []
     for tool in tools_to_check:
-        res = audit_tool(tool, check_keys=args.check_keys, releases_limit=args.releases)
+        res = audit_tool(
+            tool,
+            check_keys=args.check_keys,
+            releases_limit=args.releases,
+            skip_download=args.skip_download,
+        )
         results.append(res)
 
     output_str = ""
@@ -446,7 +865,16 @@ def render_compact(results: List[Dict[str, Any]]) -> str:
 
         rel_tag = r["release"].get("tag", "N/A")
         date = r["release"].get("published_at", "")[:10] if r["release"].get("published_at") else "tag"
-        lines.append(f"{status_symbol} {r['name']:<16} {rel_tag:<12} ({date}) -> Missing keys: {len(r['missing_keys'])}")
+        extra = ""
+        if r.get("audit_mode") == "reshade_installer" and r.get("reshade_audit"):
+            ra = r["reshade_audit"]
+            if ra.get("installer_check", {}).get("skipped"):
+                extra = " | Install: skipped"
+            elif ra.get("blockers"):
+                extra = f" | Install: {len(ra['blockers'])} BLOCKER(S)"
+            else:
+                extra = " | Install: OK"
+        lines.append(f"{status_symbol} {r['name']:<16} {rel_tag:<12} ({date}) -> Missing keys: {len(r['missing_keys'])}{extra}")
     return "\n".join(lines)
 
 
@@ -478,7 +906,12 @@ def render_markdown(results: List[Dict[str, Any]]) -> str:
 
     # Detailed sections
     for r in results:
-        if r["status"] == "UP_TO_DATE" and not r["missing_keys"]:
+        if (
+            r["status"] == "UP_TO_DATE"
+            and not r["missing_keys"]
+            and not r.get("analysis_flags")
+            and len(results) > 1
+        ):
             continue
 
         md.append(f"## {r['name']} (`{r['repo']}`)\n")
@@ -497,6 +930,58 @@ def render_markdown(results: List[Dict[str, Any]]) -> str:
             scanned = ", ".join(f"`{t}`" for t in r.get("scanned_releases", []))
             if scanned:
                 md.append(f"- **Scanned Releases**: {scanned}")
+
+        if r.get("audit_mode") == "reshade_installer" and r.get("reshade_audit"):
+            ra = r["reshade_audit"]
+            inst = ra.get("installer_check", {})
+            shd = ra.get("shaders_check", {})
+            md.append("\n### ReShade Version Parity")
+            md.append("| Source | Value |")
+            md.append("| :--- | :--- |")
+            md.append(f"| `FALLBACK_RESHADE_VERSION` (`constants.pas`) | `{ra.get('fallback_version')}` |")
+            md.append(f"| GitHub Tag (`crosire/reshade`) | `{ra.get('github_tag')}` |")
+            md.append(f"| `reshade.me` (`ParseReShadeMeHtml`) | `{ra.get('homepage_version') or 'FAILED'}` (HTTP {ra.get('homepage_http_status')}) |")
+            md.append(f"| Effective Latest | `{ra.get('effective_version') or 'unknown'}` |")
+
+            md.append("\n### Installation Integrity Checks")
+            md.append(f"- **Homepage Links Found**: {', '.join(f'`{lnk}`' for lnk in ra.get('homepage_setup_links', [])) or 'none'}")
+            if inst.get("skipped"):
+                md.append(f"- **Installer Check**: Skipped (`{inst.get('url') or 'no URL'}`)")
+            else:
+                md.append(
+                    f"- **Installer Download**: `{inst.get('url')}` -> HTTP {inst.get('http_status')}, "
+                    f"{inst.get('size_bytes', 0):,} bytes, PE/MZ={inst.get('is_pe_executable')}"
+                )
+                if inst.get("seven_zip_bin"):
+                    md.append(
+                        f"- **7z Extraction (`{Path(inst['seven_zip_bin']).name}`)**: "
+                        f"{'OK' if inst.get('extraction_ok') else 'FAILED'}"
+                    )
+                    md.append(
+                        f"- **Extracted Root Files**: {', '.join(f'`{f}`' for f in inst.get('root_files', [])) or 'none'}"
+                    )
+                    if inst.get("nested_files"):
+                        md.append(
+                            f"- **Extracted Nested Files**: {', '.join(f'`{f}`' for f in inst['nested_files'])}"
+                        )
+            hdrs = shd.get("headers_status", {})
+            hdr_summary = ", ".join(f"`{k}` (HTTP {v})" for k, v in hdrs.items())
+            md.append(
+                f"- **Shaders Source (`{shd.get('repo')}@{shd.get('branch')}`)**: "
+                f"tarball HTTP {shd.get('tarball_http_status')}; headers: {hdr_summary}"
+            )
+
+            md.append("\n### Blocking Changes Summary")
+            if ra.get("blockers"):
+                for b in ra["blockers"]:
+                    md.append(f"- 🚨 {b}")
+            else:
+                md.append("- None detected — `ParseReShadeMeHtml`, `7z` extraction, required DLLs, and shader headers are all intact.")
+
+            if ra.get("relevant_commits"):
+                md.append("\n### Relevant Recent `crosire/reshade` Commits")
+                for c in ra["relevant_commits"]:
+                    md.append(f"- `{c['sha']}` ({c['date']}): {c['message']}")
 
         if r["analysis_flags"]:
             md.append("\n### Upstream Highlights / Alerts")

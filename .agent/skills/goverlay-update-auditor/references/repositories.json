@@ -176,11 +176,29 @@
       "name": "ReShade",
       "repo": "crosire/reshade",
       "category": "postprocessing",
+      "audit_mode": "reshade_installer",
+      "homepage_url": "https://reshade.me",
+      "shaders_repo": "crosire/reshade-shaders",
+      "shaders_branch": "slim",
+      "expected_installer_files": [
+        "ReShade64.dll",
+        "ReShade32.dll"
+      ],
+      "optional_installer_files": [
+        "ReShade64.json",
+        "ReShade32.json"
+      ],
+      "expected_shader_headers": [
+        "Shaders/ReShade.fxh",
+        "Shaders/ReShadeUI.fxh"
+      ],
       "config_file": null,
       "upstream_sample_config": null,
       "goverlay_files": [
-        "reshade_tab.pas",
+        "optiscaler_update.pas",
         "constants.pas",
+        "reshade_tab.pas",
+        "bgmod.lpr",
         "vkbasalt_tab.pas"
       ],
       "description": "Generic post-processing injector for games and video software."
