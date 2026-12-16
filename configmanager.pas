@@ -26,6 +26,8 @@ const
   KEY_FIRST_RUN_WIZARD = 'FirstRunWizardCompleted';
 
 type
+  TMangoHudEngine = (mheClassic, mheNext);
+
   /// <summary>
   /// Configuration manager for GOverlay and related tools
   /// Centralizes path management and configuration file operations
@@ -56,6 +58,21 @@ type
     /// </summary>
     /// <returns>Full path to custom.conf</returns>
     class function GetMangoHudCustomFile: string;
+
+    /// <summary>
+    /// Gets the MangoHud Next YAML configuration file path ($XDG_CONFIG_HOME/MangoHud/MangoHud.yml)
+    /// </summary>
+    class function ResolveMangoHudNextYamlPath(const AXdgConfigHome, AHomeDir: string): string;
+    class function GetMangoHudNextYamlPath: string;
+
+    /// <summary>
+    /// Gets the MangoHud Next structured state file path inside GOverlay's config folder
+    /// </summary>
+    class function GetMangoHudNextStatePath: string;
+
+    class function HasSavedMangoHudEngine(const AConfigFile: string = ''): Boolean;
+    class function GetMangoHudEngine(ANextAvailable: Boolean; const AConfigFile: string = ''): TMangoHudEngine;
+    class procedure SetMangoHudEngine(AEngine: TMangoHudEngine; const AConfigFile: string = '');
 
     // ============================================================================
     // PATH GETTERS - vkBasalt
@@ -261,6 +278,111 @@ end;
 class function TConfigManager.GetMangoHudCustomFile: string;
 begin
   Result := IncludeTrailingPathDelimiter(GetMangoHudFolder) + MANGOHUD_CUSTOM_FILE;
+end;
+
+class function TConfigManager.ResolveMangoHudNextYamlPath(const AXdgConfigHome, AHomeDir: string): string;
+var
+  CfgBase: string;
+begin
+  CfgBase := Trim(AXdgConfigHome);
+  if CfgBase = '' then
+    CfgBase := IncludeTrailingPathDelimiter(AHomeDir) + '.config';
+  Result := IncludeTrailingPathDelimiter(CfgBase) + MANGOHUD_FOLDER_NAME + DirectorySeparator + MANGOHUD_NEXT_CONFIG_FILE;
+end;
+
+class function TConfigManager.GetMangoHudNextYamlPath: string;
+begin
+  Result := ResolveMangoHudNextYamlPath(GetEnvironmentVariable('XDG_CONFIG_HOME'), GetUserHomeDir);
+end;
+
+class function TConfigManager.GetMangoHudNextStatePath: string;
+begin
+  Result := IncludeTrailingPathDelimiter(GetGoverlayFolder) + MANGOHUD_NEXT_STATE_FILE;
+end;
+
+class function TConfigManager.HasSavedMangoHudEngine(const AConfigFile: string): Boolean;
+var
+  CfgPath, RawVal: string;
+  Ini: TIniFile;
+begin
+  Result := False;
+  CfgPath := AConfigFile;
+  if CfgPath = '' then
+    CfgPath := GetConfigFilePath;
+  if not FileExists(CfgPath) then
+    Exit;
+  try
+    Ini := TIniFile.Create(CfgPath);
+    try
+      RawVal := LowerCase(Trim(Ini.ReadString('General', KEY_MANGOHUD_ENGINE, '')));
+      Result := (RawVal = 'classic') or (RawVal = 'next');
+    finally
+      Ini.Free;
+    end;
+  except
+    Result := False;
+  end;
+end;
+
+class function TConfigManager.GetMangoHudEngine(ANextAvailable: Boolean; const AConfigFile: string): TMangoHudEngine;
+var
+  CfgPath, RawVal: string;
+  Ini: TIniFile;
+begin
+  CfgPath := AConfigFile;
+  if CfgPath = '' then
+    CfgPath := GetConfigFilePath;
+  RawVal := '';
+  if FileExists(CfgPath) then
+  begin
+    try
+      Ini := TIniFile.Create(CfgPath);
+      try
+        RawVal := LowerCase(Trim(Ini.ReadString('General', KEY_MANGOHUD_ENGINE, '')));
+      finally
+        Ini.Free;
+      end;
+    except
+      RawVal := '';
+    end;
+  end;
+
+  if RawVal = 'next' then
+    Exit(mheNext);
+  if RawVal = 'classic' then
+    Exit(mheClassic);
+
+  if ANextAvailable then
+    Result := mheNext
+  else
+    Result := mheClassic;
+
+  SetMangoHudEngine(Result, CfgPath);
+end;
+
+class procedure TConfigManager.SetMangoHudEngine(AEngine: TMangoHudEngine; const AConfigFile: string);
+var
+  CfgPath, EngineStr: string;
+  Ini: TIniFile;
+begin
+  CfgPath := AConfigFile;
+  if CfgPath = '' then
+    CfgPath := GetConfigFilePath;
+  EnsureDirectoryExists(ExtractFileDir(CfgPath));
+  if AEngine = mheNext then
+    EngineStr := 'next'
+  else
+    EngineStr := 'classic';
+  try
+    Ini := TIniFile.Create(CfgPath);
+    try
+      Ini.WriteString('General', KEY_MANGOHUD_ENGINE, EngineStr);
+    finally
+      Ini.Free;
+    end;
+  except
+    // Ignore read-only config errors gracefully
+  end;
 end;
 
 // ============================================================================

@@ -19,7 +19,7 @@ uses
   configkeys, configfile, uihelpers, apputils, overlay_config, overlay_utils,
   goverlay_strings, toggle_switch,
   floating_dock, finish_dialog, floating_overlay, pasplot_form, first_run_dialog, profile_pill,
-  gamepad_input, gamepad_nav;
+  gamepad_input, gamepad_nav, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui;
 
 
 
@@ -1368,11 +1368,17 @@ type
     FLosslessScalingHelper: TObject;
     FReshadeHelper: TObject;
     FMangoHudMissingBanner: TPanel;
+    FMangoHudNextMissingBanner: TPanel;
     FVkBasaltMissingBanner: TPanel;
     FReshadeMissingBanner:  TPanel;
     FVkSumiMissingBanner: TPanel;
     FTweaksMissingBanner: TPanel;
     FGameProfilePill: TGameProfilePill;
+    FMangoHudEngine: TMangoHudEngine;
+    FMangoHudEnginePill: TMangoHudEnginePill;
+    FMangoHudNextUi: TMangoHudNextUiHelper;
+    nextPresetTabSheet, nextVisualTabSheet, nextPerformanceTabSheet,
+    nextMetricsTabSheet, nextExtrasTabSheet, nextYamlTabSheet: TTabSheet;
     FRuntimeProfileItem: TMenuItem;
     FRuntimeProfile: Boolean;
     FGamepadNavItem: TMenuItem;
@@ -1388,6 +1394,7 @@ type
     FCachedMissingDeps: TStringList;
     FCachedDepsValid: Boolean;
     FMockMangoHudInstalled: Integer; // -1 = real detection, 0 = mock missing, 1 = mock installed
+    FMockMangoHudNextInstalled: Integer; // -1 = real detection, 0 = mock missing, 1 = mock installed
     FMockVkBasaltInstalled: Integer; // -1 = real detection, 0 = mock missing, 1 = mock installed
     FMockReShadeInstalled: Integer;  // -1 = real detection, 0 = mock missing, 1 = mock installed
     FMockVkSumiInstalled: Integer;   // -1 = real detection, 0 = mock missing, 1 = mock installed
@@ -1404,6 +1411,13 @@ type
     procedure UseGlobalBtnClick(Sender: TObject);
     procedure UseCustomProfileClick(Sender: TObject);
     procedure UpdateGameProfileStatusUI;
+    procedure UpdateMangoHudEnginePillUI;
+    procedure MangoHudEnginePillChanged(Sender: TObject);
+    procedure MangoHudNextConfigSaved(Sender: TObject);
+    procedure ApplyMangoHudEngineTabs;
+    procedure HideMangoHudNextTabs;
+    function  IsActivePageMangoHudNext: Boolean;
+    procedure SyncMangoHudBackendToBgmodConfigs(AEngine: TMangoHudEngine);
     procedure EnsureActiveGameProfilePromoted;
     procedure ShowBootSplash(const AStatus: string);
     procedure HideBootSplash;
@@ -1436,6 +1450,7 @@ type
     procedure TweaksMD3CopiedTimer(Sender: TObject);
 
     function IsMangoHudInstalled: Boolean;
+    function IsMangoHudNextInstalled: Boolean;
     function IsVkBasaltInstalled: Boolean;
     function IsReShadeInstalled: Boolean;
     function IsVkSumiInstalled: Boolean;
@@ -2013,6 +2028,7 @@ performanceTabSheet.TabVisible:=false;
 metricsTabSheet.TabVisible:=false;
 extrasTabSheet.TabVisible:=false;
 if Assigned(benchmarksTabSheet) then benchmarksTabSheet.TabVisible:=false;
+HideMangoHudNextTabs;
 vkbasalttabsheet.TabVisible:=false; //disable vkbasalt tab
 if Assigned(reshadeTabSheet) then reshadeTabSheet.TabVisible:=false; //disable reshade tab
 vksumiTabSheet.TabVisible:=false;   //disable vksumi tab
@@ -2031,6 +2047,7 @@ if (goverlayPageControl.ActivePage <> tweaksTabSheet) and
 //Hide notification messages
 notificationLabel.Visible:=false;
 commandPanel.Visible:=false;
+UpdateMangoHudEnginePillUI;
 
 
 // Floating dock — show Menu, Add button, and Finish on tweaks tab
@@ -2121,7 +2138,10 @@ begin
   metricsTabSheet.TabVisible:=false;
   extrasTabSheet.TabVisible:=false;
   if Assigned(benchmarksTabSheet) then benchmarksTabSheet.TabVisible:=false;
+HideMangoHudNextTabs;
+  HideMangoHudNextTabs;
 if Assigned(benchmarksTabSheet) then benchmarksTabSheet.TabVisible:=false;
+HideMangoHudNextTabs;
   optiscalertabsheet.TabVisible:=false;
   losslessScalingTabSheet.TabVisible:=false;
   tweakstabsheet.TabVisible:=false;
@@ -2147,6 +2167,7 @@ if Assigned(benchmarksTabSheet) then benchmarksTabSheet.TabVisible:=false;
   //Hide notification messages
   notificationLabel.Visible:=false;
   commandPanel.Visible:=false;
+  UpdateMangoHudEnginePillUI;
 
 
   // Floating dock — show Preview and Menu buttons for vkBasalt/vkSumi
@@ -3388,6 +3409,10 @@ end;
 
 destructor Tgoverlayform.Destroy;
 begin
+  if Assigned(FMangoHudEnginePill) then
+    FreeAndNil(FMangoHudEnginePill);
+  if Assigned(FMangoHudNextUi) then
+    FreeAndNil(FMangoHudNextUi);
   if Assigned(FGameProfilePill) then
     FreeAndNil(FGameProfilePill);
   if Assigned(FCachedMissingDeps) then
@@ -3456,6 +3481,22 @@ begin
   FGameProfilePill := TGameProfilePill.Create(goverlayPanel);
   FGameProfilePill.OnSelectGlobal := @UseGlobalBtnClick;
   FGameProfilePill.OnSelectCustom := @UseCustomProfileClick;
+
+  // Global MangoHud Engine selector pill (Next | Classic)
+  FMangoHudEngine := TConfigManager.GetMangoHudEngine(IsMangoHudNextAvailable);
+  FMangoHudEnginePill := TMangoHudEnginePill.Create(goverlayPanel);
+  FMangoHudEnginePill.SetEngine(FMangoHudEngine, False);
+  FMangoHudEnginePill.OnSelectEngine := @MangoHudEnginePillChanged;
+
+  // MangoHud Next 6-tab UI
+  FMangoHudNextUi := TMangoHudNextUiHelper.Create(Self, goverlayPageControl);
+  FMangoHudNextUi.OnConfigSaved := @MangoHudNextConfigSaved;
+  nextPresetTabSheet      := FMangoHudNextUi.PresetTabSheet;
+  nextVisualTabSheet      := FMangoHudNextUi.VisualTabSheet;
+  nextPerformanceTabSheet := FMangoHudNextUi.PerformanceTabSheet;
+  nextMetricsTabSheet     := FMangoHudNextUi.MetricsTabSheet;
+  nextExtrasTabSheet      := FMangoHudNextUi.ExtrasTabSheet;
+  nextYamlTabSheet        := FMangoHudNextUi.YamlTabSheet;
 end;
 
 // Dock: Preview button — forwards to the existing pascube / vkcube launch logic
@@ -3972,6 +4013,7 @@ begin
   FClearedConfig := False;
   FOsDriverLoading := False;
   FMockMangoHudInstalled := -1;
+  FMockMangoHudNextInstalled := -1;
   FMockVkBasaltInstalled := -1;
   FMockReShadeInstalled := -1;
   FMockVkSumiInstalled := -1;
@@ -4356,6 +4398,10 @@ begin
 
   if Assigned(FGameProfilePill) then
     FGameProfilePill.RefreshTheme;
+  if Assigned(FMangoHudEnginePill) then
+    FMangoHudEnginePill.RefreshTheme;
+  if Assigned(FMangoHudNextUi) then
+    FMangoHudNextUi.ApplyTheme;
 
   themeMenuItem.Visible := False;
 
@@ -4728,7 +4774,7 @@ begin
     RefreshOsStatusDots;
 
     // Initialize global enable menu item checked state
-    globalenableMenuItem.Checked := IsMangoHudGloballyEnabled();
+    globalenableMenuItem.Checked := IsMangoHudGloballyEnabled(FMangoHudEngine = mheNext);
     
     // Initialize globalenableMenuItem visibility based on active tab
     UpdateGlobalEnableMenuItemVisibility;
@@ -5296,6 +5342,13 @@ begin
             (Missing.IndexOf(DEP_MANGOHUD_RUNTIME) < 0);
 end;
 
+function Tgoverlayform.IsMangoHudNextInstalled: Boolean;
+begin
+  if FMockMangoHudNextInstalled = 0 then Exit(False);
+  if FMockMangoHudNextInstalled = 1 then Exit(True);
+  Result := IsMangoHudNextAvailable;
+end;
+
 function Tgoverlayform.IsVkBasaltInstalled: Boolean;
 var
   Missing: TStringList;
@@ -5484,37 +5537,78 @@ begin
 
   IsMangoActivePage := (CurToolIdx = 0);
 
-  // 1. MangoHud Banner
-  if not MangoInstalled then
+  // 1. MangoHud Banner (engine-aware: Classic vs Next)
+  if FMangoHudEngine = mheNext then
   begin
-    if not Assigned(FMangoHudMissingBanner) then
-      FMangoHudMissingBanner := CreateDependencyWarningBanner(
-        presetTabSheet,
-        'MangoHud',
-        'flatpak install org.freedesktop.Platform.VulkanLayer.MangoHud',
-        'mangohud',
-        @RecheckDependenciesClick,
-        @ViewStatusClick
-      );
-
-    if IsMangoActivePage and Assigned(goverlayPageControl.ActivePage) then
+    if Assigned(FMangoHudMissingBanner) then
+      FMangoHudMissingBanner.Visible := False;
+    if not IsMangoHudNextInstalled then
     begin
-      FMangoHudMissingBanner.Parent := goverlayPageControl.ActivePage;
-      FMangoHudMissingBanner.SetBounds(16, 12, Max(200, goverlayPageControl.ActivePage.ClientWidth - 32), 72);
-      FMangoHudMissingBanner.Visible := True;
-      FMangoHudMissingBanner.BringToFront;
-      SetControlTreeEnabled(goverlayPageControl.ActivePage, False);
-      SetSaveBtnEnabled(False);
+      if not Assigned(FMangoHudNextMissingBanner) then
+        FMangoHudNextMissingBanner := CreateDependencyWarningBanner(
+          nextPresetTabSheet,
+          'MangoHud Next',
+          'flatpak install org.freedesktop.Platform.VulkanLayer.MangoHud',
+          'mangohud-next',
+          @RecheckDependenciesClick,
+          @ViewStatusClick
+        );
+      if IsMangoActivePage and Assigned(goverlayPageControl.ActivePage) then
+      begin
+        FMangoHudNextMissingBanner.Parent := goverlayPageControl.ActivePage;
+        FMangoHudNextMissingBanner.SetBounds(16, 12, Max(200, goverlayPageControl.ActivePage.ClientWidth - 32), 72);
+        FMangoHudNextMissingBanner.Visible := True;
+        FMangoHudNextMissingBanner.BringToFront;
+        SetControlTreeEnabled(goverlayPageControl.ActivePage, False);
+        SetSaveBtnEnabled(False);
+      end;
+    end
+    else
+    begin
+      if Assigned(FMangoHudNextMissingBanner) then
+        FMangoHudNextMissingBanner.Visible := False;
+      if IsMangoActivePage and Assigned(goverlayPageControl.ActivePage) then
+      begin
+        SetControlTreeEnabled(goverlayPageControl.ActivePage, FNavToolEnabled[0]);
+        SetSaveBtnEnabled(FNavToolEnabled[0]);
+      end;
     end;
   end
   else
   begin
-    if Assigned(FMangoHudMissingBanner) then
-      FMangoHudMissingBanner.Visible := False;
-    if IsMangoActivePage and Assigned(goverlayPageControl.ActivePage) then
+    if Assigned(FMangoHudNextMissingBanner) then
+      FMangoHudNextMissingBanner.Visible := False;
+    if not MangoInstalled then
     begin
-      SetControlTreeEnabled(goverlayPageControl.ActivePage, FNavToolEnabled[0]);
-      SetSaveBtnEnabled(FNavToolEnabled[0]);
+      if not Assigned(FMangoHudMissingBanner) then
+        FMangoHudMissingBanner := CreateDependencyWarningBanner(
+          presetTabSheet,
+          'MangoHud',
+          'flatpak install org.freedesktop.Platform.VulkanLayer.MangoHud',
+          'mangohud',
+          @RecheckDependenciesClick,
+          @ViewStatusClick
+        );
+
+      if IsMangoActivePage and Assigned(goverlayPageControl.ActivePage) then
+      begin
+        FMangoHudMissingBanner.Parent := goverlayPageControl.ActivePage;
+        FMangoHudMissingBanner.SetBounds(16, 12, Max(200, goverlayPageControl.ActivePage.ClientWidth - 32), 72);
+        FMangoHudMissingBanner.Visible := True;
+        FMangoHudMissingBanner.BringToFront;
+        SetControlTreeEnabled(goverlayPageControl.ActivePage, False);
+        SetSaveBtnEnabled(False);
+      end;
+    end
+    else
+    begin
+      if Assigned(FMangoHudMissingBanner) then
+        FMangoHudMissingBanner.Visible := False;
+      if IsMangoActivePage and Assigned(goverlayPageControl.ActivePage) then
+      begin
+        SetControlTreeEnabled(goverlayPageControl.ActivePage, FNavToolEnabled[0]);
+        SetSaveBtnEnabled(FNavToolEnabled[0]);
+      end;
     end;
   end;
 
@@ -5680,7 +5774,8 @@ begin
                    (goverlayPageControl.ActivePage = visualTabSheet) or
                    (goverlayPageControl.ActivePage = performanceTabSheet) or
                    (goverlayPageControl.ActivePage = metricsTabSheet) or
-                   (goverlayPageControl.ActivePage = extrasTabSheet);
+                   (goverlayPageControl.ActivePage = extrasTabSheet) or
+                   IsActivePageMangoHudNext;
   
   // Show the menu item only on MangoHud tabs
   // Also hide it if running in Flatpak as per user request (might change in future)
@@ -6002,6 +6097,7 @@ begin
   tweakstabsheet.TabVisible:=false;
   if Assigned(launchArgsTabSheet) then
     launchArgsTabSheet.TabVisible:=false;
+  HideMangoHudNextTabs;
 
   gamesTabSheet.TabVisible:=true;
   goverlayPageControl.ActivePage:=gamesTabSheet;
@@ -6015,6 +6111,7 @@ begin
   //Hide notification messages
   notificationLabel.Visible:=false;
   commandPanel.Visible:=false;
+  UpdateMangoHudEnginePillUI;
 
 
   // Floating dock configured for Games tab
@@ -6027,28 +6124,24 @@ var
 begin
   DbgLog('>> mangohudLabelClick BEGIN');
 
-  // In game mode, point MangoHud config to the active game-specific folder
-  if IsActiveGameUsingCustomProfile then
+  if FMangoHudEngine = mheClassic then
   begin
-    GameCfgDir := GetGameConfigDir(FActiveGameName);
-    if not DirectoryExists(GameCfgDir) then
-      ForceDirectories(GameCfgDir);
-    MANGOHUDCFGFILE := GameCfgDir + 'MangoHud.conf';
-  end
-  else
-    MANGOHUDCFGFILE := GetGameConfigDir('') + 'MangoHud.conf';
+    // In game mode, point MangoHud config to the active game-specific folder
+    if IsActiveGameUsingCustomProfile then
+    begin
+      GameCfgDir := GetGameConfigDir(FActiveGameName);
+      if not DirectoryExists(GameCfgDir) then
+        ForceDirectories(GameCfgDir);
+      MANGOHUDCFGFILE := GameCfgDir + 'MangoHud.conf';
+    end
+    else
+      MANGOHUDCFGFILE := GetGameConfigDir('') + 'MangoHud.conf';
+  end;
 
   SetNavActive(1);
 
 //Enable goverlay tabs
 goverlayPageControl.ShowTabs:=true;
-presetTabSheet.TabVisible:=true;
-visualTabSheet.TabVisible:=true;
-performanceTabSheet.TabVisible:=true;
-metricsTabSheet.TabVisible:=true;
-extrasTabSheet.TabVisible:=true;
-if Assigned(benchmarksTabSheet) then benchmarksTabSheet.TabVisible:=true;
-
 vkbasalttabsheet.TabVisible:=false; //disable vkbasalt tab
 if Assigned(reshadeTabSheet) then reshadeTabSheet.TabVisible:=false; //disable reshade tab
 vksumiTabSheet.TabVisible:=false;   //disable vksumi tab
@@ -6059,7 +6152,7 @@ if Assigned(launchArgsTabSheet) then launchArgsTabSheet.TabVisible:=false;
 gamesTabSheet.TabVisible:=false; //disable games tab
 FHomeTabSheet.TabVisible:=false; //hide home tab when switching to mangohud
 
-goverlayPageControl.ActivePage:=presetTabsheet;
+ApplyMangoHudEngineTabs;
 
 //Hide notification messages
 notificationLabel.Visible:=false;
@@ -6069,10 +6162,20 @@ commandPanel.Visible:=false;
 // Floating dock — show Preview and Menu buttons for MangoHud
 if Assigned(FFADock) then FFADock.UpdateForTab(True, True, False);
 UpdateGlobalEnableMenuItemVisibility;
+UpdateGameProfileStatusUI;
 
-// Reload config when entering the MangoHud tab (global or game-specific)
-LoadMangoHudConfig;
-  UpdateToolMissingDependencyBanners;
+// Reload config when entering the MangoHud tab
+if FMangoHudEngine = mheNext then
+begin
+  if Assigned(FMangoHudNextUi) then
+  begin
+    FMangoHudNextUi.LoadConfig;
+    FMangoHudNextUi.Reflow(goverlayPanel.ClientWidth, goverlayPanel.ClientHeight);
+  end;
+end
+else
+  LoadMangoHudConfig;
+UpdateToolMissingDependencyBanners;
 
 DbgLog('<< mangohudLabelClick END');
 end;
@@ -6708,6 +6811,8 @@ begin
   // Hide notification messages
   notificationLabel.Visible := False;
   commandPanel.Visible := False;
+  HideMangoHudNextTabs;
+  UpdateMangoHudEnginePillUI;
 
   if (goverlayPageControl.ActivePage <> losslessScalingTabSheet) and (goverlayPageControl.ActivePage <> optiscalertabsheet) then
     goverlayPageControl.ActivePage := optiscalerTabsheet
@@ -7991,6 +8096,16 @@ end;
 
 procedure Tgoverlayform.saveBitBtnClick(Sender: TObject);
 begin
+  if IsActivePageMangoHudNext then
+  begin
+    if Assigned(FMangoHudNextUi) then
+      FMangoHudNextUi.SaveConfig;
+    notificationLabel.Visible := False;
+    FLaunchCommand := GetLaunchCommand;
+    commandPaintBox.Invalidate;
+    Exit;
+  end;
+
   EnsureActiveGameProfilePromoted;
   // ################### SAVE TWEAKS TAB SETTINGS
   if (goverlayPageControl.ActivePage = tweaksTabSheet) or (goverlayPageControl.ActivePage = launchArgsTabSheet) then
@@ -8540,6 +8655,10 @@ begin
 
   if Assigned(FGameProfilePill) then
     FGameProfilePill.RefreshTheme;
+  if Assigned(FMangoHudEnginePill) then
+    FMangoHudEnginePill.RefreshTheme;
+  if Assigned(FMangoHudNextUi) then
+    FMangoHudNextUi.ApplyTheme;
 
   // Re-apply transparent Qt stylesheet to status bar (theme change overrides it)
   TQtWidget(statusBar.Handle).StyleSheet :=
@@ -8730,7 +8849,7 @@ var
 begin
   try
     // Check current state
-    IsCurrentlyEnabled := IsMangoHudGloballyEnabled();
+    IsCurrentlyEnabled := IsMangoHudGloballyEnabled(FMangoHudEngine = mheNext);
     
     if not IsCurrentlyEnabled then
     begin
@@ -8751,7 +8870,7 @@ begin
       end;
       
       // User clicked Yes, enable MangoHud globally
-      EnableMangoHudGlobally();
+      EnableMangoHudGlobally(FMangoHudEngine = mheNext);
       globalenableMenuItem.Checked := True;
       
       // Remove MANGOHUD=1 from fgmod to prevent double HUD loading
@@ -8809,7 +8928,7 @@ begin
         [mbOK],
         0
       );
-      globalenableMenuItem.Checked := IsMangoHudGloballyEnabled();
+      globalenableMenuItem.Checked := IsMangoHudGloballyEnabled(FMangoHudEngine = mheNext);
     end;
   end;
 end;
@@ -9327,6 +9446,9 @@ begin
     ReflowVkBasaltTab(ContentW);
     ReflowVkSumiTab(ContentW);
 
+    if Assigned(FMangoHudNextUi) then
+      FMangoHudNextUi.Reflow(ContentW, ContentH);
+
     if FGamesLoaded then
       ReflowGamesGrid;
   end;
@@ -9339,6 +9461,7 @@ begin
     if FGameProfilePill.Visible then
       FGameProfilePill.BringToFront;
   end;
+  UpdateMangoHudEnginePillUI;
   if Assigned(FFloatingToast) then
   begin
     FFloatingToast.Reposition;
@@ -11150,9 +11273,11 @@ end;
 function Tgoverlayform.GetMangoHudLaunchEnv: string;
 begin
   if not FNavToolEnabled[0] then
-    Result := 'MANGOHUD=0 DISABLE_MANGOHUD=1 '  // Explicitly suppress MangoHud layer
+    Result := 'MANGOHUD=0 DISABLE_MANGOHUD=1 MANGOHUD_NEXT=0 DISABLE_MANGOHUD_NEXT=1 '
+  else if FMangoHudEngine = mheNext then
+    Result := 'MANGOHUD_NEXT=1 DISABLE_MANGOHUD=1 '
   else
-    Result := GetMangoHudConfigEnvPrefix + 'MANGOHUD=1 ';
+    Result := GetMangoHudConfigEnvPrefix + 'MANGOHUD=1 DISABLE_MANGOHUD_NEXT=1 ';
 end;
 
 // Returns VKBASALT_CONFIG_FILE + ENABLE_VKBASALT=1 only when vkBasalt is enabled and active.
@@ -11989,12 +12114,18 @@ var
   GameCfgDir: string;
   PillState: TGameProfilePillState;
 begin
-  if not Assigned(FGameProfilePill) then Exit;
+  if not Assigned(FGameProfilePill) then
+  begin
+    UpdateMangoHudEnginePillUI;
+    Exit;
+  end;
   if (FActiveGameName = '') or (not FRuntimeProfile) or
      (goverlayPageControl.ActivePage = gamesTabSheet) or
      (goverlayPageControl.ActivePage = FHomeTabSheet) then
   begin
     FGameProfilePill.Visible := False;
+    FGameProfilePill.SetLockedToGlobal(False);
+    UpdateMangoHudEnginePillUI;
     Exit;
   end;
 
@@ -12006,10 +12137,165 @@ begin
   else
     PillState := psGlobal;
 
+  FGameProfilePill.SetLockedToGlobal((ActiveToolIndex = 0) and (FMangoHudEngine = mheNext));
   FGameProfilePill.UpdateState(PillState, FActiveGameName);
   FGameProfilePill.Reposition;
   FGameProfilePill.Visible := True;
   FGameProfilePill.BringToFront;
+  UpdateMangoHudEnginePillUI;
+end;
+
+procedure Tgoverlayform.UpdateMangoHudEnginePillUI;
+begin
+  if not Assigned(FMangoHudEnginePill) then Exit;
+  if ActiveToolIndex <> 0 then
+  begin
+    FMangoHudEnginePill.Visible := False;
+    Exit;
+  end;
+  if Assigned(FGameProfilePill) and FGameProfilePill.Visible then
+    FMangoHudEnginePill.Reposition(FGameProfilePill.ContainerPanel)
+  else
+    FMangoHudEnginePill.Reposition(nil);
+  FMangoHudEnginePill.Visible := True;
+  FMangoHudEnginePill.BringToFront;
+end;
+
+function Tgoverlayform.IsActivePageMangoHudNext: Boolean;
+begin
+  Result := Assigned(FMangoHudNextUi) and
+            Assigned(goverlayPageControl) and
+            FMangoHudNextUi.OwnsTabSheet(goverlayPageControl.ActivePage);
+end;
+
+procedure Tgoverlayform.HideMangoHudNextTabs;
+begin
+  if Assigned(nextPresetTabSheet) then nextPresetTabSheet.TabVisible := False;
+  if Assigned(nextVisualTabSheet) then nextVisualTabSheet.TabVisible := False;
+  if Assigned(nextPerformanceTabSheet) then nextPerformanceTabSheet.TabVisible := False;
+  if Assigned(nextMetricsTabSheet) then nextMetricsTabSheet.TabVisible := False;
+  if Assigned(nextExtrasTabSheet) then nextExtrasTabSheet.TabVisible := False;
+  if Assigned(nextYamlTabSheet) then nextYamlTabSheet.TabVisible := False;
+end;
+
+procedure Tgoverlayform.ApplyMangoHudEngineTabs;
+begin
+  if FMangoHudEngine = mheNext then
+  begin
+    presetTabSheet.TabVisible := False;
+    visualTabSheet.TabVisible := False;
+    performanceTabSheet.TabVisible := False;
+    metricsTabSheet.TabVisible := False;
+    extrasTabSheet.TabVisible := False;
+    if Assigned(benchmarksTabSheet) then benchmarksTabSheet.TabVisible := False;
+
+    if Assigned(nextPresetTabSheet) then nextPresetTabSheet.TabVisible := True;
+    if Assigned(nextVisualTabSheet) then nextVisualTabSheet.TabVisible := True;
+    if Assigned(nextPerformanceTabSheet) then nextPerformanceTabSheet.TabVisible := True;
+    if Assigned(nextMetricsTabSheet) then nextMetricsTabSheet.TabVisible := True;
+    if Assigned(nextExtrasTabSheet) then nextExtrasTabSheet.TabVisible := True;
+    if Assigned(nextYamlTabSheet) then nextYamlTabSheet.TabVisible := True;
+
+    if Assigned(nextPresetTabSheet) then
+      goverlayPageControl.ActivePage := nextPresetTabSheet;
+  end
+  else
+  begin
+    HideMangoHudNextTabs;
+    presetTabSheet.TabVisible := True;
+    visualTabSheet.TabVisible := True;
+    performanceTabSheet.TabVisible := True;
+    metricsTabSheet.TabVisible := True;
+    extrasTabSheet.TabVisible := True;
+    if Assigned(benchmarksTabSheet) then benchmarksTabSheet.TabVisible := True;
+
+    goverlayPageControl.ActivePage := presetTabSheet;
+  end;
+end;
+
+procedure Tgoverlayform.SyncMangoHudBackendToBgmodConfigs(AEngine: TMangoHudEngine);
+var
+  BackendStr, GlobalCfg, GameCfgRoot: string;
+  SR: TSearchRec;
+  Ini: TIniFile;
+
+  procedure PatchBgmod(const APath: string);
+  begin
+    if not FileExists(APath) then Exit;
+    try
+      Ini := TIniFile.Create(APath);
+      try
+        Ini.WriteString('Config', 'GOVERLAY_MANGOHUD_BACKEND', BackendStr);
+      finally
+        Ini.Free;
+      end;
+    except
+    end;
+  end;
+begin
+  if AEngine = mheNext then BackendStr := 'next' else BackendStr := 'classic';
+  GlobalCfg := GetGameConfigDir('') + 'bgmod.conf';
+  PatchBgmod(GlobalCfg);
+  GameCfgRoot := IncludeTrailingPathDelimiter(TConfigManager.GetHostDataDir) + 'goverlay' + DirectorySeparator + 'gameconfig' + DirectorySeparator;
+  if FindFirst(GameCfgRoot + '*', faDirectory, SR) = 0 then
+  begin
+    try
+      repeat
+        if (SR.Name <> '.') and (SR.Name <> '..') and ((SR.Attr and faDirectory) <> 0) then
+          PatchBgmod(GameCfgRoot + SR.Name + DirectorySeparator + 'bgmod.conf');
+      until FindNext(SR) <> 0;
+    finally
+      FindClose(SR);
+    end;
+  end;
+end;
+
+procedure Tgoverlayform.MangoHudNextConfigSaved(Sender: TObject);
+begin
+  notificationLabel.Visible := False;
+  FLaunchCommand := GetLaunchCommand;
+  commandPaintBox.Invalidate;
+  SyncMangoHudBackendToBgmodConfigs(mheNext);
+end;
+
+procedure Tgoverlayform.MangoHudEnginePillChanged(Sender: TObject);
+var
+  WasPreviewRunning: Boolean;
+begin
+  if not Assigned(FMangoHudEnginePill) then Exit;
+  FMangoHudEngine := FMangoHudEnginePill.Engine;
+  TConfigManager.SetMangoHudEngine(FMangoHudEngine);
+  SyncMangoHudBackendToBgmodConfigs(FMangoHudEngine);
+
+  ApplyMangoHudEngineTabs;
+  if FMangoHudEngine = mheNext then
+  begin
+    if Assigned(FMangoHudNextUi) then
+    begin
+      FMangoHudNextUi.LoadConfig;
+      FMangoHudNextUi.Reflow(goverlayPanel.ClientWidth, goverlayPanel.ClientHeight);
+    end;
+  end
+  else
+  begin
+    if IsActiveGameUsingCustomProfile then
+      MANGOHUDCFGFILE := GetGameConfigDir(FActiveGameName) + 'MangoHud.conf'
+    else
+      MANGOHUDCFGFILE := GetGameConfigDir('') + 'MangoHud.conf';
+    LoadMangoHudConfig;
+  end;
+
+  UpdateGameProfileStatusUI;
+  UpdateToolMissingDependencyBanners;
+  UpdateGlobalEnableMenuItemVisibility;
+  globalenableMenuItem.Checked := IsMangoHudGloballyEnabled(FMangoHudEngine = mheNext);
+
+  WasPreviewRunning := IsProcessRunningPure('pascube') or IsProcessRunningPure('vkcube');
+  if WasPreviewRunning then
+  begin
+    ExecuteGUICommand('killall pascube vkcube vkcube-wayland 2>/dev/null; true');
+    PreviewBtnClick(nil);
+  end;
 end;
 
 procedure Tgoverlayform.UseGlobalBtnClick(Sender: TObject);

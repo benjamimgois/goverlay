@@ -18,6 +18,7 @@ procedure CheckGoverlayUpdate(const CurrentVersion, Channel: string; UpdateButto
 function IsNvidiaModuleLoaded: Boolean;
 function LibraryExists(const LibName: string): Boolean;
 function IsKernelModuleAvailable(const ModuleName: string): Boolean;
+function IsMangoHudNextAvailable: Boolean;
 function CheckDependencies(out Missing: TStringList): Boolean;
 function GetKernelVersion: string;
 procedure SaveDistroInfo;
@@ -351,6 +352,40 @@ begin
 end;
 
 // Function to check for dependencies
+function IsMangoHudNextAvailable: Boolean;
+var
+  XdgDataHome: string;
+begin
+  if IsRunningInFlatpak then
+  begin
+    Result :=
+      FileExists('/usr/lib/extensions/vulkan/MangoHud/lib/x86_64-linux-gnu/libMangoHud-next.so') or
+      FileExists('/usr/lib/extensions/vulkan/MangoHud/lib/aarch64-linux-gnu/libMangoHud-next.so') or
+      FileExists('/app/lib/extensions/vulkan/MangoHud/lib/x86_64-linux-gnu/libMangoHud-next.so') or
+      FileExists('/app/lib/extensions/vulkan/MangoHud/lib/aarch64-linux-gnu/libMangoHud-next.so') or
+      FileExists('/usr/lib/extensions/vulkan/MangoHud/share/vulkan/implicit_layer.d/MangoHud-next.x86_64.json') or
+      FileExists('/usr/lib/extensions/vulkan/MangoHud/share/vulkan/implicit_layer.d/MangoHud-next.aarch64.json') or
+      FileExists('/app/lib/extensions/vulkan/MangoHud/share/vulkan/implicit_layer.d/MangoHud-next.x86_64.json') or
+      FileExists('/app/lib/extensions/vulkan/MangoHud/share/vulkan/implicit_layer.d/MangoHud-next.aarch64.json');
+  end
+  else
+  begin
+    XdgDataHome := GetEnvironmentVariable('XDG_DATA_HOME');
+    Result :=
+      IsCommandAvailable('mangohud-next') or
+      FileExists('/usr/share/vulkan/implicit_layer.d/MangoHud-next.x86_64.json') or
+      FileExists('/usr/share/vulkan/implicit_layer.d/MangoHud-next.aarch64.json') or
+      FileExists('/etc/vulkan/implicit_layer.d/MangoHud-next.x86_64.json') or
+      FileExists('/etc/vulkan/implicit_layer.d/MangoHud-next.aarch64.json') or
+      FileExists(GetUserDir + '.local/share/vulkan/implicit_layer.d/MangoHud-next.x86_64.json') or
+      FileExists(GetUserDir + '.local/share/vulkan/implicit_layer.d/MangoHud-next.aarch64.json') or
+      ((XdgDataHome <> '') and (
+        FileExists(IncludeTrailingPathDelimiter(XdgDataHome) + 'vulkan/implicit_layer.d/MangoHud-next.x86_64.json') or
+        FileExists(IncludeTrailingPathDelimiter(XdgDataHome) + 'vulkan/implicit_layer.d/MangoHud-next.aarch64.json')
+      ));
+  end;
+end;
+
 function CheckDependencies(out Missing: TStringList): Boolean;
 begin
   Missing := TStringList.Create;

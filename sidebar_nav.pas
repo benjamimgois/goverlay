@@ -779,7 +779,7 @@ end;
 procedure TSidebarNavHelper.ApplyToolEnabledState(AToolIdx: Integer; AEnabled: Boolean);
 begin
   case AToolIdx of
-    0: // MangoHud spans several tab sheets
+    0: // MangoHud spans several tab sheets (Classic + Next)
     begin
       FForm.SetControlTreeEnabled(FForm.presetTabSheet,       AEnabled);
       FForm.SetControlTreeEnabled(FForm.visualTabSheet,        AEnabled);
@@ -788,6 +788,18 @@ begin
       FForm.SetControlTreeEnabled(FForm.extrasTabSheet,        AEnabled);
       if Assigned(FForm.benchmarksTabSheet) then
         FForm.SetControlTreeEnabled(FForm.benchmarksTabSheet,  AEnabled);
+      if Assigned(FForm.nextPresetTabSheet) then
+        FForm.SetControlTreeEnabled(FForm.nextPresetTabSheet,      AEnabled);
+      if Assigned(FForm.nextVisualTabSheet) then
+        FForm.SetControlTreeEnabled(FForm.nextVisualTabSheet,      AEnabled);
+      if Assigned(FForm.nextPerformanceTabSheet) then
+        FForm.SetControlTreeEnabled(FForm.nextPerformanceTabSheet, AEnabled);
+      if Assigned(FForm.nextMetricsTabSheet) then
+        FForm.SetControlTreeEnabled(FForm.nextMetricsTabSheet,     AEnabled);
+      if Assigned(FForm.nextExtrasTabSheet) then
+        FForm.SetControlTreeEnabled(FForm.nextExtrasTabSheet,      AEnabled);
+      if Assigned(FForm.nextYamlTabSheet) then
+        FForm.SetControlTreeEnabled(FForm.nextYamlTabSheet,        AEnabled);
     end;
     1:
     begin
@@ -851,7 +863,12 @@ begin
   P := FForm.goverlayPageControl.ActivePage;
   if (P = FForm.presetTabSheet) or (P = FForm.visualTabSheet) or
      (P = FForm.performanceTabSheet) or (P = FForm.metricsTabSheet) or
-     (P = FForm.extrasTabSheet) or (P = FForm.benchmarksTabSheet) then
+     (P = FForm.extrasTabSheet) or (P = FForm.benchmarksTabSheet) or
+     (Assigned(FForm.nextPresetTabSheet) and (
+       (P = FForm.nextPresetTabSheet) or (P = FForm.nextVisualTabSheet) or
+       (P = FForm.nextPerformanceTabSheet) or (P = FForm.nextMetricsTabSheet) or
+       (P = FForm.nextExtrasTabSheet) or (P = FForm.nextYamlTabSheet)
+     )) then
     Result := 0
   else if (P = FForm.reshadeTabSheet) or (P = FForm.vkbasaltTabsheet) or (P = FForm.vksumiTabSheet) then
     Result := 1

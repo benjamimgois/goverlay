@@ -26,6 +26,8 @@ type
     FPaintBox:      TPaintBox;
     FState:         TGameProfilePillState;
     FGameName:      string;
+    FLockedToGlobal: Boolean;
+    FLockedHint:    string;
     FHoveredSeg:    TGameProfileSegment;
     FPressedSeg:    TGameProfileSegment;
     FGlobalRect:    TRect;
@@ -53,6 +55,7 @@ type
     destructor  Destroy; override;
 
     procedure UpdateState(AState: TGameProfilePillState; const AGameName: string);
+    procedure SetLockedToGlobal(ALocked: Boolean; const AHint: string = '');
     procedure RefreshTheme;
     procedure Reposition;
     procedure BringToFront;
@@ -64,6 +67,7 @@ type
     property Visible:        Boolean               read GetVisible write SetVisible;
     property State:          TGameProfilePillState read FState;
     property GameName:       string                read FGameName;
+    property LockedToGlobal: Boolean               read FLockedToGlobal;
     property ContainerPanel: TPanel                read FPanel;
     property IsCustomActive: Boolean               read GetIsCustomActive;
     property IsPausedCustom: Boolean               read GetIsPausedCustom;
@@ -227,16 +231,20 @@ begin
   case FHoveredSeg of
     segGlobal:
       begin
-        Clickable := (FState = psCustom);
-        if Clickable then
+        Clickable := (not FLockedToGlobal) and (FState = psCustom);
+        if FLockedToGlobal then
+          HintText := FLockedHint
+        else if Clickable then
           HintText := 'Use global settings at launch (pauses custom profile)'
         else
           HintText := 'Using global settings';
       end;
     segCustom:
       begin
-        Clickable := (FState <> psCustom);
-        if FState = psPausedCustom then
+        Clickable := (not FLockedToGlobal) and (FState <> psCustom);
+        if FLockedToGlobal then
+          HintText := FLockedHint
+        else if FState = psPausedCustom then
           HintText := 'Resume saved custom profile for ' + GameLabel
         else if FState = psGlobal then
           HintText := 'Create custom profile for ' + GameLabel
@@ -246,7 +254,9 @@ begin
   else
     begin
       Clickable := False;
-      if FState = psCustom then
+      if FLockedToGlobal then
+        HintText := FLockedHint
+      else if FState = psCustom then
         HintText := 'Custom profile active for ' + GameLabel
       else if FState = psPausedCustom then
         HintText := 'Global settings active (saved custom profile paused for ' + GameLabel + ')'
@@ -268,6 +278,18 @@ procedure TGameProfilePill.UpdateState(AState: TGameProfilePillState; const AGam
 begin
   FState    := AState;
   FGameName := AGameName;
+  UpdateHintAndCursor;
+  if Assigned(FPaintBox) then
+    FPaintBox.Invalidate;
+end;
+
+procedure TGameProfilePill.SetLockedToGlobal(ALocked: Boolean; const AHint: string);
+begin
+  FLockedToGlobal := ALocked;
+  if AHint <> '' then
+    FLockedHint := AHint
+  else
+    FLockedHint := 'MangoHud Next currently uses a single global configuration (~/.config/MangoHud/MangoHud.yml)';
   UpdateHintAndCursor;
   if Assigned(FPaintBox) then
     FPaintBox.Invalidate;
@@ -367,7 +389,7 @@ begin
   PB.Canvas.Font.Size := 8;
 
   // 3. Global segment
-  if FState <> psCustom then
+  if FLockedToGlobal or (FState <> psCustom) then
   begin
     PB.Canvas.Brush.Color := GlobalFill;
     PB.Canvas.Brush.Style := bsSolid;
@@ -401,8 +423,8 @@ begin
   PB.Canvas.TextOut(TextX, TextY, 'Global');
 
   // 4. Custom segment
-  ShowDot := (FState = psCustom) or (FState = psPausedCustom);
-  if FState = psCustom then
+  ShowDot := (not FLockedToGlobal) and ((FState = psCustom) or (FState = psPausedCustom));
+  if (not FLockedToGlobal) and (FState = psCustom) then
   begin
     PB.Canvas.Brush.Color := CustomFill;
     PB.Canvas.Brush.Style := bsSolid;
@@ -416,7 +438,7 @@ begin
   end
   else
   begin
-    if (FHoveredSeg = segCustom) or (FPressedSeg = segCustom) then
+    if (not FLockedToGlobal) and ((FHoveredSeg = segCustom) or (FPressedSeg = segCustom)) then
     begin
       PB.Canvas.Brush.Color := HoverFill;
       PB.Canvas.Brush.Style := bsSolid;
@@ -522,12 +544,14 @@ end;
 
 procedure TGameProfilePill.PerformGlobalClick;
 begin
+  if FLockedToGlobal then Exit;
   if (FState = psCustom) and Assigned(FOnSelectGlobal) then
     FOnSelectGlobal(Self);
 end;
 
 procedure TGameProfilePill.PerformCustomClick;
 begin
+  if FLockedToGlobal then Exit;
   if (FState <> psCustom) and Assigned(FOnSelectCustom) then
     FOnSelectCustom(Self);
 end;

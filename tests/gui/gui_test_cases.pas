@@ -224,12 +224,15 @@ type
     procedure TestGamepadJsFallbackRejectsMouse;
     procedure TestGamepadDisconnectHidesVisuals;
     procedure TestGamepadNavigationSettingsPersistence;
+    procedure TestMangoHudEnginePillPositionThemeAndTabSwitching;
+    procedure TestMangoHudNextPresetsYamlAndCustomMode;
+    procedure TestMangoHudNextMissingDependencyBanner;
   end;
 
 implementation
 
 uses
-  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys, profile_pill;
+  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys, profile_pill;
 
 const
   // State the MangoHud toggle buttons already carry: the click handlers switch
@@ -12440,6 +12443,150 @@ begin
   finally
     goverlayform.FGamepadNavItem.Checked := True;
     goverlayform.GamepadNavMenuItemClick(goverlayform.FGamepadNavItem);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestMangoHudEnginePillPositionThemeAndTabSwitching;
+var
+  OrigEngine: TMangoHudEngine;
+  OrigTheme: TThemeMode;
+  OrigRuntimeProfile: Boolean;
+  Panel: TPanel;
+begin
+  OrigEngine := goverlayform.FMangoHudEngine;
+  OrigTheme := CurrentTheme;
+  OrigRuntimeProfile := goverlayform.FRuntimeProfile;
+  Panel := TPanel.Create(nil);
+  try
+    goverlayform.FRuntimeProfile := True;
+    goverlayform.FActiveGameName := 'EnginePillTestGame';
+    goverlayform.FActiveGamePath := '/tmp/EnginePillTestGame';
+    goverlayform.FActiveGameIsNonSteam := True;
+    goverlayform.FActiveGameAppId := '';
+
+    goverlayform.FMangoHudEnginePill.SetEngine(mheClassic, True);
+    goverlayform.mangohudLabelClick(nil);
+    Application.ProcessMessages;
+
+    AssertTrue('Engine pill visible on MangoHud tab', goverlayform.FMangoHudEnginePill.Visible);
+    AssertTrue('Profile pill visible on MangoHud tab', goverlayform.FGameProfilePill.Visible);
+    AssertTrue('Engine pill positioned left of profile pill',
+      goverlayform.FMangoHudEnginePill.ContainerPanel.Left + goverlayform.FMangoHudEnginePill.ContainerPanel.Width <
+      goverlayform.FGameProfilePill.ContainerPanel.Left);
+    AssertFalse('Profile pill unlocked in Classic mode', goverlayform.FGameProfilePill.LockedToGlobal);
+    AssertTrue('Classic presetTabSheet visible', goverlayform.presetTabSheet.TabVisible);
+    AssertFalse('Next presetTabSheet hidden in Classic', goverlayform.nextPresetTabSheet.TabVisible);
+
+    // Switch to Next via pill
+    goverlayform.FMangoHudEnginePill.PerformNextClick;
+    Application.ProcessMessages;
+
+    AssertTrue('Engine switched to mheNext', goverlayform.FMangoHudEngine = mheNext);
+    AssertTrue('Next presetTabSheet visible', goverlayform.nextPresetTabSheet.TabVisible);
+    AssertFalse('Classic presetTabSheet hidden in Next', goverlayform.presetTabSheet.TabVisible);
+    AssertTrue('Profile pill locked to Global in Next mode', goverlayform.FGameProfilePill.LockedToGlobal);
+    AssertTrue('GetMangoHudLaunchEnv uses MANGOHUD_NEXT=1 and DISABLE_MANGOHUD=1',
+      (Pos('MANGOHUD_NEXT=1', goverlayform.GetMangoHudLaunchEnv) > 0) and
+      (Pos('DISABLE_MANGOHUD=1', goverlayform.GetMangoHudLaunchEnv) > 0));
+
+    // Theme refresh keeps Tag=9999 and visibility
+    goverlayform.themeMenuItemClick(nil);
+    AssertEquals('Engine pill keeps Tag=9999 after theme switch', 9999,
+      goverlayform.FMangoHudEnginePill.ContainerPanel.Tag);
+    AssertTrue('Engine pill remains visible after theme switch', goverlayform.FMangoHudEnginePill.Visible);
+
+    // Leaving MangoHud hides engine pill and unlocks profile pill
+    goverlayform.gamesLabelClick(nil);
+    Application.ProcessMessages;
+    AssertFalse('Engine pill hidden on Games tab', goverlayform.FMangoHudEnginePill.Visible);
+    AssertFalse('Profile pill unlocked outside MangoHud', goverlayform.FGameProfilePill.LockedToGlobal);
+  finally
+    if CurrentTheme <> OrigTheme then
+      goverlayform.themeMenuItemClick(nil);
+    goverlayform.FMangoHudEnginePill.SetEngine(OrigEngine, True);
+    goverlayform.FRuntimeProfile := OrigRuntimeProfile;
+    goverlayform.FActiveGameName := '';
+    goverlayform.gamesLabelClick(nil);
+    Panel.Free;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestMangoHudNextPresetsYamlAndCustomMode;
+var
+  OrigEngine: TMangoHudEngine;
+  YamlPath, StatePath: string;
+  SL: TStringList;
+begin
+  OrigEngine := goverlayform.FMangoHudEngine;
+  YamlPath := TConfigManager.GetMangoHudNextYamlPath;
+  StatePath := TConfigManager.GetMangoHudNextStatePath;
+  SL := TStringList.Create;
+  try
+    if FileExists(YamlPath) then DeleteFile(YamlPath);
+    if FileExists(StatePath) then DeleteFile(StatePath);
+
+    goverlayform.FMangoHudEnginePill.SetEngine(mheNext, True);
+    goverlayform.mangohudLabelClick(nil);
+    Application.ProcessMessages;
+
+    goverlayform.FMangoHudNextUi.SelectPreset(mnpFpsOnly);
+    Application.ProcessMessages;
+    AssertTrue('MangoHud.yml created by Next preset', FileExists(YamlPath));
+    SL.LoadFromFile(YamlPath);
+    AssertTrue('FPS Only preset emits FPS metric', Pos('FPS', SL.Text) > 0);
+    AssertFalse('FPS Only preset omits frametime graph', Pos('FRAMETIMES', SL.Text) > 0);
+
+    // Custom YAML preservation
+    goverlayform.FMangoHudNextUi.SetCustomYamlMode(True);
+    SL.Text := '# custom manual yaml' + LineEnding + 'options:' + LineEnding + '  font_size: 30' + LineEnding;
+    SL.SaveToFile(YamlPath);
+    goverlayform.FMangoHudNextUi.SaveConfig;
+    SL.LoadFromFile(YamlPath);
+    AssertTrue('Custom YAML preserves manual edits on SaveConfig', Pos('font_size: 30', SL.Text) > 0);
+  finally
+    goverlayform.FMangoHudNextUi.SetCustomYamlMode(False);
+    goverlayform.FMangoHudEnginePill.SetEngine(OrigEngine, True);
+    goverlayform.gamesLabelClick(nil);
+    SL.Free;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestMangoHudNextMissingDependencyBanner;
+var
+  OrigEngine: TMangoHudEngine;
+  OrigMockClassic, OrigMockNext: Integer;
+begin
+  OrigEngine := goverlayform.FMangoHudEngine;
+  OrigMockClassic := goverlayform.FMockMangoHudInstalled;
+  OrigMockNext := goverlayform.FMockMangoHudNextInstalled;
+  try
+    goverlayform.FMockMangoHudInstalled := 1;
+    goverlayform.FMockMangoHudNextInstalled := 0;
+
+    goverlayform.FMangoHudEnginePill.SetEngine(mheNext, True);
+    goverlayform.mangohudLabelClick(nil);
+    Application.ProcessMessages;
+
+    AssertTrue('Next missing banner visible when Next mocked missing',
+      Assigned(goverlayform.FMangoHudNextMissingBanner) and goverlayform.FMangoHudNextMissingBanner.Visible);
+
+    // Switching to Classic (mocked installed) hides Next banner
+    goverlayform.FMangoHudEnginePill.PerformClassicClick;
+    Application.ProcessMessages;
+    AssertFalse('Next missing banner hidden in Classic mode',
+      Assigned(goverlayform.FMangoHudNextMissingBanner) and goverlayform.FMangoHudNextMissingBanner.Visible);
+
+    // Mock Next installed and switch back
+    goverlayform.FMockMangoHudNextInstalled := 1;
+    goverlayform.FMangoHudEnginePill.PerformNextClick;
+    Application.ProcessMessages;
+    AssertFalse('Next missing banner hidden when Next mocked installed',
+      Assigned(goverlayform.FMangoHudNextMissingBanner) and goverlayform.FMangoHudNextMissingBanner.Visible);
+  finally
+    goverlayform.FMockMangoHudInstalled := OrigMockClassic;
+    goverlayform.FMockMangoHudNextInstalled := OrigMockNext;
+    goverlayform.FMangoHudEnginePill.SetEngine(OrigEngine, True);
+    goverlayform.gamesLabelClick(nil);
   end;
 end;
 

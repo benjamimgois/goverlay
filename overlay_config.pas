@@ -3081,6 +3081,10 @@ begin
       try
         if Ini.ReadString('Config', 'GOVERLAY_MANGOHUD', '') <> '0' then
           Ini.WriteString('Config', 'GOVERLAY_MANGOHUD', '1');
+        if TConfigManager.HasSavedMangoHudEngine and (TConfigManager.GetMangoHudEngine(False) = mheNext) then
+          Ini.WriteString('Config', 'GOVERLAY_MANGOHUD_BACKEND', 'next')
+        else
+          Ini.WriteString('Config', 'GOVERLAY_MANGOHUD_BACKEND', 'classic');
         Ini.WriteString('Env', 'MANGOHUD_CONFIGFILE', Settings.MangoHudCfgFile);
       finally
         Ini.Free;
@@ -3645,6 +3649,10 @@ begin
     try
       if Ini.ReadString('Config', 'GOVERLAY_MANGOHUD', '') <> '0' then
         Ini.WriteString('Config', 'GOVERLAY_MANGOHUD', '1');
+      if TConfigManager.HasSavedMangoHudEngine and (TConfigManager.GetMangoHudEngine(False) = mheNext) then
+        Ini.WriteString('Config', 'GOVERLAY_MANGOHUD_BACKEND', 'next')
+      else
+        Ini.WriteString('Config', 'GOVERLAY_MANGOHUD_BACKEND', 'classic');
       Ini.WriteString('Env', 'MANGOHUD_CONFIGFILE', Settings.MangoHudCfgFile);
     finally
       Ini.Free;

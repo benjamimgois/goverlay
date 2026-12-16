@@ -5292,6 +5292,8 @@ var
   LsfgMult: Integer;
   TomlLines: TStringList;
   GOverlayMangoHud, GOverlayVkBasalt, GOverlayVkSumi, GOverlayVkNemu, GOverlayOptiscaler, GOverlayTweaks, GOverlayLossless, PreserveIni, UnmanagedIni: Boolean;
+  GOverlayMangoHudBackend: string;
+  PreloadVal: string;
   InstalledUpscaler: Integer;
   Ini: TIniFile;
   EnvList, EnvStrings, OrigEnvStrings, ActiveArgsList, ArgsConfigList: TStringList;
@@ -5691,6 +5693,7 @@ begin
   
   // Default values
   GOverlayMangoHud := False;
+  GOverlayMangoHudBackend := 'classic';
   GOverlayVkBasalt := False;
   GOverlayVkSumi := False;
   GOverlayVkNemu := False;
@@ -5734,6 +5737,8 @@ begin
       HasGameModeConfig := Ini.ReadString('Config', 'gamemode', '0') = '1';
       HasWineDetectDisable := Ini.ReadString('Config', 'winedetectionenable', '1') = '0';
       GOverlayMangoHud := Ini.ReadString('Config', 'GOVERLAY_MANGOHUD', '0') = '1';
+      GOverlayMangoHudBackend := LowerCase(Trim(Ini.ReadString('Config', 'GOVERLAY_MANGOHUD_BACKEND', 'classic')));
+      if GOverlayMangoHudBackend <> 'next' then GOverlayMangoHudBackend := 'classic';
       GOverlayVkBasalt := Ini.ReadString('Config', 'GOVERLAY_VKBASALT', '0') = '1';
       GOverlayVkSumi := Ini.ReadString('Config', 'GOVERLAY_VKSUMI', '0') = '1';
       GOverlayVkNemu := Ini.ReadString('Config', 'GOVERLAY_VKNEMU', '0') = '1';
@@ -6974,7 +6979,7 @@ begin
       // Always export DXIL_SPIRV_CONFIG and MANGOHUD_CONFIGFILE.
       // Export LSFG_* / LSFGVK_* environment variables if GOverlayLossless is enabled.
       // Other environment variables are exported if GOverlayTweaks is enabled.
-      if (Key = 'MANGOHUD_CONFIGFILE') or (Key = 'DXIL_SPIRV_CONFIG') or
+      if ((Key = 'MANGOHUD_CONFIGFILE') and (GOverlayMangoHudBackend <> 'next')) or (Key = 'DXIL_SPIRV_CONFIG') or
          (GOverlayLossless and ((Pos('LSFG_', Key) = 1) or (Pos('LSFGVK_', Key) = 1))) or
          GOverlayTweaks then
       begin
@@ -6987,25 +6992,57 @@ begin
   // Export explicit config flags
   if GOverlayMangoHud then
   begin
-    SetEnvVarInList(EnvStrings, 'MANGOHUD', '1');
-    Log('Export: MANGOHUD=1');
-    if (not IsPerGameProfile) and (GameKey <> '') and (not SameText(GameKey, 'global')) then
+    if GOverlayMangoHudBackend = 'next' then
     begin
-      if (RedirectedMangoPath = '') or (not FileExists(RedirectedMangoPath)) then
+      SetEnvVarInList(EnvStrings, 'MANGOHUD_NEXT', '1');
+      SetEnvVarInList(EnvStrings, 'DISABLE_MANGOHUD', '1');
+      RemoveEnvVarFromList(EnvStrings, 'MANGOHUD');
+      RemoveEnvVarFromList(EnvStrings, 'MANGOHUD_CONFIGFILE');
+      Log('Export: MANGOHUD_NEXT=1, DISABLE_MANGOHUD=1');
+      if (Pos('cs2.sh', ParamStr(StartArgIdx)) = 0) and (Pos('RiseOfTheTombRaider.sh', ParamStr(StartArgIdx)) = 0) and
+         ((InsertAfter <= 0) or ((Pos('cs2.sh', ParamStr(InsertAfter)) = 0) and (Pos('RiseOfTheTombRaider.sh', ParamStr(InsertAfter)) = 0))) then
       begin
-        if StateDir <> '' then
+        PreloadVal := GetEnvVarFromList(EnvStrings, 'LD_PRELOAD');
+        if Pos('libMangoHud-next.so', PreloadVal) = 0 then
         begin
-          RedirectedMangoPath := StateDir + 'MangoHud.conf';
-          RedirectGlobalMangoHudConfig(ProfileDir + 'MangoHud.conf',
-            RedirectedMangoPath, CentralLogDir, BaseDataDir);
+          if PreloadVal <> '' then
+            PreloadVal := PreloadVal + ':libMangoHud-next.so'
+          else
+            PreloadVal := 'libMangoHud-next.so';
+          SetEnvVarInList(EnvStrings, 'LD_PRELOAD', PreloadVal);
+          Log('Export: LD_PRELOAD=' + PreloadVal);
         end;
       end;
-      if (RedirectedMangoPath <> '') and FileExists(RedirectedMangoPath) then
+    end
+    else
+    begin
+      SetEnvVarInList(EnvStrings, 'MANGOHUD', '1');
+      SetEnvVarInList(EnvStrings, 'DISABLE_MANGOHUD_NEXT', '1');
+      Log('Export: MANGOHUD=1, DISABLE_MANGOHUD_NEXT=1');
+      if (not IsPerGameProfile) and (GameKey <> '') and (not SameText(GameKey, 'global')) then
       begin
-        SetEnvVarInList(EnvStrings, 'MANGOHUD_CONFIGFILE', RedirectedMangoPath);
-        Log('Export (redirected global): MANGOHUD_CONFIGFILE=' + RedirectedMangoPath);
+        if (RedirectedMangoPath = '') or (not FileExists(RedirectedMangoPath)) then
+        begin
+          if StateDir <> '' then
+          begin
+            RedirectedMangoPath := StateDir + 'MangoHud.conf';
+            RedirectGlobalMangoHudConfig(ProfileDir + 'MangoHud.conf',
+              RedirectedMangoPath, CentralLogDir, BaseDataDir);
+          end;
+        end;
+        if (RedirectedMangoPath <> '') and FileExists(RedirectedMangoPath) then
+        begin
+          SetEnvVarInList(EnvStrings, 'MANGOHUD_CONFIGFILE', RedirectedMangoPath);
+          Log('Export (redirected global): MANGOHUD_CONFIGFILE=' + RedirectedMangoPath);
+        end;
       end;
     end;
+  end
+  else
+  begin
+    SetEnvVarInList(EnvStrings, 'MANGOHUD', '0');
+    SetEnvVarInList(EnvStrings, 'DISABLE_MANGOHUD', '1');
+    SetEnvVarInList(EnvStrings, 'DISABLE_MANGOHUD_NEXT', '1');
   end;
   if GOverlayVkBasalt then
   begin

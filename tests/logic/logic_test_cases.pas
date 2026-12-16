@@ -341,10 +341,19 @@ type
     procedure TestMissingSDL2GracefulFallback;
   end;
 
+  TMangoHudNextLogicTests = class(TTestCase)
+  published
+    procedure TestGetMangoHudNextYamlPathRespectsXdgAndFallback;
+    procedure TestGetMangoHudEngineAutoDetectAndPersistence;
+    procedure TestNextConfigStateRoundTripAndYamlGeneration;
+    procedure TestNextConfigPresetsAndCustomYamlPreservation;
+    procedure TestBgmodNextBackendExportsEnvAndLdPreload;
+  end;
+
 implementation
 
 uses
-  themeunit, configfile, configkeys, test_isolation, overlay_config, overlay_utils, configmanager, IniFiles, optiscaler_update, apputils, bgmod_resources, Process, BaseUnix, systemdetector, mangohud_ui, lossless_scaling_tab, Graphics, FileUtil, constants, game_discovery, tzguard, gamepad_input;
+  themeunit, configfile, configkeys, test_isolation, overlay_config, overlay_utils, configmanager, IniFiles, optiscaler_update, apputils, bgmod_resources, Process, BaseUnix, systemdetector, mangohud_ui, mangohud_next_config, lossless_scaling_tab, Graphics, FileUtil, constants, game_discovery, tzguard, gamepad_input;
 
 procedure TDriverPreferenceTests.TestRoundTrip;
 begin
@@ -10494,6 +10503,230 @@ begin
   end;
 end;
 
+procedure TMangoHudNextLogicTests.TestGetMangoHudNextYamlPathRespectsXdgAndFallback;
+begin
+  AssertEquals('Uses XDG_CONFIG_HOME when set',
+    '/tmp/custom-xdg-cfg/MangoHud/MangoHud.yml',
+    TConfigManager.ResolveMangoHudNextYamlPath('/tmp/custom-xdg-cfg', '/home/tester'));
+
+  AssertEquals('Falls back to ~/.config/MangoHud/MangoHud.yml when XDG_CONFIG_HOME empty',
+    '/home/tester/.config/MangoHud/MangoHud.yml',
+    TConfigManager.ResolveMangoHudNextYamlPath('', '/home/tester'));
+
+  AssertTrue('GetMangoHudNextYamlPath ends with /MangoHud/MangoHud.yml',
+    Pos('/MangoHud/MangoHud.yml', TConfigManager.GetMangoHudNextYamlPath) > 0);
+end;
+
+procedure TMangoHudNextLogicTests.TestGetMangoHudEngineAutoDetectAndPersistence;
+var
+  TmpDir, CfgA, CfgB: string;
+begin
+  TmpDir := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'mhnext_engine_' + IntToStr(Random(100000));
+  ForceDirectories(TmpDir);
+  try
+    CfgA := IncludeTrailingPathDelimiter(TmpDir) + 'goverlay_a.conf';
+    CfgB := IncludeTrailingPathDelimiter(TmpDir) + 'goverlay_b.conf';
+
+    AssertFalse('Fresh config has no saved engine', TConfigManager.HasSavedMangoHudEngine(CfgA));
+    AssertTrue('First run with Next available auto-detects mheNext',
+      TConfigManager.GetMangoHudEngine(True, CfgA) = mheNext);
+    AssertTrue('Auto-detected Next is persisted', TConfigManager.HasSavedMangoHudEngine(CfgA));
+    AssertTrue('Persisted mheNext overrides ANextAvailable=False',
+      TConfigManager.GetMangoHudEngine(False, CfgA) = mheNext);
+
+    TConfigManager.SetMangoHudEngine(mheClassic, CfgA);
+    AssertTrue('Explicitly saved mheClassic overrides ANextAvailable=True',
+      TConfigManager.GetMangoHudEngine(True, CfgA) = mheClassic);
+
+    AssertTrue('First run without Next available auto-detects mheClassic',
+      TConfigManager.GetMangoHudEngine(False, CfgB) = mheClassic);
+    AssertTrue('Auto-detected Classic is persisted', TConfigManager.HasSavedMangoHudEngine(CfgB));
+  finally
+    DeleteDirectory(TmpDir, False);
+  end;
+end;
+
+procedure TMangoHudNextLogicTests.TestNextConfigStateRoundTripAndYamlGeneration;
+var
+  TmpDir, StateFile, YamlFile, YamlOut: string;
+  Cfg, Loaded: TMangoHudNextConfig;
+begin
+  TmpDir := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'mhnext_cfg_' + IntToStr(Random(100000));
+  ForceDirectories(TmpDir);
+  try
+    StateFile := IncludeTrailingPathDelimiter(TmpDir) + 'mangohud-next.conf';
+    YamlFile := IncludeTrailingPathDelimiter(TmpDir) + 'MangoHud.yml';
+
+    Cfg := TMangoHudNextConfig.Create;
+    Loaded := TMangoHudNextConfig.Create;
+    try
+      Cfg.FontSize := 28;
+      Cfg.FpsLimit := 144.5;
+      Cfg.OutputMode := 'layer';
+      Cfg.CpuSensor := 'k10temp,temp1_input';
+      Cfg.RememberFocus := True;
+      Cfg.Blacklist.Add('vkcube');
+      Cfg.Blacklist.Add('game.exe');
+      Cfg.ShowRamUsed := True;
+      Cfg.ShowRamTotal := True;
+      Cfg.TrimBackground := True;
+
+      Cfg.SaveToFile(StateFile);
+      Loaded.LoadFromFile(StateFile, YamlFile);
+
+      AssertEquals('FontSize round-trip', 28, Loaded.FontSize);
+      AssertEquals('OutputMode round-trip', 'layer', Loaded.OutputMode);
+      AssertEquals('CpuSensor round-trip', 'k10temp,temp1_input', Loaded.CpuSensor);
+      AssertTrue('RememberFocus round-trip', Loaded.RememberFocus);
+      AssertEquals('Blacklist count round-trip', 2, Loaded.Blacklist.Count);
+      AssertTrue('ShowRamTotal round-trip', Loaded.ShowRamTotal);
+
+      YamlOut := Loaded.GenerateYaml;
+      AssertTrue('Contains options block', Pos('options:', YamlOut) > 0);
+      AssertTrue('Uses dot decimal separator for fps_limit', Pos('fps_limit: 144.5', YamlOut) > 0);
+      AssertTrue('Contains output: layer', Pos('output: layer', YamlOut) > 0);
+      AssertTrue('Contains blacklist sequence', Pos('  blacklist:', YamlOut) > 0);
+      AssertTrue('Contains formatted RAM cell', Pos('values: [[RAM, USED], [RAM, TOTAL]]', YamlOut) > 0);
+      AssertTrue('Contains trim_background: true', Pos('trim_background: true', YamlOut) > 0);
+
+      AssertTrue('WriteYamlFile succeeds when CustomYaml=False', Loaded.WriteYamlFile(YamlFile));
+      AssertTrue('MangoHud.yml exists', FileExists(YamlFile));
+    finally
+      Cfg.Free;
+      Loaded.Free;
+    end;
+  finally
+    DeleteDirectory(TmpDir, False);
+  end;
+end;
+
+procedure TMangoHudNextLogicTests.TestNextConfigPresetsAndCustomYamlPreservation;
+var
+  TmpDir, StateFile, YamlFile, YamlOut, ManualText: string;
+  Cfg: TMangoHudNextConfig;
+  SL: TStringList;
+begin
+  TmpDir := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'mhnext_presets_' + IntToStr(Random(100000));
+  ForceDirectories(TmpDir);
+  try
+    StateFile := IncludeTrailingPathDelimiter(TmpDir) + 'mangohud-next.conf';
+    YamlFile := IncludeTrailingPathDelimiter(TmpDir) + 'MangoHud.yml';
+
+    Cfg := TMangoHudNextConfig.Create;
+    SL := TStringList.Create;
+    try
+      // Pre-existing MangoHud.yml without state file sets CustomYaml=True
+      ManualText := 'options:' + LineEnding + '  font_size: 32' + LineEnding;
+      SL.Text := ManualText;
+      SL.SaveToFile(YamlFile);
+
+      Cfg.LoadFromFile(StateFile, YamlFile);
+      AssertTrue('Existing MangoHud.yml without state enables CustomYaml', Cfg.CustomYaml);
+      AssertFalse('WriteYamlFile skips overwriting when CustomYaml=True', Cfg.WriteYamlFile(YamlFile));
+
+      SL.LoadFromFile(YamlFile);
+      AssertTrue('Manual YAML content preserved', Pos('font_size: 32', SL.Text) > 0);
+
+      // Multi-window preset
+      Cfg.CustomYaml := False;
+      Cfg.ApplyPreset(mnpMultiWindow);
+      YamlOut := Cfg.GenerateYaml;
+      AssertTrue('MultiWindow emits second window position', Pos('position: [10, 160]', YamlOut) > 0);
+
+      // All metrics disabled still emits valid non-empty rows fallback
+      Cfg.ApplyPreset(mnpFpsOnly);
+      Cfg.ShowEngineName := False;
+      Cfg.ShowFps := False;
+      Cfg.ShowFrametime := False;
+      YamlOut := Cfg.GenerateYaml;
+      AssertTrue('Empty metrics fallback row emitted', Pos('{text: "MangoHud Next"}', YamlOut) > 0);
+    finally
+      SL.Free;
+      Cfg.Free;
+    end;
+  finally
+    DeleteDirectory(TmpDir, False);
+  end;
+end;
+
+procedure TMangoHudNextLogicTests.TestBgmodNextBackendExportsEnvAndLdPreload;
+var
+  TmpDir, BgmodDir, GlobalDir, GameDir, GameScript, DumpFile, BgmodSrc: string;
+  SL: TStringList;
+  Proc: TProcess;
+begin
+  BgmodSrc := ExpandFileName(ExtractFilePath(ParamStr(0)) + '../../data/bgmod/bgmod');
+  if not FileExists(BgmodSrc) then
+    BgmodSrc := ExpandFileName(ExtractFilePath(ParamStr(0)) + '../../bgmod');
+  AssertTrue('bgmod binary exists for Next backend test', FileExists(BgmodSrc));
+
+  TmpDir := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'mhnext_bgmod_' + IntToStr(Random(100000));
+  BgmodDir := IncludeTrailingPathDelimiter(TmpDir) + '.local/share/goverlay/bgmod/';
+  GlobalDir := IncludeTrailingPathDelimiter(TmpDir) + '.local/share/goverlay/gameconfig/global/';
+  GameDir := IncludeTrailingPathDelimiter(TmpDir) + 'NextTestGame/';
+  ForceDirectories(BgmodDir);
+  ForceDirectories(GlobalDir);
+  ForceDirectories(GameDir);
+  try
+    CopyFile(BgmodSrc, BgmodDir + 'bgmod');
+    fpChmod(BgmodDir + 'bgmod', &755);
+
+    SL := TStringList.Create;
+    try
+      SL.Add('[Config]');
+      SL.Add('SHOW_LAUNCH_SPLASH=0');
+      SL.Add('GOVERLAY_MANGOHUD=1');
+      SL.Add('GOVERLAY_MANGOHUD_BACKEND=next');
+      SL.Add('GOVERLAY_VKBASALT=0');
+      SL.Add('GOVERLAY_VKSUMI=0');
+      SL.Add('GOVERLAY_VKNEMU=0');
+      SL.Add('GOVERLAY_OPTISCALER=0');
+      SL.Add('GOVERLAY_RESHADE=0');
+      SL.Add('GOVERLAY_TWEAKS=0');
+      SL.Add('GOVERLAY_LOSSLESS=0');
+      SL.Add('[Env]');
+      SL.Add('MANGOHUD_CONFIGFILE=' + GlobalDir + 'MangoHud.conf');
+      SL.SaveToFile(GlobalDir + 'bgmod.conf');
+
+      DumpFile := GameDir + 'env.out';
+      GameScript := GameDir + 'game.sh';
+      SL.Clear;
+      SL.Add('#!/bin/sh');
+      SL.Add('printf "MANGOHUD_NEXT=%s\nDISABLE_MANGOHUD=%s\nMANGOHUD=%s\nMANGOHUD_CONFIGFILE=%s\nLD_PRELOAD=%s\n" ' +
+        '"$MANGOHUD_NEXT" "$DISABLE_MANGOHUD" "$MANGOHUD" "$MANGOHUD_CONFIGFILE" "$LD_PRELOAD" > ' + DumpFile);
+      SL.SaveToFile(GameScript);
+      fpChmod(GameScript, &755);
+
+      Proc := TProcess.Create(nil);
+      try
+        Proc.Executable := BgmodDir + 'bgmod';
+        Proc.Parameters.Add(GameScript);
+        Proc.Options := [poWaitOnExit];
+        Proc.Environment.Add('HOME=' + TmpDir);
+        Proc.Environment.Add('XDG_DATA_HOME=' + IncludeTrailingPathDelimiter(TmpDir) + '.local/share');
+        Proc.Environment.Add('XDG_CONFIG_HOME=' + IncludeTrailingPathDelimiter(TmpDir) + '.config');
+        Proc.Environment.Add('PATH=' + GetEnvironmentVariable('PATH'));
+        Proc.Execute;
+        AssertEquals('bgmod Next launch exits 0', 0, Proc.ExitStatus);
+      finally
+        Proc.Free;
+      end;
+
+      AssertTrue('env.out created by mock game', FileExists(DumpFile));
+      SL.LoadFromFile(DumpFile);
+      AssertEquals('MANGOHUD_NEXT=1 exported', 'MANGOHUD_NEXT=1', SL[0]);
+      AssertEquals('DISABLE_MANGOHUD=1 exported', 'DISABLE_MANGOHUD=1', SL[1]);
+      AssertEquals('MANGOHUD omitted in Next mode', 'MANGOHUD=', SL[2]);
+      AssertEquals('MANGOHUD_CONFIGFILE omitted in Next mode', 'MANGOHUD_CONFIGFILE=', SL[3]);
+      AssertTrue('LD_PRELOAD includes libMangoHud-next.so', Pos('libMangoHud-next.so', SL[4]) > 0);
+    finally
+      SL.Free;
+    end;
+  finally
+    DeleteDirectory(TmpDir, False);
+  end;
+end;
+
 initialization
   RegisterTest(TDriverPreferenceTests);
   RegisterTest(TOptiScalerIniTests);
@@ -10523,5 +10756,6 @@ initialization
   RegisterTest(TBgmodUnifiedLauncherTests);
   RegisterTest(TTzGuardTests);
   RegisterTest(TGamepadInputTests);
+  RegisterTest(TMangoHudNextLogicTests);
 
 end.
