@@ -7634,6 +7634,13 @@ begin
   AssertEquals('Parsed version', '6.8.0', Ver);
   AssertEquals('Generated Addon URL', 'https://reshade.me/downloads/ReShade_Setup_6.8.0_Addon.exe', Url);
 
+  // reshade.me lists the plain installer before the add-on one
+  Html := '<p><a href="/downloads/ReShade_Setup_6.9.0.exe" class="button">Download ReShade 6.9.0</a></p>' + LineEnding +
+          '<p><a href="/downloads/ReShade_Setup_6.9.0_Addon.exe" class="button">Download</a></p>';
+  Ver := ParseReShadeMeHtml(Html, Url);
+  AssertEquals('Version from the add-on link only', '6.9.0', Ver);
+  AssertEquals('URL from the add-on link', 'https://reshade.me/downloads/ReShade_Setup_6.9.0_Addon.exe', Url);
+
   // No match
   Html := '<html><body>No downloads here</body></html>';
   Ver := ParseReShadeMeHtml(Html, Url);
