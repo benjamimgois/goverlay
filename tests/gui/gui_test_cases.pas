@@ -148,6 +148,7 @@ type
     procedure TestPerformanceFiltersLayoutOnResize;
     procedure TestPerformanceVkNemuControlsAndLaunchEnv;
     procedure TestVkNemuInstallationAndIdempotency;
+    procedure TestD3DCompilerOverrideDetection;
     procedure TestMangoHudFrameTimingDetailed;
     procedure TestMangoHudMetricsCompactToggles;
     procedure TestMangoHudVisualCompactToggles;
@@ -7338,6 +7339,41 @@ begin
     goverlayform.FVkNemuCheckBox.Checked := False;
     goverlayform.VkNemuToggleChange(nil);
     goverlayform.SaveVkNemuConfig;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestD3DCompilerOverrideDetection;
+var
+  Lib, GameDir, PfxDir: string;
+
+  function Detects(const ARegLine: string): Boolean;
+  var
+    SL: TStringList;
+  begin
+    SL := TStringList.Create;
+    try
+      SL.Add('[Software\\Wine\\DllOverrides] 1797000000');
+      SL.Add(ARegLine);
+      SL.SaveToFile(PfxDir + 'user.reg');
+    finally
+      SL.Free;
+    end;
+    Result := IsD3DCompiler47Installed(GameDir, '999999');
+  end;
+
+begin
+  Lib := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay_d3dc_' + IntToStr(GetProcessID) + '/steamapps';
+  GameDir := Lib + '/common/SomeGame';
+  PfxDir := Lib + '/compatdata/999999/pfx/';
+  ForceDirectories(GameDir);
+  ForceDirectories(PfxDir);
+  try
+    AssertTrue('plain override', Detects('"d3dcompiler_47"="native"'));
+    AssertTrue('override written by protontricks', Detects('"*d3dcompiler_47"="native"'));
+    AssertFalse('builtin override', Detects('"*d3dcompiler_47"="builtin"'));
+    AssertFalse('other compiler version', Detects('"*d3dcompiler_43"="native"'));
+  finally
+    DeleteDirectory(ExtractFileDir(Lib), False);
   end;
 end;
 
