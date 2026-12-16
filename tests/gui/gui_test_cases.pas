@@ -42,6 +42,7 @@ type
     procedure TestReShadeTabOrderingAndCardControls;
     procedure TestReShadeConfigSaveAndLoad;
     procedure TestReShadeDynamicVersionStatus;
+    procedure TestReShadeUpdateAvailableUI;
     procedure TestProxyDllMutualExclusionAndResolution;
     procedure TestNavigateVkBasaltTab;
     procedure TestVkBasaltCasToggleSave;
@@ -1133,6 +1134,66 @@ begin
   AssertEquals('Home tab shows 6.4.0', '6.4.0 (Add-on Edition)', goverlayform.FHomeModVerLbls[7].Caption);
 
   // Cleanup
+  if FileExists(VerFile) then DeleteFile(VerFile);
+  if FileExists(BinDir + '/ReShade64.dll') then DeleteFile(BinDir + '/ReShade64.dll');
+  if FileExists(BinDir + '/ReShade32.dll') then DeleteFile(BinDir + '/ReShade32.dll');
+end;
+
+procedure TGoverlayGuiTests.TestReShadeUpdateAvailableUI;
+var
+  Helper: TReshadeTabHelper;
+  BaseDir, BinDir, VerFile: string;
+  SL: TStringList;
+begin
+  NavigateReshadeTab;
+  Helper := TReshadeTabHelper(goverlayform.FReshadeHelper);
+  AssertTrue('Helper assigned', Assigned(Helper));
+
+  BaseDir := GetReShadeBasePath;
+  BinDir := GetReShadeBinPath;
+  VerFile := IncludeTrailingPathDelimiter(BaseDir) + 'version.txt';
+
+  EnsureReShadeDirectories;
+  ForceDirectories(GetReShadeShadersPath + '/Shaders');
+  SL := TStringList.Create;
+  try
+    SL.SaveToFile(BinDir + '/ReShade64.dll');
+    SL.SaveToFile(BinDir + '/ReShade32.dll');
+    SL.Clear;
+    SL.Add('6.8.0');
+    SL.SaveToFile(VerFile);
+  finally
+    SL.Free;
+  end;
+
+  Helper.SetUpdateState(True, '6.9.0');
+  AssertTrue('UpdateAvailable flag is True', Helper.UpdateAvailable);
+  AssertEquals('ReShade tab shows update arrow', '6.8.0 → 6.9.0 (Add-on Edition)', Helper.StatVerLbl.Caption);
+  AssertEquals('ReShade tab label uses CLR_UPDATE', $0044AAFF, Helper.StatVerLbl.Font.Color);
+  AssertEquals('UpdateBtn caption changes to Update', 'Update', Helper.UpdateBtn.Caption);
+  AssertTrue('UpdateBtn does not overlap StatVerLbl', Helper.UpdateBtn.Left >= Helper.StatVerLbl.Left + Helper.StatVerLbl.Width);
+  AssertEquals('Home tab shows update arrow', '6.8.0 → 6.9.0 (Add-on Edition)', goverlayform.FHomeModVerLbls[7].Caption);
+  AssertEquals('Home tab label uses CLR_UPDATE', $0044AAFF, goverlayform.FHomeModVerLbls[7].Font.Color);
+
+  // Simulate completing update to 6.9.0
+  SL := TStringList.Create;
+  try
+    SL.Add('6.9.0');
+    SL.SaveToFile(VerFile);
+  finally
+    SL.Free;
+  end;
+
+  Helper.RefreshStatus;
+  goverlayform.RefreshHomeModuleStatus;
+  AssertFalse('UpdateAvailable clears once installed matches remote', Helper.UpdateAvailable);
+  AssertEquals('ReShade tab shows 6.9.0', '6.9.0 (Add-on Edition)', Helper.StatVerLbl.Caption);
+  AssertEquals('ReShade tab label returns to CYAN_VER', $00F0BE30, Helper.StatVerLbl.Font.Color);
+  AssertEquals('UpdateBtn caption returns to Check updates', 'Check updates', Helper.UpdateBtn.Caption);
+  AssertEquals('Home tab shows 6.9.0', '6.9.0 (Add-on Edition)', goverlayform.FHomeModVerLbls[7].Caption);
+
+  // Cleanup
+  Helper.SetUpdateState(False, '');
   if FileExists(VerFile) then DeleteFile(VerFile);
   if FileExists(BinDir + '/ReShade64.dll') then DeleteFile(BinDir + '/ReShade64.dll');
   if FileExists(BinDir + '/ReShade32.dll') then DeleteFile(BinDir + '/ReShade32.dll');

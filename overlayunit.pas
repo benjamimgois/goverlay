@@ -4720,6 +4720,9 @@ begin
     if (not TestMode) and Assigned(FOptiscalerUpdate) and (optversionComboBox.ItemIndex <> 2) then
       FOptiscalerUpdate.CheckForUpdatesOnClick;
 
+    if (not TestMode) and Assigned(FReshadeHelper) then
+      TReshadeTabHelper(FReshadeHelper).CheckForUpdates(False);
+
     // Populate Home tab and OptiScaler status card after update check
     RefreshHomeOptiStatus;
     RefreshOsStatusDots;

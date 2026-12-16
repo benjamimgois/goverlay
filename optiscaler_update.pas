@@ -246,6 +246,7 @@ function IsReShadeInstalled: Boolean;
 function GetReShadeInstalledVersion: string;
 function ParseReShadeMeHtml(const AHtml: string; out AUrl: string): string;
 function GetReShadeLatestRemoteVersion(out AUrl: string): string;
+function IsReShadeUpdateAvailable(const AInstalledVer, ARemoteVer: string): Boolean;
 function CheckAndInstallReShade(AForce: Boolean = False; AOnProgress: TDownloadProgressProc = nil; AFailedFiles: TStrings = nil): Boolean;
 function AreReShadeCoreHeadersPresent(const AShadersDir: string): Boolean;
 function InstallReShadeShaderPack(const APackName, ARepoUrl: string; AOnProgress: TDownloadProgressProc = nil): Boolean;
@@ -9091,6 +9092,21 @@ begin
   end;
 end;
 
+function IsReShadeUpdateAvailable(const AInstalledVer, ARemoteVer: string): Boolean;
+var
+  CleanInstalled, CleanRemote: string;
+begin
+  CleanInstalled := Trim(AInstalledVer);
+  CleanRemote := Trim(ARemoteVer);
+  while (CleanInstalled <> '') and (CleanInstalled[1] in ['v', 'V']) do
+    Delete(CleanInstalled, 1, 1);
+  while (CleanRemote <> '') and (CleanRemote[1] in ['v', 'V']) do
+    Delete(CleanRemote, 1, 1);
+  if (CleanInstalled = '') or (CleanRemote = '') then
+    Exit(False);
+  Result := CompareVersions(CleanRemote, CleanInstalled) > 0;
+end;
+
 function GetReShadeLatestRemoteVersion(out AUrl: string): string;
 var
   RespFile, RespText, TagName: string;
@@ -9104,8 +9120,9 @@ begin
   Result := '';
   AUrl := '';
 
-  // 1. Try querying GitHub tags API
-  RespFile := IncludeTrailingPathDelimiter(GetTempDir) + 'reshade_tags_' + IntToStr(fpgetpid) + '.json';
+  // 1. Query reshade.me homepage first so the discovered version matches the
+  // actual _Addon.exe installer available for download (even if GitHub tags lag).
+  RespFile := IncludeTrailingPathDelimiter(GetTempDir) + 'reshade_home_' + IntToStr(fpgetpid) + '.html';
   Process := TProcess.Create(nil);
   try
     Process.Executable := 'curl';
@@ -9116,7 +9133,7 @@ begin
     Process.Parameters.Add('User-Agent: ' + HTTP_USER_AGENT);
     Process.Parameters.Add('-o');
     Process.Parameters.Add(RespFile);
-    Process.Parameters.Add(URL_RESHADE_TAGS_API);
+    Process.Parameters.Add(URL_RESHADE_HOME);
     Process.Options := [poWaitOnExit];
     Process.Execute;
 
@@ -9125,70 +9142,31 @@ begin
       OutputList := TStringList.Create;
       try
         OutputList.LoadFromFile(RespFile);
-        RespText := OutputList.Text;
+        Result := ParseReShadeMeHtml(OutputList.Text, AUrl);
       finally
         OutputList.Free;
         DeleteFile(RespFile);
-      end;
-
-      if RespText <> '' then
-      begin
-        try
-          JsonData := GetJSON(RespText);
-          try
-            if Assigned(JsonData) and (JsonData is TJSONArray) then
-            begin
-              TagsArray := TJSONArray(JsonData);
-              if TagsArray.Count > 0 then
-              begin
-                for i := 0 to TagsArray.Count - 1 do
-                begin
-                  if TagsArray.Types[i] = jtObject then
-                  begin
-                    TagObj := TJSONObject(TagsArray[i]);
-                    TagName := TagObj.Get('name', '');
-                    if TagName <> '' then
-                    begin
-                      if TagName[1] in ['v', 'V'] then
-                        Delete(TagName, 1, 1);
-                      if (TagName <> '') and (TagName[1] in ['0'..'9']) then
-                      begin
-                        Result := TagName;
-                        AUrl := 'https://reshade.me/downloads/ReShade_Setup_' + Result + '_Addon.exe';
-                        Break;
-                      end;
-                    end;
-                  end;
-                end;
-              end;
-            end;
-          finally
-            JsonData.Free;
-          end;
-        except
-          // ignore json parse error (e.g. rate limit response)
-        end;
       end;
     end;
   finally
     Process.Free;
   end;
 
-  // 2. If GitHub tags API didn't return a version, try parsing reshade.me homepage
+  // 2. Fallback to GitHub tags API if reshade.me didn't return a version
   if Result = '' then
   begin
-    RespFile := IncludeTrailingPathDelimiter(GetTempDir) + 'reshade_home_' + IntToStr(fpgetpid) + '.html';
+    RespFile := IncludeTrailingPathDelimiter(GetTempDir) + 'reshade_tags_' + IntToStr(fpgetpid) + '.json';
     Process := TProcess.Create(nil);
     try
       Process.Executable := 'curl';
       Process.Parameters.Add('-sL');
       Process.Parameters.Add('--max-time');
-    Process.Parameters.Add('10');
-    Process.Parameters.Add('-H');
-    Process.Parameters.Add('User-Agent: ' + HTTP_USER_AGENT);
-    Process.Parameters.Add('-o');
-    Process.Parameters.Add(RespFile);
-      Process.Parameters.Add(URL_RESHADE_HOME);
+      Process.Parameters.Add('10');
+      Process.Parameters.Add('-H');
+      Process.Parameters.Add('User-Agent: ' + HTTP_USER_AGENT);
+      Process.Parameters.Add('-o');
+      Process.Parameters.Add(RespFile);
+      Process.Parameters.Add(URL_RESHADE_TAGS_API);
       Process.Options := [poWaitOnExit];
       Process.Execute;
 
@@ -9197,10 +9175,49 @@ begin
         OutputList := TStringList.Create;
         try
           OutputList.LoadFromFile(RespFile);
-          Result := ParseReShadeMeHtml(OutputList.Text, AUrl);
+          RespText := OutputList.Text;
         finally
           OutputList.Free;
           DeleteFile(RespFile);
+        end;
+
+        if RespText <> '' then
+        begin
+          try
+            JsonData := GetJSON(RespText);
+            try
+              if Assigned(JsonData) and (JsonData is TJSONArray) then
+              begin
+                TagsArray := TJSONArray(JsonData);
+                if TagsArray.Count > 0 then
+                begin
+                  for i := 0 to TagsArray.Count - 1 do
+                  begin
+                    if TagsArray.Types[i] = jtObject then
+                    begin
+                      TagObj := TJSONObject(TagsArray[i]);
+                      TagName := TagObj.Get('name', '');
+                      if TagName <> '' then
+                      begin
+                        if TagName[1] in ['v', 'V'] then
+                          Delete(TagName, 1, 1);
+                        if (TagName <> '') and (TagName[1] in ['0'..'9']) then
+                        begin
+                          Result := TagName;
+                          AUrl := 'https://reshade.me/downloads/ReShade_Setup_' + Result + '_Addon.exe';
+                          Break;
+                        end;
+                      end;
+                    end;
+                  end;
+                end;
+              end;
+            finally
+              JsonData.Free;
+            end;
+          except
+            // ignore json parse error (e.g. rate limit response)
+          end;
         end;
       end;
     finally

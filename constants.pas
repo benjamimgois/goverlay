@@ -75,7 +75,7 @@ const
   URL_RESHADE_SHADERS_CROSIRE = 'https://github.com/crosire/reshade-shaders.git';
   URL_RESHADE_TAGS_API = 'https://api.github.com/repos/crosire/reshade/tags';
   URL_RESHADE_HOME = 'https://reshade.me';
-  FALLBACK_RESHADE_VERSION = '6.8.0';
+  FALLBACK_RESHADE_VERSION = '6.9.0';
 
   // HelixSR Repository
   URL_HELIXSR_REPO = 'https://github.com/lonewolf0622/HelixSR';

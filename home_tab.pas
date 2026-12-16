@@ -57,7 +57,7 @@ type
 implementation
 
 uses
-  lossless_scaling_tab;
+  lossless_scaling_tab, reshade_tab;
 
 constructor THomeTabHelper.Create(AForm: Tgoverlayform);
 begin
@@ -457,7 +457,7 @@ var
   DlssNrOK, DlssNrReady, DlssNrSystem: Boolean;
   VkNemuOK, VkNemuSystem: Boolean;
   MangoVer, VkVer, OptiVer, DlssVer, SumiVer, LsfgVer, LsfgRemoteVer, MakoVer, MakoRemoteVer, AfmfVer, AfmfRemoteVer, HelixSrVer: string;
-  ReShadeVer, DlssNrVer, VkNemuVer: string;
+  ReShadeVer, ReShadeLocalVer, ReShadeRemoteVer, DlssNrVer, VkNemuVer: string;
 
   procedure SetModuleStatus(AIndex: Integer; AInstalled, AIsSystem: Boolean; const AVersion: string);
   var
@@ -628,6 +628,18 @@ begin
     if ReShadeOK then
       ReShadeVer := GetReShadeInstalledVersion + ' (Add-on Edition)';
     SetModuleStatus(7, ReShadeOK, ReShadeSystem, ReShadeVer);
+
+    if ReShadeOK and Assigned(FForm.FReshadeHelper) and TReshadeTabHelper(FForm.FReshadeHelper).UpdateAvailable then
+    begin
+      ReShadeLocalVer := GetReShadeInstalledVersion;
+      ReShadeRemoteVer := TReshadeTabHelper(FForm.FReshadeHelper).RemoteVersion;
+      if (ReShadeRemoteVer <> '') and IsReShadeUpdateAvailable(ReShadeLocalVer, ReShadeRemoteVer) and
+         Assigned(FForm.FHomeModVerLbls[7]) then
+      begin
+        FForm.FHomeModVerLbls[7].Caption := ReShadeLocalVer + ' → ' + ReShadeRemoteVer + ' (Add-on Edition)';
+        FForm.FHomeModVerLbls[7].Font.Color := $0044AAFF;
+      end;
+    end;
 
     // 8. afmf-linux
     AfmfSystem := FileExists('/usr/share/vulkan/implicit_layer.d/afmf-linux.json') or

@@ -93,6 +93,11 @@ type
     FVkStatNameLbl: TLabel;
     FVkStatVerLbl: TLabel;
     FUpdateBtn: TBitBtn;
+    FUpdateAvailable: Boolean;
+    FRemoteVersion: string;
+    FCheckingUpdate: Boolean;
+    FCheckThread: TThread;
+    FInstallThread: TThread;
 
     function IsLoading: Boolean;
     function PromptDxgiResolution: Integer;
@@ -125,6 +130,8 @@ type
     procedure SelectMethod(AMethod: TReshadeMethod);
     procedure UpdateVkBasaltBanner(AVkInstalled: Boolean);
     procedure UpdateReShadeTheme;
+    procedure CheckForUpdates(AInteractive: Boolean = False);
+    procedure SetUpdateState(AAvailable: Boolean; const ARemoteVer: string);
     function GetCurrentProxyDll: string;
 
     property BgPanel: TPanel read FBgPanel;
@@ -163,6 +170,8 @@ type
     property VkStatDot: TShape read FVkStatDot;
     property VkStatNameLbl: TLabel read FVkStatNameLbl;
     property VkStatVerLbl: TLabel read FVkStatVerLbl;
+    property UpdateAvailable: Boolean read FUpdateAvailable;
+    property RemoteVersion: string read FRemoteVersion;
   end;
 
 const
@@ -275,6 +284,21 @@ type
     procedure Execute; override;
   public
     constructor Create(AHelper: TReshadeTabHelper; APackIdx: Integer; AFullUpdate: Boolean = False);
+    procedure DetachHelper;
+  end;
+
+  TReshadeCheckUpdateThread = class(TThread)
+  private
+    FHelper: TReshadeTabHelper;
+    FInteractive: Boolean;
+    FLocalVer: string;
+    FRemoteVer: string;
+    procedure SyncResult;
+  protected
+    procedure Execute; override;
+  public
+    constructor Create(AHelper: TReshadeTabHelper; AInteractive: Boolean);
+    procedure DetachHelper;
   end;
 
 constructor TReshadeAsyncInstallThread.Create(AHelper: TReshadeTabHelper; APackIdx: Integer; AFullUpdate: Boolean);
@@ -287,19 +311,28 @@ begin
   Start;
 end;
 
+procedure TReshadeAsyncInstallThread.DetachHelper;
+begin
+  FHelper := nil;
+end;
+
 procedure TReshadeAsyncInstallThread.SyncDone;
 begin
-  if Assigned(FHelper) then
+  if not Assigned(FHelper) then Exit;
+  if FHelper.FInstallThread = Self then
+    FHelper.FInstallThread := nil;
+  if FIsFullUpdate then
   begin
-    FHelper.RefreshStatus;
-    if Assigned(FHelper.FUpdateBtn) then
-    begin
-      FHelper.FUpdateBtn.Enabled := True;
-      FHelper.FUpdateBtn.Caption := 'Check updates';
-    end;
-    if Assigned(FHelper.FForm) and (FHelper.FForm is Tgoverlayform) then
-      Tgoverlayform(FHelper.FForm).RefreshHomeModuleStatus;
+    FHelper.FUpdateAvailable := False;
+    FHelper.FRemoteVersion := '';
   end;
+  if Assigned(FHelper.FUpdateBtn) then
+    FHelper.FUpdateBtn.Enabled := True;
+  FHelper.RefreshStatus;
+  if Assigned(FHelper.FForm) and (FHelper.FForm is Tgoverlayform) then
+    Tgoverlayform(FHelper.FForm).RefreshHomeModuleStatus;
+  if FIsFullUpdate then
+    ShowToast(ntSuccess, 'ReShade updated to ' + GetReShadeInstalledVersion + '.', 3500);
 end;
 
 procedure TReshadeAsyncInstallThread.Execute;
@@ -320,16 +353,96 @@ begin
   Synchronize(@SyncDone);
 end;
 
+constructor TReshadeCheckUpdateThread.Create(AHelper: TReshadeTabHelper; AInteractive: Boolean);
+begin
+  inherited Create(True);
+  FreeOnTerminate := True;
+  FHelper := AHelper;
+  FInteractive := AInteractive;
+  Start;
+end;
+
+procedure TReshadeCheckUpdateThread.DetachHelper;
+begin
+  FHelper := nil;
+end;
+
+procedure TReshadeCheckUpdateThread.Execute;
+var
+  DummyUrl: string;
+begin
+  FLocalVer := '';
+  FRemoteVer := '';
+  try
+    FLocalVer := GetReShadeInstalledVersion;
+    FRemoteVer := GetReShadeLatestRemoteVersion(DummyUrl);
+  except
+    on E: Exception do
+      WriteLn('[RESHADE] Update check error: ', E.Message);
+  end;
+  Synchronize(@SyncResult);
+end;
+
+procedure TReshadeCheckUpdateThread.SyncResult;
+var
+  CleanLocal, CleanRemote: string;
+begin
+  if not Assigned(FHelper) then Exit;
+  if FHelper.FCheckThread = Self then
+    FHelper.FCheckThread := nil;
+  FHelper.FCheckingUpdate := False;
+
+  CleanLocal := Trim(FLocalVer);
+  CleanRemote := Trim(FRemoteVer);
+  while (CleanLocal <> '') and (CleanLocal[1] in ['v', 'V']) do
+    Delete(CleanLocal, 1, 1);
+  while (CleanRemote <> '') and (CleanRemote[1] in ['v', 'V']) do
+    Delete(CleanRemote, 1, 1);
+
+  if IsReShadeUpdateAvailable(CleanLocal, CleanRemote) then
+  begin
+    FHelper.SetUpdateState(True, CleanRemote);
+    if FInteractive then
+      ShowToast(ntInfo, 'ReShade update available: ' + CleanRemote, 4000);
+  end
+  else
+  begin
+    FHelper.SetUpdateState(False, CleanRemote);
+    if FInteractive then
+    begin
+      if CleanLocal <> '' then
+        ShowToast(ntInfo, 'ReShade is already up to date (' + CleanLocal + ').', 3000)
+      else
+        ShowToast(ntInfo, 'No ReShade updates available.', 3000);
+    end;
+  end;
+end;
+
 constructor TReshadeTabHelper.Create(AForm: TForm);
 begin
   FForm := AForm;
   FSelectedMethod := rmReshade;
   FPreviousProxyIndex := 0;
   FAutoConfirmProxyResolution := 0;
+  FUpdateAvailable := False;
+  FRemoteVersion := '';
+  FCheckingUpdate := False;
+  FCheckThread := nil;
+  FInstallThread := nil;
 end;
 
 destructor TReshadeTabHelper.Destroy;
 begin
+  if Assigned(FCheckThread) then
+  begin
+    TReshadeCheckUpdateThread(FCheckThread).DetachHelper;
+    FCheckThread := nil;
+  end;
+  if Assigned(FInstallThread) then
+  begin
+    TReshadeAsyncInstallThread(FInstallThread).DetachHelper;
+    FInstallThread := nil;
+  end;
   FreeAndNil(FNonePngLogo);
   FreeAndNil(FNonePngDimmed);
   FreeAndNil(FReshadePngLogo);
@@ -1464,6 +1577,7 @@ begin
     begin
       FStatVerLbl.Left := FStatNameLbl.Left + FStatNameLbl.Width + 12;
       FStatVerLbl.Top := 42;
+      FStatVerLbl.AdjustSize;
     end;
     if Assigned(FUpdateBtn) and Assigned(FStatVerLbl) then
       FUpdateBtn.SetBounds(FStatVerLbl.Left + FStatVerLbl.Width + 16, 36, CheckW, 28);
@@ -1526,11 +1640,12 @@ end;
 
 procedure TReshadeTabHelper.RefreshStatus;
 const
-  CLR_OK   = $0044BB44;   // green — library found
-  CLR_NONE = $00666666;   // gray  — not installed
-  CYAN_VER = $00F0BE30;
+  CLR_OK     = $0044BB44;   // green — library found
+  CLR_NONE   = $00666666;   // gray  — not installed
+  CYAN_VER   = $00F0BE30;
+  CLR_UPDATE = $0044AAFF;   // blue highlight — update available
 var
-  BinDir, ShadersDir, CheckPath, VkVer: string;
+  BinDir, ShadersDir, CheckPath, VkVer, InstalledVer: string;
   i: Integer;
   IsInstalled, HasDll, VkInstalled: Boolean;
 begin
@@ -1539,22 +1654,41 @@ begin
 
   // ReShade status
   HasDll := FileExists(BinDir + 'ReShade64.dll') or FileExists(BinDir + 'ReShade32.dll');
+  InstalledVer := GetReShadeInstalledVersion;
+  if FUpdateAvailable and not IsReShadeUpdateAvailable(InstalledVer, FRemoteVersion) then
+    FUpdateAvailable := False;
+
   if Assigned(FStatDot) and Assigned(FStatVerLbl) then
   begin
     if HasDll then
     begin
       FStatDot.Brush.Color := CLR_OK;
-      FStatVerLbl.Caption := GetReShadeInstalledVersion + ' (Add-on Edition)';
-      FStatVerLbl.Font.Color := CYAN_VER;
+      if FUpdateAvailable and (FRemoteVersion <> '') then
+      begin
+        FStatVerLbl.Caption := InstalledVer + ' → ' + FRemoteVersion + ' (Add-on Edition)';
+        FStatVerLbl.Font.Color := CLR_UPDATE;
+        if Assigned(FUpdateBtn) and (not FCheckingUpdate) and FUpdateBtn.Enabled then
+          FUpdateBtn.Caption := 'Update';
+      end
+      else
+      begin
+        FStatVerLbl.Caption := InstalledVer + ' (Add-on Edition)';
+        FStatVerLbl.Font.Color := CYAN_VER;
+        if Assigned(FUpdateBtn) and (not FCheckingUpdate) and FUpdateBtn.Enabled then
+          FUpdateBtn.Caption := 'Check updates';
+      end;
     end
     else
     begin
       FStatDot.Brush.Color := CLR_NONE;
       FStatVerLbl.Caption := '—';
       FStatVerLbl.Font.Color := CLR_NONE;
+      if Assigned(FUpdateBtn) and (not FCheckingUpdate) and FUpdateBtn.Enabled then
+        FUpdateBtn.Caption := 'Check updates';
     end;
     if Assigned(FStatNameLbl) then
       FStatVerLbl.Left := FStatNameLbl.Left + FStatNameLbl.Width + 12;
+    FStatVerLbl.AdjustSize;
     if Assigned(FUpdateBtn) then
       FUpdateBtn.Left := FStatVerLbl.Left + FStatVerLbl.Width + 16;
   end;
@@ -1638,11 +1772,55 @@ begin
   end;
 end;
 
-procedure TReshadeTabHelper.OnUpdateBtnClick(Sender: TObject);
+procedure TReshadeTabHelper.SetUpdateState(AAvailable: Boolean; const ARemoteVer: string);
 begin
-  FUpdateBtn.Enabled := False;
-  FUpdateBtn.Caption := 'Updating...';
-  TReshadeAsyncInstallThread.Create(Self, -1, True);
+  FUpdateAvailable := AAvailable;
+  FRemoteVersion := Trim(ARemoteVer);
+  if Assigned(FUpdateBtn) and (not FCheckingUpdate) then
+    FUpdateBtn.Enabled := True;
+  RefreshStatus;
+  if Assigned(FForm) and (FForm is Tgoverlayform) then
+    Tgoverlayform(FForm).RefreshHomeModuleStatus;
+  if Assigned(FScrollBox) and (FScrollBox.ClientWidth > 0) then
+    ReflowReShadeTab(FScrollBox.ClientWidth);
+end;
+
+procedure TReshadeTabHelper.CheckForUpdates(AInteractive: Boolean = False);
+var
+  BinDir: string;
+  HasDll: Boolean;
+begin
+  if FCheckingUpdate then Exit;
+
+  BinDir := IncludeTrailingPathDelimiter(GetReShadeBinPath);
+  HasDll := FileExists(BinDir + 'ReShade64.dll') or FileExists(BinDir + 'ReShade32.dll');
+  if (not HasDll) and (not AInteractive) then Exit;
+
+  FCheckingUpdate := True;
+  if AInteractive and Assigned(FUpdateBtn) then
+  begin
+    FUpdateBtn.Enabled := False;
+    FUpdateBtn.Caption := 'Checking...';
+  end;
+  FCheckThread := TReshadeCheckUpdateThread.Create(Self, AInteractive);
+end;
+
+procedure TReshadeTabHelper.OnUpdateBtnClick(Sender: TObject);
+var
+  BinDir: string;
+  HasDll: Boolean;
+begin
+  BinDir := IncludeTrailingPathDelimiter(GetReShadeBinPath);
+  HasDll := FileExists(BinDir + 'ReShade64.dll') or FileExists(BinDir + 'ReShade32.dll');
+
+  if FUpdateAvailable or (not HasDll) then
+  begin
+    FUpdateBtn.Enabled := False;
+    FUpdateBtn.Caption := 'Updating...';
+    FInstallThread := TReshadeAsyncInstallThread.Create(Self, -1, True);
+  end
+  else
+    CheckForUpdates(True);
 end;
 
 procedure TReshadeTabHelper.OnOpenShadersBtnClick(Sender: TObject);

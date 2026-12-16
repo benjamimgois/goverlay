@@ -187,6 +187,7 @@ type
     procedure TestReShadeInstalledVersionFallbackAndMetadata;
     procedure TestParseReShadeMeHtml;
     procedure TestReShadeCoreHeadersCheck;
+    procedure TestIsReShadeUpdateAvailable;
   end;
 
   TSyncGameWrapperBinariesTests = class(TTestCase)
@@ -7671,6 +7672,16 @@ begin
   Rewrite(F); WriteLn(F, '// ui header'); CloseFile(F);
   AssertTrue('AreReShadeCoreHeadersPresent must be True when both headers exist',
     AreReShadeCoreHeadersPresent(ShadersDir));
+end;
+
+procedure TReShadeLogicTests.TestIsReShadeUpdateAvailable;
+begin
+  AssertTrue('6.8.0 -> 6.9.0 is update', IsReShadeUpdateAvailable('6.8.0', '6.9.0'));
+  AssertTrue('6.8.0 -> v6.9.0 strips leading v', IsReShadeUpdateAvailable('6.8.0', 'v6.9.0'));
+  AssertFalse('6.9.0 -> 6.9.0 is not update', IsReShadeUpdateAvailable('6.9.0', '6.9.0'));
+  AssertFalse('6.9.0 -> 6.8.0 downgrade is not update', IsReShadeUpdateAvailable('6.9.0', '6.8.0'));
+  AssertFalse('Empty installed version returns False', IsReShadeUpdateAvailable('', '6.9.0'));
+  AssertFalse('Empty remote version returns False', IsReShadeUpdateAvailable('6.8.0', ''));
 end;
 
 procedure TSyncGameWrapperBinariesTests.TestSyncOutdatedWrappersPreservingConfigs;
