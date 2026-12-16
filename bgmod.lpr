@@ -2517,6 +2517,62 @@ begin
   end;
 end;
 
+// Remove the ReShade DLL recorded in goverlay.vars, restoring the game's own
+// file if one was backed up.
+procedure RemoveRecordedReShadeProxy(const GameDir, BackupsDir, Recorded: string);
+begin
+  // The DLL chained through OptiScaler is not a proxy name; it is always ours
+  if IsReShadeRuntimeName(Recorded) then
+    SafeDeleteFile(IncludeTrailingPathDelimiter(GameDir) + Recorded)
+  else
+    SafeCleanOrRestore(GameDir, BackupsDir, Recorded, False);
+end;
+
+function IsReShadeBinary(const APath: string): Boolean;
+var
+  Stream: TFileStream;
+  Content: AnsiString;
+begin
+  Result := False;
+  try
+    Stream := TFileStream.Create(APath, fmOpenRead or fmShareDenyNone);
+    try
+      SetLength(Content, Stream.Size);
+      if Content <> '' then
+        Stream.ReadBuffer(Content[1], Length(Content));
+      // An export every ReShade build has, whatever its version
+      Result := Pos('ReShadeRegisterAddon', Content) > 0;
+    finally
+      Stream.Free;
+    end;
+  except
+    on E: Exception do
+      Log('Could not read ' + APath + ': ' + E.Message);
+  end;
+end;
+
+// Back up whatever sits under a name ReShade has not been using. SafeBackupFile
+// stops once goverlay.vars exists, which would lose a file the first time the
+// proxy name changes.
+// UpscalerProxy is the name an upscaler was installed under when this launch
+// began; the cleanup steps may have dropped that record since.
+procedure BackupBeforeNewReShadeName(const GameDir, BackupsDir, DllFile, UpscalerProxy: string);
+var
+  FullSrc, FullDest: string;
+begin
+  if (Trim(GameDir) = '') or (Trim(BackupsDir) = '') then Exit;
+  FullSrc := IncludeTrailingPathDelimiter(GameDir) + DllFile;
+  FullDest := IncludeTrailingPathDelimiter(BackupsDir) + DllFile;
+  if not FileExists(FullSrc) or FileExists(FullDest) then Exit;
+  // Never keep our own files: restoring one would bring the tool back
+  if SameText(UpscalerProxy, DllFile) or IsReShadeBinary(FullSrc) then Exit;
+  ForceDirectories(BackupsDir);
+  if CopyFile(FullSrc, FullDest) then
+    Log('Backed up ' + DllFile + ' before installing ReShade over it')
+  else
+    Log('Failed to backup ' + DllFile);
+end;
+
 // Back up the genuine original DLL from GameDir into the per-game backup
 // folder, never inside GameDir. The backup is only written on the first
 // install for this game (when goverlay.vars is NOT yet present in GameDir),
@@ -5306,7 +5362,8 @@ var
   Key, Val, Line: string;
   ReshadeDllBase, TargetReShadeDll, ReShadeDataDir, ReShadeSrcDll, ReShadeBinName: string;
   ReShadeShadersDir, WineShaders, WineTextures, AltWineShaders, AltWineTextures, EffectPaths, TexturePaths, OverlayKey, AltShadersDir: string;
-  ReShadeIniFile, PrevReshadeProxy, VarsFile: string;
+  ReShadeIniFile, PrevReshadeProxy, VarsFile, PrevUpscalerProxy: string;
+  ReShadeHeldDllName: Boolean;
   GlobalReShadeIni, GameReShadeIni, OptiIni: TIniFile;
   EnvArgs: array of PChar;
   Args: array of PChar;
@@ -6000,6 +6057,9 @@ begin
       Log('Error: No write permission to game directory: ' + GameDir)
     else
     begin
+      // Read before any step below rewrites goverlay.vars
+      PrevUpscalerProxy := ReadVarFromFile(IncludeTrailingPathDelimiter(GameDir) + 'goverlay.vars', 'proxydll');
+
       // --- DLSS-NR ReShade route (32-bit Direct3D 8/9) ---
       if DlssNrDx9Route then
       begin
@@ -6088,7 +6148,20 @@ begin
           RestoreFsrDllInConfigDir(ConfigDir, SourceDir);
         end;
 
-        if FileExists(IncludeTrailingPathDelimiter(GameDir) + DllName) and
+        // A ReShade proxy under OptiScaler's name must not count as installed
+        VarsFile := IncludeTrailingPathDelimiter(GameDir) + 'goverlay.vars';
+        ReShadeHeldDllName := SameText(ReadVarFromFile(VarsFile, 'reshadeproxy'), DllName);
+        if ReShadeHeldDllName then
+        begin
+          Log('ReShade was installed as ' + DllName + ', which OptiScaler now uses. Removing it...');
+          // Leave any backup of the game's own file in place; restoring it
+          // here would only let OptiScaler overwrite the sole copy
+          SafeDeleteFile(IncludeTrailingPathDelimiter(GameDir) + DllName);
+          RemoveVarFromFile(VarsFile, 'reshadeproxy');
+        end;
+
+        if (not ReShadeHeldDllName) and
+           FileExists(IncludeTrailingPathDelimiter(GameDir) + DllName) and
            FileExists(IncludeTrailingPathDelimiter(GameDir) + 'goverlay.vars') and
            not NeedsGameDirUpdate(IncludeTrailingPathDelimiter(GameDir), ConfigDir) then
         begin
@@ -6768,7 +6841,7 @@ begin
         if PrevReshadeProxy <> '' then
         begin
           Log('Removing the ReShade proxy GOverlay installed earlier (' + PrevReshadeProxy + ')...');
-          SafeCleanOrRestore(GameDir, BackupsDir, PrevReshadeProxy, False);
+          RemoveRecordedReShadeProxy(GameDir, BackupsDir, PrevReshadeProxy);
           RemoveVarFromFile(VarsFile, 'reshadeproxy');
         end;
       end
@@ -6803,6 +6876,19 @@ begin
           Log('Warning: ' + ReShadeBinName + ' not found in ' + ReShadeSrcDll)
         else
         begin
+          // Only the latest name is recorded, so remove the old file first
+          if GOverlayOptiscaler and SameText(DllName, ReshadeDllName) then
+            TargetReShadeDll := ReShadeBinName
+          else
+            TargetReShadeDll := ReshadeDllName;
+          VarsFile := IncludeTrailingPathDelimiter(GameDir) + 'goverlay.vars';
+          PrevReshadeProxy := ReadVarFromFile(VarsFile, 'reshadeproxy');
+          if (PrevReshadeProxy <> '') and not SameText(PrevReshadeProxy, TargetReShadeDll) then
+          begin
+            Log('ReShade moves from ' + PrevReshadeProxy + ' to ' + TargetReShadeDll + '. Removing the old file...');
+            RemoveRecordedReShadeProxy(GameDir, BackupsDir, PrevReshadeProxy);
+          end;
+
           if GOverlayOptiscaler and SameText(DllName, ReshadeDllName) then
           begin
             Log('OptiScaler and ReShade both configured for ' + ReshadeDllName + '. Chaining via OptiScaler [ReShade] loader...');
@@ -6826,6 +6912,8 @@ begin
             TargetReShadeDll := ReshadeDllName;
             Log('Deploying ReShade runtime as ' + TargetReShadeDll + ' into game directory...');
             SafeBackupFile(GameDir, BackupsDir, TargetReShadeDll);
+            if not SameText(PrevReshadeProxy, TargetReShadeDll) then
+              BackupBeforeNewReShadeName(GameDir, BackupsDir, TargetReShadeDll, PrevUpscalerProxy);
             SafeCopyFile(ReShadeSrcDll, IncludeTrailingPathDelimiter(GameDir) + TargetReShadeDll);
           end;
 
@@ -6913,7 +7001,7 @@ begin
         if PrevReshadeProxy <> '' then
         begin
           Log('ReShade is disabled. Removing previously recorded proxy ' + PrevReshadeProxy + '...');
-          SafeCleanOrRestore(GameDir, BackupsDir, PrevReshadeProxy, False);
+          RemoveRecordedReShadeProxy(GameDir, BackupsDir, PrevReshadeProxy);
           RemoveVarFromFile(VarsFile, 'reshadeproxy');
           SafeDeleteFile(IncludeTrailingPathDelimiter(GameDir) + 'ReShade.ini');
         end;
