@@ -3073,7 +3073,7 @@ begin
   FVkNemuTimeoutSpin.Parent := FVkNemuSec;
   FVkNemuTimeoutSpin.AutoSize := False;
   FVkNemuTimeoutSpin.MinValue := 1;
-  FVkNemuTimeoutSpin.MaxValue := 60;
+  FVkNemuTimeoutSpin.MaxValue := 600;
   FVkNemuTimeoutSpin.Value := 2;
   FVkNemuTimeoutSpin.OnChange := @FForm.VkNemuControlChange;
 

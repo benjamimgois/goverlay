@@ -7245,6 +7245,7 @@ begin
   AssertNotNull('FVkNemuToggle is assigned', goverlayform.FVkNemuToggle);
   AssertNotNull('FVkNemuIdleFpsSpin is assigned', goverlayform.FVkNemuIdleFpsSpin);
   AssertNotNull('FVkNemuTimeoutSpin is assigned', goverlayform.FVkNemuTimeoutSpin);
+  AssertEquals('vkNemu timeout limit', 600, goverlayform.FVkNemuTimeoutSpin.MaxValue);
   AssertNotNull('FVkNemuInputCombo is assigned', goverlayform.FVkNemuInputCombo);
   AssertNotNull('FVkNemuUnfocusedToggle is assigned', goverlayform.FVkNemuUnfocusedToggle);
   AssertNotNull('FVkNemuDelaySpin is assigned', goverlayform.FVkNemuDelaySpin);
