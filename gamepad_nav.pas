@@ -16,6 +16,17 @@ const
   GAMEPAD_RSTICK_DEADZONE  = 0.25;
 
 type
+  { TGamepadControlRef - holds a control and drops it when the control is freed }
+  TGamepadControlRef = class(TComponent)
+  private
+    FControl: TControl;
+    procedure SetControl(AValue: TControl);
+  protected
+    procedure Notification(AComponent: TComponent; Operation: TOperation); override;
+  public
+    property Control: TControl read FControl write SetControl;
+  end;
+
   { TGamepadFocusRing }
   TGamepadFocusRing = class
   private
@@ -25,7 +36,8 @@ type
     FRight: TPanel;
     FVisible: Boolean;
     FCurrentColor: TColor;
-    FTargetControl: TControl;
+    FTargetRef: TGamepadControlRef;
+    function GetTargetControl: TControl;
     function CreateStrip(AOwner: TComponent): TPanel;
     procedure SetStripBounds(AStrip: TPanel; AParentForm: TCustomForm;
       ALeft, ATop, AWidth, AHeight: Integer; AColor: TColor);
@@ -39,7 +51,7 @@ type
 
     property Visible: Boolean read FVisible;
     property CurrentColor: TColor read FCurrentColor;
-    property TargetControl: TControl read FTargetControl;
+    property TargetControl: TControl read GetTargetControl;
   end;
 
   { TGamepadHintBar }
@@ -103,17 +115,6 @@ type
 
     property VirtualPos: TPoint read FVirtualPos;
     property XTestReady: Boolean read FXTestReady;
-  end;
-
-  { TGamepadControlRef - holds a control and drops it when the control is freed }
-  TGamepadControlRef = class(TComponent)
-  private
-    FControl: TControl;
-    procedure SetControl(AValue: TControl);
-  protected
-    procedure Notification(AComponent: TComponent; Operation: TOperation); override;
-  public
-    property Control: TControl read FControl write SetControl;
   end;
 
   { TGamepadNavManager }
@@ -220,16 +221,22 @@ begin
   FRight := CreateStrip(AOwner);
   FVisible := False;
   FCurrentColor := GAMEPAD_FOCUS_COLOR_NAV;
-  FTargetControl := nil;
+  FTargetRef := TGamepadControlRef.Create(nil);
 end;
 
 destructor TGamepadFocusRing.Destroy;
 begin
+  FTargetRef.Free;
   FTop.Free;
   FBottom.Free;
   FLeft.Free;
   FRight.Free;
   inherited Destroy;
+end;
+
+function TGamepadFocusRing.GetTargetControl: TControl;
+begin
+  Result := FTargetRef.Control;
 end;
 
 function TGamepadFocusRing.CreateStrip(AOwner: TComponent): TPanel;
@@ -318,7 +325,7 @@ begin
   SetStripBounds(FLeft, TargetForm, R.Left - T, R.Top, T, R.Bottom - R.Top, FCurrentColor);
   SetStripBounds(FRight, TargetForm, R.Right, R.Top, T, R.Bottom - R.Top, FCurrentColor);
 
-  FTargetControl := ATarget;
+  FTargetRef.Control := ATarget;
   FVisible := True;
 end;
 
@@ -329,6 +336,7 @@ begin
   FLeft.Visible := False;
   FRight.Visible := False;
   FVisible := False;
+  FTargetRef.Control := nil;
 end;
 
 function TGamepadFocusRing.OwnsControl(ACtrl: TControl): Boolean;
@@ -1327,6 +1335,14 @@ begin
     end;
   end;
 
+  // Ensure focused control is still valid on the active form
+  if not IsControlAliveAndVisible(CurrentFocus) or
+     (GetParentForm(CurrentFocus) <> ActiveForm) then
+  begin
+    CurrentFocus := nil;
+    FEditMode := False;
+  end;
+
   // Edit mode stepping for TrackBar / ComboBox / SpinEdit
   if FEditMode then
   begin
@@ -1345,11 +1361,6 @@ begin
       Exit(True);
     end;
   end;
-
-  // Ensure focused control is still valid on the active form
-  if not IsControlAliveAndVisible(CurrentFocus) or
-     (GetParentForm(CurrentFocus) <> ActiveForm) then
-    CurrentFocus := nil;
 
   case AAction of
     gaUp, gaDown, gaLeft, gaRight:

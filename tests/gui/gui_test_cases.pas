@@ -218,6 +218,7 @@ type
     procedure TestPostProcessingPlatformClarityAndStatus;
     procedure TestGamepadNavigationSpatialEditModeAndGuards;
     procedure TestGamepadFocusClearedWhenPopupFreed;
+    procedure TestGamepadEditModeAndFocusRingClearedWhenPopupFreed;
     procedure TestGamepadJsFallbackRejectsMouse;
     procedure TestGamepadDisconnectHidesVisuals;
     procedure TestGamepadNavigationSettingsPersistence;
@@ -9652,7 +9653,9 @@ begin
     AssertTrue('HeaderPanel OnPaint handler should be assigned', Assigned(Dlg.HeaderPanel.OnPaint));
     AssertNotNull('CloseButtonPanel should be created as TWinControl', Dlg.CloseButtonPanel);
     AssertTrue('CloseButtonPanel OnClick handler should be assigned', Assigned(Dlg.CloseButtonPanel.OnClick));
-    AssertTrue('Close icon OnMouseDown handler should be assigned', Assigned(Dlg.CloseIconLabel.OnMouseDown));
+    AssertTrue('Close icon OnClick handler should be assigned', Assigned(Dlg.CloseIconLabel.OnClick));
+    AssertFalse('Close icon should not bind OnMouseDown', Assigned(Dlg.CloseIconLabel.OnMouseDown));
+    AssertFalse('CloseButtonPanel should not bind OnMouseDown', Assigned(Dlg.CloseButtonPanel.OnMouseDown));
     AssertNotNull('ScrollBox should be created', Dlg.ScrollBox);
     AssertTrue('ScrollBox VertScrollBar Tracking should be enabled for live drag scrolling',
       Dlg.ScrollBox.VertScrollBar.Tracking);
@@ -12227,6 +12230,57 @@ begin
     end;
     AssertNull('Focus is cleared when the focused control is freed', Nav.FocusedControl);
     Nav.HandleAction(gaLeft);
+  finally
+    Nav.ActiveWindowOverride := -1;
+    Nav.NotifyRealMouseMove;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestGamepadEditModeAndFocusRingClearedWhenPopupFreed;
+var
+  Nav: TGamepadNavManager;
+  Popup: TForm;
+  CB: TComboBox;
+begin
+  Nav := goverlayform.FGamepadNav;
+  try
+    Nav.ActiveWindowOverride := 1;
+    // Activate gamepad visuals
+    Nav.HandleAction(gaDown);
+
+    // 1. FocusRing.TargetControl must clear when a popup owning the target is freed
+    Popup := TForm.CreateNew(nil);
+    try
+      Popup.SetBounds(0, 0, 200, 100);
+      Popup.Visible := True;
+      CB := TComboBox.Create(Popup);
+      CB.Parent := Popup;
+      CB.SetBounds(10, 10, 100, 24);
+      CB.Visible := True;
+      Nav.FocusControlExplicit(CB);
+      AssertTrue('FocusRing TargetControl tracks popup control', Nav.FocusRing.TargetControl = CB);
+    finally
+      Popup.Free;
+    end;
+    AssertNull('FocusedControl cleared when popup freed', Nav.FocusedControl);
+    AssertNull('FocusRing TargetControl cleared when popup freed', Nav.FocusRing.TargetControl);
+
+    // 2. EditMode must reset if the edited control is freed before next action
+    CB := TComboBox.Create(goverlayform);
+    try
+      CB.Parent := goverlayform;
+      CB.SetBounds(10, 10, 100, 24);
+      CB.Visible := True;
+      Nav.FocusControlExplicit(CB);
+      Nav.HandleAction(gaConfirm);
+      AssertTrue('ComboBox entered EditMode', Nav.EditMode);
+    finally
+      CB.Free;
+    end;
+    AssertNull('FocusedControl cleared after edited control freed', Nav.FocusedControl);
+    AssertNull('FocusRing TargetControl cleared after edited control freed', Nav.FocusRing.TargetControl);
+    Nav.HandleAction(gaDown);
+    AssertFalse('EditMode resets on next action after focused control is freed', Nav.EditMode);
   finally
     Nav.ActiveWindowOverride := -1;
     Nav.NotifyRealMouseMove;

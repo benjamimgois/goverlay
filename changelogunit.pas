@@ -47,7 +47,6 @@ type
     procedure CloseBtnClick(Sender: TObject);
     procedure CloseIconMouseEnter(Sender: TObject);
     procedure CloseIconMouseLeave(Sender: TObject);
-    procedure CloseIconMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure ImageCardPaint(Sender: TObject);
     procedure ClearBlocks;
     procedure Relayout;
@@ -223,10 +222,11 @@ end;
 
 procedure TChangelogImageThread.SyncNotify;
 begin
-  if Assigned(FOwnerForm) and (not FOwnerForm.FClosing) then
+  if Assigned(FOwnerForm) then
   begin
-    FOwnerForm.FActiveThreads.Remove(Self);
-    if FSuccess then
+    if Assigned(FOwnerForm.FActiveThreads) then
+      FOwnerForm.FActiveThreads.Remove(Self);
+    if (not FOwnerForm.FClosing) and FSuccess then
       FOwnerForm.OnImageDownloaded(FBlock, FCachePath);
   end;
 end;
@@ -333,7 +333,6 @@ begin
   FCloseBtnPanel.Color := Color;
   FCloseBtnPanel.Cursor := crHandPoint;
   FCloseBtnPanel.OnClick := @CloseBtnClick;
-  FCloseBtnPanel.OnMouseDown := @CloseIconMouseDown;
   FCloseBtnPanel.OnMouseEnter := @CloseIconMouseEnter;
   FCloseBtnPanel.OnMouseLeave := @CloseIconMouseLeave;
   FCloseBtnPanel.BringToFront;
@@ -349,7 +348,6 @@ begin
   FCloseIconLbl.Layout := tlCenter;
   FCloseIconLbl.Cursor := crHandPoint;
   FCloseIconLbl.OnClick := @CloseBtnClick;
-  FCloseIconLbl.OnMouseDown := @CloseIconMouseDown;
   FCloseIconLbl.OnMouseEnter := @CloseIconMouseEnter;
   FCloseIconLbl.OnMouseLeave := @CloseIconMouseLeave;
 
@@ -379,13 +377,31 @@ var
   Th: TChangelogImageThread;
 begin
   FClosing := True;
-  for i := 0 to FActiveThreads.Count - 1 do
+  if Assigned(FScrollBox) then
+    FScrollBox.OnResize := nil;
+  if Assigned(FCloseBtnPanel) then
   begin
-    Th := TChangelogImageThread(FActiveThreads[i]);
-    Th.FOwnerForm := nil;
+    FCloseBtnPanel.OnClick := nil;
+    FCloseBtnPanel.OnMouseEnter := nil;
+    FCloseBtnPanel.OnMouseLeave := nil;
   end;
-  FActiveThreads.Clear;
-  FreeAndNil(FActiveThreads);
+  if Assigned(FCloseIconLbl) then
+  begin
+    FCloseIconLbl.OnClick := nil;
+    FCloseIconLbl.OnMouseEnter := nil;
+    FCloseIconLbl.OnMouseLeave := nil;
+  end;
+
+  if Assigned(FActiveThreads) then
+  begin
+    for i := 0 to FActiveThreads.Count - 1 do
+    begin
+      Th := TChangelogImageThread(FActiveThreads[i]);
+      Th.FOwnerForm := nil;
+    end;
+    FActiveThreads.Clear;
+    FreeAndNil(FActiveThreads);
+  end;
 
   ClearBlocks;
   FreeAndNil(FBlocks);
@@ -438,12 +454,14 @@ end;
 
 procedure TChangelogForm.FormShow(Sender: TObject);
 begin
+  if FClosing or (csDestroying in ComponentState) or (not Assigned(FBlocks)) then Exit;
   if Assigned(FScrollBox) and (FScrollBox.ClientWidth <> FLastLayoutWidth) then
     Relayout;
 end;
 
 procedure TChangelogForm.ScrollBoxResize(Sender: TObject);
 begin
+  if FClosing or (csDestroying in ComponentState) or (not Assigned(FBlocks)) then Exit;
   if Assigned(FScrollBox) and (FScrollBox.ClientWidth <> FLastLayoutWidth) then
     Relayout;
 end;
@@ -465,18 +483,14 @@ end;
 
 procedure TChangelogForm.CloseIconMouseEnter(Sender: TObject);
 begin
+  if FClosing or (csDestroying in ComponentState) or (not Assigned(FCloseIconLbl)) then Exit;
   FCloseIconLbl.Font.Color := clWhite;
 end;
 
 procedure TChangelogForm.CloseIconMouseLeave(Sender: TObject);
 begin
+  if FClosing or (csDestroying in ComponentState) or (not Assigned(FCloseIconLbl)) then Exit;
   FCloseIconLbl.Font.Color := RGBToColor(160, 170, 190);
-end;
-
-procedure TChangelogForm.CloseIconMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-begin
-  if (Button = mbLeft) and (not FClosing) then
-    Close;
 end;
 
 procedure TChangelogForm.ClearBlocks;
@@ -739,7 +753,7 @@ var
   Block: TChangelogBlock;
   MeasureBmp: TBitmap;
 begin
-  if FRelayouting then Exit;
+  if FRelayouting or FClosing or (csDestroying in ComponentState) or (not Assigned(FBlocks)) then Exit;
   FRelayouting := True;
   MeasureBmp := TBitmap.Create;
   try
@@ -890,11 +904,6 @@ var
   Dlg: TChangelogForm;
 begin
   Dlg := TChangelogForm.CreateNew(Application.MainForm);
-  if Assigned(Application.MainForm) then
-  begin
-    Dlg.PopupParent := Application.MainForm;
-    Dlg.PopupMode := pmNone;
-  end;
   Dlg.SetChangelogText(AVersion, AText);
   Dlg.Show;
   Dlg.BringToFront;
