@@ -9065,33 +9065,29 @@ end;
 function ParseReShadeMeHtml(const AHtml: string; out AUrl: string): string;
 var
   pStart, pEnd: Integer;
-  Ver: string;
-  UpperHtml: string;
 const
   PREFIX = 'ReShade_Setup_';
   SUFFIX = '_Addon.exe';
 begin
   Result := '';
   AUrl := '';
+  // The page links several installers, so the version counts only when the
+  // add-on suffix follows it directly.
   pStart := Pos(PREFIX, AHtml);
-  if pStart > 0 then
+  while pStart > 0 do
   begin
-    pStart := pStart + Length(PREFIX);
-    pEnd := Pos(SUFFIX, Copy(AHtml, pStart, MaxInt));
-    if pEnd <= 0 then
+    Inc(pStart, Length(PREFIX));
+    pEnd := pStart;
+    while (pEnd <= Length(AHtml)) and (AHtml[pEnd] in ['0'..'9', '.']) do
+      Inc(pEnd);
+    if (pEnd > pStart) and (AHtml[pStart] in ['0'..'9']) and
+       SameText(Copy(AHtml, pEnd, Length(SUFFIX)), SUFFIX) then
     begin
-      UpperHtml := UpperCase(Copy(AHtml, pStart, MaxInt));
-      pEnd := Pos('_ADDON.EXE', UpperHtml);
+      Result := Copy(AHtml, pStart, pEnd - pStart);
+      AUrl := 'https://reshade.me/downloads/ReShade_Setup_' + Result + SUFFIX;
+      Exit;
     end;
-    if pEnd > 0 then
-    begin
-      Ver := Copy(AHtml, pStart, pEnd - 1);
-      if (Ver <> '') and (Ver[1] in ['0'..'9']) then
-      begin
-        Result := Ver;
-        AUrl := 'https://reshade.me/downloads/ReShade_Setup_' + Ver + '_Addon.exe';
-      end;
-    end;
+    pStart := PosEx(PREFIX, AHtml, pStart);
   end;
 end;
 
