@@ -11949,12 +11949,17 @@ var
   RX, RY: Single;
   i: Integer;
   ActiveNow: Boolean;
+  WasConnected: Boolean;
 begin
   if (not FGamepadNavEnabled) or not Assigned(FGamepadInput) or not Assigned(FGamepadNav) then
     Exit;
 
+  WasConnected := FGamepadInput.Connected;
   FGamepadInput.Poll(GetTickCount64, Actions, RX, RY);
   ActiveNow := FGamepadNav.IsApplicationActive;
+
+  if WasConnected and not FGamepadInput.Connected then
+    FGamepadNav.NotifyDisconnected;
 
   if FGamepadInput.Connected then
   begin
