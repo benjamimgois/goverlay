@@ -83,6 +83,7 @@ const
   GAMEPAD_HOTPLUG_SCAN_MS    = 2000;
 
 function NormalizeStickAxis(ARaw: SmallInt; ADeadzone: SmallInt = GAMEPAD_STICK_DEADZONE): Single;
+function HasGamepadButtons(const ACodes: array of Word): Boolean;
 procedure ApplyJsEventToState(const AEv: TJsEvent; var AState: TGamepadState);
 procedure ApplyEvdevEventToState(const AEv: TEvdevInputEvent; var AState: TGamepadState);
 function UpdateDirectionRepeat(ADir: TGamepadAction; ANowMs: QWord;
@@ -217,6 +218,15 @@ const
   // _IOR('E', 0x20 + EV_KEY, 96) on Linux x86_64/arm64: (2 shl 30) or (96 shl 16) or ($45 shl 8) or $21
   EVIOCGBIT_KEY_96 = culong($80604521);
 
+  // Button code ranges for joysticks ($120..) and gamepads ($130..$13F)
+  BTN_JOYSTICK = $120;
+  BTN_DIGI     = $140;
+
+  // _IOR('j', 0x12, __u8) and _IOR('j', 0x34, __u16[KEY_MAX - BTN_MISC + 1])
+  JSIOCGBUTTONS = culong($80016A12);
+  JSIOCGBTNMAP  = culong($84006A34);
+  JS_BTNMAP_LEN = $2FF - $100 + 1;
+
 function ClampSmallInt(AVal: Int32): SmallInt;
 begin
   if AVal > 32767 then Result := 32767
@@ -239,6 +249,32 @@ begin
     Result := 1.0;
   if ARaw < 0 then
     Result := -Result;
+end;
+
+function HasGamepadButtons(const ACodes: array of Word): Boolean;
+var
+  i: Integer;
+begin
+  for i := 0 to High(ACodes) do
+    if (ACodes[i] >= BTN_JOYSTICK) and (ACodes[i] < BTN_DIGI) then
+      Exit(True);
+  Result := False;
+end;
+
+// The js interface also exposes devices that are not controllers, such as the
+// virtual absolute mouse of game streaming hosts. Its resting position reads as
+// a stick held in a corner.
+function IsJsGamepad(AFd: cint): Boolean;
+var
+  Count: Byte;
+  Map: array[0..JS_BTNMAP_LEN - 1] of Word;
+begin
+  Count := 0;
+  FillChar(Map, SizeOf(Map), 0);
+  Result := (fpIOCtl(AFd, JSIOCGBUTTONS, @Count) >= 0) and
+            (fpIOCtl(AFd, JSIOCGBTNMAP, @Map[0]) >= 0) and
+            (Count > 0) and
+            HasGamepadButtons(Slice(Map, Count));
 end;
 
 procedure SetButtonFlag(var AButtons: TGamepadButtonSet; ABtn: TGamepadButton; APressed: Boolean);
@@ -549,13 +585,15 @@ begin
     Path := '/dev/input/js' + IntToStr(i);
     if not FileExists(Path) then Continue;
     Fd := fpOpen(PChar(Path), O_RDONLY or O_NONBLOCK);
-    if Fd >= 0 then
+    if Fd < 0 then Continue;
+    if IsJsGamepad(Fd) then
     begin
       FFd := Fd;
       FBackendKind := gbkJoystick;
       FState.Connected := True;
       Exit(True);
     end;
+    fpClose(Fd);
   end;
 end;
 

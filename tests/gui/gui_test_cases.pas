@@ -217,6 +217,8 @@ type
     procedure TestSteamNonSteamShortcutsCardAndIndex;
     procedure TestPostProcessingPlatformClarityAndStatus;
     procedure TestGamepadNavigationSpatialEditModeAndGuards;
+    procedure TestGamepadFocusClearedWhenPopupFreed;
+    procedure TestGamepadJsFallbackRejectsMouse;
     procedure TestGamepadNavigationSettingsPersistence;
   end;
 
@@ -12200,6 +12202,42 @@ begin
     Nav.ActiveWindowOverride := -1;
     Nav.NotifyRealMouseMove;
   end;
+end;
+
+procedure TGoverlayGuiTests.TestGamepadFocusClearedWhenPopupFreed;
+var
+  Nav: TGamepadNavManager;
+  Popup: TForm;
+  Btn: TButton;
+begin
+  // Issue #512: focus stayed on a control of a freed popup, and the next
+  // gamepad input dereferenced it (access violation).
+  Nav := goverlayform.FGamepadNav;
+  try
+    Nav.ActiveWindowOverride := 1;
+    Popup := TForm.CreateNew(nil);
+    try
+      Btn := TButton.Create(Popup);
+      Btn.Parent := Popup;
+      Nav.FocusControlExplicit(Btn);
+      AssertTrue('Popup button is focused', Nav.FocusedControl = Btn);
+    finally
+      Popup.Free;
+    end;
+    AssertNull('Focus is cleared when the focused control is freed', Nav.FocusedControl);
+    Nav.HandleAction(gaLeft);
+  finally
+    Nav.ActiveWindowOverride := -1;
+    Nav.NotifyRealMouseMove;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestGamepadJsFallbackRejectsMouse;
+begin
+  // Issue #512: a virtual absolute mouse with a js node was read as a gamepad
+  AssertFalse('Mouse buttons only', HasGamepadButtons([$110, $111, $112, $113, $114]));
+  AssertTrue('Gamepad buttons', HasGamepadButtons([$130, $131]));
+  AssertTrue('Joystick buttons', HasGamepadButtons([$120]));
 end;
 
 procedure TGoverlayGuiTests.TestGamepadNavigationSettingsPersistence;

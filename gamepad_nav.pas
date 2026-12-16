@@ -105,12 +105,23 @@ type
     property XTestReady: Boolean read FXTestReady;
   end;
 
+  { TGamepadControlRef - holds a control and drops it when the control is freed }
+  TGamepadControlRef = class(TComponent)
+  private
+    FControl: TControl;
+    procedure SetControl(AValue: TControl);
+  protected
+    procedure Notification(AComponent: TComponent; Operation: TOperation); override;
+  public
+    property Control: TControl read FControl write SetControl;
+  end;
+
   { TGamepadNavManager }
   TGamepadNavManager = class
   private
     FMainForm: TForm;
     FEnabled: Boolean;
-    FFocusedControl: TControl;
+    FFocusRef: TGamepadControlRef;
     FEditMode: Boolean;
     FVirtualMouseActive: Boolean;
     FGamepadActive: Boolean;
@@ -123,6 +134,9 @@ type
     FVirtualMouse: TGamepadVirtualMouse;
 
     procedure SetEnabled(AValue: Boolean);
+    function GetFocusedControl: TControl;
+    procedure SetFocusedControl(AValue: TControl);
+    property CurrentFocus: TControl read GetFocusedControl write SetFocusedControl;
     function IsControlAliveAndVisible(ACtrl: TControl): Boolean;
     function IsMainForm(AForm: TCustomForm): Boolean;
     function GetActiveTargetForm: TCustomForm;
@@ -156,7 +170,7 @@ type
     procedure ApplyTheme(AIsDark: Boolean);
 
     property Enabled: Boolean read FEnabled write SetEnabled;
-    property FocusedControl: TControl read FFocusedControl;
+    property FocusedControl: TControl read GetFocusedControl;
     property EditMode: Boolean read FEditMode;
     property VirtualMouseActive: Boolean read FVirtualMouseActive;
     property GamepadActive: Boolean read FGamepadActive;
@@ -174,6 +188,25 @@ uses
 
 type
   TControlCrack = class(TControl);
+
+{ TGamepadControlRef }
+
+procedure TGamepadControlRef.SetControl(AValue: TControl);
+begin
+  if FControl = AValue then Exit;
+  if Assigned(FControl) then
+    FControl.RemoveFreeNotification(Self);
+  FControl := AValue;
+  if Assigned(FControl) then
+    FControl.FreeNotification(Self);
+end;
+
+procedure TGamepadControlRef.Notification(AComponent: TComponent; Operation: TOperation);
+begin
+  inherited Notification(AComponent, Operation);
+  if (Operation = opRemove) and (AComponent = FControl) then
+    FControl := nil;
+end;
 
 { TGamepadFocusRing }
 
@@ -588,7 +621,7 @@ begin
   inherited Create;
   FMainForm := AMainForm;
   FEnabled := True;
-  FFocusedControl := nil;
+  FFocusRef := TGamepadControlRef.Create(nil);
   FEditMode := False;
   FVirtualMouseActive := False;
   FGamepadActive := False;
@@ -606,6 +639,7 @@ begin
   FVirtualMouse.Free;
   FHintBar.Free;
   FFocusRing.Free;
+  FFocusRef.Free;
   inherited Destroy;
 end;
 
@@ -620,6 +654,16 @@ begin
     FHintBar.Hide;
     FVirtualMouse.HidePointer;
   end;
+end;
+
+function TGamepadNavManager.GetFocusedControl: TControl;
+begin
+  Result := FFocusRef.Control;
+end;
+
+procedure TGamepadNavManager.SetFocusedControl(AValue: TControl);
+begin
+  FFocusRef.Control := AValue;
 end;
 
 function TGamepadNavManager.IsApplicationActive: Boolean;
@@ -907,11 +951,11 @@ var
   StepSize, NewVal: Integer;
 begin
   Result := False;
-  if not Assigned(FFocusedControl) then Exit;
+  if not Assigned(CurrentFocus) then Exit;
 
-  if FFocusedControl is TTrackBar then
+  if CurrentFocus is TTrackBar then
   begin
-    TB := TTrackBar(FFocusedControl);
+    TB := TTrackBar(CurrentFocus);
     StepSize := Max(1, TB.PageSize);
     if (TB.Max - TB.Min) <= 20 then
       StepSize := 1;
@@ -930,9 +974,9 @@ begin
     end;
     Exit(True);
   end
-  else if FFocusedControl is TComboBox then
+  else if CurrentFocus is TComboBox then
   begin
-    CB := TComboBox(FFocusedControl);
+    CB := TComboBox(CurrentFocus);
     if CB.Items.Count = 0 then Exit(True);
     NewVal := CB.ItemIndex;
     case ADir of
@@ -949,9 +993,9 @@ begin
     end;
     Exit(True);
   end
-  else if FFocusedControl is TSpinEdit then
+  else if CurrentFocus is TSpinEdit then
   begin
-    SE := TSpinEdit(FFocusedControl);
+    SE := TSpinEdit(CurrentFocus);
     NewVal := SE.Value;
     case ADir of
       gaRight, gaUp:  NewVal := Min(SE.MaxValue, SE.Value + Max(1, SE.Increment));
@@ -1076,11 +1120,11 @@ begin
   begin
     ActiveForm.ModalResult := mrCancel;
     ActiveForm.Close;
-    FFocusedControl := nil;
+    CurrentFocus := nil;
     Exit(True);
   end;
 
-  if Assigned(FFocusedControl) and (FFocusedControl is TCustomEdit) then
+  if Assigned(CurrentFocus) and (CurrentFocus is TCustomEdit) then
   begin
     if Assigned(FMainForm) and FMainForm.CanFocus then
       FMainForm.SetFocus;
@@ -1093,9 +1137,9 @@ begin
     // If focused in content area, jump back to active sidebar nav item
     if (GF.FNavActive >= 0) and (GF.FNavActive < Length(GF.FNavItems)) and
        Assigned(GF.FNavItems[GF.FNavActive]) and
-       (FFocusedControl <> GF.FNavItems[GF.FNavActive]) then
+       (CurrentFocus <> GF.FNavItems[GF.FNavActive]) then
     begin
-      FFocusedControl := GF.FNavItems[GF.FNavActive];
+      CurrentFocus := GF.FNavItems[GF.FNavActive];
       Exit(True);
     end;
     // If inside a game profile, exit back to Games tab
@@ -1103,7 +1147,7 @@ begin
     begin
       GF.gamesLabelClick(nil);
       if (Length(GF.FNavItems) > 0) and Assigned(GF.FNavItems[0]) then
-        FFocusedControl := GF.FNavItems[0];
+        CurrentFocus := GF.FNavItems[0];
       Exit(True);
     end;
   end;
@@ -1146,7 +1190,7 @@ begin
     if Assigned(PG.OnChange) then
       PG.OnChange(PG);
     FEditMode := False;
-    FFocusedControl := FindInitialControl(FMainForm);
+    CurrentFocus := FindInitialControl(FMainForm);
     Result := True;
   end;
 end;
@@ -1157,12 +1201,12 @@ var
   i: Integer;
 begin
   Result := False;
-  if Assigned(FFocusedControl) and (FFocusedControl is TToggleSwitch) and
-     TToggleSwitch(FFocusedControl).HasGraphButton then
+  if Assigned(CurrentFocus) and (CurrentFocus is TToggleSwitch) and
+     TToggleSwitch(CurrentFocus).HasGraphButton then
   begin
-    TToggleSwitch(FFocusedControl).GraphActive := not TToggleSwitch(FFocusedControl).GraphActive;
-    if Assigned(TToggleSwitch(FFocusedControl).OnGraphClick) then
-      TToggleSwitch(FFocusedControl).OnGraphClick(FFocusedControl);
+    TToggleSwitch(CurrentFocus).GraphActive := not TToggleSwitch(CurrentFocus).GraphActive;
+    if Assigned(TToggleSwitch(CurrentFocus).OnGraphClick) then
+      TToggleSwitch(CurrentFocus).OnGraphClick(CurrentFocus);
     Exit(True);
   end;
 
@@ -1171,7 +1215,7 @@ begin
     GF := Tgoverlayform(FMainForm);
     for i := 1 to High(GF.FNavItems) do
     begin
-      if (FFocusedControl = GF.FNavItems[i]) and (i - 1 <= High(GF.FNavToolBtns)) and
+      if (CurrentFocus = GF.FNavItems[i]) and (i - 1 <= High(GF.FNavToolBtns)) and
          Assigned(GF.FNavToolBtns[i - 1]) and GF.FNavToolBtns[i - 1].Visible then
       begin
         GF.FNavToolBtns[i - 1].Click;
@@ -1187,10 +1231,10 @@ var
   ScrPt: TPoint;
 begin
   Result := False;
-  if Assigned(FFocusedControl) and Assigned(TControlCrack(FFocusedControl).PopupMenu) then
+  if Assigned(CurrentFocus) and Assigned(TControlCrack(CurrentFocus).PopupMenu) then
   begin
-    ScrPt := FFocusedControl.ClientToScreen(Point(FFocusedControl.Width div 2, FFocusedControl.Height div 2));
-    TControlCrack(FFocusedControl).PopupMenu.Popup(ScrPt.X, ScrPt.Y);
+    ScrPt := CurrentFocus.ClientToScreen(Point(CurrentFocus.Width div 2, CurrentFocus.Height div 2));
+    TControlCrack(CurrentFocus).PopupMenu.Popup(ScrPt.X, ScrPt.Y);
     Exit(True);
   end;
   if Assigned(FMainForm) and (FMainForm is Tgoverlayform) then
@@ -1212,10 +1256,10 @@ begin
     Exit;
   end;
 
-  if Assigned(FFocusedControl) and IsControlAliveAndVisible(FFocusedControl) then
+  if Assigned(CurrentFocus) and IsControlAliveAndVisible(CurrentFocus) then
   begin
-    ScrollControlIntoView(FFocusedControl);
-    FFocusRing.AttachTo(FFocusedControl, FEditMode);
+    ScrollControlIntoView(CurrentFocus);
+    FFocusRing.AttachTo(CurrentFocus, FEditMode);
   end
   else
     FFocusRing.Hide;
@@ -1235,9 +1279,9 @@ begin
     Txt := '[RS] Cursor   [RT/R3] Left Click   [LT] Right Click   [D-Pad] Focus Mode'
   else if FEditMode then
     Txt := '[Left/Right] Adjust   [A/B] Done'
-  else if Assigned(FFocusedControl) and ((FFocusedControl is TTrackBar) or (FFocusedControl is TComboBox) or (FFocusedControl is TSpinEdit)) then
+  else if Assigned(CurrentFocus) and ((CurrentFocus is TTrackBar) or (CurrentFocus is TComboBox) or (CurrentFocus is TSpinEdit)) then
     Txt := '[A] Edit   [B] Back   [LB/RB] Sub-tabs   [Start] Save   [RS] Mouse'
-  else if Assigned(FFocusedControl) and (FFocusedControl is TCustomEdit) then
+  else if Assigned(CurrentFocus) and (CurrentFocus is TCustomEdit) then
     Txt := '[A] Keyboard   [B] Unfocus   [LB/RB] Sub-tabs   [RS] Mouse'
   else
     Txt := '[A] Select   [B] Back   [LB/RB] Sub-tabs   [X] Toggle   [Start] Save   [RS] Mouse';
@@ -1302,35 +1346,35 @@ begin
   end;
 
   // Ensure focused control is still valid on the active form
-  if not IsControlAliveAndVisible(FFocusedControl) or
-     (GetParentForm(FFocusedControl) <> ActiveForm) then
-    FFocusedControl := nil;
+  if not IsControlAliveAndVisible(CurrentFocus) or
+     (GetParentForm(CurrentFocus) <> ActiveForm) then
+    CurrentFocus := nil;
 
   case AAction of
     gaUp, gaDown, gaLeft, gaRight:
       begin
-        if not Assigned(FFocusedControl) then
-          FFocusedControl := FindInitialControl(ActiveForm)
+        if not Assigned(CurrentFocus) then
+          CurrentFocus := FindInitialControl(ActiveForm)
         else
         begin
           Candidates := TList.Create;
           try
             CollectFocusableControls(ActiveForm, Candidates);
-            NextCtrl := FindBestNeighbor(FFocusedControl, AAction, Candidates, ActiveForm);
+            NextCtrl := FindBestNeighbor(CurrentFocus, AAction, Candidates, ActiveForm);
             if Assigned(NextCtrl) then
-              FFocusedControl := NextCtrl;
+              CurrentFocus := NextCtrl;
           finally
             Candidates.Free;
           end;
         end;
-        Result := Assigned(FFocusedControl);
+        Result := Assigned(CurrentFocus);
       end;
 
     gaConfirm:
       begin
-        if not Assigned(FFocusedControl) then
-          FFocusedControl := FindInitialControl(ActiveForm);
-        Result := ActivateControl(FFocusedControl);
+        if not Assigned(CurrentFocus) then
+          CurrentFocus := FindInitialControl(ActiveForm);
+        Result := ActivateControl(CurrentFocus);
       end;
 
     gaBack:
@@ -1385,7 +1429,7 @@ end;
 
 procedure TGamepadNavManager.FocusControlExplicit(ACtrl: TControl);
 begin
-  FFocusedControl := ACtrl;
+  CurrentFocus := ACtrl;
   FEditMode := False;
   FVirtualMouseActive := False;
   FVirtualMouse.HidePointer;
