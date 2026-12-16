@@ -71,6 +71,31 @@
     </screenshots>
 
     <releases>
+        <release version="2.1" date="2026-12-15">
+            <description>
+                <p>New Features</p>
+                <ul>
+                    <li>Added unified single-command bgmod launcher with automatic game profile resolution, Steam shortcuts.vdf discovery, and manual target executable overrides</li>
+                    <li>Added DLSS-NR 0.1.1 (RDNA3/RDNA4) with NR Control support, integrated updates, derived/INT4 networks, and a 32-bit DirectX 8/9 ReShade route</li>
+                    <li>Updated upscaler support for OptiScaler 0.9.5/0.10, HelixSR 3.4.1, and DLSS Enabler 4.10.2.0/4.11.0.12</li>
+                    <li>Added full gamepad spatial navigation with right-stick mouse fallback across the interface</li>
+                    <li>Added MAKO 5.5.0 support with Options/Overlay modals, Steam Deck Vulkan layer isolation, and Flatpak persistent lsfg-vk runtime mirroring</li>
+                    <li>Added launch wrappers, pre/post-launch hooks, and Global-to-Local variable/option forking in Tweaks</li>
+                </ul>
+                <p>Improvements</p>
+                <ul>
+                    <li>Reduced startup time with on-demand dialogs and streamlined initialization</li>
+                    <li>Added automatic Heroic and Faugus JSON library discovery, shortcut deduplication, right-click game card menus, and WebP cover decoding</li>
+                    <li>Renamed the idle limiter card to vkNemu (Radeon Chill), added it to Component Setup, modernized the Global/Custom profile pill, and updated Russian translations</li>
+                </ul>
+                <p>Bug Fixes</p>
+                <ul>
+                    <li>Fixed bgmod FPC timezone initialization, hook output crash, Clear Config symlink cleanup, and Unreal Engine/WebView2 executable heuristics</li>
+                    <li>Fixed MangoHud GPU selection by PCI address, active GPU/keybind auto-save, and disabled sidebar toggle persistence</li>
+                    <li>Fixed vkSumi preview gating, added vkSumi and lsfg-vk incompatibility warnings, preserved global MAKO settings, and aligned Flatpak host/sandbox paths</li>
+                </ul>
+            </description>
+        </release>
         <release version="2.0" date="2026-11-23">
             <description>
                 <p>New Features</p>
