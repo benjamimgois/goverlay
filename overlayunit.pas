@@ -3485,6 +3485,8 @@ end;
 // Dock: Finish Config button — opens the Finish Configuration modal dialog
 procedure Tgoverlayform.DockFinishClick(Sender: TObject);
 begin
+  if Assigned(FReshadeHelper) then
+    TReshadeTabHelper(FReshadeHelper).OfferD3DCompiler47OnApply;
   ShowFinishDialog(Self, GetLaunchCommand, FActiveGameName, FActiveGameIsNonSteam);
 end;
 

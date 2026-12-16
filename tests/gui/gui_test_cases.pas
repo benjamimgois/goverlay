@@ -13,6 +13,7 @@ type
     function ReadGpuDriver: string;
     function ReadFileText(const APath: string): string;
     procedure NavigateReshadeTab;
+    procedure CloseFinishDialog(Sender: TObject);
     procedure NavigateVkBasaltTab;
     procedure NavigateVkSumiTab;
     procedure NavigateOptiScalerTab;
@@ -149,6 +150,7 @@ type
     procedure TestPerformanceVkNemuControlsAndLaunchEnv;
     procedure TestVkNemuInstallationAndIdempotency;
     procedure TestD3DCompilerOverrideDetection;
+    procedure TestD3DCompilerOfferedOnApply;
     procedure TestMangoHudFrameTimingDetailed;
     procedure TestMangoHudMetricsCompactToggles;
     procedure TestMangoHudVisualCompactToggles;
@@ -7373,6 +7375,119 @@ begin
     AssertFalse('builtin override', Detects('"*d3dcompiler_47"="builtin"'));
     AssertFalse('other compiler version', Detects('"*d3dcompiler_43"="native"'));
   finally
+    DeleteDirectory(ExtractFileDir(Lib), False);
+  end;
+end;
+
+procedure TGoverlayGuiTests.CloseFinishDialog(Sender: TObject);
+var
+  i: Integer;
+begin
+  for i := 0 to Screen.FormCount - 1 do
+    if (Screen.Forms[i] is TFinishDialogForm) and Screen.Forms[i].Visible then
+      Screen.Forms[i].ModalResult := mrOk;
+end;
+
+procedure TGoverlayGuiTests.TestD3DCompilerOfferedOnApply;
+var
+  Helper: TReshadeTabHelper;
+  Lib, GameDir, PfxDir, OldName, OldAppId, OldPath: string;
+  Closer: TTimer;
+
+  procedure SaveProfile(const AReshade, AProxy: string);
+  var
+    Ini: TIniFile;
+  begin
+    ForceDirectories(goverlayform.GetEffectiveConfigDir);
+    Ini := TIniFile.Create(goverlayform.GetEffectiveConfigDir + 'bgmod.conf');
+    try
+      Ini.WriteString('Config', 'GOVERLAY_RESHADE', AReshade);
+      Ini.WriteString('Config', 'RESHADE_DLL', AProxy);
+    finally
+      Ini.Free;
+    end;
+  end;
+
+  // Clicks the dock's Apply button and returns how many offers it made
+  function ClickApply(const AAppId: string): Integer;
+  var
+    Before: Integer;
+  begin
+    goverlayform.FActiveGameAppId := AAppId;
+    Before := Helper.D3DCompilerOfferCount;
+    goverlayform.DockFinishClick(nil);
+    Result := Helper.D3DCompilerOfferCount - Before;
+  end;
+
+  procedure WritePrefix(const AAppId, ARegLine: string);
+  var
+    SL: TStringList;
+  begin
+    PfxDir := Lib + '/compatdata/' + AAppId + '/pfx/';
+    ForceDirectories(PfxDir);
+    SL := TStringList.Create;
+    try
+      SL.Add('[Software\\Wine\\DllOverrides]');
+      SL.Add(ARegLine);
+      SL.SaveToFile(PfxDir + 'user.reg');
+    finally
+      SL.Free;
+    end;
+  end;
+
+begin
+  Helper := TReshadeTabHelper(goverlayform.FReshadeHelper);
+  Lib := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay_d3dapply_' + IntToStr(GetProcessID) + '/steamapps';
+  GameDir := Lib + '/common/ApplyGame';
+  ForceDirectories(GameDir);
+
+  OldName := goverlayform.FActiveGameName;
+  OldAppId := goverlayform.FActiveGameAppId;
+  OldPath := goverlayform.FActiveGamePath;
+  Closer := TTimer.Create(nil);
+  try
+    Closer.Interval := 50;
+    Closer.OnTimer := @CloseFinishDialog;
+    Closer.Enabled := True;
+
+    goverlayform.FActiveGameName := 'ApplyGame';
+    goverlayform.FActiveGamePath := GameDir;
+    Helper.D3DCompilerAutoAnswer := mrNo;
+
+    // ReShade was already enabled and nothing on its tab is touched
+    SaveProfile('1', 'dxgi.dll');
+    WritePrefix('999901', '');
+    AssertEquals('offers on Apply', 1, ClickApply('999901'));
+    AssertEquals('a declined offer is not repeated', 0, ClickApply('999901'));
+
+    // No prefix yet, so the next Apply must check again
+    AssertEquals('reports a missing prefix', 1, ClickApply('999902'));
+    WritePrefix('999902', '');
+    AssertEquals('offers once the prefix exists', 1, ClickApply('999902'));
+
+    // Yes with nothing installed, as after a failed install
+    Helper.D3DCompilerAutoAnswer := mrYes;
+    WritePrefix('999903', '');
+    AssertEquals('offers', 1, ClickApply('999903'));
+    AssertEquals('offers again after a failed install', 1, ClickApply('999903'));
+
+    WritePrefix('999904', '"*d3dcompiler_47"="native"');
+    AssertEquals('installed compiler', 0, ClickApply('999904'));
+
+    WritePrefix('999905', '');
+    SaveProfile('0', 'dxgi.dll');
+    AssertEquals('ReShade off', 0, ClickApply('999905'));
+    SaveProfile('1', 'opengl32.dll');
+    AssertEquals('OpenGL needs no DirectX compiler', 0, ClickApply('999905'));
+    SaveProfile('1', 'dxgi.dll');
+    AssertEquals('non-Steam game without an AppID', 0, ClickApply(''));
+  finally
+    Closer.Free;
+    Helper.D3DCompilerAutoAnswer := 0;
+    DeleteFile(goverlayform.GetEffectiveConfigDir + 'bgmod.conf');
+    goverlayform.FActiveGameName := OldName;
+    goverlayform.FActiveGameAppId := OldAppId;
+    goverlayform.FActiveGamePath := OldPath;
     DeleteDirectory(ExtractFileDir(Lib), False);
   end;
 end;
