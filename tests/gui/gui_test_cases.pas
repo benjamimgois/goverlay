@@ -219,6 +219,7 @@ type
     procedure TestGamepadNavigationSpatialEditModeAndGuards;
     procedure TestGamepadFocusClearedWhenPopupFreed;
     procedure TestGamepadJsFallbackRejectsMouse;
+    procedure TestGamepadDisconnectHidesVisuals;
     procedure TestGamepadNavigationSettingsPersistence;
   end;
 
@@ -12238,6 +12239,24 @@ begin
   AssertFalse('Mouse buttons only', HasGamepadButtons([$110, $111, $112, $113, $114]));
   AssertTrue('Gamepad buttons', HasGamepadButtons([$130, $131]));
   AssertTrue('Joystick buttons', HasGamepadButtons([$120]));
+end;
+
+procedure TGoverlayGuiTests.TestGamepadDisconnectHidesVisuals;
+var
+  Nav: TGamepadNavManager;
+begin
+  Nav := goverlayform.FGamepadNav;
+  try
+    Nav.ActiveWindowOverride := 1;
+    Nav.HandleAction(gaDown);
+    AssertTrue('HintBar visible after gamepad input', Nav.HintBar.Visible);
+    Nav.NotifyDisconnected;
+    AssertFalse('HintBar hidden after disconnect', Nav.HintBar.Visible);
+    AssertFalse('FocusRing hidden after disconnect', Nav.FocusRing.Visible);
+    AssertFalse('Gamepad no longer active', Nav.GamepadActive);
+  finally
+    Nav.ActiveWindowOverride := -1;
+  end;
 end;
 
 procedure TGoverlayGuiTests.TestGamepadNavigationSettingsPersistence;

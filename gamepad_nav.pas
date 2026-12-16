@@ -167,6 +167,7 @@ type
     procedure HandleRightStick(AX, AY: Single);
     procedure FocusControlExplicit(ACtrl: TControl);
     procedure NotifyRealMouseMove;
+    procedure NotifyDisconnected;
     procedure ApplyTheme(AIsDark: Boolean);
 
     property Enabled: Boolean read FEnabled write SetEnabled;
@@ -1438,6 +1439,17 @@ begin
     RefreshFocusVisuals;
     UpdateHintBarText;
   end;
+end;
+
+// Removes everything gamepad navigation drew once the controller is gone
+procedure TGamepadNavManager.NotifyDisconnected;
+begin
+  FGamepadActive := False;
+  FEditMode := False;
+  FVirtualMouseActive := False;
+  FFocusRing.Hide;
+  FHintBar.Hide;
+  FVirtualMouse.HidePointer;
 end;
 
 procedure TGamepadNavManager.NotifyRealMouseMove;
