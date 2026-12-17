@@ -10902,21 +10902,27 @@ const
   SECTIONS: array[1..2] of string = ('Post processing', 'Upscalers');
 var
   i, Click: Integer;
+  OldActiveGameName: string;
 begin
-  goverlayform.FActiveGameName := '';
-  for i := 1 to 2 do
-  begin
-    AssertTrue('Sidebar toggle exists', Assigned(goverlayform.FNavToolBtns[i]));
-    goverlayform.FNavToolBtns[i].Tag := i;
-    // Twice: both messages, and the toggle ends where it started
-    for Click := 1 to 2 do
+  OldActiveGameName := goverlayform.FActiveGameName;
+  try
+    goverlayform.FActiveGameName := '';
+    for i := 1 to 2 do
     begin
-      goverlayform.NavToolToggleClick(goverlayform.FNavToolBtns[i]);
-      if goverlayform.FNavToolEnabled[i] then
-        AssertEquals(SECTIONS[i] + ' enabled globally', goverlayform.statusBar.SimpleText)
-      else
-        AssertEquals(SECTIONS[i] + ' disabled globally', goverlayform.statusBar.SimpleText);
+      AssertTrue('Sidebar toggle exists', Assigned(goverlayform.FNavToolBtns[i]));
+      goverlayform.FNavToolBtns[i].Tag := i;
+      // Twice: both messages, and the toggle ends where it started
+      for Click := 1 to 2 do
+      begin
+        goverlayform.NavToolToggleClick(goverlayform.FNavToolBtns[i]);
+        if goverlayform.FNavToolEnabled[i] then
+          AssertEquals(SECTIONS[i] + ' enabled globally', goverlayform.statusBar.SimpleText)
+        else
+          AssertEquals(SECTIONS[i] + ' disabled globally', goverlayform.statusBar.SimpleText);
+      end;
     end;
+  finally
+    goverlayform.FActiveGameName := OldActiveGameName;
   end;
 end;
 

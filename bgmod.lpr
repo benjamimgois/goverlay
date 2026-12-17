@@ -2537,6 +2537,7 @@ begin
   try
     Stream := TFileStream.Create(APath, fmOpenRead or fmShareDenyNone);
     try
+      if (Stream.Size <= 0) or (Stream.Size > 64 * 1024 * 1024) then Exit;
       SetLength(Content, Stream.Size);
       if Content <> '' then
         Stream.ReadBuffer(Content[1], Length(Content));
