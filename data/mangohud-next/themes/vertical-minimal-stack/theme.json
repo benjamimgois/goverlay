@@ -1,0 +1,10 @@
+{
+  "name": "Minimal Stack",
+  "author": "benjamim",
+  "description": "Clean, compact vertical HUD with essential FPS, GPU, VRAM, CPU, and RAM metrics and zero visual clutter.",
+  "category": "vertical",
+  "tags": ["vertical", "minimal", "compact", "clean"],
+  "featured": false,
+  "preview": "preview.png",
+  "yaml": "theme.yml"
+}

@@ -5293,6 +5293,8 @@ begin
     Application.QueueAsyncCall(@ShowChangelogAsync, 0);
 
   UpdateToolMissingDependencyBanners;
+  if Assigned(FFADock) and FFADock.Visible then
+    FFADock.BringToFront;
 end;
 
 procedure Tgoverlayform.frametimetypeBitBtnClick(Sender: TObject);
@@ -6178,6 +6180,8 @@ end
 else
   LoadMangoHudConfig;
 UpdateToolMissingDependencyBanners;
+if Assigned(FFADock) then
+  FFADock.BringToFront;
 
 DbgLog('<< mangohudLabelClick END');
 end;
@@ -10149,9 +10153,14 @@ begin
       FFADock.UpdateForTab(False, False, False, False, False);
   end
   else if IsActivePageMangoHudNext and Assigned(FMangoHudNextUi) then
+  begin
+    if Assigned(FFADock) then FFADock.UpdateForTab(True, True, False);
     FMangoHudNextUi.Reflow(goverlayPanel.ClientWidth, goverlayPanel.ClientHeight);
+  end;
 
   UpdateToolMissingDependencyBanners;
+  if Assigned(FFADock) and FFADock.Visible then
+    FFADock.BringToFront;
 end;
 
 procedure Tgoverlayform.optiscalerTabSheetShow(Sender: TObject);
@@ -12260,6 +12269,8 @@ begin
   FLaunchCommand := GetLaunchCommand;
   commandPaintBox.Invalidate;
   SyncMangoHudBackendToBgmodConfigs(mheNext);
+  if Assigned(FFADock) and FFADock.Visible then
+    FFADock.BringToFront;
 end;
 
 procedure Tgoverlayform.MangoHudEnginePillChanged(Sender: TObject);
@@ -12293,6 +12304,8 @@ begin
   UpdateToolMissingDependencyBanners;
   UpdateGlobalEnableMenuItemVisibility;
   globalenableMenuItem.Checked := IsMangoHudGloballyEnabled(FMangoHudEngine = mheNext);
+  if Assigned(FFADock) then
+    FFADock.UpdateForTab(True, True, False);
 
   WasPreviewRunning := IsProcessRunningPure('pascube') or IsProcessRunningPure('vkcube');
   if WasPreviewRunning then

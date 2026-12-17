@@ -1,0 +1,10 @@
+{
+  "name": "Next Telemetry",
+  "author": "benjamim",
+  "description": "Deep ocean-teal vertical telemetry dashboard with large FPS readout, frametime graph, and live GPU, VRAM, and RAM progress bars.",
+  "category": "vertical",
+  "tags": ["vertical", "telemetry", "bars", "graph", "cyan"],
+  "featured": true,
+  "preview": "preview.png",
+  "yaml": "theme.yml"
+}

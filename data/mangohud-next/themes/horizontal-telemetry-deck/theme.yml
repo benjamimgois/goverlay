@@ -1,0 +1,162 @@
+hud:
+  windows:
+  - position:
+    - 360
+    - 36
+    background: false
+    table:
+      padding: 0
+      col_gap: 0
+      row_gap: 0
+      rows:
+      - - table:
+            rows: []
+          background_color: 22D3EEFF
+          padding: 1
+      - - table:
+            padding: 0
+            col_gap: 0
+            row_gap: 0
+            rows:
+            - - table:
+                  padding: 0
+                  col_gap: 10
+                  row_gap: 4
+                  rows:
+                  - - text: GPU
+                      color: 22D3EE
+                      font_size: 17
+                    - value:
+                      - GPU
+                      - 0
+                      - LOAD
+                      precision: 0
+                      color: F1F5F9
+                      font_size: 17
+                      value_reserve: 0
+                    - value:
+                      - GPU
+                      - 0
+                      - TEMP
+                      precision: 0
+                      color: 94A3B8
+                      font_size: 16
+                      value_reserve: 0
+                  - - progress:
+                      - GPU
+                      - 0
+                      - LOAD
+                      text: ''
+                      color: 22D3EE
+                      background_color: 1A2C3D
+                      colspan: 3
+                      font_size: 8
+                      padding: 3
+                  - - format: 'VRAM %.1f GiB · %d W'
+                      values:
+                      - - GPU
+                        - 0
+                        - VRAM_USED
+                      - - GPU
+                        - 0
+                        - POWER
+                      color: 94A3B8
+                      font_size: 14
+                      colspan: 3
+                      align: left
+                      value_reserve: 0
+                padding: 10
+                background_color: 0D1520E8
+                separator: true
+                separator_color: 1E3246
+                separator_thickness: 1
+              - table:
+                  padding: 0
+                  col_gap: 10
+                  row_gap: 4
+                  rows:
+                  - - text: CPU
+                      color: 5EEAD4
+                      font_size: 17
+                    - value:
+                      - CPU
+                      - LOAD
+                      precision: 0
+                      color: F1F5F9
+                      font_size: 17
+                      value_reserve: 0
+                    - value:
+                      - CPU
+                      - TEMP
+                      precision: 0
+                      color: 94A3B8
+                      font_size: 16
+                      value_reserve: 0
+                  - - progress:
+                      - CPU
+                      - LOAD
+                      text: ''
+                      color: 5EEAD4
+                      background_color: 1A2C3D
+                      colspan: 3
+                      font_size: 8
+                      padding: 3
+                  - - format: 'RAM %.1f GiB · %d MHz'
+                      values:
+                      - - RAM
+                        - USED
+                      - - CPU
+                        - FREQ
+                      color: 94A3B8
+                      font_size: 14
+                      colspan: 3
+                      align: left
+                      value_reserve: 0
+                padding: 10
+                background_color: 0D1520E8
+                separator: true
+                separator_color: 1E3246
+                separator_thickness: 1
+              - table:
+                  padding: 0
+                  col_gap: 8
+                  row_gap: 3
+                  rows:
+                  - - graph: FRAMETIMES
+                  - - format: 'MIN %.1f  MAX %.1f ms'
+                      values:
+                      - FRAMETIME_MIN
+                      - FRAMETIME_MAX
+                      color: 94A3B8
+                      font_size: 13
+                      align: center
+                      value_reserve: 0
+                padding: 10
+                background_color: 0D1520E8
+                separator: true
+                separator_color: 1E3246
+                separator_thickness: 1
+              - table:
+                  padding: 0
+                  col_gap: 10
+                  row_gap: 2
+                  rows:
+                  - - value: ENGINE_NAME
+                      color: FBBF24
+                      font_size: 15
+                      align: left
+                    - value: FRAMETIME
+                      precision: 2
+                      color: 94A3B8
+                      font_size: 15
+                      align: right
+                  - - value: FPS
+                      precision: 0
+                      unit: FPS
+                      color: FBBF24
+                      font_size: 32
+                      colspan: 2
+                      align: right
+                      value_reserve: 0
+                padding: 10
+                background_color: 0D1520E8

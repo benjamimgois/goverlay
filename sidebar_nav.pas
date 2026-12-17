@@ -1743,8 +1743,20 @@ begin
   FForm.ReflowOptiScalerTabNew(ContentW);
   FForm.ReflowVkBasaltTab(ContentW);
   FForm.ReflowVkSumiTab(ContentW);
+  if Assigned(FForm.FMangoHudNextUi) then
+    FForm.FMangoHudNextUi.Reflow(ContentW, FForm.ClientHeight);
   if FForm.FGamesLoaded then
     FForm.ReflowGamesGrid;
+
+  if Assigned(FForm.FFADock) and FForm.FFADock.Visible then
+    FForm.FFADock.BringToFront;
+  if Assigned(FForm.FGameProfilePill) then
+  begin
+    FForm.FGameProfilePill.Reposition;
+    if FForm.FGameProfilePill.Visible then
+      FForm.FGameProfilePill.BringToFront;
+  end;
+  FForm.UpdateMangoHudEnginePillUI;
 
   // Repaint sidebar so the thumbnail scales with the nav width
   FForm.goverlayPaintBox.Invalidate;

@@ -1,0 +1,203 @@
+hud:
+  windows:
+  - position:
+    - 1440
+    - 32
+    background: false
+    table:
+      padding: 9
+      col_gap: 0
+      row_gap: 0
+      rows:
+      - - background_color: 07354D99
+          text: MANGOHUD NEXT
+          color: 22D5EA
+          font_size: 30
+          colspan: 2
+      - - background_color: 07354D99
+          value:
+          - GPU
+          - 0
+          - NAME
+          color: 22D5EA
+          font_size: 19
+          truncate: 30
+          colspan: 2
+      - - table:
+            rows: []
+          background_color: '286C80'
+          colspan: 2
+          padding: 1
+      - - background_color: 07354D99
+          text: FPS
+          color: FFC25B
+          font_size: 30
+        - background_color: 07354D99
+          value: FPS
+          color: FFC25B
+          font_size: 48
+          precision: 0
+          unit: false
+      - - background_color: 07354D99
+          text: Frametime
+          color: 829AAD
+          font_size: 21
+        - background_color: 07354D99
+          value: FRAMETIME
+          color: E6EFF5
+          precision: 2
+          font_size: 23
+      - - background_color: 07354D99
+          graph: FRAMETIMES
+          colspan: 2
+      - - table:
+            rows: []
+          background_color: '286C80'
+          colspan: 2
+          padding: 1
+      - - background_color: 07354D99
+          text: GPU LOAD
+          color: 22D5EA
+        - background_color: 07354D99
+          value:
+          - GPU
+          - 0
+          - LOAD
+          color: E6EFF5
+          precision: 0
+      - - background_color: 1A3B4A
+          progress:
+          - GPU
+          - 0
+          - LOAD
+          color: 20BDCF
+          text: ''
+          colspan: 2
+          font_size: 10
+          padding: 5
+      - - background_color: 07354D99
+          text: Clock / Temp
+          color: 829AAD
+          font_size: 19
+        - background_color: 07354D99
+          format: '%d MHz | %d °C'
+          values:
+          - - GPU
+            - 0
+            - CORE_CLOCK
+          - - GPU
+            - 0
+            - TEMP
+          color: E6EFF5
+          font_size: 19
+          value_reserve: 0
+      - - background_color: 07354D99
+          text: Power
+          color: 829AAD
+          font_size: 19
+        - background_color: 07354D99
+          value:
+          - GPU
+          - 0
+          - POWER
+          font_size: 21
+          color: E6EFF5
+      - - background_color: 07354D99
+          text: VRAM
+          color: 829AAD
+          font_size: 21
+        - background_color: 07354D99
+          format: '%.1f / %.1f'
+          values:
+          - - GPU
+            - 0
+            - VRAM_USED
+          - - GPU
+            - 0
+            - VRAM_TOTAL
+          unit: GiB
+          font_size: 21
+          color: E6EFF5
+          value_reserve: 0
+      - - background_color: 1A3B4A
+          progress:
+          - GPU
+          - 0
+          - VRAM_USED
+          max:
+          - GPU
+          - 0
+          - VRAM_TOTAL
+          color: 448DB7
+          text: ''
+          colspan: 2
+          font_size: 10
+          padding: 5
+      - - table:
+            rows: []
+          background_color: '286C80'
+          colspan: 2
+          padding: 1
+      - - background_color: 07354D99
+          text: CPU LOAD
+          color: 64C6C2
+        - background_color: 07354D99
+          value:
+          - CPU
+          - LOAD
+          color: E6EFF5
+          precision: 0
+      - - background_color: 07354D99
+          text: Clock / Temp
+          color: 829AAD
+          font_size: 19
+        - background_color: 07354D99
+          format: '%d MHz | %d °C'
+          values:
+          - - CPU
+            - FREQ
+          - - CPU
+            - TEMP
+          font_size: 19
+          color: E6EFF5
+          value_reserve: 0
+      - - background_color: 07354D99
+          text: System RAM
+          color: 829AAD
+          font_size: 21
+        - background_color: 07354D99
+          format: '%.1f / %.1f'
+          values:
+          - - RAM
+            - USED
+          - - RAM
+            - TOTAL
+          unit: GiB
+          font_size: 21
+          color: E6EFF5
+          value_reserve: 0
+      - - background_color: 1A3B4A
+          progress:
+          - RAM
+          - USED
+          max:
+          - RAM
+          - TOTAL
+          color: 55B7AA
+          text: ''
+          colspan: 2
+          font_size: 10
+          padding: 5
+      - - table:
+            rows: []
+          background_color: '286C80'
+          colspan: 2
+          padding: 1
+      - - background_color: 07354D99
+          value: ENGINE_NAME
+          color: 829AAD
+          font_size: 17
+        - background_color: 07354D99
+          value: RESOLUTION
+          color: 829AAD
+          font_size: 17

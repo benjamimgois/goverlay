@@ -117,7 +117,10 @@ begin
 
   {$IFDEF LCLqt6}
   if ACanvas.Handle <> 0 then
+  begin
     TQtDeviceContext(ACanvas.Handle).setRenderHint(QPainterAntialiasing, True);
+    TQtDeviceContext(ACanvas.Handle).setRenderHint(QPainterSmoothPixmapTransform, True);
+  end;
   {$ENDIF}
 
   ACanvas.Brush.Style := bsSolid;
@@ -126,7 +129,7 @@ begin
   ACanvas.Pen.Width := 1;
   ACanvas.RoundRect(ARect.Left, ARect.Top, ARect.Right, ARect.Bottom, 10, 10);
 
-  Pad := 6;
+  Pad := 4;
   AvailW := Max(1, (ARect.Right - ARect.Left) - 2 * Pad);
   AvailH := Max(1, (ARect.Bottom - ARect.Top) - 2 * Pad);
 

@@ -1,0 +1,118 @@
+hud:
+  windows:
+  - position:
+    - 480
+    - 36
+    background: false
+    table:
+      padding: 0
+      col_gap: 0
+      row_gap: 0
+      rows:
+      - - table:
+            rows: []
+          background_color: E879F9FF
+          padding: 2
+        - table:
+            padding: 0
+            col_gap: 10
+            row_gap: 0
+            rows:
+            - - text: GPU
+                color: E879F9
+                font_size: 18
+                separator: '·'
+                separator_color: E879F9
+              - value:
+                - GPU
+                - 0
+                - LOAD
+                precision: 0
+                color: F8FAFC
+                font_size: 18
+                value_reserve: 0
+              - value:
+                - GPU
+                - 0
+                - TEMP
+                precision: 0
+                color: F8FAFC
+                font_size: 18
+                value_reserve: 0
+              - value:
+                - GPU
+                - 0
+                - POWER
+                precision: 0
+                color: CBD5E1
+                font_size: 18
+                value_reserve: 0
+                separator: true
+                separator_color: 334155
+                separator_thickness: 1
+              - text: CPU
+                color: 38BDF8
+                font_size: 18
+                separator: '·'
+                separator_color: 38BDF8
+              - value:
+                - CPU
+                - LOAD
+                precision: 0
+                color: F8FAFC
+                font_size: 18
+                value_reserve: 0
+              - value:
+                - CPU
+                - TEMP
+                precision: 0
+                color: F8FAFC
+                font_size: 18
+                value_reserve: 0
+              - value:
+                - CPU
+                - POWER
+                precision: 0
+                color: CBD5E1
+                font_size: 18
+                value_reserve: 0
+                separator: true
+                separator_color: 334155
+                separator_thickness: 1
+              - text: RAM
+                color: A78BFA
+                font_size: 18
+                separator: '·'
+                separator_color: A78BFA
+              - value:
+                - RAM
+                - USED
+                precision: 1
+                color: F8FAFC
+                font_size: 18
+                value_reserve: 0
+                separator: true
+                separator_color: 334155
+                separator_thickness: 1
+              - text: FPS
+                color: 4ADE80
+                font_size: 18
+                separator: '·'
+                separator_color: 4ADE80
+              - value: FPS
+                precision: 0
+                unit: false
+                color: FFFFFF
+                font_size: 20
+                value_reserve: 0
+              - value: FRAMETIME
+                precision: 1
+                color: 94A3B8
+                font_size: 16
+                value_reserve: 0
+          padding: 8
+          background_color: 090B10EB
+        - table:
+            rows: []
+          background_color: 4ADE80FF
+          padding: 2

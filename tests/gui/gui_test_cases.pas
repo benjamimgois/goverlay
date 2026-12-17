@@ -228,6 +228,7 @@ type
     procedure TestMangoHudNextPresetsYamlAndCustomMode;
     procedure TestMangoHudNextMissingDependencyBanner;
     procedure TestMangoHudNextThemesStripBannersAndGallery;
+    procedure TestFloatingDockVisibilityAcrossMangoHudNextAndSidebar;
   end;
 
 implementation
@@ -12624,8 +12625,14 @@ begin
     goverlayform.FMangoHudNextUi.ReloadThemes;
     AssertTrue('Bundled horizontal-clean discovered in UI registry',
       Assigned(goverlayform.FMangoHudNextUi.ThemeRegistry.FindById('horizontal-clean')));
-    AssertTrue('At least 1 theme card visible on Presets strip',
-      goverlayform.FMangoHudNextUi.VisibleThemeCardCount >= 1);
+    AssertEquals('Builder Mode shows 0 active theme cards',
+      0, goverlayform.FMangoHudNextUi.VisibleThemeCardCount);
+    AssertEquals('Builder Mode clears active theme id',
+      '', goverlayform.FMangoHudNextUi.GetThemeCardId(0));
+    AssertFalse('ClearThemeBtn hidden in Builder Mode',
+      goverlayform.FMangoHudNextUi.ClearThemeBtn.Visible);
+    AssertTrue('BrowseThemesBtn visible in Builder Mode',
+      goverlayform.FMangoHudNextUi.BrowseThemesBtn.Visible);
 
     // Add 3 extra user themes so z-custom-user-theme is outside top 3
     ForceDirectories(UserThemesDir + '/a-user-one');
@@ -12653,13 +12660,18 @@ begin
     SL.SaveToFile(UserThemesDir + '/z-custom-user-theme/theme.yml');
 
     goverlayform.FMangoHudNextUi.ReloadThemes;
-    AssertEquals('Themes strip caps at 3 cards', 3, goverlayform.FMangoHudNextUi.VisibleThemeCardCount);
+    AssertEquals('Builder Mode still shows 0 active theme cards after scan',
+      0, goverlayform.FMangoHudNextUi.VisibleThemeCardCount);
 
     goverlayform.FMangoHudNextUi.SelectTheme('z-custom-user-theme');
     Application.ProcessMessages;
 
-    AssertEquals('Active non-featured theme promoted to slot 0',
+    AssertEquals('Active Theme bar shows 1 active theme',
+      1, goverlayform.FMangoHudNextUi.VisibleThemeCardCount);
+    AssertEquals('Active non-featured theme shown in Active Theme bar',
       'z-custom-user-theme', goverlayform.FMangoHudNextUi.GetThemeCardId(0));
+    AssertTrue('ClearThemeBtn visible when theme is active',
+      goverlayform.FMangoHudNextUi.ClearThemeBtn.Visible);
     AssertTrue('Visual tab Theme Mode banner visible', goverlayform.FMangoHudNextUi.IsThemeBannerVisible(1));
     AssertTrue('Performance tab Theme Mode banner visible', goverlayform.FMangoHudNextUi.IsThemeBannerVisible(2));
     AssertTrue('Metrics tab Theme Mode banner visible', goverlayform.FMangoHudNextUi.IsThemeBannerVisible(3));
@@ -12669,7 +12681,20 @@ begin
     AssertTrue('Composed MangoHud.yml includes theme hud position', Pos('position: [77, 88]', SL.Text) > 0);
     AssertFalse('Composed MangoHud.yml strips theme options:', Pos('fps_limit: 25', SL.Text) > 0);
 
-    // Selecting a Layout exits Theme Mode and hides banners
+    // ClearTheme exits Theme Mode and hides banners
+    goverlayform.FMangoHudNextUi.ClearTheme;
+    Application.ProcessMessages;
+    AssertEquals('ClearTheme clears ActiveTheme', '', goverlayform.FMangoHudNextUi.Config.ActiveTheme);
+    AssertEquals('ClearTheme sets VisibleThemeCardCount to 0',
+      0, goverlayform.FMangoHudNextUi.VisibleThemeCardCount);
+    AssertFalse('ClearTheme hides ClearThemeBtn',
+      goverlayform.FMangoHudNextUi.ClearThemeBtn.Visible);
+    AssertFalse('Visual tab Theme Mode banner hidden after ClearTheme',
+      goverlayform.FMangoHudNextUi.IsThemeBannerVisible(1));
+
+    // Re-select theme, then verify SelectPreset also exits Theme Mode
+    goverlayform.FMangoHudNextUi.SelectTheme('z-custom-user-theme');
+    Application.ProcessMessages;
     goverlayform.FMangoHudNextUi.SelectPreset(mnpDefault);
     Application.ProcessMessages;
     AssertEquals('SelectPreset clears ActiveTheme', '', goverlayform.FMangoHudNextUi.Config.ActiveTheme);
@@ -12703,6 +12728,17 @@ begin
     AssertTrue('EditThemeInYaml enables CustomYaml', goverlayform.FMangoHudNextUi.Config.CustomYaml);
     AssertTrue('EditThemeInYaml switches to YAML tab',
       goverlayform.goverlayPageControl.ActivePage = goverlayform.FMangoHudNextUi.YamlTabSheet);
+    AssertEquals('Custom YAML mode sets VisibleThemeCardCount to 0',
+      0, goverlayform.FMangoHudNextUi.VisibleThemeCardCount);
+    AssertFalse('Custom YAML mode hides ClearThemeBtn',
+      goverlayform.FMangoHudNextUi.ClearThemeBtn.Visible);
+    AssertEquals('ActiveThemeCard is flush left on unified grid',
+      0, goverlayform.FMangoHudNextUi.ActiveThemeCard.Left);
+    AssertEquals('ActiveThemeCard height is 98px',
+      98, goverlayform.FMangoHudNextUi.ActiveThemeCard.Height);
+    AssertEquals('ActiveThemeCard fills unified grid width',
+      goverlayform.FMangoHudNextUi.ActiveThemeCard.Parent.Width,
+      goverlayform.FMangoHudNextUi.ActiveThemeCard.Width);
   finally
     goverlayform.FMangoHudNextUi.SelectPreset(mnpDefault);
     DeleteDirectory(UserThemesDir + '/a-user-one', False);
@@ -12712,6 +12748,69 @@ begin
     goverlayform.FMangoHudEnginePill.SetEngine(OrigEngine, True);
     goverlayform.gamesLabelClick(nil);
     SL.Free;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestFloatingDockVisibilityAcrossMangoHudNextAndSidebar;
+var
+  OrigEngine: TMangoHudEngine;
+  DockPanel: TPanel;
+begin
+  OrigEngine := goverlayform.FMangoHudEngine;
+  try
+    // 1. Start in Classic MangoHud -> switch to Benchmarks (FFADock hidden) -> switch to Next
+    goverlayform.FMangoHudEnginePill.SetEngine(mheClassic, True);
+    goverlayform.mangohudLabelClick(nil);
+    Application.ProcessMessages;
+    if Assigned(goverlayform.benchmarksTabSheet) then
+    begin
+      goverlayform.goverlayPageControl.ActivePage := goverlayform.benchmarksTabSheet;
+      goverlayform.goverlayPageControlChange(goverlayform.goverlayPageControl);
+      Application.ProcessMessages;
+      AssertFalse('FFADock hidden on Classic Benchmarks tab', goverlayform.FFADock.Visible);
+    end;
+
+    goverlayform.FMangoHudEnginePill.SetEngine(mheNext, True);
+    Application.ProcessMessages;
+    AssertTrue('FFADock restored when switching from Classic Benchmarks to Next',
+      goverlayform.FFADock.Visible);
+    AssertTrue('FFADock Preview button visible in Next mode',
+      goverlayform.FFADock.PreviewVisible);
+
+    // 2. Switch across MangoHud Next tabs -> FFADock remains visible and inside goverlayPanel
+    goverlayform.goverlayPageControl.ActivePage := goverlayform.FMangoHudNextUi.VisualTabSheet;
+    Application.ProcessMessages;
+    AssertTrue('FFADock visible on Next Visual tab', goverlayform.FFADock.Visible);
+
+    goverlayform.goverlayPageControl.ActivePage := goverlayform.FMangoHudNextUi.YamlTabSheet;
+    Application.ProcessMessages;
+    AssertTrue('FFADock visible on Next YAML tab', goverlayform.FFADock.Visible);
+
+    goverlayform.goverlayPageControl.ActivePage := goverlayform.FMangoHudNextUi.PresetTabSheet;
+    Application.ProcessMessages;
+    AssertTrue('FFADock visible on Next Presets tab', goverlayform.FFADock.Visible);
+
+    // 3. Collapse and expand sidebar -> FFADock stays visible and within goverlayPanel bounds
+    goverlayform.ApplyNavWidth(72);
+    Application.ProcessMessages;
+    DockPanel := goverlayform.FFADock.ContainerPanel;
+    AssertTrue('FFADock visible after sidebar collapse', goverlayform.FFADock.Visible);
+    AssertTrue('FFADock within goverlayPanel width after collapse',
+      DockPanel.Left + DockPanel.Width <= goverlayform.goverlayPanel.ClientWidth);
+    AssertTrue('FFADock within goverlayPanel height after collapse',
+      DockPanel.Top + DockPanel.Height <= goverlayform.goverlayPanel.ClientHeight);
+
+    goverlayform.ApplyNavWidth(211);
+    Application.ProcessMessages;
+    AssertTrue('FFADock visible after sidebar expand', goverlayform.FFADock.Visible);
+    AssertTrue('FFADock within goverlayPanel width after expand',
+      DockPanel.Left + DockPanel.Width <= goverlayform.goverlayPanel.ClientWidth);
+    AssertTrue('FFADock within goverlayPanel height after expand',
+      DockPanel.Top + DockPanel.Height <= goverlayform.goverlayPanel.ClientHeight);
+  finally
+    goverlayform.ApplyNavWidth(211);
+    goverlayform.FMangoHudEnginePill.SetEngine(OrigEngine, True);
+    goverlayform.gamesLabelClick(nil);
   end;
 end;
 

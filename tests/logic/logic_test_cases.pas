@@ -10748,11 +10748,22 @@ end;
 
 procedure TMangoHudNextLogicTests.TestNextThemesDiscoveryAndOverride;
 var
-  TmpDir, BuiltInDir, UserDir, RepoThemeDir: string;
+  TmpDir, BuiltInDir, UserDir, RepoThemeDir, RawYaml, HudYaml: string;
   Reg: TMangoHudNextThemeRegistry;
   SL: TStringList;
   Theme: TMangoHudNextTheme;
   Strip: TFPList;
+  i, HorizCount, VertCount, MinCount: Integer;
+const
+  BundledIds: array[0..6] of string = (
+    'horizontal-clean',
+    'horizontal-trio-cards',
+    'horizontal-compact-ribbon',
+    'horizontal-telemetry-deck',
+    'vertical-next-telemetry',
+    'vertical-neon-rail',
+    'vertical-minimal-stack'
+  );
 begin
   TmpDir := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'mhnext_themes_' + IntToStr(Random(100000));
   BuiltInDir := IncludeTrailingPathDelimiter(TmpDir) + 'builtin';
@@ -10827,14 +10838,51 @@ begin
       Strip.Free;
     end;
 
-    // Verify bundled horizontal-clean theme in repo
+    // Verify all 7 bundled themes in repo
     RepoThemeDir := ExpandFileName(ExtractFilePath(ParamStr(0)) + '../../data/mangohud-next/themes');
     Reg.ScanDirectories(RepoThemeDir, '');
+    AssertEquals('All 7 bundled themes discovered', 7, Reg.Count);
+
+    for i := 0 to High(BundledIds) do
+    begin
+      Theme := Reg.FindById(BundledIds[i]);
+      AssertTrue('Bundled theme discovered: ' + BundledIds[i], Assigned(Theme));
+      AssertTrue('Bundled theme has non-empty Name: ' + BundledIds[i], Trim(Theme.Name) <> '');
+      AssertTrue('Bundled preview exists: ' + BundledIds[i], FileExists(Theme.PreviewPath));
+      HudYaml := LoadThemeHudYaml(Theme.YamlPath);
+      AssertTrue('Bundled hud yaml non-empty: ' + BundledIds[i], Trim(HudYaml) <> '');
+      SL.LoadFromFile(Theme.YamlPath);
+      RawYaml := SL.Text;
+      AssertTrue('Bundled theme.yml must not declare options: ' + BundledIds[i],
+        (Pos('options:', RawYaml) <> 1) and (Pos(LineEnding + 'options:', RawYaml) = 0));
+    end;
+
     Theme := Reg.FindById('horizontal-clean');
-    AssertTrue('Bundled horizontal-clean theme discovered', Assigned(Theme));
     AssertEquals('Bundled name', 'Horizontal Clean', Theme.Name);
-    AssertTrue('Bundled preview exists', FileExists(Theme.PreviewPath));
     AssertTrue('Bundled yaml uses dynamic [GPU, 0, NAME]', Pos('- NAME', LoadThemeHudYaml(Theme.YamlPath)) > 0);
+    Theme := Reg.FindById('vertical-next-telemetry');
+    AssertTrue('vertical-next-telemetry uses dynamic [GPU, 0, NAME]', Pos('- NAME', LoadThemeHudYaml(Theme.YamlPath)) > 0);
+
+    Strip := Reg.GetFeaturedForStrip('', 3);
+    try
+      AssertEquals('Featured strip returns 3 bundled themes', 3, Strip.Count);
+    finally
+      Strip.Free;
+    end;
+
+    HorizCount := 0;
+    VertCount := 0;
+    MinCount := 0;
+    for i := 0 to Reg.Count - 1 do
+    begin
+      Theme := Reg.GetTheme(i);
+      if Theme.MatchesQuery('', 'horizontal') then Inc(HorizCount);
+      if Theme.MatchesQuery('', 'vertical') then Inc(VertCount);
+      if Theme.MatchesQuery('', 'minimal') then Inc(MinCount);
+    end;
+    AssertEquals('Horizontal category matches 4 themes', 4, HorizCount);
+    AssertEquals('Vertical category matches 3 themes', 3, VertCount);
+    AssertEquals('Minimal tag/category matches 2 themes', 2, MinCount);
   finally
     Reg.Free;
     SL.Free;
