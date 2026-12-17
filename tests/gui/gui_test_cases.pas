@@ -7391,8 +7391,9 @@ end;
 procedure TGoverlayGuiTests.TestD3DCompilerOfferedOnApply;
 var
   Helper: TReshadeTabHelper;
-  Lib, GameDir, PfxDir, OldName, OldAppId, OldPath: string;
+  Lib, GameDir, NativeGameDir, PfxDir, OldName, OldAppId, OldPath: string;
   Closer: TTimer;
+  NativeMarker: TStringList;
 
   procedure SaveProfile(const AReshade, AProxy: string);
   var
@@ -7481,9 +7482,23 @@ begin
     AssertEquals('OpenGL needs no DirectX compiler', 0, ClickApply('999905'));
     SaveProfile('1', 'dxgi.dll');
     AssertEquals('non-Steam game without an AppID', 0, ClickApply(''));
+
+    // Native Linux game without a Proton prefix is skipped
+    NativeGameDir := Lib + '/common/NativeGame';
+    ForceDirectories(NativeGameDir);
+    NativeMarker := TStringList.Create;
+    try
+      NativeMarker.SaveToFile(NativeGameDir + '/game.x86_64');
+    finally
+      NativeMarker.Free;
+    end;
+    goverlayform.FActiveGamePath := NativeGameDir;
+    SaveProfile('1', 'dxgi.dll');
+    AssertEquals('native Linux game without prefix is skipped', 0, ClickApply('999906'));
   finally
     Closer.Free;
     Helper.D3DCompilerAutoAnswer := 0;
+    Helper.ResetD3DCompilerPromptState;
     DeleteFile(goverlayform.GetEffectiveConfigDir + 'bgmod.conf');
     goverlayform.FActiveGameName := OldName;
     goverlayform.FActiveGameAppId := OldAppId;

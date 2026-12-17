@@ -130,6 +130,7 @@ type
     // Apply saves nothing on this tab, so a ReShade profile enabled earlier
     // gets its d3dcompiler_47 check here
     procedure OfferD3DCompiler47OnApply;
+    procedure ResetD3DCompilerPromptState;
     procedure BeginLoad;
     procedure EndLoad;
     procedure ApplyCapturedKey(AKey: Word; AShift: TShiftState);
@@ -2256,11 +2257,18 @@ begin
   end;
 end;
 
+procedure TReshadeTabHelper.ResetD3DCompilerPromptState;
+begin
+  FD3DCompilerDeclinedAppIds.Clear;
+  FD3DCompilerShownAppId := '';
+end;
+
 procedure TReshadeTabHelper.OfferD3DCompiler47(const AProxyDll: string; AFromApply: Boolean);
 var
   MainForm: Tgoverlayform;
-  AppId, ErrOut: string;
+  AppId, ErrOut, UserRegPath: string;
   Answer: Integer;
+  HasExe, IsNative: Boolean;
 begin
   if not (Assigned(FForm) and (FForm is Tgoverlayform)) then Exit;
   MainForm := Tgoverlayform(FForm);
@@ -2272,16 +2280,24 @@ begin
   if (not AFromApply) and (FD3DCompilerShownAppId = AppId) then Exit;
   if IsD3DCompiler47Installed(MainForm.FActiveGamePath, AppId) then Exit;
 
-  FD3DCompilerShownAppId := AppId;
-  Inc(FD3DCompilerOfferCount);
-
-  if FindSteamUserRegPath(MainForm.FActiveGamePath, AppId) = '' then
+  UserRegPath := FindSteamUserRegPath(MainForm.FActiveGamePath, AppId);
+  if UserRegPath = '' then
   begin
+    // A native Linux game has no Proton prefix to install into
+    if (MainForm.FActiveGamePath <> '') and
+       InspectGameFolder(MainForm.FActiveGamePath, 2, HasExe, IsNative) and HasExe and IsNative and
+       (FindMainGameExecutable(MainForm.FActiveGamePath) = '') then Exit;
+
+    FD3DCompilerShownAppId := AppId;
+    Inc(FD3DCompilerOfferCount);
     if FD3DCompilerAutoAnswer = 0 then
       ShowMessage('Proton prefix not found for this game yet.' + LineEnding + LineEnding +
         'Launch the game once with Proton in Steam first, then click Apply again to install native d3dcompiler_47 via protontricks.');
     Exit;
   end;
+
+  FD3DCompilerShownAppId := AppId;
+  Inc(FD3DCompilerOfferCount);
 
   if FD3DCompilerAutoAnswer <> 0 then
     Answer := FD3DCompilerAutoAnswer
@@ -2311,7 +2327,7 @@ var
   MainForm: Tgoverlayform;
   ConfPath, ProxyVal: string;
   Ini: TIniFile;
-  Enabled, HasExe, IsNative: Boolean;
+  Enabled: Boolean;
 begin
   if not (Assigned(FForm) and (FForm is Tgoverlayform)) then Exit;
   MainForm := Tgoverlayform(FForm);
@@ -2327,11 +2343,6 @@ begin
     Ini.Free;
   end;
   if not Enabled then Exit;
-
-  // A native Linux game has no Proton prefix to install into
-  if (MainForm.FActiveGamePath <> '') and
-     InspectGameFolder(MainForm.FActiveGamePath, 2, HasExe, IsNative) and HasExe and IsNative and
-     (FindMainGameExecutable(MainForm.FActiveGamePath) = '') then Exit;
 
   OfferD3DCompiler47(ProxyVal, True);
 end;
