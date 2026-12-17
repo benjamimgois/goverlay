@@ -72,7 +72,10 @@ type
     FAutoConfirmProxyResolution: Integer;
     FLoading: Boolean;
     FDetectedApi: TDetectedGraphicsApi;
-    FD3DCompilerPromptedAppId: string;
+    FD3DCompilerShownAppId: string;
+    FD3DCompilerDeclinedAppIds: TStringList;
+    FD3DCompilerAutoAnswer: Integer;
+    FD3DCompilerOfferCount: Integer;
 
     // Card 2: Shader Packages
     FShadersTitleLbl: TLabel;
@@ -100,6 +103,7 @@ type
     FInstallThread: TThread;
 
     function IsLoading: Boolean;
+    procedure OfferD3DCompiler47(const AProxyDll: string; AFromApply: Boolean);
     function PromptDxgiResolution: Integer;
     procedure OnPackActionClick(Sender: TObject);
     procedure OnUpdateBtnClick(Sender: TObject);
@@ -123,6 +127,9 @@ type
     procedure RefreshStatus;
     procedure LoadConfig;
     procedure SaveConfig;
+    // Apply saves nothing on this tab, so a ReShade profile enabled earlier
+    // gets its d3dcompiler_47 check here
+    procedure OfferD3DCompiler47OnApply;
     procedure BeginLoad;
     procedure EndLoad;
     procedure ApplyCapturedKey(AKey: Word; AShift: TShiftState);
@@ -162,6 +169,10 @@ type
     property ProxyComboBox: TComboBox read FProxyComboBox;
     property PreviousProxyIndex: Integer read FPreviousProxyIndex write FPreviousProxyIndex;
     property AutoConfirmProxyResolution: Integer read FAutoConfirmProxyResolution write FAutoConfirmProxyResolution;
+    // For tests: a non-zero answer (mrYes/mrNo) replaces the d3dcompiler_47
+    // dialogs and nothing is installed
+    property D3DCompilerAutoAnswer: Integer read FD3DCompilerAutoAnswer write FD3DCompilerAutoAnswer;
+    property D3DCompilerOfferCount: Integer read FD3DCompilerOfferCount;
     property HotkeyComboBox: TComboBox read FHotkeyComboBox;
     property ToggleBtn: TBitBtn read FToggleBtn;
     property StatDot: TShape read FStatDot;
@@ -431,6 +442,7 @@ begin
   FCheckingUpdate := False;
   FCheckThread := nil;
   FInstallThread := nil;
+  FD3DCompilerDeclinedAppIds := TStringList.Create;
 end;
 
 destructor TReshadeTabHelper.Destroy;
@@ -445,6 +457,7 @@ begin
     TReshadeAsyncInstallThread(FInstallThread).DetachHelper;
     FInstallThread := nil;
   end;
+  FD3DCompilerDeclinedAppIds.Free;
   FreeAndNil(FNonePngLogo);
   FreeAndNil(FNonePngDimmed);
   FreeAndNil(FReshadePngLogo);
@@ -2243,11 +2256,91 @@ begin
   end;
 end;
 
+procedure TReshadeTabHelper.OfferD3DCompiler47(const AProxyDll: string; AFromApply: Boolean);
+var
+  MainForm: Tgoverlayform;
+  AppId, ErrOut: string;
+  Answer: Integer;
+begin
+  if not (Assigned(FForm) and (FForm is Tgoverlayform)) then Exit;
+  MainForm := Tgoverlayform(FForm);
+  AppId := MainForm.FActiveGameAppId;
+
+  if SameText(AProxyDll, 'opengl32.dll') or (MainForm.FActiveGameName = '') or (AppId = '') then Exit;
+  if FD3DCompilerDeclinedAppIds.IndexOf(AppId) >= 0 then Exit;
+  // Changing settings mentions a game once; Apply checks every time
+  if (not AFromApply) and (FD3DCompilerShownAppId = AppId) then Exit;
+  if IsD3DCompiler47Installed(MainForm.FActiveGamePath, AppId) then Exit;
+
+  FD3DCompilerShownAppId := AppId;
+  Inc(FD3DCompilerOfferCount);
+
+  if FindSteamUserRegPath(MainForm.FActiveGamePath, AppId) = '' then
+  begin
+    if FD3DCompilerAutoAnswer = 0 then
+      ShowMessage('Proton prefix not found for this game yet.' + LineEnding + LineEnding +
+        'Launch the game once with Proton in Steam first, then click Apply again to install native d3dcompiler_47 via protontricks.');
+    Exit;
+  end;
+
+  if FD3DCompilerAutoAnswer <> 0 then
+    Answer := FD3DCompilerAutoAnswer
+  else
+    Answer := MessageDlg('DirectX Shader Compiler (d3dcompiler_47)',
+      'DirectX games require native d3dcompiler_47.dll for ReShade shaders to compile under Proton (otherwise shaders fail with E5002 / E5017).' + LineEnding + LineEnding +
+      'Install d3dcompiler_47 into this game''s Proton prefix using protontricks now?',
+      mtConfirmation, [mbYes, mbNo], 0);
+
+  if Answer <> mrYes then
+  begin
+    FD3DCompilerDeclinedAppIds.Add(AppId);
+    Exit;
+  end;
+  if FD3DCompilerAutoAnswer <> 0 then Exit;
+
+  if RunProtontricksD3DCompiler47(AppId, ErrOut) then
+    ShowMessage('d3dcompiler_47 installed successfully in the Proton prefix.')
+  else if ErrOut <> '' then
+    ShowMessage('Could not install d3dcompiler_47 via protontricks:' + LineEnding + LineEnding + ErrOut)
+  else
+    ShowMessage('Could not install d3dcompiler_47 via protontricks. Make sure protontricks is installed.');
+end;
+
+procedure TReshadeTabHelper.OfferD3DCompiler47OnApply;
+var
+  MainForm: Tgoverlayform;
+  ConfPath, ProxyVal: string;
+  Ini: TIniFile;
+  Enabled, HasExe, IsNative: Boolean;
+begin
+  if not (Assigned(FForm) and (FForm is Tgoverlayform)) then Exit;
+  MainForm := Tgoverlayform(FForm);
+
+  // Read the saved profile: the tab may not have been loaded for this game
+  ConfPath := MainForm.GetEffectiveConfigDir + 'bgmod.conf';
+  if not FileExists(ConfPath) then Exit;
+  Ini := TIniFile.Create(ConfPath);
+  try
+    Enabled := Ini.ReadString('Config', 'GOVERLAY_RESHADE', '0') = '1';
+    ProxyVal := Ini.ReadString('Config', 'RESHADE_DLL', '');
+  finally
+    Ini.Free;
+  end;
+  if not Enabled then Exit;
+
+  // A native Linux game has no Proton prefix to install into
+  if (MainForm.FActiveGamePath <> '') and
+     InspectGameFolder(MainForm.FActiveGamePath, 2, HasExe, IsNative) and HasExe and IsNative and
+     (FindMainGameExecutable(MainForm.FActiveGamePath) = '') then Exit;
+
+  OfferD3DCompiler47(ProxyVal, True);
+end;
+
 procedure TReshadeTabHelper.SaveConfig;
 var
   IniPath, ConfPath: string;
   Ini: TIniFile;
-  KeyVal, ProxyVal, ErrOut: string;
+  KeyVal, ProxyVal: string;
   MainForm: Tgoverlayform;
 begin
   if FLoading then Exit;  // Never save while loading — guards against queued Qt events
@@ -2305,29 +2398,7 @@ begin
         end;
       end;
 
-      if (not SameText(ProxyVal, 'opengl32.dll')) and (MainForm.FActiveGameAppId <> '') and
-         (FD3DCompilerPromptedAppId <> MainForm.FActiveGameAppId) and
-         not IsD3DCompiler47Installed(MainForm.FActiveGamePath, MainForm.FActiveGameAppId) then
-      begin
-        FD3DCompilerPromptedAppId := MainForm.FActiveGameAppId;
-        if FindSteamUserRegPath(MainForm.FActiveGamePath, MainForm.FActiveGameAppId) = '' then
-        begin
-          ShowMessage('Proton prefix not found for this game yet.' + LineEnding + LineEnding +
-            'Launch the game once with Proton in Steam first, then click Apply again to install native d3dcompiler_47 via protontricks.');
-        end
-        else if MessageDlg('DirectX Shader Compiler (d3dcompiler_47)',
-          'DirectX games require native d3dcompiler_47.dll for ReShade shaders to compile under Proton (otherwise shaders fail with E5002 / E5017).' + LineEnding + LineEnding +
-          'Install d3dcompiler_47 into this game''s Proton prefix using protontricks now?',
-          mtConfirmation, [mbYes, mbNo], 0) = mrYes then
-        begin
-          if RunProtontricksD3DCompiler47(MainForm.FActiveGameAppId, ErrOut) then
-            ShowMessage('d3dcompiler_47 installed successfully in the Proton prefix.')
-          else if ErrOut <> '' then
-            ShowMessage('Could not install d3dcompiler_47 via protontricks:' + LineEnding + LineEnding + ErrOut)
-          else
-            ShowMessage('Could not install d3dcompiler_47 via protontricks. Make sure protontricks is installed.');
-        end;
-      end;
+      OfferD3DCompiler47(ProxyVal, False);
     end;
   end;
 
