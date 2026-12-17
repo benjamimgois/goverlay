@@ -70,6 +70,11 @@ type
     /// </summary>
     class function GetMangoHudNextStatePath: string;
 
+    /// <summary>
+    /// Gets the user-local MangoHud Next themes directory inside GOverlay's config folder
+    /// </summary>
+    class function GetMangoHudNextUserThemesDir: string;
+
     class function HasSavedMangoHudEngine(const AConfigFile: string = ''): Boolean;
     class function GetMangoHudEngine(ANextAvailable: Boolean; const AConfigFile: string = ''): TMangoHudEngine;
     class procedure SetMangoHudEngine(AEngine: TMangoHudEngine; const AConfigFile: string = '');
@@ -298,6 +303,11 @@ end;
 class function TConfigManager.GetMangoHudNextStatePath: string;
 begin
   Result := IncludeTrailingPathDelimiter(GetGoverlayFolder) + MANGOHUD_NEXT_STATE_FILE;
+end;
+
+class function TConfigManager.GetMangoHudNextUserThemesDir: string;
+begin
+  Result := IncludeTrailingPathDelimiter(GetGoverlayFolder) + MANGOHUD_NEXT_THEMES_SUBDIR;
 end;
 
 class function TConfigManager.HasSavedMangoHudEngine(const AConfigFile: string): Boolean;

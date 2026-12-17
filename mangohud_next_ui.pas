@@ -7,7 +7,8 @@ interface
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls,
   Buttons, ComCtrls, Spin, Math, LCLIntf, LCLType, Process,
-  themeunit, constants, configmanager, toggle_switch, mangohud_next_config;
+  themeunit, constants, configmanager, toggle_switch, mangohud_next_config,
+  mangohud_next_themes, mangohud_next_themes_dialog;
 
 type
   { TMangoHudNextUiHelper }
@@ -40,15 +41,27 @@ type
     FInputs: TFPList;
     FButtons: TFPList;
     FPresetsBgBox: TPaintBox;
+    FPresetsScrollBox: TScrollBox;
     FPresetsWrapper: TPanel;
     FLayoutsHeaderLbl: TLabel;
     FColorHeaderLbl: TLabel;
+    FThemesHeaderLbl: TLabel;
+    FBrowseThemesBtn: TBitBtn;
     FPresetCards: array[0..4] of TPanel;
     FPresetTitles: array[0..4] of TLabel;
     FPresetImages: array[0..4] of TImage;
     FPresetHasIcon: array[0..4] of Boolean;
     FColorCards: array[0..3] of TPanel;
     FColorTitles: array[0..3] of TLabel;
+    FThemeCards: array[0..2] of TPanel;
+    FThemeTitles: array[0..2] of TLabel;
+    FThemeSubtitles: array[0..2] of TLabel;
+    FThemePreviews: array[0..2] of TPicture;
+    FThemeCardIds: array[0..2] of string;
+    FVisibleThemeCardCount: Integer;
+    FThemeRegistry: TMangoHudNextThemeRegistry;
+    FThemeBanners: array[1..4] of TPanel;
+    FThemeBannerLabels: array[1..4] of TLabel;
     FHoveredPresetCard: TPanel;
 
     // Visual tab cards & controls
@@ -140,9 +153,17 @@ type
     procedure PresetCardMouseEnter(Sender: TObject);
     procedure PresetCardMouseLeave(Sender: TObject);
     procedure PresetsBgBoxPaint(Sender: TObject);
+    procedure PresetsScrollBoxResize(Sender: TObject);
     procedure PresetsWrapperPaint(Sender: TObject);
     procedure LayoutCardPaint(Sender: TObject);
     procedure ColorCardPaint(Sender: TObject);
+    procedure ThemeCardPaint(Sender: TObject);
+    procedure ThemeBannerPaint(Sender: TObject);
+    procedure BrowseThemesBtnClick(Sender: TObject);
+    procedure CreateThemeBanners;
+    procedure UpdateThemeModeBanners;
+    procedure RefreshThemeStrip;
+    function GetBuiltInThemesDir: string;
     procedure DrawCardChrome(ACard: TPanel; AIsSelected, AIsHovered: Boolean);
     procedure DrawLayoutPreview(ACanvas: TCanvas; ACardIdx: Integer; AIsLight: Boolean);
     procedure ControlChanged(Sender: TObject);
@@ -165,10 +186,15 @@ type
     procedure ApplyTheme;
     procedure Reflow(AContentW, AContentH: Integer);
     procedure RefreshYamlPreview;
+    procedure ReloadThemes;
     procedure SelectPreset(APreset: TMangoHudNextPreset);
     procedure SelectColorTheme(ATheme: TMangoHudNextColorTheme);
+    procedure SelectTheme(const AThemeId: string);
+    procedure EditThemeInYaml(const AThemeId: string);
     procedure SetCustomYamlMode(AEnabled: Boolean);
     function OwnsTabSheet(ATab: TTabSheet): Boolean;
+    function GetThemeCardId(AIndex: Integer): string;
+    function IsThemeBannerVisible(ATabIdx: Integer): Boolean;
 
     property PresetTabSheet: TTabSheet read FPresetTab;
     property VisualTabSheet: TTabSheet read FVisualTab;
@@ -177,6 +203,9 @@ type
     property ExtrasTabSheet: TTabSheet read FExtrasTab;
     property YamlTabSheet: TTabSheet read FYamlTab;
     property Config: TMangoHudNextConfig read FConfig;
+    property ThemeRegistry: TMangoHudNextThemeRegistry read FThemeRegistry;
+    property BrowseThemesBtn: TBitBtn read FBrowseThemesBtn;
+    property VisibleThemeCardCount: Integer read FVisibleThemeCardCount;
     property YamlMemo: TMemo read FYamlMemo;
     property CustomYamlToggle: TToggleSwitch read FCustomYamlToggle;
     property OnConfigSaved: TNotifyEvent read FOnConfigSaved write FOnConfigSaved;
@@ -198,6 +227,9 @@ const
   PRESET_WRAPPER_W = 829;
   PRESET_CARD_W    = 134;
   PRESET_CARD_H    = 144;
+  THEME_CARD_W     = 262;
+  THEME_CARD_H     = 144;
+  THEME_BANNER_H   = 36;
   PRESET_MIN_GAP   = 8;
   LAYOUT_PRESETS: array[0..4] of TMangoHudNextPreset = (
     mnpDefault, mnpDetailed, mnpMinimalHorizontal, mnpFpsOnly, mnpMultiWindow
@@ -230,11 +262,22 @@ end;
 { TMangoHudNextUiHelper }
 
 constructor TMangoHudNextUiHelper.Create(AOwnerForm: TForm; APageControl: TPageControl);
+var
+  i: Integer;
 begin
   inherited Create;
   FOwnerForm := AOwnerForm;
   FPageControl := APageControl;
   FConfig := TMangoHudNextConfig.Create;
+  FThemeRegistry := TMangoHudNextThemeRegistry.Create;
+  for i := 0 to 2 do
+  begin
+    FThemePreviews[i] := TPicture.Create;
+    FThemeCardIds[i] := '';
+  end;
+  FVisibleThemeCardCount := 0;
+  FConfig.ThemeBuiltInDir := GetBuiltInThemesDir;
+  FConfig.ThemeUserDir := TConfigManager.GetMangoHudNextUserThemesDir;
   FUpdating := False;
   FHoveredPresetCard := nil;
   FCards := TFPList.Create;
@@ -264,13 +307,19 @@ begin
   BuildMetricsTab;
   BuildExtrasTab;
   BuildYamlTab;
+  CreateThemeBanners;
 
   LoadConfig;
   ApplyTheme;
 end;
 
 destructor TMangoHudNextUiHelper.Destroy;
+var
+  i: Integer;
 begin
+  for i := 0 to 2 do
+    FThemePreviews[i].Free;
+  FThemeRegistry.Free;
   FConfig.Free;
   FCards.Free;
   FSubCards.Free;
@@ -530,20 +579,27 @@ var
   IconPath: string;
   MainForm: Tgoverlayform;
 begin
-  FPresetsBgBox := TPaintBox.Create(FPresetTab);
-  FPresetsBgBox.Parent := FPresetTab;
-  FPresetsBgBox.Align := alClient;
-  FPresetsBgBox.OnPaint := @PresetsBgBoxPaint;
+  FPresetsScrollBox := TScrollBox.Create(FPresetTab);
+  FPresetsScrollBox.Parent := FPresetTab;
+  FPresetsScrollBox.Align := alClient;
+  FPresetsScrollBox.AutoScroll := True;
+  FPresetsScrollBox.BorderStyle := bsNone;
+  FPresetsScrollBox.HorzScrollBar.Visible := False;
+  FPresetsScrollBox.HorzScrollBar.Range := 0;
+  FPresetsScrollBox.VertScrollBar.Tracking := True;
+  FPresetsScrollBox.ParentColor := False;
+  FPresetsScrollBox.Color := RGBToColor(22, 26, 40);
+  ApplyModernScrollBarStylesheet(FPresetsScrollBox);
+  FPresetsScrollBox.OnResize := @PresetsScrollBoxResize;
 
-  FPresetsWrapper := TPanel.Create(FPresetTab);
-  FPresetsWrapper.Parent := FPresetTab;
+  FPresetsWrapper := TPanel.Create(FPresetsScrollBox);
+  FPresetsWrapper.Parent := FPresetsScrollBox;
   FPresetsWrapper.BevelOuter := bvNone;
   FPresetsWrapper.BorderStyle := bsNone;
   FPresetsWrapper.Caption := '';
   FPresetsWrapper.Tag := 9999;
   FPresetsWrapper.OnPaint := @PresetsWrapperPaint;
-  FPresetsWrapper.SetBounds(0, 0, PRESET_WRAPPER_W, Max(460, FPresetTab.ClientHeight));
-  FPresetsWrapper.Anchors := [akTop, akBottom];
+  FPresetsWrapper.SetBounds(0, 0, PRESET_WRAPPER_W, Max(560, FPresetTab.ClientHeight));
 
   FLayoutsHeaderLbl := TLabel.Create(FPresetsWrapper);
   FLayoutsHeaderLbl.Parent := FPresetsWrapper;
@@ -691,6 +747,72 @@ begin
 
     FColorCards[i] := Card;
     FColorTitles[i] := Lbl;
+  end;
+
+  FThemesHeaderLbl := TLabel.Create(FPresetsWrapper);
+  FThemesHeaderLbl.Parent := FPresetsWrapper;
+  FThemesHeaderLbl.Caption := 'Themes';
+  FThemesHeaderLbl.ShowAccelChar := False;
+  FThemesHeaderLbl.Font.Size := 10;
+  FThemesHeaderLbl.Font.Style := [fsBold];
+  FThemesHeaderLbl.Transparent := True;
+  FThemesHeaderLbl.AutoSize := True;
+
+  FBrowseThemesBtn := TBitBtn.Create(FPresetsWrapper);
+  FBrowseThemesBtn.Parent := FPresetsWrapper;
+  FBrowseThemesBtn.Caption := 'Browse All (0) →';
+  FBrowseThemesBtn.Cursor := crHandPoint;
+  FBrowseThemesBtn.OnClick := @BrowseThemesBtnClick;
+  FButtons.Add(FBrowseThemesBtn);
+
+  for i := 0 to 2 do
+  begin
+    Card := TPanel.Create(FPresetsWrapper);
+    Card.Parent := FPresetsWrapper;
+    Card.BevelOuter := bvNone;
+    Card.BorderStyle := bsNone;
+    Card.Caption := '';
+    Card.Tag := 300 + i;
+    Card.Cursor := crHandPoint;
+    Card.ShowHint := True;
+    Card.SetBounds(0, 0, THEME_CARD_W, THEME_CARD_H);
+    Card.OnPaint := @ThemeCardPaint;
+    Card.OnClick := @PresetCardClick;
+    Card.OnMouseEnter := @PresetCardMouseEnter;
+    Card.OnMouseLeave := @PresetCardMouseLeave;
+
+    Lbl := TLabel.Create(Card);
+    Lbl.Parent := Card;
+    Lbl.Caption := '';
+    Lbl.ShowAccelChar := False;
+    Lbl.AutoSize := False;
+    Lbl.Alignment := taLeftJustify;
+    Lbl.Transparent := True;
+    Lbl.Font.Size := 9;
+    Lbl.Font.Style := [fsBold];
+    Lbl.SetBounds(12, 98, THEME_CARD_W - 24, 18);
+    Lbl.Tag := 300 + i;
+    Lbl.OnClick := @PresetCardClick;
+    Lbl.OnMouseEnter := @PresetCardMouseEnter;
+    Lbl.OnMouseLeave := @PresetCardMouseLeave;
+    FThemeTitles[i] := Lbl;
+
+    Lbl := TLabel.Create(Card);
+    Lbl.Parent := Card;
+    Lbl.Caption := '';
+    Lbl.ShowAccelChar := False;
+    Lbl.AutoSize := False;
+    Lbl.Alignment := taLeftJustify;
+    Lbl.Transparent := True;
+    Lbl.Font.Size := 8;
+    Lbl.SetBounds(12, 117, THEME_CARD_W - 24, 16);
+    Lbl.Tag := 300 + i;
+    Lbl.OnClick := @PresetCardClick;
+    Lbl.OnMouseEnter := @PresetCardMouseEnter;
+    Lbl.OnMouseLeave := @PresetCardMouseLeave;
+    FThemeSubtitles[i] := Lbl;
+
+    FThemeCards[i] := Card;
   end;
 end;
 
@@ -1015,6 +1137,12 @@ begin
   begin
     Idx := SenderTag - 200;
     SelectColorTheme(COLOR_THEMES[Idx]);
+  end
+  else if (SenderTag >= 300) and (SenderTag <= 302) then
+  begin
+    Idx := SenderTag - 300;
+    if (Idx < FVisibleThemeCardCount) and (FThemeCardIds[Idx] <> '') then
+      SelectTheme(FThemeCardIds[Idx]);
   end;
 end;
 
@@ -1037,6 +1165,13 @@ begin
       if Assigned(FColorCards[i]) and (FColorCards[i].Tag = SenderTag) then
       begin
         NewHover := FColorCards[i];
+        Break;
+      end;
+  if not Assigned(NewHover) then
+    for i := 0 to 2 do
+      if Assigned(FThemeCards[i]) and (FThemeCards[i].Tag = SenderTag) then
+      begin
+        NewHover := FThemeCards[i];
         Break;
       end;
 
@@ -1072,6 +1207,12 @@ begin
   else
     PB.Canvas.Brush.Color := RGBToColor(22, 26, 40);
   PB.Canvas.FillRect(Rect(0, 0, PB.Width, PB.Height));
+end;
+
+procedure TMangoHudNextUiHelper.PresetsScrollBoxResize(Sender: TObject);
+begin
+  if Assigned(FPresetsScrollBox) and (FPresetsScrollBox.ClientWidth > 100) then
+    Reflow(FPresetsScrollBox.ClientWidth, FPresetsScrollBox.ClientHeight);
 end;
 
 procedure TMangoHudNextUiHelper.PresetsWrapperPaint(Sender: TObject);
@@ -1332,7 +1473,7 @@ begin
   Card := TPanel(Sender);
   Idx := Card.Tag - 100;
   if (Idx < 0) or (Idx > 4) then Exit;
-  IsSelected := (FConfig.ActivePreset = LAYOUT_PRESETS[Idx]) and (not FConfig.CustomYaml);
+  IsSelected := (FConfig.ActivePreset = LAYOUT_PRESETS[Idx]) and (not FConfig.CustomYaml) and (FConfig.ActiveTheme = '');
   IsHovered := (Card = FHoveredPresetCard);
   DrawCardChrome(Card, IsSelected, IsHovered);
   if not FPresetHasIcon[Idx] then
@@ -1348,9 +1489,266 @@ begin
   Card := TPanel(Sender);
   Idx := Card.Tag - 200;
   if (Idx < 0) or (Idx > 3) then Exit;
-  IsSelected := (FConfig.ActiveColorTheme = COLOR_THEMES[Idx]) and (not FConfig.CustomYaml);
+  IsSelected := (FConfig.ActiveColorTheme = COLOR_THEMES[Idx]) and (not FConfig.CustomYaml) and (FConfig.ActiveTheme = '');
   IsHovered := (Card = FHoveredPresetCard);
   DrawCardChrome(Card, IsSelected, IsHovered);
+end;
+
+procedure TMangoHudNextUiHelper.ThemeCardPaint(Sender: TObject);
+var
+  Card: TPanel;
+  Idx: Integer;
+  IsSelected, IsHovered: Boolean;
+begin
+  Card := TPanel(Sender);
+  Idx := Card.Tag - 300;
+  if (Idx < 0) or (Idx > 2) then Exit;
+  IsSelected := (FConfig.ActiveTheme <> '') and (not FConfig.CustomYaml) and
+                SameText(FConfig.ActiveTheme, FThemeCardIds[Idx]);
+  IsHovered := (Card = FHoveredPresetCard);
+  DrawCardChrome(Card, IsSelected, IsHovered);
+  DrawThemePreviewViewport(Card.Canvas, Rect(10, 10, Card.Width - 10, 92),
+    FThemePreviews[Idx], 'No preview', CurrentTheme = tmLight, False);
+end;
+
+procedure TMangoHudNextUiHelper.ThemeBannerPaint(Sender: TObject);
+var
+  P: TPanel;
+  BgCol, BdrCol: TColor;
+begin
+  if not (Sender is TPanel) then Exit;
+  P := TPanel(Sender);
+  if CurrentTheme = tmLight then
+  begin
+    BgCol := RGBToColor(224, 242, 254);
+    BdrCol := RGBToColor(14, 165, 233);
+  end
+  else
+  begin
+    BgCol := RGBToColor(24, 48, 68);
+    BdrCol := RGBToColor(56, 189, 248);
+  end;
+  {$IFDEF LCLqt6}
+  if P.Canvas.Handle <> 0 then
+    TQtDeviceContext(P.Canvas.Handle).setRenderHint(QPainterAntialiasing, True);
+  {$ENDIF}
+  P.Canvas.Brush.Color := P.Parent.Color;
+  P.Canvas.FillRect(P.ClientRect);
+  P.Canvas.Brush.Color := BgCol;
+  P.Canvas.Pen.Color := BdrCol;
+  P.Canvas.Pen.Width := 1;
+  P.Canvas.RoundRect(0, 0, P.Width, P.Height, 10, 10);
+end;
+
+function TMangoHudNextUiHelper.GetBuiltInThemesDir: string;
+var
+  MainForm: Tgoverlayform;
+  RelSub, Cand: string;
+begin
+  RelSub := 'data' + DirectorySeparator + 'mangohud-next' + DirectorySeparator + 'themes';
+  if FOwnerForm is Tgoverlayform then
+  begin
+    MainForm := Tgoverlayform(FOwnerForm);
+    Cand := MainForm.GetAppBaseDir + RelSub;
+    if DirectoryExists(Cand) then Exit(Cand);
+  end;
+
+  Cand := IncludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0))) + RelSub;
+  if DirectoryExists(Cand) then Exit(Cand);
+
+  Cand := IncludeTrailingPathDelimiter(GetCurrentDir) + RelSub;
+  if DirectoryExists(Cand) then Exit(Cand);
+
+  Cand := ExpandFileName(IncludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0))) +
+    '..' + DirectorySeparator + '..' + DirectorySeparator + RelSub);
+  if DirectoryExists(Cand) then Exit(Cand);
+
+  Result := IncludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0))) + RelSub;
+end;
+
+procedure TMangoHudNextUiHelper.CreateThemeBanners;
+var
+  i: Integer;
+  Banner: TPanel;
+  Lbl: TLabel;
+begin
+  for i := 1 to 4 do
+  begin
+    Banner := TPanel.Create(FBgPanels[i]);
+    Banner.Parent := FBgPanels[i];
+    Banner.BevelOuter := bvNone;
+    Banner.BorderStyle := bsNone;
+    Banner.Caption := '';
+    Banner.Visible := False;
+    Banner.OnPaint := @ThemeBannerPaint;
+
+    Lbl := TLabel.Create(Banner);
+    Lbl.Parent := Banner;
+    Lbl.Align := alClient;
+    Lbl.Alignment := taLeftJustify;
+    Lbl.Layout := tlCenter;
+    Lbl.BorderSpacing.Left := 14;
+    Lbl.BorderSpacing.Right := 14;
+    Lbl.ShowAccelChar := False;
+    Lbl.Transparent := True;
+    Lbl.Font.Size := 8;
+    Lbl.Caption := '';
+
+    FThemeBanners[i] := Banner;
+    FThemeBannerLabels[i] := Lbl;
+  end;
+end;
+
+procedure TMangoHudNextUiHelper.UpdateThemeModeBanners;
+var
+  i: Integer;
+  ShowBanner: Boolean;
+  Theme: TMangoHudNextTheme;
+  ThemeName, Msg: string;
+  TxtCol: TColor;
+begin
+  ShowBanner := (Trim(FConfig.ActiveTheme) <> '') and (not FConfig.CustomYaml);
+  ThemeName := FConfig.ActiveTheme;
+  if ShowBanner and Assigned(FThemeRegistry) then
+  begin
+    Theme := FThemeRegistry.FindById(FConfig.ActiveTheme);
+    if Assigned(Theme) then
+      ThemeName := Theme.Name;
+  end;
+  Msg := 'Theme active: ' + ThemeName + ' — HUD layout is controlled by this theme. Options (Font, FPS Limit, Output, Blacklist, CPU Sensor) still apply.';
+  if CurrentTheme = tmLight then
+    TxtCol := RGBToColor(12, 74, 110)
+  else
+    TxtCol := RGBToColor(186, 230, 253);
+
+  for i := 1 to 4 do
+  begin
+    if Assigned(FThemeBanners[i]) then
+    begin
+      FThemeBanners[i].Visible := ShowBanner;
+      if Assigned(FThemeBannerLabels[i]) then
+      begin
+        FThemeBannerLabels[i].Caption := Msg;
+        FThemeBannerLabels[i].Font.Color := TxtCol;
+      end;
+      FThemeBanners[i].Invalidate;
+    end;
+  end;
+
+  for i := 1 to 4 do
+    if Assigned(FScrollBoxes[i]) then
+    begin
+      case i of
+        1: ReflowVisualTab(Max(520, FScrollBoxes[i].ClientWidth), Max(420, FScrollBoxes[i].ClientHeight));
+        2: ReflowPerfTab(Max(520, FScrollBoxes[i].ClientWidth), Max(420, FScrollBoxes[i].ClientHeight));
+        3: ReflowMetricsTab(Max(520, FScrollBoxes[i].ClientWidth), Max(420, FScrollBoxes[i].ClientHeight));
+        4: ReflowExtrasTab(Max(520, FScrollBoxes[i].ClientWidth), Max(420, FScrollBoxes[i].ClientHeight));
+      end;
+    end;
+end;
+
+procedure TMangoHudNextUiHelper.RefreshThemeStrip;
+var
+  Strip: TFPList;
+  i: Integer;
+  Theme: TMangoHudNextTheme;
+  Sub: string;
+begin
+  if not Assigned(FThemeRegistry) then Exit;
+  if Assigned(FBrowseThemesBtn) then
+    FBrowseThemesBtn.Caption := Format('Browse All (%d) →', [FThemeRegistry.Count]);
+
+  Strip := FThemeRegistry.GetFeaturedForStrip(FConfig.ActiveTheme, 3);
+  try
+    FVisibleThemeCardCount := Strip.Count;
+    for i := 0 to 2 do
+    begin
+      FThemePreviews[i].Clear;
+      if i < Strip.Count then
+      begin
+        Theme := TMangoHudNextTheme(Strip[i]);
+        FThemeCardIds[i] := Theme.Id;
+        if Assigned(FThemeTitles[i]) then
+          FThemeTitles[i].Caption := Theme.Name;
+        if Theme.Author <> '' then Sub := 'by ' + Theme.Author else Sub := Theme.Category;
+        if Theme.IsUserTheme then Sub := Sub + ' · User';
+        if Assigned(FThemeSubtitles[i]) then
+          FThemeSubtitles[i].Caption := Sub;
+        if (Theme.PreviewPath <> '') and FileExists(Theme.PreviewPath) then
+          try
+            FThemePreviews[i].LoadFromFile(Theme.PreviewPath);
+          except
+            FThemePreviews[i].Clear;
+          end;
+        if Assigned(FThemeCards[i]) then
+        begin
+          FThemeCards[i].Hint := Theme.Description;
+          if FThemeCards[i].Hint = '' then FThemeCards[i].Hint := Theme.Name;
+          FThemeCards[i].Visible := True;
+          FThemeCards[i].Invalidate;
+        end;
+      end
+      else
+      begin
+        FThemeCardIds[i] := '';
+        if Assigned(FThemeCards[i]) then
+          FThemeCards[i].Visible := False;
+      end;
+    end;
+  finally
+    Strip.Free;
+  end;
+end;
+
+procedure TMangoHudNextUiHelper.ReloadThemes;
+begin
+  FConfig.ThemeBuiltInDir := GetBuiltInThemesDir;
+  FConfig.ThemeUserDir := TConfigManager.GetMangoHudNextUserThemesDir;
+  if Assigned(FThemeRegistry) then
+    FThemeRegistry.ScanDirectories(FConfig.ThemeBuiltInDir, FConfig.ThemeUserDir);
+  RefreshThemeStrip;
+  UpdatePresetCardStyles;
+  UpdateThemeModeBanners;
+end;
+
+function TMangoHudNextUiHelper.GetThemeCardId(AIndex: Integer): string;
+begin
+  if (AIndex >= 0) and (AIndex <= 2) then
+    Result := FThemeCardIds[AIndex]
+  else
+    Result := '';
+end;
+
+function TMangoHudNextUiHelper.IsThemeBannerVisible(ATabIdx: Integer): Boolean;
+begin
+  Result := (ATabIdx >= 1) and (ATabIdx <= 4) and Assigned(FThemeBanners[ATabIdx]) and FThemeBanners[ATabIdx].Visible;
+end;
+
+procedure TMangoHudNextUiHelper.BrowseThemesBtnClick(Sender: TObject);
+var
+  Dlg: TMangoHudNextThemesDialog;
+  OwnerComp: TComponent;
+begin
+  ReloadThemes;
+  if Assigned(FOwnerForm) then OwnerComp := FOwnerForm else OwnerComp := Application;
+  Dlg := TMangoHudNextThemesDialog.CreateWithRegistry(OwnerComp, FThemeRegistry,
+    FConfig.ThemeBuiltInDir, FConfig.ThemeUserDir, FConfig.ActiveTheme);
+  try
+    if Dlg.ShowModal = mrOk then
+    begin
+      if Dlg.ActionResult = tdaApply then
+        SelectTheme(Dlg.SelectedThemeId)
+      else if Dlg.ActionResult = tdaEditYaml then
+        EditThemeInYaml(Dlg.SelectedThemeId);
+    end
+    else
+    begin
+      RefreshThemeStrip;
+      UpdatePresetCardStyles;
+    end;
+  finally
+    Dlg.Free;
+  end;
 end;
 
 procedure TMangoHudNextUiHelper.SelectPreset(APreset: TMangoHudNextPreset);
@@ -1358,6 +1756,10 @@ begin
   FConfig.CustomYaml := False;
   FConfig.ApplyPreset(APreset);
   SyncControlsFromConfig;
+  RefreshThemeStrip;
+  UpdatePresetCardStyles;
+  UpdateThemeModeBanners;
+  UpdateYamlTabState;
   SaveConfig;
 end;
 
@@ -1366,7 +1768,37 @@ begin
   FConfig.CustomYaml := False;
   FConfig.ApplyColorTheme(ATheme);
   SyncControlsFromConfig;
+  RefreshThemeStrip;
+  UpdatePresetCardStyles;
+  UpdateThemeModeBanners;
+  UpdateYamlTabState;
   SaveConfig;
+end;
+
+procedure TMangoHudNextUiHelper.SelectTheme(const AThemeId: string);
+begin
+  if Trim(AThemeId) = '' then Exit;
+  FConfig.CustomYaml := False;
+  FConfig.ActiveTheme := Trim(AThemeId);
+  RefreshThemeStrip;
+  UpdatePresetCardStyles;
+  UpdateThemeModeBanners;
+  UpdateYamlTabState;
+  SaveConfig;
+end;
+
+procedure TMangoHudNextUiHelper.EditThemeInYaml(const AThemeId: string);
+begin
+  if Trim(AThemeId) = '' then Exit;
+  FConfig.CustomYaml := False;
+  FConfig.ActiveTheme := Trim(AThemeId);
+  FConfig.WriteYamlFile(TConfigManager.GetMangoHudNextYamlPath, True);
+  SetCustomYamlMode(True);
+  RefreshThemeStrip;
+  UpdatePresetCardStyles;
+  UpdateThemeModeBanners;
+  if Assigned(FPageControl) and Assigned(FYamlTab) then
+    FPageControl.ActivePage := FYamlTab;
 end;
 
 procedure TMangoHudNextUiHelper.SetCustomYamlMode(AEnabled: Boolean);
@@ -1382,6 +1814,8 @@ begin
   FConfig.SaveToFile(TConfigManager.GetMangoHudNextStatePath);
   if not AEnabled then
     FConfig.WriteYamlFile(TConfigManager.GetMangoHudNextYamlPath, True);
+  UpdatePresetCardStyles;
+  UpdateThemeModeBanners;
   UpdateYamlTabState;
   RefreshYamlPreview;
 end;
@@ -1414,6 +1848,9 @@ begin
   SyncControlsFromConfig;
   FConfig.SaveToFile(TConfigManager.GetMangoHudNextStatePath);
   FConfig.WriteYamlFile(TConfigManager.GetMangoHudNextYamlPath, True);
+  RefreshThemeStrip;
+  UpdatePresetCardStyles;
+  UpdateThemeModeBanners;
   UpdateYamlTabState;
   RefreshYamlPreview;
   if Assigned(FOnConfigSaved) then
@@ -1648,8 +2085,13 @@ end;
 
 procedure TMangoHudNextUiHelper.LoadConfig;
 begin
+  FConfig.ThemeBuiltInDir := GetBuiltInThemesDir;
+  FConfig.ThemeUserDir := TConfigManager.GetMangoHudNextUserThemesDir;
   FConfig.LoadFromFile(TConfigManager.GetMangoHudNextStatePath, TConfigManager.GetMangoHudNextYamlPath);
+  FConfig.ValidateActiveTheme;
+  ReloadThemes;
   SyncControlsFromConfig;
+  UpdateThemeModeBanners;
 end;
 
 procedure TMangoHudNextUiHelper.SaveConfig;
@@ -1681,6 +2123,9 @@ begin
 end;
 
 procedure TMangoHudNextUiHelper.UpdateYamlTabState;
+var
+  Theme: TMangoHudNextTheme;
+  ThemeName: string;
 begin
   if not Assigned(FYamlMemo) then Exit;
   FYamlMemo.ReadOnly := not FConfig.CustomYaml;
@@ -1690,6 +2135,16 @@ begin
   begin
     if FConfig.CustomYaml then
       FYamlStatusLabel.Caption := 'Manual mode active: edit MangoHud.yml below and click Apply YAML.'
+    else if Trim(FConfig.ActiveTheme) <> '' then
+    begin
+      ThemeName := FConfig.ActiveTheme;
+      if Assigned(FThemeRegistry) then
+      begin
+        Theme := FThemeRegistry.FindById(FConfig.ActiveTheme);
+        if Assigned(Theme) then ThemeName := Theme.Name;
+      end;
+      FYamlStatusLabel.Caption := 'Theme active: ' + ThemeName + ' — options managed by GOverlay, hud provided by theme.';
+    end
     else
       FYamlStatusLabel.Caption := 'Managed mode: MangoHud.yml is compiled automatically from the UI tabs.';
   end;
@@ -1698,15 +2153,22 @@ end;
 procedure TMangoHudNextUiHelper.UpdatePresetCardStyles;
 var
   i: Integer;
-  TitleCol: TColor;
+  TitleCol, SubCol: TColor;
 begin
   if CurrentTheme = tmLight then
-    TitleCol := LightTextColor
+  begin
+    TitleCol := LightTextColor;
+    SubCol := RGBToColor(100, 116, 139);
+  end
   else
+  begin
     TitleCol := DarkTextColor;
+    SubCol := RGBToColor(148, 163, 184);
+  end;
 
   if Assigned(FLayoutsHeaderLbl) then FLayoutsHeaderLbl.Font.Color := TitleCol;
   if Assigned(FColorHeaderLbl) then FColorHeaderLbl.Font.Color := TitleCol;
+  if Assigned(FThemesHeaderLbl) then FThemesHeaderLbl.Font.Color := TitleCol;
 
   for i := 0 to 4 do
   begin
@@ -1717,6 +2179,12 @@ begin
   begin
     if Assigned(FColorCards[i]) then FColorCards[i].Invalidate;
     if Assigned(FColorTitles[i]) then FColorTitles[i].Font.Color := TitleCol;
+  end;
+  for i := 0 to 2 do
+  begin
+    if Assigned(FThemeCards[i]) then FThemeCards[i].Invalidate;
+    if Assigned(FThemeTitles[i]) then FThemeTitles[i].Font.Color := TitleCol;
+    if Assigned(FThemeSubtitles[i]) then FThemeSubtitles[i].Font.Color := SubCol;
   end;
 end;
 
@@ -1770,6 +2238,13 @@ begin
     end;
   end;
 
+  if Assigned(FPresetsScrollBox) then
+  begin
+    if IsLight then
+      FPresetsScrollBox.Color := LighterBackgroundColor
+    else
+      FPresetsScrollBox.Color := RGBToColor(22, 26, 40);
+  end;
   if Assigned(FPresetsBgBox) then FPresetsBgBox.Invalidate;
   if Assigned(FPresetsWrapper) then FPresetsWrapper.Invalidate;
 
@@ -1847,6 +2322,7 @@ begin
   end;
 
   UpdatePresetCardStyles;
+  UpdateThemeModeBanners;
 end;
 
 procedure TMangoHudNextUiHelper.ReflowVisualTab(AW, AH: Integer);
@@ -1857,19 +2333,25 @@ const
   ROW2_H = 126;
   ROW3_H = 108;
 var
-  CW, HalfW, Col1X, Col2X, Row2Top, Row3Top, TotalH: Integer;
+  CW, HalfW, Col1X, Col2X, TopY, Row2Top, Row3Top, TotalH: Integer;
 begin
   if not Assigned(FBgPanels[1]) then Exit;
   CW := Max(480, AW - 2 * MARGIN);
   HalfW := (CW - GAP) div 2;
-  Row2Top := MARGIN + ROW1_H + GAP;
+  TopY := MARGIN;
+  if Assigned(FThemeBanners[1]) and FThemeBanners[1].Visible then
+  begin
+    FThemeBanners[1].SetBounds(MARGIN, MARGIN, CW, THEME_BANNER_H);
+    TopY := MARGIN + THEME_BANNER_H + GAP;
+  end;
+  Row2Top := TopY + ROW1_H + GAP;
   Row3Top := Row2Top + ROW2_H + GAP;
   TotalH := Max(AH, Row3Top + ROW3_H + MARGIN);
 
   FBgPanels[1].SetBounds(0, 0, AW, TotalH);
 
   // Row 1: Typography | Screen Placement
-  FVisTypoCard.SetBounds(MARGIN, MARGIN, HalfW, ROW1_H);
+  FVisTypoCard.SetBounds(MARGIN, TopY, HalfW, ROW1_H);
   FVisFontLbl.SetBounds(12, 38, Max(120, HalfW - 180), 18);
   FFontEdit.SetBounds(12, 58, Max(120, HalfW - 190), 26);
   FVisFontSizeLbl.SetBounds(FFontEdit.Left + FFontEdit.Width + 10, 38, 74, 18);
@@ -1877,7 +2359,7 @@ begin
   FVisTextColLbl.SetBounds(FFontSizeSpin.Left + FFontSizeSpin.Width + 10, 38, 72, 18);
   FTextColorBtn.SetBounds(FVisTextColLbl.Left + 8, 59, 24, 24);
 
-  FVisScreenCard.SetBounds(MARGIN + HalfW + GAP, MARGIN, CW - HalfW - GAP, ROW1_H);
+  FVisScreenCard.SetBounds(MARGIN + HalfW + GAP, TopY, CW - HalfW - GAP, ROW1_H);
   FVisPosXLbl.SetBounds(12, 38, 120, 18);
   FPosXSpin.SetBounds(12, 58, 110, 26);
   FVisPosYLbl.SetBounds(146, 38, 120, 18);
@@ -1915,7 +2397,7 @@ const
   CARD0_H = 114;
   CARD1_H = 152;
 var
-  CW, SecW, Sec1Left, Sec2Left, Col1X, Col2X, TotalH: Integer;
+  CW, SecW, Sec1Left, Sec2Left, Col1X, Col2X, TopY, TotalH: Integer;
 begin
   if not Assigned(FBgPanels[2]) then Exit;
   CW := Max(480, AW - 2 * MARGIN);
@@ -1924,12 +2406,18 @@ begin
   Sec2Left := Sec1Left + SecW + GAP;
   Col1X := 12;
   Col2X := SecW div 2 + 6;
-  TotalH := Max(AH, MARGIN + CARD0_H + GAP + CARD1_H + MARGIN);
+  TopY := MARGIN;
+  if Assigned(FThemeBanners[2]) and FThemeBanners[2].Visible then
+  begin
+    FThemeBanners[2].SetBounds(MARGIN, MARGIN, CW, THEME_BANNER_H);
+    TopY := MARGIN + THEME_BANNER_H + GAP;
+  end;
+  TotalH := Max(AH, TopY + CARD0_H + GAP + CARD1_H + MARGIN);
 
   FBgPanels[2].SetBounds(0, 0, AW, TotalH);
 
   // Card 0: Rate Control | Display & Sync
-  FPerfCard0.SetBounds(MARGIN, MARGIN, CW, CARD0_H);
+  FPerfCard0.SetBounds(MARGIN, TopY, CW, CARD0_H);
   FPerfRateSec.SetBounds(Sec1Left, GAP, SecW, CARD0_H - 2 * GAP);
   FPerfDispSec.SetBounds(Sec2Left, GAP, SecW, CARD0_H - 2 * GAP);
 
@@ -1941,7 +2429,7 @@ begin
   FResToggle.SetBounds(Col1X, 64, FResToggle.GetOptimalWidth, 20);
 
   // Card 1: Frame Rate | Frame Timing
-  FPerfCard1.SetBounds(MARGIN, MARGIN + CARD0_H + GAP, CW, CARD1_H);
+  FPerfCard1.SetBounds(MARGIN, TopY + CARD0_H + GAP, CW, CARD1_H);
   FPerfFpsSec.SetBounds(Sec1Left, GAP, SecW, CARD1_H - 2 * GAP);
   FPerfTimeSec.SetBounds(Sec2Left, GAP, SecW, CARD1_H - 2 * GAP);
 
@@ -1971,7 +2459,7 @@ const
   R3Y        = 88;
   R4Y        = 116;
 var
-  CW, SecW, Sec1Left, Sec2Left, Col2X: Integer;
+  CW, SecW, Sec1Left, Sec2Left, Col2X, TopY: Integer;
   GpuTopH, GpuBotH, Row2Top, TotalH: Integer;
 begin
   if not Assigned(FBgPanels[3]) then Exit;
@@ -1981,11 +2469,17 @@ begin
   Sec2Left := Sec1Left + SecW + GAP;
   Col2X := SecW div 2 + 6;
 
-  TotalH := Max(AH, MARGIN + BASE_GPU_H + GAP + BASE_CPU_H + GAP + BASE_MEM_H + MARGIN);
+  TopY := MARGIN;
+  if Assigned(FThemeBanners[3]) and FThemeBanners[3].Visible then
+  begin
+    FThemeBanners[3].SetBounds(MARGIN, MARGIN, CW, THEME_BANNER_H);
+    TopY := MARGIN + THEME_BANNER_H + GAP;
+  end;
+  TotalH := Max(AH, TopY + BASE_GPU_H + GAP + BASE_CPU_H + GAP + BASE_MEM_H + MARGIN);
   FBgPanels[3].SetBounds(0, 0, AW, TotalH);
 
   // ── GPU Metrics Card ─────────────────────────────────────────────────────
-  FMtGpuCard.SetBounds(MARGIN, MARGIN, CW, BASE_GPU_H);
+  FMtGpuCard.SetBounds(MARGIN, TopY, CW, BASE_GPU_H);
   FGpuTitleLbl.SetBounds(16, 10, FGpuTitleLbl.Width, 22);
   FGpuColorBtn.SetBounds(FGpuTitleLbl.Left + FGpuTitleLbl.Width + 10, 8, 22, 22);
   FGpuLabelEdit.SetBounds(FGpuColorBtn.Left + FGpuColorBtn.Width + 8, 7, 175, 24);
@@ -2024,7 +2518,7 @@ begin
   FVkDriverToggle.SetBounds(Col2X, R1Y, FVkDriverToggle.GetOptimalWidth, 20);
 
   // ── CPU Metrics Card ─────────────────────────────────────────────────────
-  FMtCpuCard.SetBounds(MARGIN, MARGIN + BASE_GPU_H + GAP, CW, BASE_CPU_H);
+  FMtCpuCard.SetBounds(MARGIN, TopY + BASE_GPU_H + GAP, CW, BASE_CPU_H);
   FCpuTitleLbl.SetBounds(16, 10, FCpuTitleLbl.Width, 22);
   FCpuColorBtn.SetBounds(FCpuTitleLbl.Left + FCpuTitleLbl.Width + 10, 8, 22, 22);
   FCpuLabelEdit.SetBounds(FCpuColorBtn.Left + FCpuColorBtn.Width + 8, 7, 175, 24);
@@ -2044,7 +2538,7 @@ begin
   FCpuSensorEdit.SetBounds(Col1X + 54, R3Y, Max(120, SecW - Col1X - 66), 24);
 
   // ── Memory metrics Card ──────────────────────────────────────────────────
-  FMtMemCard.SetBounds(MARGIN, MARGIN + BASE_GPU_H + GAP + BASE_CPU_H + GAP, CW, BASE_MEM_H);
+  FMtMemCard.SetBounds(MARGIN, TopY + BASE_GPU_H + GAP + BASE_CPU_H + GAP, CW, BASE_MEM_H);
   FMemTitleLbl.SetBounds(16, 10, FMemTitleLbl.Width, 22);
   FMemSwapSec.SetBounds(Sec1Left, 42, CW - 2 * GAP, BASE_MEM_H - 52);
 
@@ -2066,7 +2560,7 @@ const
   R2Y    = 60;
   R3Y    = 88;
 var
-  CW, SecW, Sec1Left, Sec2Left, Col2X, SubH, Row2Top, TotalH: Integer;
+  CW, SecW, Sec1Left, Sec2Left, Col2X, SubH, Row2Top, TopY, TotalH: Integer;
 begin
   if not Assigned(FBgPanels[4]) then Exit;
   CW := Max(480, AW - 2 * MARGIN);
@@ -2074,12 +2568,18 @@ begin
   Sec1Left := GAP;
   Sec2Left := Sec1Left + SecW + GAP;
   Col2X := SecW div 2 + 6;
-  TotalH := Max(AH, MARGIN + SYS_H + GAP + EXEC_H + MARGIN);
+  TopY := MARGIN;
+  if Assigned(FThemeBanners[4]) and FThemeBanners[4].Visible then
+  begin
+    FThemeBanners[4].SetBounds(MARGIN, MARGIN, CW, THEME_BANNER_H);
+    TopY := MARGIN + THEME_BANNER_H + GAP;
+  end;
+  TotalH := Max(AH, TopY + SYS_H + GAP + EXEC_H + MARGIN);
 
   FBgPanels[4].SetBounds(0, 0, AW, TotalH);
 
   // Card 0: System & Environment
-  FExtSysCard.SetBounds(MARGIN, MARGIN, CW, SYS_H);
+  FExtSysCard.SetBounds(MARGIN, TopY, CW, SYS_H);
   SubH := (SYS_H - 46 - GAP - 10) div 2;
   Row2Top := 46 + SubH + GAP;
 
@@ -2107,7 +2607,7 @@ begin
   FMediaToggle.SetBounds(Col2X, R2Y, FMediaToggle.GetOptimalWidth, 20);
 
   // Card 1: Custom Exec & Blacklist
-  FExtExecCard.SetBounds(MARGIN, MARGIN + SYS_H + GAP, CW, EXEC_H);
+  FExtExecCard.SetBounds(MARGIN, TopY + SYS_H + GAP, CW, EXEC_H);
   FExtCmdSec.SetBounds(Sec1Left, 44, SecW, EXEC_H - 54);
   FExtBlSec.SetBounds(Sec2Left, 44, SecW, EXEC_H - 54);
 
@@ -2144,23 +2644,33 @@ procedure TMangoHudNextUiHelper.Reflow(AContentW, AContentH: Integer);
 const
   HDR_H       = 24;
   CARD_PAD_T  = 16;
-  SEC_GAP     = 32;
-  CONTENT_H   = HDR_H + CARD_PAD_T + PRESET_CARD_H + SEC_GAP + HDR_H + CARD_PAD_T + PRESET_CARD_H;
-  MIN_TOP_PAD = 20;
+  SEC_GAP     = 28;
+  CONTENT_H   = HDR_H + CARD_PAD_T + PRESET_CARD_H + SEC_GAP +
+                HDR_H + CARD_PAD_T + PRESET_CARD_H + SEC_GAP +
+                HDR_H + CARD_PAD_T + THEME_CARD_H;
+  MIN_TOP_PAD = 16;
 var
-  i, W, Gap5, StartX5, Gap4, StartX4, X: Integer;
-  TopPad, LayoutTop, ColorHdrTop, ColorTop: Integer;
+  i, W, ViewW, ViewH, Gap5, StartX5, Gap4, StartX4, Gap3, StartX3, X: Integer;
+  TopPad, LayoutTop, ColorHdrTop, ColorTop, ThemeHdrTop, ThemeTop, TotalH: Integer;
   TabW, TabH: Integer;
   MainForm: Tgoverlayform;
 begin
-  // Presets tab: centered wrapper + 5 Layout cards + 4 Color Theme cards
+  // Presets tab: centered wrapper inside scrollbox + 5 Layout + 4 Color Theme + 3 Themes
   if Assigned(FPresetsWrapper) and Assigned(FPresetTab) then
   begin
-    W := PRESET_WRAPPER_W;
-    FPresetsWrapper.Left := Max(0, (AContentW - W) div 2);
-    FPresetsWrapper.Height := Max(460, FPresetTab.ClientHeight);
+    if Assigned(FPresetsScrollBox) and (FPresetsScrollBox.ClientWidth > 100) then
+    begin
+      ViewW := FPresetsScrollBox.ClientWidth;
+      ViewH := FPresetsScrollBox.ClientHeight;
+    end
+    else
+    begin
+      ViewW := AContentW;
+      ViewH := FPresetTab.ClientHeight;
+    end;
 
-    TopPad := Max(MIN_TOP_PAD, (FPresetTab.ClientHeight - CONTENT_H) div 2 - 40);
+    W := PRESET_WRAPPER_W;
+    TopPad := Max(MIN_TOP_PAD, (ViewH - CONTENT_H) div 2 - 12);
     if FOwnerForm is Tgoverlayform then
     begin
       MainForm := Tgoverlayform(FOwnerForm);
@@ -2169,6 +2679,7 @@ begin
          (MainForm.FMangoHudNextMissingBanner.Parent = FPresetTab) then
       begin
         MainForm.FMangoHudNextMissingBanner.SetBounds(16, 12, Max(200, FPresetTab.ClientWidth - 32), 72);
+        MainForm.FMangoHudNextMissingBanner.BringToFront;
         TopPad := Max(MainForm.FMangoHudNextMissingBanner.Top + MainForm.FMangoHudNextMissingBanner.Height + 16, TopPad);
       end;
     end;
@@ -2203,6 +2714,28 @@ begin
         X := StartX4 + i * (PRESET_CARD_W + Gap4);
         FColorCards[i].SetBounds(X, ColorTop, PRESET_CARD_W, PRESET_CARD_H);
       end;
+
+    ThemeHdrTop := ColorTop + PRESET_CARD_H + SEC_GAP;
+    if Assigned(FThemesHeaderLbl) then
+    begin
+      FThemesHeaderLbl.Left := 4;
+      FThemesHeaderLbl.Top := ThemeHdrTop;
+    end;
+    if Assigned(FBrowseThemesBtn) then
+      FBrowseThemesBtn.SetBounds(W - 156, ThemeHdrTop - 3, 152, 28);
+
+    ThemeTop := ThemeHdrTop + HDR_H + CARD_PAD_T;
+    Gap3 := Max(PRESET_MIN_GAP, (W - 3 * THEME_CARD_W) div 4);
+    StartX3 := (W - 3 * THEME_CARD_W - 2 * Gap3) div 2;
+    for i := 0 to 2 do
+      if Assigned(FThemeCards[i]) then
+      begin
+        X := StartX3 + i * (THEME_CARD_W + Gap3);
+        FThemeCards[i].SetBounds(X, ThemeTop, THEME_CARD_W, THEME_CARD_H);
+      end;
+
+    TotalH := Max(ViewH, ThemeTop + THEME_CARD_H + MIN_TOP_PAD);
+    FPresetsWrapper.SetBounds(Max(0, (ViewW - W) div 2), 0, W, TotalH);
 
     UpdatePresetCardStyles;
   end;

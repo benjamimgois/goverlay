@@ -348,12 +348,14 @@ type
     procedure TestNextConfigStateRoundTripAndYamlGeneration;
     procedure TestNextConfigPresetsAndCustomYamlPreservation;
     procedure TestBgmodNextBackendExportsEnvAndLdPreload;
+    procedure TestNextThemesDiscoveryAndOverride;
+    procedure TestNextThemeHudExtractionAndComposition;
   end;
 
 implementation
 
 uses
-  themeunit, configfile, configkeys, test_isolation, overlay_config, overlay_utils, configmanager, IniFiles, optiscaler_update, apputils, bgmod_resources, Process, BaseUnix, systemdetector, mangohud_ui, mangohud_next_config, lossless_scaling_tab, Graphics, FileUtil, constants, game_discovery, tzguard, gamepad_input;
+  themeunit, configfile, configkeys, test_isolation, overlay_config, overlay_utils, configmanager, IniFiles, optiscaler_update, apputils, bgmod_resources, Process, BaseUnix, systemdetector, mangohud_ui, mangohud_next_config, mangohud_next_themes, lossless_scaling_tab, Graphics, FileUtil, constants, game_discovery, tzguard, gamepad_input;
 
 procedure TDriverPreferenceTests.TestRoundTrip;
 begin
@@ -10740,6 +10742,177 @@ begin
       SL.Free;
     end;
   finally
+    DeleteDirectory(TmpDir, False);
+  end;
+end;
+
+procedure TMangoHudNextLogicTests.TestNextThemesDiscoveryAndOverride;
+var
+  TmpDir, BuiltInDir, UserDir, RepoThemeDir: string;
+  Reg: TMangoHudNextThemeRegistry;
+  SL: TStringList;
+  Theme: TMangoHudNextTheme;
+  Strip: TFPList;
+begin
+  TmpDir := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'mhnext_themes_' + IntToStr(Random(100000));
+  BuiltInDir := IncludeTrailingPathDelimiter(TmpDir) + 'builtin';
+  UserDir := IncludeTrailingPathDelimiter(TmpDir) + 'user';
+  ForceDirectories(BuiltInDir);
+  ForceDirectories(UserDir);
+  SL := TStringList.Create;
+  Reg := TMangoHudNextThemeRegistry.Create;
+  try
+    // Built-in theme 1 (featured)
+    ForceDirectories(BuiltInDir + '/alpha-hud');
+    SL.Text := '{"name":"Alpha HUD","author":"dev1","category":"horizontal","featured":true,"tags":["compact"]}';
+    SL.SaveToFile(BuiltInDir + '/alpha-hud/theme.json');
+    SL.Text := 'hud:' + LineEnding + '  windows:' + LineEnding + '  - background: true';
+    SL.SaveToFile(BuiltInDir + '/alpha-hud/theme.yml');
+    SL.Text := 'dummy';
+    SL.SaveToFile(BuiltInDir + '/alpha-hud/preview.png');
+
+    // Built-in theme 2 & 3
+    ForceDirectories(BuiltInDir + '/beta-hud');
+    SL.Text := '{"name":"Beta HUD","author":"dev2","category":"vertical","featured":true}';
+    SL.SaveToFile(BuiltInDir + '/beta-hud/theme.json');
+    SL.Text := 'hud:' + LineEnding + '  windows: []';
+    SL.SaveToFile(BuiltInDir + '/beta-hud/theme.yml');
+
+    ForceDirectories(BuiltInDir + '/gamma-hud');
+    SL.Text := '{"name":"Gamma HUD","author":"dev3","category":"minimal","featured":true}';
+    SL.SaveToFile(BuiltInDir + '/gamma-hud/theme.json');
+    SL.Text := 'hud:' + LineEnding + '  windows: []';
+    SL.SaveToFile(BuiltInDir + '/gamma-hud/theme.yml');
+
+    // User override of alpha-hud
+    ForceDirectories(UserDir + '/alpha-hud');
+    SL.Text := '{"name":"Alpha User Override","author":"me","category":"horizontal","featured":false}';
+    SL.SaveToFile(UserDir + '/alpha-hud/theme.json');
+    SL.Text := 'hud:' + LineEnding + '  windows:' + LineEnding + '  - background: false';
+    SL.SaveToFile(UserDir + '/alpha-hud/theme.yml');
+
+    // User-only theme without theme.json (fallback to folder ID)
+    ForceDirectories(UserDir + '/zebra-raw');
+    SL.Text := 'hud:' + LineEnding + '  windows: []';
+    SL.SaveToFile(UserDir + '/zebra-raw/theme.yml');
+
+    // Invalid folder without YAML (must be skipped)
+    ForceDirectories(UserDir + '/broken-dir');
+    SL.Text := '{"name":"Broken"}';
+    SL.SaveToFile(UserDir + '/broken-dir/theme.json');
+
+    Reg.ScanDirectories(BuiltInDir, UserDir);
+    AssertEquals('Discovered 4 valid themes', 4, Reg.Count);
+
+    Theme := Reg.FindById('alpha-hud');
+    AssertTrue('alpha-hud found', Assigned(Theme));
+    AssertTrue('alpha-hud overridden by user theme', Theme.IsUserTheme);
+    AssertEquals('Override name updated', 'Alpha User Override', Theme.Name);
+
+    Theme := Reg.FindById('zebra-raw');
+    AssertTrue('zebra-raw fallback loaded', Assigned(Theme));
+    AssertEquals('Fallback name equals folder id', 'zebra-raw', Theme.Name);
+    AssertEquals('Missing preview yields empty PreviewPath', '', Theme.PreviewPath);
+
+    AssertTrue('MatchesQuery matches author', Reg.FindById('beta-hud').MatchesQuery('dev2', 'all'));
+    AssertTrue('MatchesQuery filters user category', Reg.FindById('zebra-raw').MatchesQuery('', 'user'));
+    AssertFalse('MatchesQuery excludes builtin from user filter', Reg.FindById('beta-hud').MatchesQuery('', 'user'));
+
+    // Non-featured active theme promoted to slot 0
+    Strip := Reg.GetFeaturedForStrip('zebra-raw', 3);
+    try
+      AssertEquals('Strip returns 3 items', 3, Strip.Count);
+      AssertEquals('Active non-featured theme promoted to slot 0', 'zebra-raw', TMangoHudNextTheme(Strip[0]).Id);
+    finally
+      Strip.Free;
+    end;
+
+    // Verify bundled horizontal-clean theme in repo
+    RepoThemeDir := ExpandFileName(ExtractFilePath(ParamStr(0)) + '../../data/mangohud-next/themes');
+    Reg.ScanDirectories(RepoThemeDir, '');
+    Theme := Reg.FindById('horizontal-clean');
+    AssertTrue('Bundled horizontal-clean theme discovered', Assigned(Theme));
+    AssertEquals('Bundled name', 'Horizontal Clean', Theme.Name);
+    AssertTrue('Bundled preview exists', FileExists(Theme.PreviewPath));
+    AssertTrue('Bundled yaml uses dynamic [GPU, 0, NAME]', Pos('- NAME', LoadThemeHudYaml(Theme.YamlPath)) > 0);
+  finally
+    Reg.Free;
+    SL.Free;
+    DeleteDirectory(TmpDir, False);
+  end;
+end;
+
+procedure TMangoHudNextLogicTests.TestNextThemeHudExtractionAndComposition;
+var
+  TmpDir, BuiltInDir, UserDir, StateFile, YamlOut, Extracted: string;
+  Cfg: TMangoHudNextConfig;
+  SL: TStringList;
+begin
+  Extracted := ExtractMangoHudNextHudSection(
+    '# comment' + LineEnding +
+    'options:' + LineEnding +
+    '  fps_limit: 999' + LineEnding +
+    'hud:' + LineEnding +
+    '  windows:' + LineEnding +
+    '  - position: [100, 20]' + LineEnding +
+    'extra_top_key:' + LineEnding +
+    '  foo: bar');
+  AssertTrue('Extracted hud section starts with hud:', Copy(Extracted, 1, 4) = 'hud:');
+  AssertFalse('Extracted hud strips options:', Pos('fps_limit: 999', Extracted) > 0);
+  AssertFalse('Extracted hud stops before subsequent top-level key', Pos('extra_top_key', Extracted) > 0);
+
+  TmpDir := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'mhnext_tcomp_' + IntToStr(Random(100000));
+  BuiltInDir := IncludeTrailingPathDelimiter(TmpDir) + 'builtin';
+  UserDir := IncludeTrailingPathDelimiter(TmpDir) + 'user';
+  StateFile := IncludeTrailingPathDelimiter(TmpDir) + 'mangohud-next.conf';
+  ForceDirectories(BuiltInDir + '/sample-theme');
+  ForceDirectories(UserDir);
+  SL := TStringList.Create;
+  Cfg := TMangoHudNextConfig.Create;
+  try
+    SL.Text :=
+      'options:' + LineEnding +
+      '  fps_limit: 30' + LineEnding +
+      'hud:' + LineEnding +
+      '  windows:' + LineEnding +
+      '  - position: [480, 36]' + LineEnding +
+      '    background: false';
+    SL.SaveToFile(BuiltInDir + '/sample-theme/theme.yml');
+
+    Cfg.ThemeBuiltInDir := BuiltInDir;
+    Cfg.ThemeUserDir := UserDir;
+    Cfg.FpsLimit := 144.0;
+    Cfg.OutputMode := 'layer';
+    Cfg.Font := 'JetBrains Mono';
+    Cfg.Blacklist.Add('vkcube');
+    Cfg.ActiveTheme := 'sample-theme';
+
+    Cfg.SaveToFile(StateFile);
+    Cfg.LoadFromFile(StateFile, '');
+    AssertEquals('ActiveTheme persisted across Save/Load', 'sample-theme', Cfg.ActiveTheme);
+
+    YamlOut := Cfg.GenerateYaml;
+    AssertTrue('Composed YAML preserves user fps_limit', Pos('fps_limit: 144', YamlOut) > 0);
+    AssertFalse('Composed YAML ignores theme fps_limit', Pos('fps_limit: 30', YamlOut) > 0);
+    AssertTrue('Composed YAML preserves user output mode', Pos('output: layer', YamlOut) > 0);
+    AssertTrue('Composed YAML preserves user blacklist', Pos('vkcube', YamlOut) > 0);
+    AssertTrue('Composed YAML includes theme hud position', Pos('position: [480, 36]', YamlOut) > 0);
+
+    // ApplyColorTheme and ApplyPreset clear ActiveTheme
+    Cfg.ApplyColorTheme(mncGoverlay);
+    AssertEquals('ApplyColorTheme clears ActiveTheme', '', Cfg.ActiveTheme);
+    Cfg.ActiveTheme := 'sample-theme';
+    Cfg.ApplyPreset(mnpFpsOnly);
+    AssertEquals('ApplyPreset clears ActiveTheme', '', Cfg.ActiveTheme);
+
+    // Missing theme folder falls back cleanly to Builder Mode
+    Cfg.ActiveTheme := 'deleted-theme';
+    YamlOut := Cfg.GenerateYaml;
+    AssertEquals('Missing theme clears ActiveTheme', '', Cfg.ActiveTheme);
+    AssertTrue('Fallback emits Builder Mode hud:', Pos('hud:', YamlOut) > 0);
+  finally
+    Cfg.Free;
+    SL.Free;
     DeleteDirectory(TmpDir, False);
   end;
 end;

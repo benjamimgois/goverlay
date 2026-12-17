@@ -150,6 +150,7 @@ const
   MANGOHUD_FOLDER_NAME      = 'MangoHud';
   MANGOHUD_NEXT_CONFIG_FILE = 'MangoHud.yml';
   MANGOHUD_NEXT_STATE_FILE  = 'mangohud-next.conf';
+  MANGOHUD_NEXT_THEMES_SUBDIR = 'mangohud-next' + DirectorySeparator + 'themes';
   KEY_MANGOHUD_ENGINE       = 'MangoHudEngine';
 
   // vkBasalt

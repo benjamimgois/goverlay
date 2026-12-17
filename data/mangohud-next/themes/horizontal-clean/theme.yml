@@ -1,0 +1,102 @@
+hud:
+  windows:
+  - position:
+    - 480
+    - 36
+    background: false
+    table:
+      padding: 0
+      col_gap: 0
+      row_gap: 0
+      rows:
+      - - table:
+            padding: 0
+            col_gap: 8
+            row_gap: 3
+            rows:
+            - - value:
+                - GPU
+                - 0
+                - NAME
+                color: 88C700
+                font_size: 21
+            - - format: 'VRAM: %.1f GiB   %d MHz'
+                values:
+                - - GPU
+                  - 0
+                  - VRAM_USED
+                - - GPU
+                  - 0
+                  - CORE_CLOCK
+                color: 86969F
+                font_size: 15
+                value_reserve: 0
+          padding: 12
+          background_color: 171A17E0
+        - table:
+            padding: 0
+            col_gap: 8
+            row_gap: 3
+            rows:
+            - - format: 'GPU: %d%%'
+                values:
+                - - GPU
+                  - 0
+                  - LOAD
+                color: DBE3E7
+                font_size: 21
+                value_reserve: 0
+            - - format: '%d °C  %d W'
+                values:
+                - - GPU
+                  - 0
+                  - TEMP
+                - - GPU
+                  - 0
+                  - POWER
+                color: 86969F
+                font_size: 15
+                value_reserve: 0
+          padding: 12
+          background_color: 171A17E0
+        - table:
+            padding: 0
+            col_gap: 8
+            row_gap: 3
+            rows:
+            - - format: 'CPU: %d%%'
+                values:
+                - - CPU
+                  - LOAD
+                color: DBE3E7
+                font_size: 21
+                value_reserve: 0
+            - - format: 'RAM: %.1f GiB'
+                values:
+                - - RAM
+                  - USED
+                color: 86969F
+                font_size: 15
+                value_reserve: 0
+          padding: 12
+          background_color: 171A17E0
+        - graph: FRAMETIMES
+          padding: 12
+          background_color: 171A17E0
+        - table:
+            padding: 0
+            col_gap: 8
+            row_gap: 3
+            rows:
+            - - value: FRAMETIME
+                precision: 2
+                font_size: 14
+                color: 86969F
+            - - format: '%.0f FPS'
+                values:
+                - FPS
+                color: 88C700
+                font_size: 28
+                value_reserve: 0
+          padding: 12
+          background_color: 171A17E0

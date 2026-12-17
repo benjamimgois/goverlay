@@ -1,15 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 70 70" width="70" height="70">
   <defs>
-    <linearGradient id="g-hor" x1="0%" y1="0%" x2="100%" y2="100%">
+    <linearGradient id="g-hor" gradientUnits="userSpaceOnUse" x1="2" y1="35" x2="68" y2="35">
       <stop offset="0%" stop-color="#818cf8"/>
       <stop offset="55%" stop-color="#38bdf8"/>
       <stop offset="100%" stop-color="#22d3ee"/>
     </linearGradient>
   </defs>
-  <!-- 5 horizontal stacked bars matching Classic Basic Horizontal footprint -->
-  <rect x="7" y="7" width="24" height="8.5" rx="3.5" fill="#818cf8"/>
-  <rect x="7" y="19.5" width="36" height="8.5" rx="3.5" fill="url(#g-hor)"/>
-  <rect x="7" y="32" width="20" height="8.5" rx="3.5" fill="#60a5fa"/>
-  <rect x="7" y="44.5" width="56" height="8.5" rx="3.5" fill="url(#g-hor)"/>
-  <rect x="7" y="57" width="42" height="8.5" rx="3.5" fill="#22d3ee"/>
+  <!-- Single horizontal bar broken into 4 asymmetric segments for Basic Horizontal preset -->
+  <rect x="2" y="31.25" width="12" height="7.5" rx="3.5" fill="url(#g-hor)"/>
+  <rect x="18" y="31.25" width="18" height="7.5" rx="3.5" fill="url(#g-hor)"/>
+  <rect x="40" y="31.25" width="9" height="7.5" rx="3.5" fill="url(#g-hor)"/>
+  <rect x="53" y="31.25" width="15" height="7.5" rx="3.5" fill="url(#g-hor)"/>
 </svg>

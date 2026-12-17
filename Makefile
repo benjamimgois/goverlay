@@ -75,6 +75,8 @@ install: goverlay pascube bgmod bgmod-uninstaller bgmod-splash data/goverlay.sh
 	cp -r data/icons/* $(DESTDIR)$(prefix)$(datadir)/goverlay/data/icons/
 	install -d $(DESTDIR)$(prefix)$(datadir)/goverlay/data/steam_grid
 	cp -r data/steam_grid/* $(DESTDIR)$(prefix)$(datadir)/goverlay/data/steam_grid/
+	install -d $(DESTDIR)$(prefix)$(datadir)/goverlay/data/mangohud-next
+	cp -r data/mangohud-next/* $(DESTDIR)$(prefix)$(datadir)/goverlay/data/mangohud-next/
 	install -d $(DESTDIR)$(prefix)$(datadir)/goverlay/languages
 	cp -r languages/* $(DESTDIR)$(prefix)$(datadir)/goverlay/languages/
 	install -d $(DESTDIR)$(prefix)$(datadir)/goverlay/bgmod

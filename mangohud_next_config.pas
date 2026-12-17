@@ -5,7 +5,7 @@ unit mangohud_next_config;
 interface
 
 uses
-  Classes, SysUtils, IniFiles, StrUtils, constants;
+  Classes, SysUtils, IniFiles, StrUtils, constants, configmanager, mangohud_next_themes;
 
 type
   TMangoHudNextPreset = (
@@ -29,6 +29,9 @@ type
     // Meta
     ActivePreset: TMangoHudNextPreset;
     ActiveColorTheme: TMangoHudNextColorTheme;
+    ActiveTheme: string;
+    ThemeBuiltInDir: string;
+    ThemeUserDir: string;
     CustomYaml: Boolean;
 
     // Options (mangohud-next server/config.h)
@@ -135,6 +138,8 @@ type
     procedure Assign(ASource: TMangoHudNextConfig);
     procedure LoadFromFile(const AStateFile: string; const AYamlFile: string = '');
     procedure SaveToFile(const AStateFile: string);
+    function ResolveThemeHudYaml(out AHudYaml: string): Boolean;
+    function ValidateActiveTheme: Boolean;
     function GenerateYaml: string;
     function WriteYamlFile(const AYamlFile: string; AForce: Boolean = False): Boolean;
     function WriteRawYamlFile(const AYamlFile, ARawYaml: string): Boolean;
@@ -231,6 +236,8 @@ begin
   inherited Create;
   Blacklist := TStringList.Create;
   Blacklist.Duplicates := dupIgnore;
+  ThemeBuiltInDir := '';
+  ThemeUserDir := '';
   SetDefaults;
 end;
 
@@ -244,6 +251,7 @@ procedure TMangoHudNextConfig.SetDefaults;
 begin
   ActivePreset := mnpDefault;
   ActiveColorTheme := mncStock;
+  ActiveTheme := '';
   CustomYaml := False;
 
   Font := 'default';
@@ -342,6 +350,7 @@ end;
 
 procedure TMangoHudNextConfig.ApplyColorTheme(ATheme: TMangoHudNextColorTheme);
 begin
+  ActiveTheme := '';
   ActiveColorTheme := ATheme;
   case ATheme of
     mncStock:
@@ -507,6 +516,9 @@ begin
   if not Assigned(ASource) then Exit;
   ActivePreset := ASource.ActivePreset;
   ActiveColorTheme := ASource.ActiveColorTheme;
+  ActiveTheme := ASource.ActiveTheme;
+  ThemeBuiltInDir := ASource.ThemeBuiltInDir;
+  ThemeUserDir := ASource.ThemeUserDir;
   CustomYaml := ASource.CustomYaml;
   Font := ASource.Font;
   FontSize := ASource.FontSize;
@@ -618,6 +630,7 @@ begin
   Ini := TIniFile.Create(AStateFile);
   try
     ActivePreset := StringToPreset(Ini.ReadString('Meta', 'ActivePreset', 'default'));
+    ActiveTheme := Trim(Ini.ReadString('Meta', 'ActiveTheme', ''));
     CustomYaml := Ini.ReadBool('Meta', 'CustomYaml', False);
 
     Font := Ini.ReadString('Options', 'Font', Font);
@@ -735,6 +748,7 @@ begin
   Ini := TIniFile.Create(AStateFile);
   try
     Ini.WriteString('Meta', 'ActivePreset', PresetToString(ActivePreset));
+    Ini.WriteString('Meta', 'ActiveTheme', ActiveTheme);
     Ini.WriteBool('Meta', 'CustomYaml', CustomYaml);
 
     Ini.WriteString('Options', 'Font', Font);
@@ -831,9 +845,53 @@ begin
   end;
 end;
 
+function TMangoHudNextConfig.ResolveThemeHudYaml(out AHudYaml: string): Boolean;
+var
+  Reg: TMangoHudNextThemeRegistry;
+  Theme: TMangoHudNextTheme;
+  BuiltInDir, UserDir: string;
+begin
+  Result := False;
+  AHudYaml := '';
+  if Trim(ActiveTheme) = '' then Exit;
+
+  BuiltInDir := Trim(ThemeBuiltInDir);
+  if BuiltInDir = '' then
+    BuiltInDir := IncludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0))) +
+      'data' + DirectorySeparator + 'mangohud-next' + DirectorySeparator + 'themes';
+
+  UserDir := Trim(ThemeUserDir);
+  if UserDir = '' then
+    UserDir := TConfigManager.GetMangoHudNextUserThemesDir;
+
+  Reg := TMangoHudNextThemeRegistry.Create;
+  try
+    Reg.ScanDirectories(BuiltInDir, UserDir);
+    Theme := Reg.FindById(ActiveTheme);
+    if Assigned(Theme) then
+    begin
+      AHudYaml := LoadThemeHudYaml(Theme.YamlPath);
+      Result := Trim(AHudYaml) <> '';
+    end;
+  finally
+    Reg.Free;
+  end;
+end;
+
+function TMangoHudNextConfig.ValidateActiveTheme: Boolean;
+var
+  DummyHud: string;
+begin
+  if Trim(ActiveTheme) = '' then Exit(True);
+  Result := ResolveThemeHudYaml(DummyHud);
+  if not Result then
+    ActiveTheme := '';
+end;
+
 function TMangoHudNextConfig.GenerateYaml: string;
 var
   SL: TStringList;
+  ThemeHud: string;
   FS: TFormatSettings;
   GpuCol, CpuCol, VramCol, RamCol, EngCol, TxtCol: string;
   GpuText, CpuText: string;
@@ -1170,6 +1228,15 @@ begin
     end;
 
     SL.Add('');
+    if (Trim(ActiveTheme) <> '') and ResolveThemeHudYaml(ThemeHud) then
+    begin
+      SL.Add(ThemeHud);
+      Result := SL.Text;
+      Exit;
+    end;
+    if Trim(ActiveTheme) <> '' then
+      ActiveTheme := '';
+
     SL.Add('hud:');
     SL.Add('  windows:');
     SL.Add('    - position: [' + IntToStr(PositionX) + ', ' + IntToStr(PositionY) + ']');

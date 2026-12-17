@@ -227,12 +227,13 @@ type
     procedure TestMangoHudEnginePillPositionThemeAndTabSwitching;
     procedure TestMangoHudNextPresetsYamlAndCustomMode;
     procedure TestMangoHudNextMissingDependencyBanner;
+    procedure TestMangoHudNextThemesStripBannersAndGallery;
   end;
 
 implementation
 
 uses
-  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys, profile_pill;
+  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, mangohud_next_themes, mangohud_next_themes_dialog, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys, profile_pill;
 
 const
   // State the MangoHud toggle buttons already carry: the click handlers switch
@@ -12597,6 +12598,120 @@ begin
     goverlayform.FMockMangoHudNextInstalled := OrigMockNext;
     goverlayform.FMangoHudEnginePill.SetEngine(OrigEngine, True);
     goverlayform.gamesLabelClick(nil);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestMangoHudNextThemesStripBannersAndGallery;
+var
+  OrigEngine: TMangoHudEngine;
+  UserThemesDir, YamlPath, StatePath: string;
+  SL: TStringList;
+  Dlg: TMangoHudNextThemesDialog;
+begin
+  OrigEngine := goverlayform.FMangoHudEngine;
+  UserThemesDir := TConfigManager.GetMangoHudNextUserThemesDir;
+  YamlPath := TConfigManager.GetMangoHudNextYamlPath;
+  StatePath := TConfigManager.GetMangoHudNextStatePath;
+  SL := TStringList.Create;
+  try
+    if FileExists(YamlPath) then DeleteFile(YamlPath);
+    if FileExists(StatePath) then DeleteFile(StatePath);
+
+    goverlayform.FMangoHudEnginePill.SetEngine(mheNext, True);
+    goverlayform.mangohudLabelClick(nil);
+    Application.ProcessMessages;
+
+    goverlayform.FMangoHudNextUi.ReloadThemes;
+    AssertTrue('Bundled horizontal-clean discovered in UI registry',
+      Assigned(goverlayform.FMangoHudNextUi.ThemeRegistry.FindById('horizontal-clean')));
+    AssertTrue('At least 1 theme card visible on Presets strip',
+      goverlayform.FMangoHudNextUi.VisibleThemeCardCount >= 1);
+
+    // Add 3 extra user themes so z-custom-user-theme is outside top 3
+    ForceDirectories(UserThemesDir + '/a-user-one');
+    SL.Text := '{"name":"A User One","author":"tester","category":"vertical","featured":true}';
+    SL.SaveToFile(UserThemesDir + '/a-user-one/theme.json');
+    SL.Text := 'hud:' + LineEnding + '  windows: []';
+    SL.SaveToFile(UserThemesDir + '/a-user-one/theme.yml');
+
+    ForceDirectories(UserThemesDir + '/b-user-two');
+    SL.Text := '{"name":"B User Two","author":"tester","category":"minimal","featured":true}';
+    SL.SaveToFile(UserThemesDir + '/b-user-two/theme.json');
+    SL.Text := 'hud:' + LineEnding + '  windows: []';
+    SL.SaveToFile(UserThemesDir + '/b-user-two/theme.yml');
+
+    ForceDirectories(UserThemesDir + '/z-custom-user-theme');
+    SL.Text := '{"name":"Z Custom User Theme","author":"tester","category":"vertical","featured":false}';
+    SL.SaveToFile(UserThemesDir + '/z-custom-user-theme/theme.json');
+    SL.Text :=
+      'options:' + LineEnding +
+      '  fps_limit: 25' + LineEnding +
+      'hud:' + LineEnding +
+      '  windows:' + LineEnding +
+      '  - position: [77, 88]' + LineEnding +
+      '    background: false';
+    SL.SaveToFile(UserThemesDir + '/z-custom-user-theme/theme.yml');
+
+    goverlayform.FMangoHudNextUi.ReloadThemes;
+    AssertEquals('Themes strip caps at 3 cards', 3, goverlayform.FMangoHudNextUi.VisibleThemeCardCount);
+
+    goverlayform.FMangoHudNextUi.SelectTheme('z-custom-user-theme');
+    Application.ProcessMessages;
+
+    AssertEquals('Active non-featured theme promoted to slot 0',
+      'z-custom-user-theme', goverlayform.FMangoHudNextUi.GetThemeCardId(0));
+    AssertTrue('Visual tab Theme Mode banner visible', goverlayform.FMangoHudNextUi.IsThemeBannerVisible(1));
+    AssertTrue('Performance tab Theme Mode banner visible', goverlayform.FMangoHudNextUi.IsThemeBannerVisible(2));
+    AssertTrue('Metrics tab Theme Mode banner visible', goverlayform.FMangoHudNextUi.IsThemeBannerVisible(3));
+    AssertTrue('Extras tab Theme Mode banner visible', goverlayform.FMangoHudNextUi.IsThemeBannerVisible(4));
+
+    SL.LoadFromFile(YamlPath);
+    AssertTrue('Composed MangoHud.yml includes theme hud position', Pos('position: [77, 88]', SL.Text) > 0);
+    AssertFalse('Composed MangoHud.yml strips theme options:', Pos('fps_limit: 25', SL.Text) > 0);
+
+    // Selecting a Layout exits Theme Mode and hides banners
+    goverlayform.FMangoHudNextUi.SelectPreset(mnpDefault);
+    Application.ProcessMessages;
+    AssertEquals('SelectPreset clears ActiveTheme', '', goverlayform.FMangoHudNextUi.Config.ActiveTheme);
+    AssertFalse('Visual tab Theme Mode banner hidden in Builder Mode',
+      goverlayform.FMangoHudNextUi.IsThemeBannerVisible(1));
+
+    // Gallery Dialog search, category filtering, and Apply action
+    Dlg := TMangoHudNextThemesDialog.CreateWithRegistry(goverlayform,
+      goverlayform.FMangoHudNextUi.ThemeRegistry,
+      goverlayform.FMangoHudNextUi.Config.ThemeBuiltInDir,
+      UserThemesDir, '');
+    try
+      Dlg.SetCategoryFilter('horizontal');
+      AssertTrue('Horizontal filter includes horizontal-clean', Dlg.FilteredCount >= 1);
+      Dlg.SetCategoryFilter('user');
+      AssertEquals('User filter shows 3 user themes', 3, Dlg.FilteredCount);
+      Dlg.SetCategoryFilter('all');
+      Dlg.SearchEdit.Text := 'Z Custom';
+      Application.ProcessMessages;
+      AssertEquals('Search narrows to Z Custom User Theme', 1, Dlg.FilteredCount);
+      Dlg.SelectThemeById('z-custom-user-theme');
+      Dlg.TriggerApply;
+      AssertTrue('TriggerApply sets tdaApply', Dlg.ActionResult = tdaApply);
+    finally
+      Dlg.Free;
+    end;
+
+    // EditThemeInYaml switches to Custom YAML and YAML tab
+    goverlayform.FMangoHudNextUi.EditThemeInYaml('z-custom-user-theme');
+    Application.ProcessMessages;
+    AssertTrue('EditThemeInYaml enables CustomYaml', goverlayform.FMangoHudNextUi.Config.CustomYaml);
+    AssertTrue('EditThemeInYaml switches to YAML tab',
+      goverlayform.goverlayPageControl.ActivePage = goverlayform.FMangoHudNextUi.YamlTabSheet);
+  finally
+    goverlayform.FMangoHudNextUi.SelectPreset(mnpDefault);
+    DeleteDirectory(UserThemesDir + '/a-user-one', False);
+    DeleteDirectory(UserThemesDir + '/b-user-two', False);
+    DeleteDirectory(UserThemesDir + '/z-custom-user-theme', False);
+    goverlayform.FMangoHudNextUi.ReloadThemes;
+    goverlayform.FMangoHudEnginePill.SetEngine(OrigEngine, True);
+    goverlayform.gamesLabelClick(nil);
+    SL.Free;
   end;
 end;
 
