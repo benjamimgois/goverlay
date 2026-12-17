@@ -209,6 +209,7 @@ type
     procedure TestOptiscalerToPostProcessingNavigation;
     procedure TestProfileSwitchAfmfToOptiscalerNoConflict;
     procedure TestSetGameToolEnabledUpscalerCoherence;
+    procedure TestSidebarToggleMessageNamesSection;
     procedure TestSaveLosslessConfigRespectsToolEnabled;
     procedure TestCustomConfigCardMenuAndFileFlows;
     procedure TestMenuButtonSavePulse;
@@ -10892,6 +10893,30 @@ begin
     goverlayform.FRuntimeProfile := OldRuntimeProfile;
     if DirectoryExists(CleanGameDir) then
       DeleteDirectory(CleanGameDir, False);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestSidebarToggleMessageNamesSection;
+const
+  // These two sections each cover more than one tool
+  SECTIONS: array[1..2] of string = ('Post processing', 'Upscalers');
+var
+  i, Click: Integer;
+begin
+  goverlayform.FActiveGameName := '';
+  for i := 1 to 2 do
+  begin
+    AssertTrue('Sidebar toggle exists', Assigned(goverlayform.FNavToolBtns[i]));
+    goverlayform.FNavToolBtns[i].Tag := i;
+    // Twice: both messages, and the toggle ends where it started
+    for Click := 1 to 2 do
+    begin
+      goverlayform.NavToolToggleClick(goverlayform.FNavToolBtns[i]);
+      if goverlayform.FNavToolEnabled[i] then
+        AssertEquals(SECTIONS[i] + ' enabled globally', goverlayform.statusBar.SimpleText)
+      else
+        AssertEquals(SECTIONS[i] + ' disabled globally', goverlayform.statusBar.SimpleText);
+    end;
   end;
 end;
 

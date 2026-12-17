@@ -534,7 +534,8 @@ end;
 
 procedure TSidebarNavHelper.NavToolToggleClick(Sender: TObject);
 const
-  TOOL_NAMES: array[0..3] of string = ('MangoHud', 'vkBasalt', 'OptiScaler', 'Tweaks');
+  // Section names: two of them cover more than one tool
+  TOOL_NAMES: array[0..3] of string = ('MangoHud', 'Post processing', 'Upscalers', 'Tweaks');
 var
   Idx: Integer;
   NewEnabled: Boolean;

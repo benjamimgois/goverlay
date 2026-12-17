@@ -161,6 +161,7 @@ type
     procedure TestResolveRealGameExecutableHeuristics;
     procedure TestResolveRealGameExecutableNteAndGuards;
     procedure TestBgmodReShadeD3D9ExportsD3DCompilerOverride;
+    procedure TestBgmodReShadeProxyChangeRemovesOldProxy;
     procedure TestBgmodDisabledOptiscalerWithLeftoversPreservesGenuineDlls;
     procedure TestBgmodLauncherRuleSpacelessGameName;
     procedure TestBgmodLauncherRuleCaseInsensitive;
@@ -5956,6 +5957,191 @@ begin
     ScoreGameExecutableCandidate(TinyUtil, TinyRoot) < 25);
   AssertEquals('Tiny non-3D exe does not trigger redirect',
     TinyLauncher, ResolveRealGameExecutable(TinyLauncher, ''));
+end;
+
+procedure TBgmodSupervisorTests.TestBgmodReShadeProxyChangeRemovesOldProxy;
+var
+  CfgDir, GameDir, MockExe, BinDir, OptiDll, Backup: string;
+  HadOptiDll: Boolean;
+
+  procedure WriteText(const APath, AText: string);
+  var
+    F: TextFile;
+  begin
+    AssignFile(F, APath); Rewrite(F);
+    WriteLn(F, AText);
+    CloseFile(F);
+  end;
+
+  function ReadText(const APath: string): string;
+  var
+    SL: TStringList;
+  begin
+    Result := '';
+    if not FileExists(APath) then Exit;
+    SL := TStringList.Create;
+    try
+      SL.LoadFromFile(APath);
+      Result := Trim(SL.Text);
+    finally
+      SL.Free;
+    end;
+  end;
+
+  procedure Launch(const AReShade, AProxy, AOptiScaler, AOptiProxy: string);
+  var
+    Proc: TProcess;
+  begin
+    WriteText(CfgDir + '/bgmod.conf', '[Config]' + LineEnding +
+      'SHOW_LAUNCH_SPLASH=0' + LineEnding +
+      'GOVERLAY_RESHADE=' + AReShade + LineEnding +
+      'RESHADE_DLL=' + AProxy + LineEnding +
+      'GOVERLAY_OPTISCALER=' + AOptiScaler + LineEnding +
+      'DLL=' + AOptiProxy);
+    Proc := TProcess.Create(nil);
+    try
+      Proc.Executable := CfgDir + '/bgmod';
+      Proc.Parameters.Add(MockExe);
+      Proc.Options := [poWaitOnExit];
+      Proc.CurrentDirectory := GameDir;
+      Proc.Execute;
+    finally
+      Proc.Free;
+    end;
+  end;
+
+  procedure Setup(const AName: string);
+  var
+    Proc: TProcess;
+  begin
+    GameDir := IsolatedHome + '/games/' + AName;
+    CfgDir := IsolatedHome + '/.local/share/goverlay/gameconfig/' + AName;
+    ForceDirectories(GameDir);
+    ForceDirectories(CfgDir);
+    Proc := TProcess.Create(nil);
+    try
+      Proc.Executable := FindTestHelperExecutable('cp');
+      Proc.Parameters.Add('-f');
+      Proc.Parameters.Add(GetBgmodBinaryPath);
+      Proc.Parameters.Add(CfgDir + '/bgmod');
+      Proc.Options := [poWaitOnExit];
+      Proc.Execute;
+      fpChmod(PChar(CfgDir + '/bgmod'), &755);
+    finally
+      Proc.Free;
+    end;
+    MockExe := GameDir + '/Game.exe';
+    WritePEStub(MockExe, $8664, False);
+  end;
+
+begin
+  EnsureBgmodBinary;
+  BinDir := IsolatedHome + '/.local/share/goverlay/reshade/bin';
+  ForceDirectories(BinDir);
+  // bgmod installs OptiScaler from the shared channel folder
+  OptiDll := IsolatedHome + '/.local/share/goverlay/optiscaler-stable/OptiScaler.dll';
+  ForceDirectories(ExtractFileDir(OptiDll));
+  HadOptiDll := FileExists(OptiDll);
+  try
+    WriteText(BinDir + '/ReShade64.dll', 'MOCK_RESHADE_64');
+
+    // Changing the proxy removes the old one, then disabling removes the new one
+    Setup('ProxySwitch');
+    Launch('1', 'd3d9.dll', '0', 'dxgi.dll');
+    AssertTrue('d3d9.dll deployed', FileExists(GameDir + '/d3d9.dll'));
+    Launch('1', 'dxgi.dll', '0', 'dxgi.dll');
+    AssertTrue('dxgi.dll deployed', FileExists(GameDir + '/dxgi.dll'));
+    AssertFalse('old d3d9.dll removed', FileExists(GameDir + '/d3d9.dll'));
+    Launch('0', 'dxgi.dll', '0', 'dxgi.dll');
+    AssertFalse('dxgi.dll removed on disable', FileExists(GameDir + '/dxgi.dll'));
+
+    // A DLL the game shipped under the old name comes back
+    Setup('ProxySwitchRestore');
+    WriteText(GameDir + '/d3d9.dll', 'GAME_OWN_D3D9');
+    Launch('1', 'd3d9.dll', '0', 'dxgi.dll');
+    AssertEquals('ReShade replaced d3d9.dll', 'MOCK_RESHADE_64', ReadText(GameDir + '/d3d9.dll'));
+    Launch('1', 'dxgi.dll', '0', 'dxgi.dll');
+    AssertEquals('original d3d9.dll restored', 'GAME_OWN_D3D9', ReadText(GameDir + '/d3d9.dll'));
+
+    // OptiScaler taking over the old name keeps its own proxy, and the chained
+    // ReShade64.dll goes away again once ReShade returns to a proxy of its own
+    Setup('ProxyToOptiScaler');
+    WriteText(OptiDll, 'MOCK_OPTISCALER');
+    WriteText(CfgDir + '/goverlay.vars', 'optiscalerversion=stable-test');
+    Launch('1', 'dxgi.dll', '0', 'dxgi.dll');
+    Launch('1', 'dxgi.dll', '1', 'dxgi.dll');
+    AssertEquals('OptiScaler keeps dxgi.dll', 'MOCK_OPTISCALER', ReadText(GameDir + '/dxgi.dll'));
+    AssertTrue('ReShade chained as ReShade64.dll', FileExists(GameDir + '/ReShade64.dll'));
+    Launch('1', 'd3d9.dll', '0', 'dxgi.dll');
+    AssertTrue('d3d9.dll deployed', FileExists(GameDir + '/d3d9.dll'));
+    AssertFalse('chained ReShade64.dll removed', FileExists(GameDir + '/ReShade64.dll'));
+
+    // An installed OptiScaler moves to the name ReShade holds, and ReShade moves on
+    Setup('ProxyNameSwap');
+    WriteText(OptiDll, 'MOCK_OPTISCALER');
+    // matching version keys are what make bgmod skip a reinstall
+    WriteText(CfgDir + '/goverlay.vars', 'optiscalerversion=stable-test' + LineEnding + 'upscalertype=0');
+    Launch('0', 'dxgi.dll', '1', 'winmm.dll');
+    Launch('1', 'dxgi.dll', '1', 'winmm.dll');
+    AssertEquals('ReShade holds dxgi.dll', 'MOCK_RESHADE_64', ReadText(GameDir + '/dxgi.dll'));
+    Launch('1', 'd3d9.dll', '1', 'dxgi.dll');
+    AssertEquals('OptiScaler takes dxgi.dll', 'MOCK_OPTISCALER', ReadText(GameDir + '/dxgi.dll'));
+    AssertEquals('ReShade on d3d9.dll', 'MOCK_RESHADE_64', ReadText(GameDir + '/d3d9.dll'));
+
+    // Both on the same name: OptiScaler takes it and loads ReShade itself
+    Setup('ProxySameName');
+    WriteText(CfgDir + '/goverlay.vars', 'optiscalerversion=stable-test' + LineEnding + 'upscalertype=0');
+    Launch('0', 'dxgi.dll', '1', 'winmm.dll');
+    Launch('1', 'dxgi.dll', '1', 'winmm.dll');
+    WriteText(GameDir + '/OptiScaler.ini', '[ReShade]');
+    Launch('1', 'dxgi.dll', '1', 'dxgi.dll');
+    AssertEquals('OptiScaler is dxgi.dll', 'MOCK_OPTISCALER', ReadText(GameDir + '/dxgi.dll'));
+    AssertEquals('ReShade is chained', 'MOCK_RESHADE_64', ReadText(GameDir + '/ReShade64.dll'));
+    AssertTrue('OptiScaler told to load ReShade',
+      Pos('Enabled=true', ReadText(GameDir + '/OptiScaler.ini')) > 0);
+
+    // A DLL already under the new name is backed up and comes back
+    Setup('ProxyNewNameBackup');
+    WriteText(GameDir + '/dxgi.dll', 'GAME_OWN_DXGI');
+    Launch('1', 'd3d9.dll', '0', 'dxgi.dll');
+    Launch('1', 'dxgi.dll', '0', 'dxgi.dll');
+    AssertEquals('ReShade on dxgi.dll', 'MOCK_RESHADE_64', ReadText(GameDir + '/dxgi.dll'));
+    Launch('0', 'dxgi.dll', '0', 'dxgi.dll');
+    AssertEquals('game dxgi.dll restored', 'GAME_OWN_DXGI', ReadText(GameDir + '/dxgi.dll'));
+
+    // An older ReShade left without a record is not the game's file
+    Setup('ProxyOldReShade');
+    WriteText(GameDir + '/goverlay.vars', 'note=earlier-install');
+    WriteText(GameDir + '/d3d9.dll', 'OLDER ReShadeRegisterAddon');
+    Launch('1', 'd3d9.dll', '0', 'dxgi.dll');
+    Launch('0', 'd3d9.dll', '0', 'dxgi.dll');
+    AssertFalse('old ReShade not restored', FileExists(GameDir + '/d3d9.dll'));
+
+    // OptiScaler turned off while ReShade takes over its name: its DLL is
+    // not the game's file and must not come back
+    Setup('ProxyOptiOff');
+    WriteText(CfgDir + '/goverlay.vars', 'optiscalerversion=stable-test' + LineEnding + 'upscalertype=0');
+    Launch('0', 'dxgi.dll', '1', 'dxgi.dll');
+    Launch('1', 'dxgi.dll', '1', 'dxgi.dll');
+    Launch('1', 'dxgi.dll', '0', 'dxgi.dll');
+    AssertEquals('ReShade took dxgi.dll', 'MOCK_RESHADE_64', ReadText(GameDir + '/dxgi.dll'));
+    Launch('0', 'dxgi.dll', '0', 'dxgi.dll');
+    AssertEquals('OptiScaler does not come back', '', ReadText(GameDir + '/dxgi.dll'));
+
+    // The game's own DLL under that name stays backed up
+    Setup('ProxyNameSwapBackup');
+    WriteText(CfgDir + '/goverlay.vars', 'optiscalerversion=stable-test' + LineEnding + 'upscalertype=0');
+    WriteText(GameDir + '/dxgi.dll', 'GAME_OWN_DXGI');
+    Backup := IsolatedHome + '/.local/share/goverlay/backups/ProxyNameSwapBackup/dxgi.dll';
+    Launch('1', 'dxgi.dll', '0', 'dxgi.dll');
+    AssertEquals('original backed up', 'GAME_OWN_DXGI', ReadText(Backup));
+    Launch('1', 'd3d9.dll', '1', 'dxgi.dll');
+    AssertEquals('OptiScaler installed over ReShade', 'MOCK_OPTISCALER', ReadText(GameDir + '/dxgi.dll'));
+    AssertEquals('original still backed up', 'GAME_OWN_DXGI', ReadText(Backup));
+  finally
+    DeleteFile(BinDir + '/ReShade64.dll');
+    if not HadOptiDll then DeleteFile(OptiDll);
+  end;
 end;
 
 procedure TBgmodSupervisorTests.TestBgmodReShadeD3D9ExportsD3DCompilerOverride;
