@@ -3733,11 +3733,12 @@ begin
       // save file content
       DefaultConfigContent.SaveToFile(ConfigFilePath);
 
-      // also save to gameconfig/global/MangoHud.conf
+      // also save to gameconfig/global/MangoHud.conf if not already present
       ConfigDir := GetGameConfigDir('');
       if not DirectoryExists(ConfigDir) then
         ForceDirectories(ConfigDir);
-      DefaultConfigContent.SaveToFile(ConfigDir + 'MangoHud.conf');
+      if not FileExists(ConfigDir + 'MangoHud.conf') then
+        DefaultConfigContent.SaveToFile(ConfigDir + 'MangoHud.conf');
     finally
       DefaultConfigContent.Free;
     end;
