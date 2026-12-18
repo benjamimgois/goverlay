@@ -9067,6 +9067,7 @@ var
   OutputList: TStringList;
   Msg: string;
   IsSteamRunning: Boolean;
+  TargetExe: string;
 begin
   if IsRunningInFlatpak then
   begin
@@ -9130,9 +9131,13 @@ begin
       Exit;
     end;
 
+    TargetExe := GetEnvironmentVariable('APPIMAGE');
+    if (TargetExe = '') or (not FileExists(TargetExe)) then
+      TargetExe := Application.ExeName;
+
     ShortcutProc.Parameters.Add(PythonScript);
     ShortcutProc.Parameters.Add('add');
-    ShortcutProc.Parameters.Add(Application.ExeName);
+    ShortcutProc.Parameters.Add(TargetExe);
     if FileExists(IconPath) then
       ShortcutProc.Parameters.Add(IconPath)
     else

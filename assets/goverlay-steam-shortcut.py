@@ -141,6 +141,32 @@ def install_grid_artwork(grid_dir, short_appid, long_grid_id, grid_assets_dir, i
             except Exception:
                 pass
 
+
+def install_persistent_appimage_assets(home, icon_path):
+    """Copy Steam launch wrapper and icon to a persistent user data directory."""
+    persistent_dir = os.path.join(home, ".local", "share", "goverlay")
+    os.makedirs(persistent_dir, exist_ok=True)
+
+    script_dir = os.path.dirname(os.path.realpath(__file__))
+    src_wrapper = os.path.join(script_dir, "goverlay-steam-launch.sh")
+    persistent_wrapper = os.path.join(persistent_dir, "goverlay-steam-launch.sh")
+    if os.path.exists(src_wrapper):
+        if os.path.abspath(src_wrapper) != os.path.abspath(persistent_wrapper):
+            shutil.copyfile(src_wrapper, persistent_wrapper)
+    else:
+        with open(persistent_wrapper, "w", encoding="utf-8") as f:
+            f.write("#!/bin/bash\nexec env -u LD_LIBRARY_PATH -u LD_PRELOAD \"$@\"\n")
+    os.chmod(persistent_wrapper, 0o755)
+
+    persistent_icon = icon_path
+    if icon_path and os.path.exists(icon_path):
+        dst_icon = os.path.join(persistent_dir, "goverlay.png")
+        if os.path.abspath(icon_path) != os.path.abspath(dst_icon):
+            shutil.copyfile(icon_path, dst_icon)
+        persistent_icon = dst_icon
+
+    return persistent_wrapper, persistent_icon
+
 def remove_grid_artwork(grid_dir, ids):
     if not os.path.isdir(grid_dir):
         return
@@ -179,7 +205,15 @@ def main():
             custom_grid_dir = arg3
         else:
             icon_path = arg3
-            
+
+    appimage_env = os.environ.get('APPIMAGE', '').strip()
+    if appimage_env and os.path.exists(appimage_env):
+        # Keep abspath (not realpath) so stable symlinks like goverlay.appimage survive updates
+        exe_path = os.path.abspath(appimage_env)
+        is_appimage = True
+    else:
+        is_appimage = exe_path.lower().endswith('.appimage')
+
     grid_assets_dir = find_grid_assets_dir(custom_grid_dir, exe_path)
     if not icon_path and grid_assets_dir:
         icon_cand = os.path.join(grid_assets_dir, "icon.png")
@@ -264,6 +298,7 @@ def main():
             if action == 'add':
                 # Exe dir
                 start_dir = os.path.dirname(exe_path)
+                shortcut_icon_path = icon_path
                 
                 # Check for flatpak execution context
                 is_flatpak = os.path.exists('/.flatpak-info') or 'FLATPAK_ID' in os.environ
@@ -272,6 +307,11 @@ def main():
                     exe_val = '"flatpak"'
                     start_val = '""'
                     launch_opts = 'run io.github.benjamimgois.goverlay'
+                elif is_appimage:
+                    persistent_wrapper, shortcut_icon_path = install_persistent_appimage_assets(home, icon_path)
+                    exe_val = f'"{persistent_wrapper}"'
+                    start_val = f'"{os.path.dirname(exe_path)}"'
+                    launch_opts = f'"{exe_path}"' if ' ' in exe_path else exe_path
                 else:
                     # Use wrapper script as the executable so it runs at OS level before
                     # Steam can inject its runtime libraries. The wrapper clears LD_LIBRARY_PATH
@@ -299,7 +339,7 @@ def main():
                     'AppName': 'Goverlay',
                     'Exe': exe_val,
                     'StartDir': start_val,
-                    'icon': icon_path,
+                    'icon': shortcut_icon_path,
                     'ShortcutPath': '',
                     'LaunchOptions': launch_opts,
                     'IsHidden': 0,
@@ -313,7 +353,7 @@ def main():
                 }
                 
                 # Install Steam Grid artwork files into config/grid/
-                install_grid_artwork(grid_dir, appid, long_grid_id, grid_assets_dir, icon_path)
+                install_grid_artwork(grid_dir, appid, long_grid_id, grid_assets_dir, shortcut_icon_path)
                 
             elif action == 'remove':
                 pass
