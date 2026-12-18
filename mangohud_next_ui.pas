@@ -5,7 +5,7 @@ unit mangohud_next_ui;
 interface
 
 uses
-  Classes, SysUtils, StrUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls,
+  Classes, SysUtils, StrUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, Menus,
   Buttons, ComCtrls, Spin, Math, LCLIntf, LCLType, Process,
   themeunit, constants, configmanager, toggle_switch,
   mangohud_next_config, mangohud_next_themes, mangohud_next_themes_dialog,
@@ -105,6 +105,14 @@ type
     FCanvasPanel: TPanel;
     FCanvasPaintBox: TPaintBox;
     FCanvasCtrl: TMhDesignerCanvas;
+    FCanvasMenu: TPopupMenu;
+    FMenuMoveUp, FMenuMoveDown, FMenuMoveLeft, FMenuMoveRight: TMenuItem;
+    FMenuMoveSecUp, FMenuMoveSecDown: TMenuItem;
+    FMenuAddWindow, FMenuAddSection, FMenuAddRow: TMenuItem;
+    FMenuSelect: TMenuItem;
+    FMenuSelectWindow, FMenuSelectSection, FMenuSelectRow, FMenuSelectChip: TMenuItem;
+    FMenuDelete: TMenuItem;
+    FMenuSep1, FMenuSep2, FMenuSep3: TMenuItem;
     FUndoStack: TMhUndoStack;
 
     // Inspector pane
@@ -238,6 +246,11 @@ type
     procedure CanvasZoomChanged(Sender: TObject);
     procedure CanvasTextModeChanged(Sender: TObject);
     procedure TextModeBtnClick(Sender: TObject);
+    procedure CanvasContextRequest(Sender: TObject);
+    procedure CanvasMenuPopup(Sender: TObject);
+    procedure CanvasMenuMoveClick(Sender: TObject);
+    procedure CanvasMenuSelectClick(Sender: TObject);
+    procedure CanvasMenuMoveSecClick(Sender: TObject);
     procedure StyleDesignerControls;
     procedure UpdateSegmentStates;
     procedure CanvasUndoRequest(Sender: TObject);
@@ -465,6 +478,8 @@ begin
   FPanelAnimTimer.Free;
   FPaletteAnimTimer.Enabled := False;
   FPaletteAnimTimer.Free;
+  if Assigned(FCanvasMenu) then
+    FCanvasMenu.Free;
   FAdvAnimTimer.Enabled := False;
   FAdvAnimTimer.Free;
   FPaletteCollapsed.Free;
@@ -968,76 +983,17 @@ begin
   FWinGroup := TPanel.Create(FInspectorPanel);
   FWinGroup.Parent := FInspectorPanel;
   FWinGroup.Align := alTop;
-  FWinGroup.Height := 58;
+  FWinGroup.Height := 30;
   FWinGroup.BevelOuter := bvNone;
-
-  FAddWinBtn := TBitBtn.Create(FWinGroup);
-  FAddWinBtn.Parent := FWinGroup;
-  FAddWinBtn.Caption := '+ Window';
-  FAddWinBtn.Hint := 'Add a new window';
-  FAddWinBtn.ShowHint := True;
-  FAddWinBtn.SetBounds(4, 2, 62, 24);
-  FAddWinBtn.OnClick := @AddWinBtnClick;
-
-  FAddSecBtn := TBitBtn.Create(FWinGroup);
-  FAddSecBtn.Parent := FWinGroup;
-  FAddSecBtn.Caption := '+ Section';
-  FAddSecBtn.Hint := 'Add a section to the selected window';
-  FAddSecBtn.ShowHint := True;
-  FAddSecBtn.SetBounds(69, 2, 62, 24);
-  FAddSecBtn.OnClick := @AddSecBtnClick;
-
-  FAddRowBtn := TBitBtn.Create(FWinGroup);
-  FAddRowBtn.Parent := FWinGroup;
-  FAddRowBtn.Caption := '+ Row';
-  FAddRowBtn.Hint := 'Add a row (with a text chip) to the selected section';
-  FAddRowBtn.ShowHint := True;
-  FAddRowBtn.SetBounds(134, 2, 52, 24);
-  FAddRowBtn.OnClick := @AddRowBtnClick;
 
   FDeleteElemBtn := TBitBtn.Create(FWinGroup);
   FDeleteElemBtn.Parent := FWinGroup;
   FDeleteElemBtn.Caption := 'Delete';
   FDeleteElemBtn.Hint := 'Delete the current selection (Delete key)';
   FDeleteElemBtn.ShowHint := True;
-  FDeleteElemBtn.SetBounds(189, 2, 60, 24);
+  FDeleteElemBtn.SetBounds(4, 2, 110, 24);
   FDeleteElemBtn.OnClick := @DeleteElemBtnClick;
 
-  FMoveUpBtn := TBitBtn.Create(FWinGroup);
-  FMoveUpBtn.Parent := FWinGroup;
-  FMoveUpBtn.Caption := '↑';
-  FMoveUpBtn.Hint := 'Move selection up (Up arrow)';
-  FMoveUpBtn.ShowHint := True;
-  FMoveUpBtn.Tag := 0;
-  FMoveUpBtn.SetBounds(4, 30, 56, 24);
-  FMoveUpBtn.OnClick := @MoveElemBtnClick;
-
-  FMoveDownBtn := TBitBtn.Create(FWinGroup);
-  FMoveDownBtn.Parent := FWinGroup;
-  FMoveDownBtn.Caption := '↓';
-  FMoveDownBtn.Hint := 'Move selection down (Down arrow)';
-  FMoveDownBtn.ShowHint := True;
-  FMoveDownBtn.Tag := 1;
-  FMoveDownBtn.SetBounds(64, 30, 56, 24);
-  FMoveDownBtn.OnClick := @MoveElemBtnClick;
-
-  FMoveLeftBtn := TBitBtn.Create(FWinGroup);
-  FMoveLeftBtn.Parent := FWinGroup;
-  FMoveLeftBtn.Caption := '←';
-  FMoveLeftBtn.Hint := 'Move selection left (Left arrow)';
-  FMoveLeftBtn.ShowHint := True;
-  FMoveLeftBtn.Tag := 2;
-  FMoveLeftBtn.SetBounds(124, 30, 56, 24);
-  FMoveLeftBtn.OnClick := @MoveElemBtnClick;
-
-  FMoveRightBtn := TBitBtn.Create(FWinGroup);
-  FMoveRightBtn.Parent := FWinGroup;
-  FMoveRightBtn.Caption := '→';
-  FMoveRightBtn.Hint := 'Move selection right (Right arrow)';
-  FMoveRightBtn.ShowHint := True;
-  FMoveRightBtn.Tag := 3;
-  FMoveRightBtn.SetBounds(184, 30, 62, 24);
-  FMoveRightBtn.OnClick := @MoveElemBtnClick;
 
   FInspectorScroll := TScrollBox.Create(FInspectorPanel);
   FInspectorScroll.Parent := FInspectorPanel;
@@ -1418,56 +1374,56 @@ begin
   Lbl := TLabel.Create(FChipAdvancedPanel);
   Lbl.Parent := FChipAdvancedPanel;
   Lbl.Caption := 'Unit';
-  Lbl.SetBounds(144, 96, 74, 18);
+  Lbl.SetBounds(0, 144, 150, 18);
   FChipUnitCombo := TComboBox.Create(FChipAdvancedPanel);
   FChipUnitCombo.Parent := FChipAdvancedPanel;
   FChipUnitCombo.Style := csDropDownList;
   FChipUnitCombo.Items.Add('Unit: Auto');
   FChipUnitCombo.Items.Add('Unit: None');
   FChipUnitCombo.Items.Add('Unit: Custom');
-  FChipUnitCombo.SetBounds(144, 116, 74, 24);
+  FChipUnitCombo.SetBounds(0, 164, 218, 24);
   FChipUnitCombo.OnChange := @InspectorControlChanged;
   FChipUnitCombo.OnExit := @InspectorControlExit;
 
   Lbl := TLabel.Create(FChipAdvancedPanel);
   Lbl.Parent := FChipAdvancedPanel;
   Lbl.Caption := 'Alignment';
-  Lbl.SetBounds(0, 144, 114, 18);
+  Lbl.SetBounds(0, 192, 114, 18);
   FChipAlignCombo := TComboBox.Create(FChipAdvancedPanel);
   FChipAlignCombo.Parent := FChipAdvancedPanel;
   FChipAlignCombo.Style := csDropDownList;
   FChipAlignCombo.Items.Add('Align: Left');
   FChipAlignCombo.Items.Add('Align: Center');
   FChipAlignCombo.Items.Add('Align: Right');
-  FChipAlignCombo.SetBounds(0, 164, 114, 24);
+  FChipAlignCombo.SetBounds(0, 212, 114, 24);
   FChipAlignCombo.OnChange := @InspectorControlChanged;
   FChipAlignCombo.OnExit := @InspectorControlExit;
 
   Lbl := TLabel.Create(FChipAdvancedPanel);
   Lbl.Parent := FChipAdvancedPanel;
   Lbl.Caption := 'Separator (right)';
-  Lbl.SetBounds(104, 144, 114, 18);
+  Lbl.SetBounds(104, 192, 114, 18);
   FChipSepRightCombo := TComboBox.Create(FChipAdvancedPanel);
   FChipSepRightCombo.Parent := FChipAdvancedPanel;
   FChipSepRightCombo.Style := csDropDownList;
   FChipSepRightCombo.Items.Add('Sep: None');
   FChipSepRightCombo.Items.Add('Sep: |');
   FChipSepRightCombo.Items.Add('Sep: Line');
-  FChipSepRightCombo.SetBounds(104, 164, 114, 24);
+  FChipSepRightCombo.SetBounds(104, 212, 114, 24);
   FChipSepRightCombo.OnChange := @InspectorControlChanged;
   FChipSepRightCombo.OnExit := @InspectorControlExit;
 
   Lbl := TLabel.Create(FChipAdvancedPanel);
   Lbl.Parent := FChipAdvancedPanel;
   Lbl.Caption := 'Exec command (custom chips)';
-  Lbl.SetBounds(0, 192, 200, 18);
+  Lbl.SetBounds(0, 240, 200, 18);
   FChipExecEdit := TEdit.Create(FChipAdvancedPanel);
   FChipExecEdit.Parent := FChipAdvancedPanel;
   FChipExecEdit.TextHint := 'e.g. cat /tmp/x';
-  FChipExecEdit.SetBounds(0, 212, 218, 24);
+  FChipExecEdit.SetBounds(0, 260, 218, 24);
   FChipExecEdit.OnChange := @InspectorControlChanged;
   FChipExecEdit.OnExit := @InspectorControlExit;
-  FChipAdvancedPanel.Height := 240;
+  FChipAdvancedPanel.Height := 292;
 
   // Row properties: rows have no fields of their own; the group explains the
   // move buttons above and keeps the level visible in the segment bar.
@@ -1595,6 +1551,90 @@ begin
   FCanvasCtrl.OnMutated := @CanvasMutated;
   FCanvasCtrl.OnZoomChanged := @CanvasZoomChanged;
   FCanvasCtrl.OnTextModeChanged := @CanvasTextModeChanged;
+  FCanvasCtrl.OnContextRequest := @CanvasContextRequest;
+
+  // Canvas context menu: create/move/select/delete actions live here now
+  // (Delete also stays visible in the inspector quick-action bar).
+  FCanvasMenu := TPopupMenu.Create(nil);
+  FCanvasMenu.OnPopup := @CanvasMenuPopup;
+  FMenuMoveUp := TMenuItem.Create(FCanvasMenu);
+  FMenuMoveUp.Caption := 'Move up';
+  FMenuMoveUp.Tag := 0;
+  FMenuMoveUp.OnClick := @CanvasMenuMoveClick;
+  FCanvasMenu.Items.Add(FMenuMoveUp);
+  FMenuMoveDown := TMenuItem.Create(FCanvasMenu);
+  FMenuMoveDown.Caption := 'Move down';
+  FMenuMoveDown.Tag := 1;
+  FMenuMoveDown.OnClick := @CanvasMenuMoveClick;
+  FCanvasMenu.Items.Add(FMenuMoveDown);
+  FMenuMoveLeft := TMenuItem.Create(FCanvasMenu);
+  FMenuMoveLeft.Caption := 'Move left';
+  FMenuMoveLeft.Tag := 2;
+  FMenuMoveLeft.OnClick := @CanvasMenuMoveClick;
+  FCanvasMenu.Items.Add(FMenuMoveLeft);
+  FMenuMoveRight := TMenuItem.Create(FCanvasMenu);
+  FMenuMoveRight.Caption := 'Move right';
+  FMenuMoveRight.Tag := 3;
+  FMenuMoveRight.OnClick := @CanvasMenuMoveClick;
+  FCanvasMenu.Items.Add(FMenuMoveRight);
+  FMenuMoveSecUp := TMenuItem.Create(FCanvasMenu);
+  FMenuMoveSecUp.Caption := 'Move section up';
+  FMenuMoveSecUp.Tag := 0;
+  FMenuMoveSecUp.OnClick := @CanvasMenuMoveSecClick;
+  FCanvasMenu.Items.Add(FMenuMoveSecUp);
+  FMenuMoveSecDown := TMenuItem.Create(FCanvasMenu);
+  FMenuMoveSecDown.Caption := 'Move section down';
+  FMenuMoveSecDown.Tag := 1;
+  FMenuMoveSecDown.OnClick := @CanvasMenuMoveSecClick;
+  FCanvasMenu.Items.Add(FMenuMoveSecDown);
+  FMenuSep1 := TMenuItem.Create(FCanvasMenu);
+  FMenuSep1.Caption := '-';
+  FCanvasMenu.Items.Add(FMenuSep1);
+  FMenuAddRow := TMenuItem.Create(FCanvasMenu);
+  FMenuAddRow.Caption := '+ Row';
+  FMenuAddRow.OnClick := @AddRowBtnClick;
+  FCanvasMenu.Items.Add(FMenuAddRow);
+  FMenuAddSection := TMenuItem.Create(FCanvasMenu);
+  FMenuAddSection.Caption := '+ Section';
+  FMenuAddSection.OnClick := @AddSecBtnClick;
+  FCanvasMenu.Items.Add(FMenuAddSection);
+  FMenuAddWindow := TMenuItem.Create(FCanvasMenu);
+  FMenuAddWindow.Caption := '+ Window';
+  FMenuAddWindow.OnClick := @AddWinBtnClick;
+  FCanvasMenu.Items.Add(FMenuAddWindow);
+  FMenuSep2 := TMenuItem.Create(FCanvasMenu);
+  FMenuSep2.Caption := '-';
+  FCanvasMenu.Items.Add(FMenuSep2);
+  FMenuSelectWindow := TMenuItem.Create(FCanvasMenu);
+  FMenuSelectWindow.Caption := 'Window';
+  FMenuSelectWindow.Tag := 0;
+  FMenuSelectWindow.OnClick := @CanvasMenuSelectClick;
+  FMenuSelectSection := TMenuItem.Create(FCanvasMenu);
+  FMenuSelectSection.Caption := 'Section';
+  FMenuSelectSection.Tag := 1;
+  FMenuSelectSection.OnClick := @CanvasMenuSelectClick;
+  FMenuSelectRow := TMenuItem.Create(FCanvasMenu);
+  FMenuSelectRow.Caption := 'Row';
+  FMenuSelectRow.Tag := 2;
+  FMenuSelectRow.OnClick := @CanvasMenuSelectClick;
+  FMenuSelectChip := TMenuItem.Create(FCanvasMenu);
+  FMenuSelectChip.Caption := 'Chip';
+  FMenuSelectChip.Tag := 3;
+  FMenuSelectChip.OnClick := @CanvasMenuSelectClick;
+  FMenuSelect := TMenuItem.Create(FCanvasMenu);
+  FMenuSelect.Caption := 'Select';
+  FMenuSelect.Add(FMenuSelectWindow);
+  FMenuSelect.Add(FMenuSelectSection);
+  FMenuSelect.Add(FMenuSelectRow);
+  FMenuSelect.Add(FMenuSelectChip);
+  FCanvasMenu.Items.Add(FMenuSelect);
+  FMenuSep3 := TMenuItem.Create(FCanvasMenu);
+  FMenuSep3.Caption := '-';
+  FCanvasMenu.Items.Add(FMenuSep3);
+  FMenuDelete := TMenuItem.Create(FCanvasMenu);
+  FMenuDelete.Caption := 'Delete';
+  FMenuDelete.OnClick := @DeleteElemBtnClick;
+  FCanvasMenu.Items.Add(FMenuDelete);
 
   // Floating collapse arrows at canvas edges: always visible (unlike the
   // panels they toggle), so collapsed panels can always be reopened.
@@ -2200,9 +2240,9 @@ begin
   if FSecAdvExpanded then FSecAdvToggle.Caption := '▾ Advanced' else FSecAdvToggle.Caption := '▸ Advanced';
   if FSecAdvExpanded then FSecGroup.Height := 270 else FSecGroup.Height := 174;
   FChipAdvancedPanel.Visible := FChipAdvExpanded;
-  if FChipAdvExpanded then FChipAdvancedPanel.Height := 240;
+  if FChipAdvExpanded then FChipAdvancedPanel.Height := 292;
   if FChipAdvExpanded then FChipAdvToggle.Caption := '▾ Advanced' else FChipAdvToggle.Caption := '▸ Advanced';
-  if FChipAdvExpanded then FChipGroup.Height := 390 else FChipGroup.Height := 176;
+  if FChipAdvExpanded then FChipGroup.Height := 442 else FChipGroup.Height := 176;
 end;
 
 procedure TMangoHudNextUiHelper.UpdateStatusFooter;
@@ -2221,7 +2261,7 @@ begin
   if FConfig.CustomYaml then
     FStatusLiveLbl.Caption := 'Custom YAML active — Designer edits do not overwrite it'
   else
-    FStatusLiveLbl.Caption := '● Changes apply live (autosave)';
+    FStatusLiveLbl.Caption := '● Changes apply live (autosave) · Right-click canvas for actions';
 
   if FCanvasCtrl.ZoomFit then
     FZoomLbl.Caption := 'Fit'
@@ -3654,6 +3694,95 @@ begin
     FCanvasCtrl.SetCanvasTextMode(ctmLabels);
   FConfig.DesignerCanvasTextMode := Ord(FCanvasCtrl.CanvasTextMode);
   ScheduleAutosave;
+end;
+
+procedure TMangoHudNextUiHelper.CanvasContextRequest(Sender: TObject);
+var
+  Pt: TPoint;
+  Cli: TPoint;
+  W, S, R, C: Integer;
+begin
+  Pt := Mouse.CursorPos;
+  Cli := FCanvasPaintBox.ScreenToClient(Pt);
+  if FCanvasCtrl.HitTest(Cli.X, Cli.Y, W, S, R, C) then
+  begin
+    if C >= 0 then
+      FCanvasCtrl.Select(W, S, R, C)
+    else if R >= 0 then
+      FCanvasCtrl.Select(W, S, R, -1)
+    else if S >= 0 then
+      FCanvasCtrl.Select(W, S, -1, -1)
+    else
+      FCanvasCtrl.Select(W, -1, -1, -1);
+  end
+  else
+    FCanvasCtrl.Select(-1, -1, -1, -1);
+  FCanvasMenu.Popup(Pt.X, Pt.Y);
+end;
+
+procedure TMangoHudNextUiHelper.CanvasMenuPopup(Sender: TObject);
+var
+  Lvl: TMhSelectionLevel;
+  wi, si: Integer;
+  HasMove, HasCreate: Boolean;
+begin
+  Lvl := FCanvasCtrl.SelectionLevel;
+  wi := FCanvasCtrl.SelWin;
+  si := FCanvasCtrl.SelSec;
+  HasMove := Lvl in [mslRow, mslChip];
+  HasCreate := Lvl <> mslNone;
+  FMenuMoveUp.Visible := HasMove;
+  FMenuMoveDown.Visible := HasMove;
+  FMenuMoveLeft.Visible := Lvl = mslChip;
+  FMenuMoveRight.Visible := Lvl = mslChip;
+  FMenuMoveSecUp.Visible := Lvl = mslSection;
+  FMenuMoveSecDown.Visible := Lvl = mslSection;
+  if Lvl = mslSection then
+  begin
+    FMenuMoveSecUp.Enabled := Assigned(FConfig.DesignerDoc) and (wi >= 0) and
+      (wi < FConfig.DesignerDoc.WindowCount) and (si > 0);
+    FMenuMoveSecDown.Enabled := Assigned(FConfig.DesignerDoc) and (wi >= 0) and
+      (wi < FConfig.DesignerDoc.WindowCount) and (si >= 0) and
+      (si < FConfig.DesignerDoc.Windows[wi].SectionCount - 1);
+  end;
+  FMenuSep1.Visible := HasMove or (Lvl = mslSection);
+  FMenuAddRow.Visible := Lvl in [mslSection, mslRow, mslChip];
+  FMenuAddSection.Visible := HasCreate;
+  FMenuAddWindow.Visible := Lvl = mslNone;
+  FMenuSelect.Visible := HasCreate;
+  FMenuSep2.Visible := HasCreate;
+  FMenuSep3.Visible := HasCreate;
+  FMenuDelete.Visible := HasCreate;
+end;
+
+procedure TMangoHudNextUiHelper.CanvasMenuMoveClick(Sender: TObject);
+begin
+  CanvasMoveRequest(Self, TComponent(Sender).Tag);
+end;
+
+procedure TMangoHudNextUiHelper.CanvasMenuSelectClick(Sender: TObject);
+begin
+  SelectInspectorLevel(TComponent(Sender).Tag);
+end;
+
+procedure TMangoHudNextUiHelper.CanvasMenuMoveSecClick(Sender: TObject);
+var
+  wi, si, Target: Integer;
+  W: TMhWindow;
+begin
+  wi := FCanvasCtrl.SelWin;
+  si := FCanvasCtrl.SelSec;
+  if (wi < 0) or (wi >= FConfig.DesignerDoc.WindowCount) then Exit;
+  W := FConfig.DesignerDoc.Windows[wi];
+  if (si < 0) or (si >= W.SectionCount) then Exit;
+  if TComponent(Sender).Tag = 0 then
+    Target := si - 1
+  else
+    Target := si + 1;
+  if (Target < 0) or (Target >= W.SectionCount) then Exit;
+  W.MoveSection(si, Target);
+  FCanvasCtrl.Select(wi, Target, -1, -1);
+  CommitDesignerMutation;
 end;
 
 procedure TMangoHudNextUiHelper.UpdateSegmentStates;

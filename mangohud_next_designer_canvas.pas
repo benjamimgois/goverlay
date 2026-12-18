@@ -119,6 +119,7 @@ type
     FOnSelectionChanged: TMhCanvasSelectionEvent;
     FOnMutated: TMhCanvasMutatedEvent;
     FOnZoomChanged: TMhCanvasSelectionEvent;
+    FOnContextRequest: TMhCanvasSelectionEvent;
     FOnUndoRequest: TMhCanvasSelectionEvent;
     FOnRedoRequest: TMhCanvasSelectionEvent;
     FOnDeleteRequest: TMhCanvasSelectionEvent;
@@ -189,6 +190,7 @@ type
     property OnZoomChanged: TMhCanvasSelectionEvent read FOnZoomChanged write FOnZoomChanged;
     property OnTextModeChanged: TMhCanvasSelectionEvent read FOnTextModeChanged write FOnTextModeChanged;
     property OnMutated: TMhCanvasMutatedEvent read FOnMutated write FOnMutated;
+    property OnContextRequest: TMhCanvasSelectionEvent read FOnContextRequest write FOnContextRequest;
     property OnUndoRequest: TMhCanvasSelectionEvent read FOnUndoRequest write FOnUndoRequest;
     property OnRedoRequest: TMhCanvasSelectionEvent read FOnRedoRequest write FOnRedoRequest;
     property OnDeleteRequest: TMhCanvasSelectionEvent read FOnDeleteRequest write FOnDeleteRequest;
@@ -1575,7 +1577,13 @@ procedure TMhDesignerCanvas.PaintBoxMouseDown(Sender: TObject; Button: TMouseBut
 var
   W, S, R, C: Integer;
 begin
-  if (Button <> mbLeft) or (not Assigned(FDoc)) then Exit;
+  if (not Assigned(FDoc)) then Exit;
+  if Button = mbRight then
+  begin
+    if Assigned(FOnContextRequest) then FOnContextRequest(Self);
+    Exit;
+  end;
+  if Button <> mbLeft then Exit;
   if BeginResize(X, Y) then Exit;
   if HitTest(X, Y, W, S, R, C) then
   begin
