@@ -12641,8 +12641,9 @@ begin
       Assigned(goverlayform.FMangoHudNextUi.ThemeRegistry.FindById('horizontal-clean')));
     AssertTrue('Bundled horizontal-clean is editable in Designer',
       goverlayform.FMangoHudNextUi.ThemeRegistry.FindById('horizontal-clean').IsEditable);
-    AssertTrue('BrowseThemesBtn visible in Designer toolbar',
-      goverlayform.FMangoHudNextUi.BrowseThemesBtn.Visible);
+    // Designer toolbar no longer duplicates Browse All / preset / color
+    // pickers (they live only on the Presets tab) — see
+    // designer-beginner-canvas-first spec delta.
     AssertTrue('Preset theme strip Browse button visible',
       goverlayform.FMangoHudNextUi.PresetBrowseThemesBtn.Visible);
     AssertEquals('Builder Mode shows Stock as selected theme card',
@@ -12675,6 +12676,22 @@ begin
     AssertTrue('MangoHud.yml written after FlushPendingAutosave', FileExists(YamlPath));
     SL.LoadFromFile(YamlPath);
     AssertTrue('Inserted gpu_temp compiled to MangoHud.yml', Pos('[GPU, 0, TEMP]', SL.Text) > 0);
+
+    // Designer keyboard editing + zoom (designer-beginner-canvas-first):
+    // Delete removes the inserted chip through the canvas key path, Ctrl+Z restores it.
+    AssertTrue('Canvas starts in Fit zoom',
+      goverlayform.FMangoHudNextUi.CanvasCtrl.ZoomFit);
+    goverlayform.FMangoHudNextUi.CanvasCtrl.SetPercentZoom;
+    AssertFalse('Percent zoom leaves Fit mode',
+      goverlayform.FMangoHudNextUi.CanvasCtrl.ZoomFit);
+    goverlayform.FMangoHudNextUi.CanvasCtrl.SetFitZoom;
+    AssertTrue('SetFitZoom restores Fit mode',
+      goverlayform.FMangoHudNextUi.CanvasCtrl.ZoomFit);
+    AssertTrue('Delete key handled by canvas',
+      goverlayform.FMangoHudNextUi.CanvasCtrl.HandleKeyDown(46, [])); // VK_DELETE
+    AssertTrue('Ctrl+Z key handled by canvas',
+      goverlayform.FMangoHudNextUi.CanvasCtrl.HandleKeyDown(Ord('Z'), [ssCtrl]));
+    goverlayform.FMangoHudNextUi.FlushPendingAutosave;
 
     // Test Save as Preset
     AssertTrue('SaveAsUserPreset succeeds',

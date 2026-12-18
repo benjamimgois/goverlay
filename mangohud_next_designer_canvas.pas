@@ -5,7 +5,7 @@ unit mangohud_next_designer_canvas;
 interface
 
 uses
-  Classes, SysUtils, Types, Math, Forms, Controls, Graphics, ExtCtrls,
+  Classes, SysUtils, Types, Math, Forms, Controls, Graphics, ExtCtrls, LCLType,
   mangohud_next_designer_model;
 
 type
@@ -51,6 +51,7 @@ type
 
   TMhCanvasSelectionEvent = procedure(Sender: TObject) of object;
   TMhCanvasMutatedEvent = procedure(Sender: TObject) of object;
+  TMhCanvasMoveEvent = procedure(Sender: TObject; ADir: Integer) of object;
 
   { TMhDesignerCanvas }
   TMhDesignerCanvas = class(TObject)
@@ -77,6 +78,14 @@ type
     FRowBoxes: array of TMhRowHitBox;
     FChipBoxes: array of TMhChipHitBox;
 
+    // Zoom / pan (Fit keeps the legacy fit-scale; percent mode uses FZoomScale + pan offsets)
+    FZoomFit: Boolean;
+    FZoomScale: Double;
+    FPanX: Integer;
+    FPanY: Integer;
+    FDraggingPan: Boolean;
+    FPanLastMouse: TPoint;
+
     // Dragging state
     FDraggingWin: Boolean;
     FDragWinIdx: Integer;
@@ -91,6 +100,10 @@ type
 
     FOnSelectionChanged: TMhCanvasSelectionEvent;
     FOnMutated: TMhCanvasMutatedEvent;
+    FOnUndoRequest: TMhCanvasSelectionEvent;
+    FOnRedoRequest: TMhCanvasSelectionEvent;
+    FOnDeleteRequest: TMhCanvasSelectionEvent;
+    FOnMoveRequest: TMhCanvasMoveEvent;
 
     procedure PaintBoxPaint(Sender: TObject);
     procedure PaintBoxMouseDown(Sender: TObject; Button: TMouseButton;
@@ -101,6 +114,8 @@ type
     procedure PaintBoxDragOver(Sender, Source: TObject; X, Y: Integer;
       State: TDragState; var Accept: Boolean);
     procedure PaintBoxDragDrop(Sender, Source: TObject; X, Y: Integer);
+    procedure PaintBoxMouseWheel(Sender: TObject; Shift: TShiftState;
+      WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
 
     procedure RenderDocToCanvas(ACanvas: TCanvas; const AClientRect: TRect;
       ACaptureHitBoxes, ADrawOverlays: Boolean);
@@ -112,6 +127,9 @@ type
     procedure SetDocument(ADoc: TMhDesignerDoc);
     procedure SetResolutionMode(const AMode: string);
     procedure SetTheme(AIsLight: Boolean);
+    procedure SetFitZoom;
+    procedure SetPercentZoom;
+    function HandleKeyDown(AKey: Word; AShift: TShiftState): Boolean;
     procedure Invalidate;
     procedure ClampSelection;
     procedure Select(AWin, ASec, ARow, AChip: Integer);
@@ -134,8 +152,13 @@ type
     property SelSec: Integer read FSelSec;
     property SelRow: Integer read FSelRow;
     property SelChip: Integer read FSelChip;
+    property ZoomFit: Boolean read FZoomFit;
     property OnSelectionChanged: TMhCanvasSelectionEvent read FOnSelectionChanged write FOnSelectionChanged;
     property OnMutated: TMhCanvasMutatedEvent read FOnMutated write FOnMutated;
+    property OnUndoRequest: TMhCanvasSelectionEvent read FOnUndoRequest write FOnUndoRequest;
+    property OnRedoRequest: TMhCanvasSelectionEvent read FOnRedoRequest write FOnRedoRequest;
+    property OnDeleteRequest: TMhCanvasSelectionEvent read FOnDeleteRequest write FOnDeleteRequest;
+    property OnMoveRequest: TMhCanvasMoveEvent read FOnMoveRequest write FOnMoveRequest;
   end;
 
 procedure DetectPrimaryScreenResolution(out AW, AH: Integer);
@@ -438,6 +461,11 @@ begin
   FSelRow := -1;
   FSelChip := -1;
   FScale := 0.5;
+  FZoomFit := True;
+  FZoomScale := 1.0;
+  FPanX := 0;
+  FPanY := 0;
+  FDraggingPan := False;
   FDraggingWin := False;
   FDraggingChip := False;
   FExternalDragId := '';
@@ -451,6 +479,7 @@ begin
     FPaintBox.OnMouseUp := @PaintBoxMouseUp;
     FPaintBox.OnDragOver := @PaintBoxDragOver;
     FPaintBox.OnDragDrop := @PaintBoxDragDrop;
+    FPaintBox.OnMouseWheel := @PaintBoxMouseWheel;
   end;
 end;
 
@@ -464,6 +493,7 @@ begin
     FPaintBox.OnMouseUp := nil;
     FPaintBox.OnDragOver := nil;
     FPaintBox.OnDragDrop := nil;
+    FPaintBox.OnMouseWheel := nil;
   end;
   inherited Destroy;
 end;
@@ -489,6 +519,73 @@ procedure TMhDesignerCanvas.SetTheme(AIsLight: Boolean);
 begin
   FIsLight := AIsLight;
   Invalidate;
+end;
+
+procedure TMhDesignerCanvas.SetFitZoom;
+begin
+  FZoomFit := True;
+  FPanX := 0;
+  FPanY := 0;
+  Invalidate;
+end;
+
+procedure TMhDesignerCanvas.SetPercentZoom;
+begin
+  FZoomFit := False;
+  if FZoomScale <= 0 then FZoomScale := 1.0;
+  FZoomScale := Min(4.0, Max(0.1, FZoomScale));
+  Invalidate;
+end;
+
+function TMhDesignerCanvas.HandleKeyDown(AKey: Word; AShift: TShiftState): Boolean;
+begin
+  Result := False;
+  if FSelWin < 0 then Exit;
+  if (AShift * [ssCtrl, ssAlt]) = [ssCtrl] then
+  begin
+    if AKey = Ord('Z') then
+    begin
+      if Assigned(FOnUndoRequest) then FOnUndoRequest(Self);
+      Result := True;
+    end
+    else if AKey = Ord('Y') then
+    begin
+      if Assigned(FOnRedoRequest) then FOnRedoRequest(Self);
+      Result := True;
+    end;
+    Exit;
+  end;
+  if (AShift * [ssCtrl, ssAlt]) <> [] then Exit;
+  case AKey of
+    VK_DELETE, VK_BACK:
+      if Assigned(FOnDeleteRequest) then
+      begin
+        FOnDeleteRequest(Self);
+        Result := True;
+      end;
+    VK_UP:
+      if Assigned(FOnMoveRequest) then begin FOnMoveRequest(Self, 0); Result := True; end;
+    VK_DOWN:
+      if Assigned(FOnMoveRequest) then begin FOnMoveRequest(Self, 1); Result := True; end;
+    VK_LEFT:
+      if Assigned(FOnMoveRequest) then begin FOnMoveRequest(Self, 2); Result := True; end;
+    VK_RIGHT:
+      if Assigned(FOnMoveRequest) then begin FOnMoveRequest(Self, 3); Result := True; end;
+  end;
+end;
+
+procedure TMhDesignerCanvas.PaintBoxMouseWheel(Sender: TObject; Shift: TShiftState;
+  WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+begin
+  if WheelDelta > 0 then
+    FZoomScale := Min(4.0, FZoomScale * 1.1)
+  else if WheelDelta < 0 then
+    FZoomScale := Max(0.1, FZoomScale / 1.1)
+  else
+    Exit;
+  FZoomFit := False;
+  Invalidate;
+  Handled := True;
 end;
 
 procedure TMhDesignerCanvas.Invalidate;
@@ -595,11 +692,20 @@ begin
     FRefWidth := 1920;
     FRefHeight := 1080;
   end;
-  FScale := Min(AvailW / FRefWidth, AvailH / FRefHeight);
+  // Preview renders (ACaptureHitBoxes=False) always fit; interactive paint honors zoom mode
+  if FZoomFit or (not ACaptureHitBoxes) then
+    FScale := Min(AvailW / FRefWidth, AvailH / FRefHeight)
+  else
+    FScale := Min(4.0, Max(0.1, FZoomScale));
   VpW := Max(100, Round(FRefWidth * FScale));
   VpH := Max(80, Round(FRefHeight * FScale));
   VpX := AClientRect.Left + (AClientRect.Right - AClientRect.Left - VpW) div 2;
   VpY := AClientRect.Top + (AClientRect.Bottom - AClientRect.Top - VpH) div 2;
+  if (not FZoomFit) and ACaptureHitBoxes then
+  begin
+    Inc(VpX, FPanX);
+    Inc(VpY, FPanY);
+  end;
   FViewportRect := Rect(VpX, VpY, VpX + VpW, VpY + VpH);
 
   // Simulated game screen viewport
@@ -842,6 +948,17 @@ begin
 
           Inc(RowX, S(ChipW) + Max(2, S(Sec.ColGap)));
         end;
+
+        // Selection highlight on row (only when no chip below it is selected)
+        if ADrawOverlays and (wi = FSelWin) and (si = FSelSec) and
+           (ri = FSelRow) and (FSelChip < 0) then
+        begin
+          ACanvas.Brush.Style := bsClear;
+          ACanvas.Pen.Color := RGBToColor(56, 189, 248);
+          ACanvas.Pen.Width := 2;
+          ACanvas.Rectangle(Rect(RowR.Left - 1, RowR.Top - 1, RowR.Right + 1, RowR.Bottom + 1));
+          ACanvas.Pen.Width := 1;
+        end;
         Inc(RowY, RowH + Max(2, S(Sec.RowGap)));
       end;
 
@@ -861,8 +978,8 @@ begin
         Inc(CurY, S(SecH) + Max(0, S(Win.SectionGap)));
     end;
 
-    // Window selection outline
-    if ADrawOverlays and (wi = FSelWin) then
+    // Window selection outline (single emphasized outline: only at window level)
+    if ADrawOverlays and (wi = FSelWin) and (FSelSec < 0) then
     begin
       ACanvas.Brush.Style := bsClear;
       ACanvas.Pen.Color := RGBToColor(250, 204, 21);
@@ -942,7 +1059,7 @@ end;
 
 function TMhDesignerCanvas.ComputeDropTarget(X, Y: Integer): TMhDropTarget;
 var
-  i, MidX, MidY: Integer;
+  i, MidX, MidY, EdgeTol: Integer;
   Pt: TPoint;
   BestSec: Integer;
 begin
@@ -963,14 +1080,15 @@ begin
       Result.WinIdx := FChipBoxes[i].WinIdx;
       Result.SecIdx := FChipBoxes[i].SecIdx;
       Result.RowIdx := FChipBoxes[i].RowIdx;
-      if (Y - FChipBoxes[i].Rect.Top) <= 4 then
+      EdgeTol := Max(8, (FChipBoxes[i].Rect.Bottom - FChipBoxes[i].Rect.Top) div 3);
+      if (Y - FChipBoxes[i].Rect.Top) <= EdgeTol then
       begin
         Result.Kind := dzRowInsert;
         Result.IndicatorRect := Rect(FChipBoxes[i].Rect.Left, FChipBoxes[i].Rect.Top - 2,
           FChipBoxes[i].Rect.Right + 24, FChipBoxes[i].Rect.Top + 2);
         Exit;
       end
-      else if (FChipBoxes[i].Rect.Bottom - Y) <= 4 then
+      else if (FChipBoxes[i].Rect.Bottom - Y) <= EdgeTol then
       begin
         Result.Kind := dzRowInsert;
         Result.RowIdx := FChipBoxes[i].RowIdx + 1;
@@ -1168,6 +1286,13 @@ begin
       FDragSrcChip := C;
     end;
   end
+  else if not FZoomFit then
+  begin
+    // Drag on empty canvas pans in percent-zoom mode (plain click still deselects)
+    FDraggingPan := True;
+    FPanLastMouse := Point(X, Y);
+    FHasDragged := False;
+  end
   else
     Select(-1, -1, -1, -1);
 end;
@@ -1178,7 +1303,19 @@ var
   Win: TMhWindow;
 begin
   if not Assigned(FDoc) then Exit;
-  if FDraggingWin and (FDragWinIdx >= 0) and (FDragWinIdx < FDoc.WindowCount) and (FScale > 0) then
+  if FDraggingPan then
+  begin
+    if (Abs(X - FPanLastMouse.X) > 3) or (Abs(Y - FPanLastMouse.Y) > 3) then
+      FHasDragged := True;
+    if FHasDragged then
+    begin
+      Inc(FPanX, X - FPanLastMouse.X);
+      Inc(FPanY, Y - FPanLastMouse.Y);
+      Invalidate;
+    end;
+    FPanLastMouse := Point(X, Y);
+  end
+  else if FDraggingWin and (FDragWinIdx >= 0) and (FDragWinIdx < FDoc.WindowCount) and (FScale > 0) then
   begin
     if (Abs(X - FDragStartMouse.X) > 3) or (Abs(Y - FDragStartMouse.Y) > 3) then
       FHasDragged := True;
@@ -1218,6 +1355,14 @@ var
   SrcRow: TMhRow;
   SrcSec: TMhSection;
 begin
+  if FDraggingPan then
+  begin
+    FDraggingPan := False;
+    if not FHasDragged then
+      Select(-1, -1, -1, -1);
+    Exit;
+  end;
+
   if FDraggingWin then
   begin
     FDraggingWin := False;

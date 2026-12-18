@@ -61,16 +61,22 @@ type
     // Designer tab containers & toolbar
     FDesignerBg: TPanel;
     FToolbarPanel: TPanel;
-    FPresetCombo: TComboBox;
-    FBrowseThemesBtn: TBitBtn;
-    FPaletteCombo: TComboBox;
     FSavePresetBtn: TBitBtn;
     FUndoBtn: TBitBtn;
     FRedoBtn: TBitBtn;
     FResCombo: TComboBox;
+    FZoomFitBtn: TBitBtn;
+    FZoom100Btn: TBitBtn;
+    FSidebarToggleBtn: TBitBtn;
     FToggleHudBtn: TBitBtn;
     FPaletteToggleBtn: TBitBtn;
     FInspectorToggleBtn: TBitBtn;
+    FPaletteCollapsed: TStringList;
+    FPaletteLastW: Integer;
+    FInspectorLevel: Integer; // -1 = follow canvas selection; 0..3 = explicit segment
+    FCoalesceCtrl: TObject;
+    FPrevAppKeyDown: TKeyEvent;
+    FAppKeyHookInstalled: Boolean;
 
     FYamlThemeBanner: TPanel;
     FYamlThemeBannerLbl: TLabel;
@@ -91,11 +97,26 @@ type
     FInspectorScroll: TScrollBox;
     FInspectorInner: TPanel;
     FBreadcrumbLbl: TLabel;
+    FSegButtons: array[0..3] of TBitBtn; // Window, Section, Row, Chip
     FAddWinBtn, FAddSecBtn, FAddRowBtn: TBitBtn;
     FMoveUpBtn, FMoveDownBtn, FMoveLeftBtn, FMoveRightBtn, FDeleteElemBtn: TBitBtn;
 
+    // Status footer in canvas panel (clickable breadcrumb + live indicator)
+    FStatusPanel: TPanel;
+    FStatusSegLbls: array[0..3] of TLabel;
+    FStatusLiveLbl: TLabel;
+    FRestoreThemeBtn: TBitBtn;
+
     // Window inspector controls
     FWinGroup: TPanel;
+    FWinPropsGroup: TPanel;
+    FWinAdvancedPanel: TPanel;
+    FWinAdvToggle: TCheckBox;
+    FSecAdvancedPanel: TPanel;
+    FSecAdvToggle: TCheckBox;
+    FChipAdvancedPanel: TPanel;
+    FChipAdvToggle: TCheckBox;
+    FRowGroup: TPanel;
     FAnchorBtns: array[0..8] of TBitBtn;
     FWinPosXSpin, FWinPosYSpin, FWinGapSpin: TSpinEdit;
     FWinBgToggle: TToggleSwitch;
@@ -141,9 +162,14 @@ type
     procedure BuildDesignerTab;
     procedure BuildSettingsTab;
     procedure RebuildPaletteList(const AFilter: string);
-    procedure PopulatePresetCombo;
-    procedure SyncPresetComboFromConfig;
     procedure PopulateResCombo;
+    procedure LayoutDesignerToolbar;
+    procedure FlushUndoCoalesce;
+    procedure CommitDesignerMutationPushless;
+    procedure UpdateStatusFooter;
+    procedure SelectInspectorLevel(ALevel: Integer);
+    procedure ApplyAdvancedVisibility;
+    procedure AppKeyDownHook(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure SyncInspectorFromSelection;
     procedure SyncSettingsFromConfig;
     procedure SyncConfigFromSettings;
@@ -180,9 +206,20 @@ type
       Shift: TShiftState; X, Y: Integer);
     procedure CanvasSelectionChanged(Sender: TObject);
     procedure CanvasMutated(Sender: TObject);
-    procedure PresetComboChange(Sender: TObject);
-    procedure PaletteComboChange(Sender: TObject);
+    procedure CanvasUndoRequest(Sender: TObject);
+    procedure CanvasRedoRequest(Sender: TObject);
+    procedure CanvasDeleteRequest(Sender: TObject);
+    procedure CanvasMoveRequest(Sender: TObject; ADir: Integer);
     procedure BrowseThemesBtnClick(Sender: TObject);
+    procedure ZoomFitBtnClick(Sender: TObject);
+    procedure Zoom100BtnClick(Sender: TObject);
+    procedure SidebarToggleBtnClick(Sender: TObject);
+    procedure SegmentBtnClick(Sender: TObject);
+    procedure StatusSegClick(Sender: TObject);
+    procedure RestoreThemeBtnClick(Sender: TObject);
+    procedure PaletteCategoryClick(Sender: TObject);
+    procedure InspectorControlExit(Sender: TObject);
+    procedure AdvancedToggleChanged(Sender: TObject);
     procedure SavePresetBtnClick(Sender: TObject);
     procedure UndoBtnClick(Sender: TObject);
     procedure RedoBtnClick(Sender: TObject);
@@ -238,7 +275,6 @@ type
     property ThemeRegistry: TMangoHudNextThemeRegistry read FThemeRegistry;
     property CanvasCtrl: TMhDesignerCanvas read FCanvasCtrl;
     property UndoStack: TMhUndoStack read FUndoStack;
-    property BrowseThemesBtn: TBitBtn read FBrowseThemesBtn;
     property PresetBrowseThemesBtn: TBitBtn read FPresetBrowseThemesBtn;
     property ClearThemeBtn: TBitBtn read FClearThemeBtn;
     property ActiveThemeCard: TPanel read FActiveThemeCard;
@@ -324,6 +360,12 @@ begin
   FHoveredPresetCard := nil;
   FUpdating := False;
   FHasPendingSave := False;
+  FPaletteCollapsed := TStringList.Create;
+  FPaletteCollapsed.Sorted := True;
+  FCoalesceCtrl := nil;
+  FInspectorLevel := -1;
+  FPrevAppKeyDown := nil;
+  FAppKeyHookInstalled := False;
 
   FAutosaveTimer := TTimer.Create(nil);
   FAutosaveTimer.Enabled := False;
@@ -338,6 +380,15 @@ begin
   BuildDesignerTab;
   BuildSettingsTab;
 
+  // Canvas keyboard shortcuts (PaintBox cannot take focus in LCL):
+  // chain onto the owner form's OnKeyDown (KeyPreview on the main form).
+  if Assigned(FOwnerForm) then
+  begin
+    FPrevAppKeyDown := FOwnerForm.OnKeyDown;
+    FOwnerForm.OnKeyDown := @AppKeyDownHook;
+    FAppKeyHookInstalled := True;
+  end;
+
   ReloadThemes;
   ApplyTheme;
 end;
@@ -346,6 +397,12 @@ destructor TMangoHudNextUiHelper.Destroy;
 begin
   FAutosaveTimer.Enabled := False;
   FAutosaveTimer.Free;
+  if FAppKeyHookInstalled and Assigned(FOwnerForm) then
+  begin
+    FOwnerForm.OnKeyDown := FPrevAppKeyDown;
+    FAppKeyHookInstalled := False;
+  end;
+  FPaletteCollapsed.Free;
   FCanvasCtrl.Free;
   FUndoStack.Free;
   FActiveThemePreview.Free;
@@ -700,6 +757,7 @@ procedure TMangoHudNextUiHelper.BuildDesignerTab;
 var
   i, Col, Row: Integer;
   Lbl: TLabel;
+  SegPanel: TPanel;
 begin
   FDesignerBg := TPanel.Create(FDesignerTab);
   FDesignerBg.Parent := FDesignerTab;
@@ -713,74 +771,86 @@ begin
   FToolbarPanel.Height := 42;
   FToolbarPanel.BevelOuter := bvNone;
 
-  FPresetCombo := TComboBox.Create(FToolbarPanel);
-  FPresetCombo.Parent := FToolbarPanel;
-  FPresetCombo.Style := csDropDownList;
-  FPresetCombo.SetBounds(8, 8, 175, 26);
-  FPresetCombo.OnChange := @PresetComboChange;
-
-  FBrowseThemesBtn := TBitBtn.Create(FToolbarPanel);
-  FBrowseThemesBtn.Parent := FToolbarPanel;
-  FBrowseThemesBtn.Caption := 'Browse All';
-  FBrowseThemesBtn.SetBounds(189, 8, 88, 26);
-  FBrowseThemesBtn.OnClick := @BrowseThemesBtnClick;
-
-  FPaletteCombo := TComboBox.Create(FToolbarPanel);
-  FPaletteCombo.Parent := FToolbarPanel;
-  FPaletteCombo.Style := csDropDownList;
-  FPaletteCombo.Items.Add('Stock Colors');
-  FPaletteCombo.Items.Add('Goverlay Colors');
-  FPaletteCombo.Items.Add('Simple White');
-  FPaletteCombo.Items.Add('Afterburner');
-  FPaletteCombo.ItemIndex := 0;
-  FPaletteCombo.SetBounds(283, 8, 128, 26);
-  FPaletteCombo.OnChange := @PaletteComboChange;
-
+  // Slim toolbar: document/history/viewport/live only. Preset and color-theme
+  // selection lives on the Presets tab (no duplication here).
   FSavePresetBtn := TBitBtn.Create(FToolbarPanel);
   FSavePresetBtn.Parent := FToolbarPanel;
   FSavePresetBtn.Caption := 'Save Preset';
-  FSavePresetBtn.SetBounds(417, 8, 92, 26);
+  FSavePresetBtn.Hint := 'Save current layout as a user preset';
+  FSavePresetBtn.ShowHint := True;
+  FSavePresetBtn.SetBounds(8, 8, 92, 26);
   FSavePresetBtn.OnClick := @SavePresetBtnClick;
 
   FUndoBtn := TBitBtn.Create(FToolbarPanel);
   FUndoBtn.Parent := FToolbarPanel;
   FUndoBtn.Caption := '↶';
-  FUndoBtn.Hint := 'Undo';
+  FUndoBtn.Hint := 'Undo (Ctrl+Z)';
   FUndoBtn.ShowHint := True;
-  FUndoBtn.SetBounds(515, 8, 30, 26);
+  FUndoBtn.SetBounds(106, 8, 30, 26);
   FUndoBtn.OnClick := @UndoBtnClick;
 
   FRedoBtn := TBitBtn.Create(FToolbarPanel);
   FRedoBtn.Parent := FToolbarPanel;
   FRedoBtn.Caption := '↷';
-  FRedoBtn.Hint := 'Redo';
+  FRedoBtn.Hint := 'Redo (Ctrl+Y)';
   FRedoBtn.ShowHint := True;
-  FRedoBtn.SetBounds(549, 8, 30, 26);
+  FRedoBtn.SetBounds(142, 8, 30, 26);
   FRedoBtn.OnClick := @RedoBtnClick;
 
   FResCombo := TComboBox.Create(FToolbarPanel);
   FResCombo.Parent := FToolbarPanel;
   FResCombo.Style := csDropDownList;
-  FResCombo.SetBounds(585, 8, 138, 26);
+  FResCombo.Hint := 'Canvas reference resolution';
+  FResCombo.ShowHint := True;
+  FResCombo.SetBounds(178, 8, 138, 26);
   PopulateResCombo;
   FResCombo.OnChange := @ResComboChange;
+
+  FZoomFitBtn := TBitBtn.Create(FToolbarPanel);
+  FZoomFitBtn.Parent := FToolbarPanel;
+  FZoomFitBtn.Caption := 'Fit';
+  FZoomFitBtn.Font.Style := [fsBold];
+  FZoomFitBtn.Hint := 'Fit whole canvas to screen';
+  FZoomFitBtn.ShowHint := True;
+  FZoomFitBtn.SetBounds(322, 8, 44, 26);
+  FZoomFitBtn.OnClick := @ZoomFitBtnClick;
+
+  FZoom100Btn := TBitBtn.Create(FToolbarPanel);
+  FZoom100Btn.Parent := FToolbarPanel;
+  FZoom100Btn.Caption := '100%';
+  FZoom100Btn.Hint := 'Actual pixels (mouse wheel zooms, drag empty canvas to pan)';
+  FZoom100Btn.ShowHint := True;
+  FZoom100Btn.SetBounds(372, 8, 48, 26);
+  FZoom100Btn.OnClick := @Zoom100BtnClick;
 
   FToggleHudBtn := TBitBtn.Create(FToolbarPanel);
   FToggleHudBtn.Parent := FToolbarPanel;
   FToggleHudBtn.Caption := 'Toggle HUD';
-  FToggleHudBtn.SetBounds(729, 8, 90, 26);
+  FToggleHudBtn.SetBounds(426, 8, 90, 26);
   FToggleHudBtn.OnClick := @ToggleHudLiveClick;
+
+  FSidebarToggleBtn := TBitBtn.Create(FToolbarPanel);
+  FSidebarToggleBtn.Parent := FToolbarPanel;
+  FSidebarToggleBtn.Caption := '« Nav';
+  FSidebarToggleBtn.Hint := 'Collapse/expand the global sidebar to give the canvas more room';
+  FSidebarToggleBtn.ShowHint := True;
+  FSidebarToggleBtn.SetBounds(522, 8, 56, 26);
+  FSidebarToggleBtn.OnClick := @SidebarToggleBtnClick;
 
   FPaletteToggleBtn := TBitBtn.Create(FToolbarPanel);
   FPaletteToggleBtn.Parent := FToolbarPanel;
   FPaletteToggleBtn.Caption := 'Chips';
-  FPaletteToggleBtn.SetBounds(825, 8, 56, 26);
+  FPaletteToggleBtn.Hint := 'Show/hide the chip palette (drag chips onto the canvas)';
+  FPaletteToggleBtn.ShowHint := True;
+  FPaletteToggleBtn.SetBounds(584, 8, 56, 26);
   FPaletteToggleBtn.OnClick := @PaletteToggleBtnClick;
 
   FInspectorToggleBtn := TBitBtn.Create(FToolbarPanel);
   FInspectorToggleBtn.Parent := FToolbarPanel;
   FInspectorToggleBtn.Caption := 'Props';
-  FInspectorToggleBtn.SetBounds(885, 8, 56, 26);
+  FInspectorToggleBtn.Hint := 'Show/hide the properties panel for the current selection';
+  FInspectorToggleBtn.ShowHint := True;
+  FInspectorToggleBtn.SetBounds(646, 8, 56, 26);
   FInspectorToggleBtn.OnClick := @InspectorToggleBtnClick;
 
   // Main 3-Pane Body
@@ -811,7 +881,7 @@ begin
   FPaletteListPanel := TPanel.Create(FPaletteScroll);
   FPaletteListPanel.Parent := FPaletteScroll;
   FPaletteListPanel.Align := alTop;
-  FPaletteListPanel.AutoSize := True;
+  FPaletteListPanel.AutoSize := False;
   FPaletteListPanel.BevelOuter := bvNone;
 
   // Right: Contextual Inspector
@@ -829,6 +899,34 @@ begin
   FBreadcrumbLbl.Layout := tlCenter;
   FBreadcrumbLbl.AutoSize := False;
   FBreadcrumbLbl.Height := 26;
+  // Hidden: the clickable status footer under the canvas shows the same
+  // 4-level breadcrumb (SyncInspectorFromSelection still writes this label).
+  FBreadcrumbLbl.Visible := False;
+
+  // Level segment bar: highlights the selected level, click selects that level
+  SegPanel := TPanel.Create(FInspectorPanel);
+  SegPanel.Parent := FInspectorPanel;
+  SegPanel.Align := alTop;
+  SegPanel.Height := 26;
+  SegPanel.BevelOuter := bvNone;
+  // alLeft stacks last-created at the left, so create Chip first to end
+  // up reading Window | Section | Row | Chip left-to-right.
+  for i := 3 downto 0 do
+  begin
+    FSegButtons[i] := TBitBtn.Create(SegPanel);
+    FSegButtons[i].Parent := SegPanel;
+    FSegButtons[i].Align := alLeft;
+    FSegButtons[i].Width := 60;
+    FSegButtons[i].Tag := i;
+    case i of
+      0: FSegButtons[i].Caption := 'Window';
+      1: FSegButtons[i].Caption := 'Section';
+      2: FSegButtons[i].Caption := 'Row';
+    else
+      FSegButtons[i].Caption := 'Chip';
+    end;
+    FSegButtons[i].OnClick := @SegmentBtnClick;
+  end;
 
   // Quick action bar inside Inspector
   FWinGroup := TPanel.Create(FInspectorPanel);
@@ -839,31 +937,41 @@ begin
 
   FAddWinBtn := TBitBtn.Create(FWinGroup);
   FAddWinBtn.Parent := FWinGroup;
-  FAddWinBtn.Caption := '+Win';
-  FAddWinBtn.SetBounds(4, 2, 54, 24);
+  FAddWinBtn.Caption := '+ Window';
+  FAddWinBtn.Hint := 'Add a new window';
+  FAddWinBtn.ShowHint := True;
+  FAddWinBtn.SetBounds(4, 2, 62, 24);
   FAddWinBtn.OnClick := @AddWinBtnClick;
 
   FAddSecBtn := TBitBtn.Create(FWinGroup);
   FAddSecBtn.Parent := FWinGroup;
-  FAddSecBtn.Caption := '+Sec';
-  FAddSecBtn.SetBounds(62, 2, 54, 24);
+  FAddSecBtn.Caption := '+ Section';
+  FAddSecBtn.Hint := 'Add a section to the selected window';
+  FAddSecBtn.ShowHint := True;
+  FAddSecBtn.SetBounds(69, 2, 62, 24);
   FAddSecBtn.OnClick := @AddSecBtnClick;
 
   FAddRowBtn := TBitBtn.Create(FWinGroup);
   FAddRowBtn.Parent := FWinGroup;
-  FAddRowBtn.Caption := '+Row';
-  FAddRowBtn.SetBounds(120, 2, 54, 24);
+  FAddRowBtn.Caption := '+ Row';
+  FAddRowBtn.Hint := 'Add a row (with a text chip) to the selected section';
+  FAddRowBtn.ShowHint := True;
+  FAddRowBtn.SetBounds(134, 2, 52, 24);
   FAddRowBtn.OnClick := @AddRowBtnClick;
 
   FDeleteElemBtn := TBitBtn.Create(FWinGroup);
   FDeleteElemBtn.Parent := FWinGroup;
-  FDeleteElemBtn.Caption := 'Del';
-  FDeleteElemBtn.SetBounds(178, 2, 68, 24);
+  FDeleteElemBtn.Caption := 'Delete';
+  FDeleteElemBtn.Hint := 'Delete the current selection (Delete key)';
+  FDeleteElemBtn.ShowHint := True;
+  FDeleteElemBtn.SetBounds(189, 2, 60, 24);
   FDeleteElemBtn.OnClick := @DeleteElemBtnClick;
 
   FMoveUpBtn := TBitBtn.Create(FWinGroup);
   FMoveUpBtn.Parent := FWinGroup;
   FMoveUpBtn.Caption := '↑';
+  FMoveUpBtn.Hint := 'Move selection up (Up arrow)';
+  FMoveUpBtn.ShowHint := True;
   FMoveUpBtn.Tag := 0;
   FMoveUpBtn.SetBounds(4, 30, 56, 24);
   FMoveUpBtn.OnClick := @MoveElemBtnClick;
@@ -871,6 +979,8 @@ begin
   FMoveDownBtn := TBitBtn.Create(FWinGroup);
   FMoveDownBtn.Parent := FWinGroup;
   FMoveDownBtn.Caption := '↓';
+  FMoveDownBtn.Hint := 'Move selection down (Down arrow)';
+  FMoveDownBtn.ShowHint := True;
   FMoveDownBtn.Tag := 1;
   FMoveDownBtn.SetBounds(64, 30, 56, 24);
   FMoveDownBtn.OnClick := @MoveElemBtnClick;
@@ -878,6 +988,8 @@ begin
   FMoveLeftBtn := TBitBtn.Create(FWinGroup);
   FMoveLeftBtn.Parent := FWinGroup;
   FMoveLeftBtn.Caption := '←';
+  FMoveLeftBtn.Hint := 'Move selection left (Left arrow)';
+  FMoveLeftBtn.ShowHint := True;
   FMoveLeftBtn.Tag := 2;
   FMoveLeftBtn.SetBounds(124, 30, 56, 24);
   FMoveLeftBtn.OnClick := @MoveElemBtnClick;
@@ -885,6 +997,8 @@ begin
   FMoveRightBtn := TBitBtn.Create(FWinGroup);
   FMoveRightBtn.Parent := FWinGroup;
   FMoveRightBtn.Caption := '→';
+  FMoveRightBtn.Hint := 'Move selection right (Right arrow)';
+  FMoveRightBtn.ShowHint := True;
   FMoveRightBtn.Tag := 3;
   FMoveRightBtn.SetBounds(184, 30, 62, 24);
   FMoveRightBtn.OnClick := @MoveElemBtnClick;
@@ -901,216 +1015,404 @@ begin
   FInspectorInner.Height := 520;
   FInspectorInner.BevelOuter := bvNone;
 
-  // Window properties section in Inspector
-  Lbl := TLabel.Create(FInspectorInner);
-  Lbl.Parent := FInspectorInner;
-  Lbl.Caption := 'Window & Quick Anchors';
+  // Window properties (Basic: anchor/position/direction/background; Advanced: gap)
+  FWinPropsGroup := TPanel.Create(FInspectorInner);
+  FWinPropsGroup.Parent := FInspectorInner;
+  FWinPropsGroup.SetBounds(0, 4, 230, 214);
+  FWinPropsGroup.BevelOuter := bvNone;
+
+  Lbl := TLabel.Create(FWinPropsGroup);
+  Lbl.Parent := FWinPropsGroup;
+  Lbl.Caption := 'Window';
   Lbl.Font.Style := [fsBold];
   Lbl.SetBounds(6, 4, 230, 18);
+
+  Lbl := TLabel.Create(FWinPropsGroup);
+  Lbl.Parent := FWinPropsGroup;
+  Lbl.Caption := 'Anchor';
+  Lbl.SetBounds(6, 24, 80, 18);
 
   for i := 0 to 8 do
   begin
     Col := i mod 3;
     Row := i div 3;
-    FAnchorBtns[i] := TBitBtn.Create(FInspectorInner);
-    FAnchorBtns[i].Parent := FInspectorInner;
+    FAnchorBtns[i] := TBitBtn.Create(FWinPropsGroup);
+    FAnchorBtns[i].Parent := FWinPropsGroup;
     FAnchorBtns[i].Caption := ANCHOR_GLYPHS[i];
+    FAnchorBtns[i].Hint := 'Anchor window ' + ANCHOR_GLYPHS[i];
+    FAnchorBtns[i].ShowHint := True;
     FAnchorBtns[i].Tag := i;
-    FAnchorBtns[i].SetBounds(6 + Col * 28, 24 + Row * 26, 26, 24);
+    FAnchorBtns[i].SetBounds(6 + Col * 28, 44 + Row * 24, 26, 22);
     FAnchorBtns[i].OnClick := @AnchorBtnClick;
   end;
 
-  FWinPosXSpin := TSpinEdit.Create(FInspectorInner);
-  FWinPosXSpin.Parent := FInspectorInner;
+  Lbl := TLabel.Create(FWinPropsGroup);
+  Lbl.Parent := FWinPropsGroup;
+  Lbl.Caption := 'X position';
+  Lbl.SetBounds(98, 24, 68, 18);
+  FWinPosXSpin := TSpinEdit.Create(FWinPropsGroup);
+  FWinPosXSpin.Parent := FWinPropsGroup;
   FWinPosXSpin.MinValue := 0; FWinPosXSpin.MaxValue := 7680;
-  FWinPosXSpin.SetBounds(98, 24, 68, 24);
-  FWinPosXSpin.Hint := 'Window X';
+  FWinPosXSpin.SetBounds(98, 44, 68, 24);
+  FWinPosXSpin.Hint := 'Window X position in pixels (0 = left edge)';
+  FWinPosXSpin.ShowHint := True;
   FWinPosXSpin.OnChange := @InspectorControlChanged;
+  FWinPosXSpin.OnExit := @InspectorControlExit;
 
-  FWinPosYSpin := TSpinEdit.Create(FInspectorInner);
-  FWinPosYSpin.Parent := FInspectorInner;
+  Lbl := TLabel.Create(FWinPropsGroup);
+  Lbl.Parent := FWinPropsGroup;
+  Lbl.Caption := 'Y position';
+  Lbl.SetBounds(168, 24, 62, 18);
+  FWinPosYSpin := TSpinEdit.Create(FWinPropsGroup);
+  FWinPosYSpin.Parent := FWinPropsGroup;
   FWinPosYSpin.MinValue := 0; FWinPosYSpin.MaxValue := 4320;
-  FWinPosYSpin.SetBounds(172, 24, 68, 24);
-  FWinPosYSpin.Hint := 'Window Y';
+  FWinPosYSpin.SetBounds(168, 44, 62, 24);
+  FWinPosYSpin.Hint := 'Window Y position in pixels (0 = top edge)';
+  FWinPosYSpin.ShowHint := True;
   FWinPosYSpin.OnChange := @InspectorControlChanged;
+  FWinPosYSpin.OnExit := @InspectorControlExit;
 
-  FWinDirCombo := TComboBox.Create(FInspectorInner);
-  FWinDirCombo.Parent := FInspectorInner;
+  Lbl := TLabel.Create(FWinPropsGroup);
+  Lbl.Parent := FWinPropsGroup;
+  Lbl.Caption := 'Layout';
+  Lbl.SetBounds(98, 72, 86, 18);
+  FWinDirCombo := TComboBox.Create(FWinPropsGroup);
+  FWinDirCombo.Parent := FWinPropsGroup;
   FWinDirCombo.Style := csDropDownList;
   FWinDirCombo.Items.Add('Vertical');
   FWinDirCombo.Items.Add('Horizontal');
-  FWinDirCombo.SetBounds(98, 52, 86, 24);
+  FWinDirCombo.SetBounds(98, 92, 86, 24);
   FWinDirCombo.OnChange := @InspectorControlChanged;
+  FWinDirCombo.OnExit := @InspectorControlExit;
 
-  FWinGapSpin := TSpinEdit.Create(FInspectorInner);
-  FWinGapSpin.Parent := FInspectorInner;
-  FWinGapSpin.MinValue := 0; FWinGapSpin.MaxValue := 64;
-  FWinGapSpin.SetBounds(188, 52, 52, 24);
-  FWinGapSpin.Hint := 'Section Gap';
-  FWinGapSpin.OnChange := @InspectorControlChanged;
-
-  FWinBgToggle := TToggleSwitch.Create(FInspectorInner);
-  FWinBgToggle.Parent := FInspectorInner;
-  FWinBgToggle.Caption := 'Win BG';
-  FWinBgToggle.SetBounds(98, 80, 140, 22);
+  FWinBgToggle := TToggleSwitch.Create(FWinPropsGroup);
+  FWinBgToggle.Parent := FWinPropsGroup;
+  FWinBgToggle.Caption := 'Window background';
+  FWinBgToggle.SetBounds(98, 120, 126, 22);
   FWinBgToggle.OnChange := @InspectorControlChanged;
 
-  // Section properties
+  FWinAdvToggle := TCheckBox.Create(FWinPropsGroup);
+  FWinAdvToggle.Parent := FWinPropsGroup;
+  FWinAdvToggle.Caption := 'Advanced';
+  FWinAdvToggle.SetBounds(6, 146, 120, 20);
+  FWinAdvToggle.OnChange := @AdvancedToggleChanged;
+
+  FWinAdvancedPanel := TPanel.Create(FWinPropsGroup);
+  FWinAdvancedPanel.Parent := FWinPropsGroup;
+  FWinAdvancedPanel.SetBounds(6, 170, 218, 40);
+  FWinAdvancedPanel.BevelOuter := bvNone;
+
+  Lbl := TLabel.Create(FWinAdvancedPanel);
+  Lbl.Parent := FWinAdvancedPanel;
+  Lbl.Caption := 'Section gap';
+  Lbl.SetBounds(0, 0, 110, 18);
+  FWinGapSpin := TSpinEdit.Create(FWinAdvancedPanel);
+  FWinGapSpin.Parent := FWinAdvancedPanel;
+  FWinGapSpin.MinValue := 0; FWinGapSpin.MaxValue := 64;
+  FWinGapSpin.SetBounds(0, 18, 80, 24);
+  FWinGapSpin.Hint := 'Gap between sections in pixels';
+  FWinGapSpin.ShowHint := True;
+  FWinGapSpin.OnChange := @InspectorControlChanged;
+  FWinGapSpin.OnExit := @InspectorControlExit;
+
+  // Section properties (Basic: color/padding/separator; Advanced: gaps/accent)
   FSecGroup := TPanel.Create(FInspectorInner);
   FSecGroup.Parent := FInspectorInner;
-  FSecGroup.SetBounds(0, 108, 246, 130);
+  FSecGroup.SetBounds(0, 4, 230, 128);
   FSecGroup.BevelOuter := bvNone;
 
   Lbl := TLabel.Create(FSecGroup);
   Lbl.Parent := FSecGroup;
-  Lbl.Caption := 'Section Style';
+  Lbl.Caption := 'Section';
   Lbl.Font.Style := [fsBold];
   Lbl.SetBounds(6, 2, 230, 18);
 
+  Lbl := TLabel.Create(FSecGroup);
+  Lbl.Parent := FSecGroup;
+  Lbl.Caption := 'Background (hex RGBA)';
+  Lbl.SetBounds(6, 22, 150, 18);
   FSecBgEdit := TEdit.Create(FSecGroup);
   FSecBgEdit.Parent := FSecGroup;
-  FSecBgEdit.TextHint := 'BG RGBA (e.g. 1a1d21e6)';
-  FSecBgEdit.SetBounds(6, 22, 114, 24);
+  FSecBgEdit.TextHint := '1a1d21e6';
+  FSecBgEdit.SetBounds(6, 42, 150, 24);
   FSecBgEdit.OnChange := @InspectorControlChanged;
+  FSecBgEdit.OnExit := @InspectorControlExit;
 
+  Lbl := TLabel.Create(FSecGroup);
+  Lbl.Parent := FSecGroup;
+  Lbl.Caption := 'Padding';
+  Lbl.SetBounds(156, 22, 74, 18);
   FSecPadSpin := TSpinEdit.Create(FSecGroup);
   FSecPadSpin.Parent := FSecGroup;
   FSecPadSpin.MinValue := 0; FSecPadSpin.MaxValue := 32;
-  FSecPadSpin.Hint := 'Padding';
-  FSecPadSpin.SetBounds(126, 22, 54, 24);
+  FSecPadSpin.Hint := 'Inner padding in pixels';
+  FSecPadSpin.ShowHint := True;
+  FSecPadSpin.SetBounds(156, 42, 74, 24);
   FSecPadSpin.OnChange := @InspectorControlChanged;
+  FSecPadSpin.OnExit := @InspectorControlExit;
 
-  FSecColGapSpin := TSpinEdit.Create(FSecGroup);
-  FSecColGapSpin.Parent := FSecGroup;
+  FSecSepToggle := TToggleSwitch.Create(FSecGroup);
+  FSecSepToggle.Parent := FSecGroup;
+  FSecSepToggle.Caption := 'Separator after section';
+  FSecSepToggle.SetBounds(6, 72, 220, 22);
+  FSecSepToggle.OnChange := @InspectorControlChanged;
+
+  FSecAdvToggle := TCheckBox.Create(FSecGroup);
+  FSecAdvToggle.Parent := FSecGroup;
+  FSecAdvToggle.Caption := 'Advanced';
+  FSecAdvToggle.SetBounds(6, 98, 120, 20);
+  FSecAdvToggle.OnChange := @AdvancedToggleChanged;
+
+  FSecAdvancedPanel := TPanel.Create(FSecGroup);
+  FSecAdvancedPanel.Parent := FSecGroup;
+  FSecAdvancedPanel.SetBounds(6, 122, 218, 92);
+  FSecAdvancedPanel.BevelOuter := bvNone;
+
+  Lbl := TLabel.Create(FSecAdvancedPanel);
+  Lbl.Parent := FSecAdvancedPanel;
+  Lbl.Caption := 'Column gap';
+  Lbl.SetBounds(0, 0, 74, 18);
+  FSecColGapSpin := TSpinEdit.Create(FSecAdvancedPanel);
+  FSecColGapSpin.Parent := FSecAdvancedPanel;
   FSecColGapSpin.MinValue := 0; FSecColGapSpin.MaxValue := 48;
-  FSecColGapSpin.Hint := 'Col Gap';
-  FSecColGapSpin.SetBounds(184, 22, 56, 24);
+  FSecColGapSpin.SetBounds(0, 20, 74, 24);
   FSecColGapSpin.OnChange := @InspectorControlChanged;
+  FSecColGapSpin.OnExit := @InspectorControlExit;
 
-  FSecRowGapSpin := TSpinEdit.Create(FSecGroup);
-  FSecRowGapSpin.Parent := FSecGroup;
+  Lbl := TLabel.Create(FSecAdvancedPanel);
+  Lbl.Parent := FSecAdvancedPanel;
+  Lbl.Caption := 'Row gap';
+  Lbl.SetBounds(80, 0, 74, 18);
+  FSecRowGapSpin := TSpinEdit.Create(FSecAdvancedPanel);
+  FSecRowGapSpin.Parent := FSecAdvancedPanel;
   FSecRowGapSpin.MinValue := -4; FSecRowGapSpin.MaxValue := 32;
-  FSecRowGapSpin.Hint := 'Row Gap';
-  FSecRowGapSpin.SetBounds(6, 50, 56, 24);
+  FSecRowGapSpin.SetBounds(80, 20, 74, 24);
   FSecRowGapSpin.OnChange := @InspectorControlChanged;
+  FSecRowGapSpin.OnExit := @InspectorControlExit;
 
-  FSecAccentCombo := TComboBox.Create(FSecGroup);
-  FSecAccentCombo.Parent := FSecGroup;
+  Lbl := TLabel.Create(FSecAdvancedPanel);
+  Lbl.Parent := FSecAdvancedPanel;
+  Lbl.Caption := 'Accent edge';
+  Lbl.SetBounds(144, 0, 74, 18);
+  FSecAccentCombo := TComboBox.Create(FSecAdvancedPanel);
+  FSecAccentCombo.Parent := FSecAdvancedPanel;
   FSecAccentCombo.Style := csDropDownList;
   FSecAccentCombo.Items.Add('No Accent');
   FSecAccentCombo.Items.Add('Top Bar');
   FSecAccentCombo.Items.Add('Left Bar');
   FSecAccentCombo.Items.Add('Right Bar');
   FSecAccentCombo.Items.Add('Left+Right');
-  FSecAccentCombo.SetBounds(66, 50, 96, 24);
+  FSecAccentCombo.SetBounds(144, 20, 74, 24);
   FSecAccentCombo.OnChange := @InspectorControlChanged;
+  FSecAccentCombo.OnExit := @InspectorControlExit;
 
-  FSecAccentColorEdit := TEdit.Create(FSecGroup);
-  FSecAccentColorEdit.Parent := FSecGroup;
-  FSecAccentColorEdit.TextHint := 'Accent hex';
-  FSecAccentColorEdit.SetBounds(166, 50, 74, 24);
+  Lbl := TLabel.Create(FSecAdvancedPanel);
+  Lbl.Parent := FSecAdvancedPanel;
+  Lbl.Caption := 'Accent color (hex)';
+  Lbl.SetBounds(0, 48, 150, 18);
+  FSecAccentColorEdit := TEdit.Create(FSecAdvancedPanel);
+  FSecAccentColorEdit.Parent := FSecAdvancedPanel;
+  FSecAccentColorEdit.TextHint := '22c55eff';
+  FSecAccentColorEdit.SetBounds(0, 68, 150, 24);
   FSecAccentColorEdit.OnChange := @InspectorControlChanged;
+  FSecAccentColorEdit.OnExit := @InspectorControlExit;
 
-  FSecSepToggle := TToggleSwitch.Create(FSecGroup);
-  FSecSepToggle.Parent := FSecGroup;
-  FSecSepToggle.Caption := 'Separator After';
-  FSecSepToggle.SetBounds(6, 80, 220, 22);
-  FSecSepToggle.OnChange := @InspectorControlChanged;
-
-  // Chip properties
+  // Chip properties (Basic: text/color/font size; Advanced: format/bg/precision/...)
   FChipGroup := TPanel.Create(FInspectorInner);
   FChipGroup.Parent := FInspectorInner;
-  FChipGroup.SetBounds(0, 240, 246, 260);
+  FChipGroup.SetBounds(0, 4, 230, 176);
   FChipGroup.BevelOuter := bvNone;
 
   Lbl := TLabel.Create(FChipGroup);
   Lbl.Parent := FChipGroup;
-  Lbl.Caption := 'Selected Chip';
+  Lbl.Caption := 'Chip';
   Lbl.Font.Style := [fsBold];
   Lbl.SetBounds(6, 2, 230, 18);
 
+  Lbl := TLabel.Create(FChipGroup);
+  Lbl.Parent := FChipGroup;
+  Lbl.Caption := 'Text / label';
+  Lbl.SetBounds(6, 22, 150, 18);
   FChipTextEdit := TEdit.Create(FChipGroup);
   FChipTextEdit.Parent := FChipGroup;
-  FChipTextEdit.TextHint := 'Text / Label';
-  FChipTextEdit.SetBounds(6, 22, 114, 24);
+  FChipTextEdit.TextHint := 'FPS';
+  FChipTextEdit.SetBounds(6, 42, 224, 24);
   FChipTextEdit.OnChange := @InspectorControlChanged;
+  FChipTextEdit.OnExit := @InspectorControlExit;
 
-  FChipFormatEdit := TEdit.Create(FChipGroup);
-  FChipFormatEdit.Parent := FChipGroup;
-  FChipFormatEdit.TextHint := 'Format (e.g. GPU %d%%)';
-  FChipFormatEdit.SetBounds(124, 22, 116, 24);
-  FChipFormatEdit.OnChange := @InspectorControlChanged;
-
+  Lbl := TLabel.Create(FChipGroup);
+  Lbl.Parent := FChipGroup;
+  Lbl.Caption := 'Color (hex)';
+  Lbl.SetBounds(6, 72, 150, 18);
   FChipColorBtn := TColorButton.Create(FChipGroup);
   FChipColorBtn.Parent := FChipGroup;
-  FChipColorBtn.SetBounds(6, 52, 26, 24);
+  FChipColorBtn.Hint := 'Pick a color';
+  FChipColorBtn.ShowHint := True;
+  FChipColorBtn.SetBounds(6, 92, 26, 24);
   FChipColorBtn.OnColorChanged := @ChipColorBtnChanged;
 
   FChipColorEdit := TEdit.Create(FChipGroup);
   FChipColorEdit.Parent := FChipGroup;
-  FChipColorEdit.TextHint := 'Color hex';
-  FChipColorEdit.SetBounds(36, 52, 84, 24);
+  FChipColorEdit.TextHint := '38bdf8';
+  FChipColorEdit.SetBounds(36, 92, 120, 24);
   FChipColorEdit.OnChange := @InspectorControlChanged;
+  FChipColorEdit.OnExit := @InspectorControlExit;
 
-  FChipBgEdit := TEdit.Create(FChipGroup);
-  FChipBgEdit.Parent := FChipGroup;
-  FChipBgEdit.TextHint := 'Chip BG hex';
-  FChipBgEdit.SetBounds(124, 52, 116, 24);
-  FChipBgEdit.OnChange := @InspectorControlChanged;
-
+  Lbl := TLabel.Create(FChipGroup);
+  Lbl.Parent := FChipGroup;
+  Lbl.Caption := 'Font size';
+  Lbl.SetBounds(156, 72, 74, 18);
   FChipFontSizeSpin := TSpinEdit.Create(FChipGroup);
   FChipFontSizeSpin.Parent := FChipGroup;
   FChipFontSizeSpin.MinValue := 0; FChipFontSizeSpin.MaxValue := 96;
-  FChipFontSizeSpin.Hint := 'Font size (0 = inherit)';
-  FChipFontSizeSpin.SetBounds(6, 82, 74, 24);
+  FChipFontSizeSpin.Hint := 'Font size (0 = inherit from section)';
+  FChipFontSizeSpin.ShowHint := True;
+  FChipFontSizeSpin.SetBounds(156, 92, 74, 24);
   FChipFontSizeSpin.OnChange := @InspectorControlChanged;
+  FChipFontSizeSpin.OnExit := @InspectorControlExit;
 
-  FChipPrecisionSpin := TSpinEdit.Create(FChipGroup);
-  FChipPrecisionSpin.Parent := FChipGroup;
+  FChipAdvToggle := TCheckBox.Create(FChipGroup);
+  FChipAdvToggle.Parent := FChipGroup;
+  FChipAdvToggle.Caption := 'Advanced';
+  FChipAdvToggle.SetBounds(6, 122, 120, 20);
+  FChipAdvToggle.OnChange := @AdvancedToggleChanged;
+
+  FChipAdvancedPanel := TPanel.Create(FChipGroup);
+  FChipAdvancedPanel.Parent := FChipGroup;
+  FChipAdvancedPanel.SetBounds(6, 146, 218, 168);
+  FChipAdvancedPanel.BevelOuter := bvNone;
+
+  Lbl := TLabel.Create(FChipAdvancedPanel);
+  Lbl.Parent := FChipAdvancedPanel;
+  Lbl.Caption := 'Format string';
+  Lbl.SetBounds(0, 0, 150, 18);
+  FChipFormatEdit := TEdit.Create(FChipAdvancedPanel);
+  FChipFormatEdit.Parent := FChipAdvancedPanel;
+  FChipFormatEdit.TextHint := 'GPU %d%%';
+  FChipFormatEdit.SetBounds(0, 20, 218, 24);
+  FChipFormatEdit.OnChange := @InspectorControlChanged;
+  FChipFormatEdit.OnExit := @InspectorControlExit;
+
+  Lbl := TLabel.Create(FChipAdvancedPanel);
+  Lbl.Parent := FChipAdvancedPanel;
+  Lbl.Caption := 'Background (hex)';
+  Lbl.SetBounds(0, 48, 150, 18);
+  FChipBgEdit := TEdit.Create(FChipAdvancedPanel);
+  FChipBgEdit.Parent := FChipAdvancedPanel;
+  FChipBgEdit.TextHint := '1a1d21e6';
+  FChipBgEdit.SetBounds(0, 68, 218, 24);
+  FChipBgEdit.OnChange := @InspectorControlChanged;
+  FChipBgEdit.OnExit := @InspectorControlExit;
+
+  Lbl := TLabel.Create(FChipAdvancedPanel);
+  Lbl.Parent := FChipAdvancedPanel;
+  Lbl.Caption := 'Precision';
+  Lbl.SetBounds(0, 96, 74, 18);
+  FChipPrecisionSpin := TSpinEdit.Create(FChipAdvancedPanel);
+  FChipPrecisionSpin.Parent := FChipAdvancedPanel;
   FChipPrecisionSpin.MinValue := -1; FChipPrecisionSpin.MaxValue := 4;
-  FChipPrecisionSpin.Hint := 'Precision (-1 = auto)';
-  FChipPrecisionSpin.SetBounds(84, 82, 74, 24);
+  FChipPrecisionSpin.Hint := 'Decimal places (-1 = auto)';
+  FChipPrecisionSpin.ShowHint := True;
+  FChipPrecisionSpin.SetBounds(0, 116, 74, 24);
   FChipPrecisionSpin.OnChange := @InspectorControlChanged;
+  FChipPrecisionSpin.OnExit := @InspectorControlExit;
 
-  FChipColSpanSpin := TSpinEdit.Create(FChipGroup);
-  FChipColSpanSpin.Parent := FChipGroup;
+  Lbl := TLabel.Create(FChipAdvancedPanel);
+  Lbl.Parent := FChipAdvancedPanel;
+  Lbl.Caption := 'Columns';
+  Lbl.SetBounds(80, 96, 74, 18);
+  FChipColSpanSpin := TSpinEdit.Create(FChipAdvancedPanel);
+  FChipColSpanSpin.Parent := FChipAdvancedPanel;
   FChipColSpanSpin.MinValue := 1; FChipColSpanSpin.MaxValue := 12;
-  FChipColSpanSpin.Hint := 'ColSpan';
-  FChipColSpanSpin.SetBounds(162, 82, 78, 24);
+  FChipColSpanSpin.Hint := 'How many columns this chip spans';
+  FChipColSpanSpin.ShowHint := True;
+  FChipColSpanSpin.SetBounds(80, 116, 74, 24);
   FChipColSpanSpin.OnChange := @InspectorControlChanged;
+  FChipColSpanSpin.OnExit := @InspectorControlExit;
 
-  FChipUnitCombo := TComboBox.Create(FChipGroup);
-  FChipUnitCombo.Parent := FChipGroup;
+  Lbl := TLabel.Create(FChipAdvancedPanel);
+  Lbl.Parent := FChipAdvancedPanel;
+  Lbl.Caption := 'Unit';
+  Lbl.SetBounds(144, 96, 74, 18);
+  FChipUnitCombo := TComboBox.Create(FChipAdvancedPanel);
+  FChipUnitCombo.Parent := FChipAdvancedPanel;
   FChipUnitCombo.Style := csDropDownList;
   FChipUnitCombo.Items.Add('Unit: Auto');
   FChipUnitCombo.Items.Add('Unit: None');
   FChipUnitCombo.Items.Add('Unit: Custom');
-  FChipUnitCombo.SetBounds(6, 112, 114, 24);
+  FChipUnitCombo.SetBounds(144, 116, 74, 24);
   FChipUnitCombo.OnChange := @InspectorControlChanged;
+  FChipUnitCombo.OnExit := @InspectorControlExit;
 
-  FChipAlignCombo := TComboBox.Create(FChipGroup);
-  FChipAlignCombo.Parent := FChipGroup;
+  Lbl := TLabel.Create(FChipAdvancedPanel);
+  Lbl.Parent := FChipAdvancedPanel;
+  Lbl.Caption := 'Alignment';
+  Lbl.SetBounds(0, 144, 114, 18);
+  FChipAlignCombo := TComboBox.Create(FChipAdvancedPanel);
+  FChipAlignCombo.Parent := FChipAdvancedPanel;
   FChipAlignCombo.Style := csDropDownList;
   FChipAlignCombo.Items.Add('Align: Left');
   FChipAlignCombo.Items.Add('Align: Center');
   FChipAlignCombo.Items.Add('Align: Right');
-  FChipAlignCombo.SetBounds(124, 112, 116, 24);
+  FChipAlignCombo.SetBounds(0, 164, 114, 24);
   FChipAlignCombo.OnChange := @InspectorControlChanged;
+  FChipAlignCombo.OnExit := @InspectorControlExit;
 
-  FChipSepRightCombo := TComboBox.Create(FChipGroup);
-  FChipSepRightCombo.Parent := FChipGroup;
+  Lbl := TLabel.Create(FChipAdvancedPanel);
+  Lbl.Parent := FChipAdvancedPanel;
+  Lbl.Caption := 'Separator (right)';
+  Lbl.SetBounds(104, 144, 114, 18);
+  FChipSepRightCombo := TComboBox.Create(FChipAdvancedPanel);
+  FChipSepRightCombo.Parent := FChipAdvancedPanel;
   FChipSepRightCombo.Style := csDropDownList;
   FChipSepRightCombo.Items.Add('Sep: None');
   FChipSepRightCombo.Items.Add('Sep: |');
   FChipSepRightCombo.Items.Add('Sep: Line');
-  FChipSepRightCombo.SetBounds(6, 142, 114, 24);
+  FChipSepRightCombo.SetBounds(104, 164, 114, 24);
   FChipSepRightCombo.OnChange := @InspectorControlChanged;
+  FChipSepRightCombo.OnExit := @InspectorControlExit;
 
-  FChipExecEdit := TEdit.Create(FChipGroup);
-  FChipExecEdit.Parent := FChipGroup;
-  FChipExecEdit.TextHint := 'Exec command';
-  FChipExecEdit.SetBounds(6, 172, 234, 24);
+  Lbl := TLabel.Create(FChipAdvancedPanel);
+  Lbl.Parent := FChipAdvancedPanel;
+  Lbl.Caption := 'Exec command (custom chips)';
+  Lbl.SetBounds(0, 192, 200, 18);
+  FChipExecEdit := TEdit.Create(FChipAdvancedPanel);
+  FChipExecEdit.Parent := FChipAdvancedPanel;
+  FChipExecEdit.TextHint := 'e.g. cat /tmp/x';
+  FChipExecEdit.SetBounds(0, 212, 218, 24);
   FChipExecEdit.OnChange := @InspectorControlChanged;
+  FChipExecEdit.OnExit := @InspectorControlExit;
+  FChipAdvancedPanel.Height := 240;
+
+  // Row properties: rows have no fields of their own; the group explains the
+  // move buttons above and keeps the level visible in the segment bar.
+  FRowGroup := TPanel.Create(FInspectorInner);
+  FRowGroup.Parent := FInspectorInner;
+  FRowGroup.SetBounds(0, 4, 230, 120);
+  FRowGroup.BevelOuter := bvNone;
+
+  Lbl := TLabel.Create(FRowGroup);
+  Lbl.Parent := FRowGroup;
+  Lbl.Caption := 'Row';
+  Lbl.Font.Style := [fsBold];
+  Lbl.SetBounds(6, 2, 230, 18);
+
+  Lbl := TLabel.Create(FRowGroup);
+  Lbl.Parent := FRowGroup;
+  Lbl.Caption := 'Rows hold chips side by side.';
+  Lbl.SetBounds(6, 24, 234, 18);
+  Lbl := TLabel.Create(FRowGroup);
+  Lbl.Parent := FRowGroup;
+  Lbl.Caption := 'Use the arrow buttons above (or arrow keys)';
+  Lbl.SetBounds(6, 44, 234, 18);
+  Lbl := TLabel.Create(FRowGroup);
+  Lbl.Parent := FRowGroup;
+  Lbl.Caption := 'to reorder this row, Delete to remove it,';
+  Lbl.SetBounds(6, 64, 234, 18);
+  Lbl := TLabel.Create(FRowGroup);
+  Lbl.Parent := FRowGroup;
+  Lbl.Caption := 'or + Row to add another row below.';
+  Lbl.SetBounds(6, 84, 234, 18);
 
   // Center: WYSIWYG Canvas
   FCanvasPanel := TPanel.Create(FDesignerBody);
@@ -1138,6 +1440,41 @@ begin
   FYamlThemeClearBtn.Caption := 'Switch to Designer';
   FYamlThemeClearBtn.OnClick := @YamlThemeClearBtnClick;
 
+  // Status footer: clickable breadcrumb + live indicator + empty-canvas restore
+  FStatusPanel := TPanel.Create(FCanvasPanel);
+  FStatusPanel.Parent := FCanvasPanel;
+  FStatusPanel.Align := alBottom;
+  FStatusPanel.Height := 28;
+  FStatusPanel.BevelOuter := bvNone;
+
+  for i := 0 to 3 do
+  begin
+    FStatusSegLbls[i] := TLabel.Create(FStatusPanel);
+    FStatusSegLbls[i].Parent := FStatusPanel;
+    FStatusSegLbls[i].AutoSize := False;
+    FStatusSegLbls[i].Layout := tlCenter;
+    FStatusSegLbls[i].Cursor := crHandPoint;
+    FStatusSegLbls[i].Tag := i;
+    FStatusSegLbls[i].SetBounds(8 + i * 118, 4, 112, 20);
+    FStatusSegLbls[i].OnClick := @StatusSegClick;
+  end;
+
+  FStatusLiveLbl := TLabel.Create(FStatusPanel);
+  FStatusLiveLbl.Parent := FStatusPanel;
+  FStatusLiveLbl.AutoSize := False;
+  FStatusLiveLbl.Layout := tlCenter;
+  FStatusLiveLbl.SetBounds(480, 4, 320, 20);
+
+  FRestoreThemeBtn := TBitBtn.Create(FStatusPanel);
+  FRestoreThemeBtn.Parent := FStatusPanel;
+  FRestoreThemeBtn.Align := alRight;
+  FRestoreThemeBtn.Width := 170;
+  FRestoreThemeBtn.Caption := 'Restore active theme';
+  FRestoreThemeBtn.Hint := 'The canvas is empty — restore the active theme layout';
+  FRestoreThemeBtn.ShowHint := True;
+  FRestoreThemeBtn.Visible := False;
+  FRestoreThemeBtn.OnClick := @RestoreThemeBtnClick;
+
   FCanvasPaintBox := TPaintBox.Create(FCanvasPanel);
   FCanvasPaintBox.Parent := FCanvasPanel;
   FCanvasPaintBox.Align := alClient;
@@ -1145,8 +1482,15 @@ begin
   FCanvasCtrl := TMhDesignerCanvas.Create(FCanvasPaintBox);
   FCanvasCtrl.OnSelectionChanged := @CanvasSelectionChanged;
   FCanvasCtrl.OnMutated := @CanvasMutated;
+  FCanvasCtrl.OnUndoRequest := @CanvasUndoRequest;
+  FCanvasCtrl.OnRedoRequest := @CanvasRedoRequest;
+  FCanvasCtrl.OnDeleteRequest := @CanvasDeleteRequest;
+  FCanvasCtrl.OnMoveRequest := @CanvasMoveRequest;
 
+  LayoutDesignerToolbar;
+  ApplyAdvancedVisibility;
   RebuildPaletteList('');
+  UpdateStatusFooter;
 end;
 
 procedure TMangoHudNextUiHelper.BuildSettingsTab;
@@ -1323,12 +1667,12 @@ end;
 
 procedure TMangoHudNextUiHelper.RebuildPaletteList(const AFilter: string);
 var
-  i: Integer;
+  i, Y, W, MatchCount: Integer;
   Q, LastCat: string;
   Item: TMhChipCatalogItem;
   CatLbl: TLabel;
   Btn: TBitBtn;
-  IsLight: Boolean;
+  IsLight, CatCollapsed: Boolean;
 begin
   while FPaletteListPanel.ControlCount > 0 do
     FPaletteListPanel.Controls[0].Free;
@@ -1336,6 +1680,11 @@ begin
   IsLight := CurrentTheme = tmLight;
   Q := LowerCase(Trim(AFilter));
   LastCat := '';
+  MatchCount := 0;
+  Y := 4;
+  W := Max(180, FPaletteScroll.ClientWidth - 12);
+  FPaletteLastW := W;
+  CatCollapsed := False;
 
   for i := 0 to GetChipCatalogCount - 1 do
   begin
@@ -1349,88 +1698,72 @@ begin
     if Item.Category <> LastCat then
     begin
       LastCat := Item.Category;
+      CatCollapsed := (Q = '') and Assigned(FPaletteCollapsed) and
+        (FPaletteCollapsed.IndexOf(LastCat) >= 0);
       CatLbl := TLabel.Create(FPaletteListPanel);
       CatLbl.Parent := FPaletteListPanel;
-      CatLbl.Align := alTop;
-      CatLbl.Caption := '  ' + LastCat;
+      if CatCollapsed then
+        CatLbl.Caption := '  ▸ ' + LastCat
+      else
+        CatLbl.Caption := '  ▾ ' + LastCat;
+      CatLbl.Hint := LastCat;
+      CatLbl.Cursor := crHandPoint;
+      CatLbl.OnClick := @PaletteCategoryClick;
       CatLbl.Font.Style := [fsBold];
       CatLbl.Font.Size := 8;
       CatLbl.AutoSize := False;
-      CatLbl.Height := 22;
       CatLbl.Layout := tlBottom;
       if IsLight then CatLbl.Font.Color := RGBToColor(71, 85, 105)
       else CatLbl.Font.Color := RGBToColor(148, 163, 184);
-      CatLbl.Top := 10000;
+      CatLbl.SetBounds(4, Y, W, 22);
+      Inc(Y, 24);
     end;
 
+    if CatCollapsed then
+      Continue;
+
+    Inc(MatchCount);
     Btn := TBitBtn.Create(FPaletteListPanel);
     Btn.Parent := FPaletteListPanel;
-    Btn.Align := alTop;
-    Btn.Height := 26;
     Btn.Caption := '+ ' + Item.Title;
     Btn.Hint := Item.Description + ' (click or drag to canvas)';
     Btn.ShowHint := True;
     Btn.Tag := i;
-    Btn.Top := 10000;
+    Btn.SetBounds(4, Y, W, 26);
+    Inc(Y, 28);
     Btn.OnClick := @PaletteChipClick;
     Btn.OnMouseDown := @PaletteChipMouseDown;
   end;
+
+  if MatchCount = 0 then
+  begin
+    CatLbl := TLabel.Create(FPaletteListPanel);
+    CatLbl.Parent := FPaletteListPanel;
+    CatLbl.Caption := '  No chips match your search.';
+    CatLbl.AutoSize := False;
+    CatLbl.SetBounds(4, Y, W, 22);
+    Inc(Y, 24);
+  end;
+
+  FPaletteListPanel.Height := Y + 4;
 end;
 
-procedure TMangoHudNextUiHelper.PopulatePresetCombo;
+procedure TMangoHudNextUiHelper.PaletteCategoryClick(Sender: TObject);
 var
-  i: Integer;
-  T: TMangoHudNextTheme;
+  Cat: string;
+  Idx: Integer;
 begin
-  FUpdating := True;
-  try
-    FPresetCombo.Items.Clear;
-    FPresetCombo.Items.Add('Preset: Default');
-    FPresetCombo.Items.Add('Preset: FPS Only');
-    FPresetCombo.Items.Add('Preset: Minimal Horizontal');
-    FPresetCombo.Items.Add('Preset: Detailed');
-    FPresetCombo.Items.Add('Preset: Multi-Window');
-    for i := 0 to FThemeRegistry.Count - 1 do
-    begin
-      T := FThemeRegistry.GetTheme(i);
-      if not T.IsStock then
-        FPresetCombo.Items.Add('Theme: ' + T.Name);
-    end;
-  finally
-    FUpdating := False;
-  end;
-  SyncPresetComboFromConfig;
+  if not (Sender is TLabel) then Exit;
+  Cat := TLabel(Sender).Hint;
+  if Cat = '' then Exit;
+  Idx := FPaletteCollapsed.IndexOf(Cat);
+  if Idx >= 0 then
+    FPaletteCollapsed.Delete(Idx)
+  else
+    FPaletteCollapsed.Add(Cat);
+  RebuildPaletteList(FPaletteSearchEdit.Text);
 end;
 
-procedure TMangoHudNextUiHelper.SyncPresetComboFromConfig;
-var
-  i, ThemeIdx: Integer;
-  T: TMangoHudNextTheme;
-begin
-  FUpdating := True;
-  try
-    FPresetCombo.ItemIndex := Ord(FConfig.ActivePreset);
-    if Trim(FConfig.ActiveTheme) <> '' then
-    begin
-      ThemeIdx := 5;
-      for i := 0 to FThemeRegistry.Count - 1 do
-      begin
-        T := FThemeRegistry.GetTheme(i);
-        if not T.IsStock then
-        begin
-          if SameText(T.Id, FConfig.ActiveTheme) then
-          begin
-            FPresetCombo.ItemIndex := ThemeIdx;
-            Break;
-          end;
-          Inc(ThemeIdx);
-        end;
-      end;
-    end;
-  finally
-    FUpdating := False;
-  end;
-end;
 
 procedure TMangoHudNextUiHelper.PopulateResCombo;
 begin
@@ -1450,7 +1783,7 @@ var
   W: TMhWindow;
   S: TMhSection;
   C: TMhChip;
-  wi, si, ri, ci, i: Integer;
+  wi, si, ri, ci, i, ActiveSeg: Integer;
   Col: TColor;
   Alpha: Byte;
 begin
@@ -1461,15 +1794,56 @@ begin
     ri := FCanvasCtrl.SelRow;
     ci := FCanvasCtrl.SelChip;
 
+    case FCanvasCtrl.SelectionLevel of
+      mslWindow: ActiveSeg := 0;
+      mslSection: ActiveSeg := 1;
+      mslRow: ActiveSeg := 2;
+      mslChip: ActiveSeg := 3;
+    else
+      ActiveSeg := -1;
+    end;
+    if FInspectorLevel >= 0 then
+      ActiveSeg := FInspectorLevel;
+    for i := 0 to 3 do
+      if i = ActiveSeg then
+        FSegButtons[i].Font.Style := [fsBold]
+      else
+        FSegButtons[i].Font.Style := [];
+
+    FWinPropsGroup.Visible := ActiveSeg = 0;
+    FSecGroup.Visible := ActiveSeg = 1;
+    FRowGroup.Visible := ActiveSeg = 2;
+    FChipGroup.Visible := ActiveSeg = 3;
+
     if (wi < 0) or (wi >= FConfig.DesignerDoc.WindowCount) then
     begin
-      FBreadcrumbLbl.Caption := ' No selection';
-      FSecGroup.Visible := False;
-      FChipGroup.Visible := False;
+      FBreadcrumbLbl.Caption := ' No selection — click an element or drag a chip onto the canvas';
+      FUpdating := False;
+      UpdateStatusFooter;
       Exit;
     end;
 
     W := FConfig.DesignerDoc.Windows[wi];
+
+    // Clamp the effective level to what the document actually has
+    if ActiveSeg > 0 then
+    begin
+      if W.SectionCount = 0 then
+        ActiveSeg := 0
+      else if (ActiveSeg > 1) and (W.Sections[Max(0, si)].RowCount = 0) then
+        ActiveSeg := 1
+      else if (ActiveSeg > 2) and (si >= 0) and (si < W.SectionCount) and
+         (ri >= 0) and (ri < W.Sections[si].RowCount) and
+         (W.Sections[si].Rows[ri].ChipCount = 0) then
+        ActiveSeg := 2;
+      FWinPropsGroup.Visible := ActiveSeg = 0;
+      FSecGroup.Visible := ActiveSeg = 1;
+      FRowGroup.Visible := ActiveSeg = 2;
+      FChipGroup.Visible := ActiveSeg = 3;
+      for i := 0 to 3 do
+        if i = ActiveSeg then FSegButtons[i].Font.Style := [fsBold] else FSegButtons[i].Font.Style := [];
+    end;
+
     FBreadcrumbLbl.Caption := ' ' + W.Title;
 
     FWinPosXSpin.Value := W.PosX;
@@ -1480,15 +1854,21 @@ begin
 
     for i := 0 to 8 do
       if W.Anchor = ANCHOR_VALUES[i] then
-        FAnchorBtns[i].Font.Style := [fsBold]
+      begin
+        FAnchorBtns[i].Font.Style := [fsBold];
+        FAnchorBtns[i].Font.Color := RGBToColor(34, 211, 238);
+      end
       else
+      begin
         FAnchorBtns[i].Font.Style := [];
+        FAnchorBtns[i].Font.Color := clDefault;
+      end;
 
+    S := nil;
     if (si >= 0) and (si < W.SectionCount) then
     begin
       S := W.Sections[si];
-      FBreadcrumbLbl.Caption := FBreadcrumbLbl.Caption + ' › ' + IfThen(S.Title <> '', S.Title, 'Sec');
-      FSecGroup.Visible := True;
+      FBreadcrumbLbl.Caption := FBreadcrumbLbl.Caption + ' › ' + IfThen(S.Title <> '', S.Title, 'Section');
       FSecBgEdit.Text := S.BgColor;
       FSecPadSpin.Value := S.Padding;
       FSecColGapSpin.Value := S.ColGap;
@@ -1496,11 +1876,11 @@ begin
       FSecAccentCombo.ItemIndex := Ord(S.AccentEdge);
       FSecAccentColorEdit.Text := S.AccentColor;
       FSecSepToggle.Checked := S.SeparatorAfter;
-    end
-    else
+    end;
+
+    if Assigned(S) and (ri >= 0) and (ri < S.RowCount) then
     begin
-      S := nil;
-      FSecGroup.Visible := False;
+      FBreadcrumbLbl.Caption := FBreadcrumbLbl.Caption + ' › Row ' + IntToStr(ri + 1);
     end;
 
     if Assigned(S) and (ri >= 0) and (ri < S.RowCount) and
@@ -1508,7 +1888,6 @@ begin
     begin
       C := S.Rows[ri].Chips[ci];
       FBreadcrumbLbl.Caption := FBreadcrumbLbl.Caption + ' › ' + C.DisplayLabel;
-      FChipGroup.Visible := True;
       FChipTextEdit.Text := C.Text;
       FChipFormatEdit.Text := C.FormatStr;
       FChipColorEdit.Text := C.Color;
@@ -1522,13 +1901,80 @@ begin
       FChipAlignCombo.ItemIndex := Ord(C.Align);
       FChipSepRightCombo.ItemIndex := Ord(C.SeparatorRight);
       FChipExecEdit.Text := C.ExecCommand;
-      FChipExecEdit.Visible := (C.Kind = mckExec);
-    end
-    else
-      FChipGroup.Visible := False;
+    end;
   finally
     FUpdating := False;
   end;
+  UpdateStatusFooter;
+end;
+
+procedure TMangoHudNextUiHelper.ApplyAdvancedVisibility;
+begin
+  if not Assigned(FWinAdvancedPanel) then Exit;
+  FWinAdvancedPanel.Visible := FWinAdvToggle.Checked;
+  if FWinAdvToggle.Checked then FWinPropsGroup.Height := 214 else FWinPropsGroup.Height := 170;
+  FSecAdvancedPanel.Visible := FSecAdvToggle.Checked;
+  if FSecAdvToggle.Checked then FSecGroup.Height := 218 else FSecGroup.Height := 128;
+  FChipAdvancedPanel.Visible := FChipAdvToggle.Checked;
+  if FChipAdvToggle.Checked then FChipGroup.Height := 390 else FChipGroup.Height := 176;
+end;
+
+procedure TMangoHudNextUiHelper.UpdateStatusFooter;
+var
+  wi, si, ri, ci: Integer;
+  W: TMhWindow;
+  S: TMhSection;
+  C: TMhChip;
+begin
+  if not Assigned(FStatusPanel) then Exit;
+  wi := FCanvasCtrl.SelWin;
+  si := FCanvasCtrl.SelSec;
+  ri := FCanvasCtrl.SelRow;
+  ci := FCanvasCtrl.SelChip;
+
+  if FConfig.CustomYaml then
+    FStatusLiveLbl.Caption := 'Custom YAML active — Designer edits do not overwrite it'
+  else
+    FStatusLiveLbl.Caption := '● Changes apply live (autosave)';
+
+  FRestoreThemeBtn.Visible := Assigned(FConfig.DesignerDoc) and
+    (FConfig.DesignerDoc.WindowCount = 0);
+
+  FStatusSegLbls[0].Caption := '';
+  FStatusSegLbls[1].Caption := '';
+  FStatusSegLbls[2].Caption := '';
+  FStatusSegLbls[3].Caption := '';
+  if (wi < 0) or (wi >= FConfig.DesignerDoc.WindowCount) then Exit;
+
+  W := FConfig.DesignerDoc.Windows[wi];
+  FStatusSegLbls[0].Caption := W.Title;
+  if FCanvasCtrl.SelectionLevel = mslWindow then
+    FStatusSegLbls[0].Font.Style := [fsBold]
+  else
+    FStatusSegLbls[0].Font.Style := [];
+
+  if (si < 0) or (si >= W.SectionCount) then Exit;
+  S := W.Sections[si];
+  FStatusSegLbls[1].Caption := '› ' + IfThen(S.Title <> '', S.Title, 'Section');
+  if FCanvasCtrl.SelectionLevel = mslSection then
+    FStatusSegLbls[1].Font.Style := [fsBold]
+  else
+    FStatusSegLbls[1].Font.Style := [];
+
+  if (ri < 0) or (ri >= S.RowCount) then Exit;
+  FStatusSegLbls[2].Caption := '› Row ' + IntToStr(ri + 1);
+  if FCanvasCtrl.SelectionLevel = mslRow then
+    FStatusSegLbls[2].Font.Style := [fsBold]
+  else
+    FStatusSegLbls[2].Font.Style := [];
+
+  if (ci < 0) or (ci >= S.Rows[ri].ChipCount) then Exit;
+  C := S.Rows[ri].Chips[ci];
+  FStatusSegLbls[3].Caption := '› ' + C.DisplayLabel;
+  if FCanvasCtrl.SelectionLevel = mslChip then
+    FStatusSegLbls[3].Font.Style := [fsBold]
+  else
+    FStatusSegLbls[3].Font.Style := [];
 end;
 
 procedure TMangoHudNextUiHelper.SyncSettingsFromConfig;
@@ -1639,11 +2085,33 @@ begin
     FConfig.ActiveTheme := '';
   FConfig.UseDesignerLayout := True;
   FUndoStack.Push(FConfig.DesignerDoc);
+  FCoalesceCtrl := nil;
   UpdateUndoRedoButtons;
   UpdateYamlBanner;
   FCanvasCtrl.Invalidate;
   SyncInspectorFromSelection;
   ScheduleAutosave;
+end;
+
+procedure TMangoHudNextUiHelper.CommitDesignerMutationPushless;
+begin
+  // Same as CommitDesignerMutation minus the undo push: used while a field
+  // edit session is in flight (see FlushUndoCoalesce).
+  if (Trim(FConfig.ActiveTheme) <> '') and (not FConfig.ActiveThemeIsEditable) then
+    FConfig.ActiveTheme := '';
+  FConfig.UseDesignerLayout := True;
+  UpdateYamlBanner;
+  FCanvasCtrl.Invalidate;
+  SyncInspectorFromSelection;
+  ScheduleAutosave;
+end;
+
+procedure TMangoHudNextUiHelper.FlushUndoCoalesce;
+begin
+  if not Assigned(FCoalesceCtrl) then Exit;
+  FUndoStack.Push(FConfig.DesignerDoc);
+  FCoalesceCtrl := nil;
+  UpdateUndoRedoButtons;
 end;
 
 procedure TMangoHudNextUiHelper.LoadConfig;
@@ -1671,16 +2139,22 @@ begin
   try
     i := FResCombo.Items.IndexOf(FConfig.CanvasResMode);
     if i >= 0 then FResCombo.ItemIndex := i else FResCombo.ItemIndex := 0;
-    FPaletteCombo.ItemIndex := Ord(FConfig.ActiveColorTheme);
+    FPalettePanel.Visible := FConfig.DesignerPaletteVisible;
+    FInspectorPanel.Visible := FConfig.DesignerInspectorVisible;
+    if FPalettePanel.Visible then FPaletteToggleBtn.Font.Style := [fsBold] else FPaletteToggleBtn.Font.Style := [];
+    if FInspectorPanel.Visible then FInspectorToggleBtn.Font.Style := [fsBold] else FInspectorToggleBtn.Font.Style := [];
+    FWinAdvToggle.Checked := FConfig.DesignerAdvancedVisible;
+    FSecAdvToggle.Checked := FConfig.DesignerAdvancedVisible;
+    FChipAdvToggle.Checked := FConfig.DesignerAdvancedVisible;
   finally
     FUpdating := False;
   end;
+  ApplyAdvancedVisibility;
 
   SyncSettingsFromConfig;
   SyncInspectorFromSelection;
   UpdateUndoRedoButtons;
   UpdateYamlBanner;
-  SyncPresetComboFromConfig;
   RefreshThemeStrip;
   UpdatePresetCardStyles;
 end;
@@ -1891,6 +2365,11 @@ begin
     FPalettePanel.Width := 215;
     FInspectorPanel.Width := 255;
   end;
+  LayoutDesignerToolbar;
+  if Assigned(FPaletteSearchEdit) and Assigned(FPaletteScroll) and
+     (FPaletteScroll.ClientWidth > 0) and
+     (Max(180, FPaletteScroll.ClientWidth - 12) <> FPaletteLastW) then
+    RebuildPaletteList(FPaletteSearchEdit.Text);
   FCanvasCtrl.Invalidate;
   ReflowSettingsTab(FSettingsScroll.ClientWidth);
 end;
@@ -1921,7 +2400,6 @@ end;
 procedure TMangoHudNextUiHelper.ReloadThemes;
 begin
   FThemeRegistry.ScanDirectories(GetBuiltInThemesDir, TConfigManager.GetMangoHudNextUserThemesDir);
-  PopulatePresetCombo;
   RefreshThemeStrip;
   UpdatePresetCardStyles;
 end;
@@ -1936,7 +2414,6 @@ begin
   FCanvasCtrl.SetDocument(FConfig.DesignerDoc);
   UpdateUndoRedoButtons;
   UpdateYamlBanner;
-  SyncPresetComboFromConfig;
   RefreshThemeStrip;
   UpdatePresetCardStyles;
   SyncInspectorFromSelection;
@@ -1954,12 +2431,10 @@ begin
   UpdateUndoRedoButtons;
   FUpdating := True;
   try
-    FPaletteCombo.ItemIndex := Ord(FConfig.ActiveColorTheme);
   finally
     FUpdating := False;
   end;
   FCanvasCtrl.Invalidate;
-  SyncPresetComboFromConfig;
   RefreshThemeStrip;
   UpdatePresetCardStyles;
   SyncInspectorFromSelection;
@@ -1988,7 +2463,6 @@ begin
   end;
   UpdateUndoRedoButtons;
   UpdateYamlBanner;
-  SyncPresetComboFromConfig;
   RefreshThemeStrip;
   UpdatePresetCardStyles;
   SyncInspectorFromSelection;
@@ -2000,7 +2474,6 @@ begin
   FConfig.ActiveTheme := '';
   FConfig.UseDesignerLayout := True;
   UpdateYamlBanner;
-  SyncPresetComboFromConfig;
   RefreshThemeStrip;
   UpdatePresetCardStyles;
   ScheduleAutosave;
@@ -2028,7 +2501,6 @@ begin
     FUpdating := False;
   end;
   UpdateYamlEditorState;
-  SyncPresetComboFromConfig;
   RefreshThemeStrip;
   UpdatePresetCardStyles;
   SaveConfig;
@@ -2817,6 +3289,37 @@ end;
 
 procedure TMangoHudNextUiHelper.CanvasSelectionChanged(Sender: TObject);
 begin
+  FlushUndoCoalesce;
+  FInspectorLevel := -1;
+  SyncInspectorFromSelection;
+end;
+
+procedure TMangoHudNextUiHelper.SelectInspectorLevel(ALevel: Integer);
+var
+  wi, si, ri: Integer;
+  W: TMhWindow;
+begin
+  wi := FCanvasCtrl.SelWin;
+  if (wi < 0) or (wi >= FConfig.DesignerDoc.WindowCount) then Exit;
+  W := FConfig.DesignerDoc.Windows[wi];
+  si := FCanvasCtrl.SelSec;
+  ri := FCanvasCtrl.SelRow;
+  case ALevel of
+    0: FCanvasCtrl.Select(wi, -1, -1, -1);
+    1:
+      if W.SectionCount > 0 then
+        FCanvasCtrl.Select(wi, Max(0, si), -1, -1);
+    2:
+      if (W.SectionCount > 0) and (W.Sections[Max(0, si)].RowCount > 0) then
+        FCanvasCtrl.Select(wi, Max(0, si), Max(0, ri), -1);
+    3:
+      if (W.SectionCount > 0) and (W.Sections[Max(0, si)].RowCount > 0) and
+         (W.Sections[Max(0, si)].Rows[Max(0, ri)].ChipCount > 0) then
+        FCanvasCtrl.Select(wi, Max(0, si), Max(0, ri), Max(0, FCanvasCtrl.SelChip));
+  end;
+  // Canvas ClampSelection cannot represent Window while sections exist, so
+  // the explicit inspector level is applied after the selection settles.
+  FInspectorLevel := ALevel;
   SyncInspectorFromSelection;
 end;
 
@@ -2825,46 +3328,138 @@ begin
   CommitDesignerMutation;
 end;
 
-procedure TMangoHudNextUiHelper.PresetComboChange(Sender: TObject);
-var
-  Idx, ThemeIdx: Integer;
-  T: TMangoHudNextTheme;
+procedure TMangoHudNextUiHelper.CanvasUndoRequest(Sender: TObject);
 begin
-  if FUpdating then Exit;
-  Idx := FPresetCombo.ItemIndex;
-  if (Idx >= 0) and (Idx <= 4) then
-    SelectPreset(TMangoHudNextPreset(Idx))
-  else if Idx >= 5 then
-  begin
-    ThemeIdx := Idx - 5;
-    if (ThemeIdx >= 0) and (ThemeIdx < FThemeRegistry.Count) then
-    begin
-      // Skip Stock entry if present when indexing non-stock items
-      T := nil;
-      for Idx := 0 to FThemeRegistry.Count - 1 do
-      begin
-        if not FThemeRegistry.GetTheme(Idx).IsStock then
-        begin
-          if ThemeIdx = 0 then
-          begin
-            T := FThemeRegistry.GetTheme(Idx);
-            Break;
-          end;
-          Dec(ThemeIdx);
-        end;
-      end;
-      if Assigned(T) then
-        SelectTheme(T.Id);
-    end;
+  UndoBtnClick(nil);
+end;
+
+procedure TMangoHudNextUiHelper.CanvasRedoRequest(Sender: TObject);
+begin
+  RedoBtnClick(nil);
+end;
+
+procedure TMangoHudNextUiHelper.CanvasDeleteRequest(Sender: TObject);
+begin
+  DeleteElemBtnClick(nil);
+end;
+
+procedure TMangoHudNextUiHelper.CanvasMoveRequest(Sender: TObject; ADir: Integer);
+var
+  Fake: TComponent;
+begin
+  Fake := TComponent.Create(nil);
+  try
+    Fake.Tag := ADir;
+    MoveElemBtnClick(Fake);
+  finally
+    Fake.Free;
   end;
 end;
 
-procedure TMangoHudNextUiHelper.PaletteComboChange(Sender: TObject);
+procedure TMangoHudNextUiHelper.ZoomFitBtnClick(Sender: TObject);
 begin
-  if FUpdating then Exit;
-  if (FPaletteCombo.ItemIndex >= 0) and (FPaletteCombo.ItemIndex <= Ord(High(TMangoHudNextColorTheme))) then
-    SelectColorTheme(TMangoHudNextColorTheme(FPaletteCombo.ItemIndex));
+  FCanvasCtrl.SetFitZoom;
+  FZoomFitBtn.Font.Style := [fsBold];
+  FZoom100Btn.Font.Style := [];
 end;
+
+procedure TMangoHudNextUiHelper.Zoom100BtnClick(Sender: TObject);
+begin
+  FCanvasCtrl.SetPercentZoom;
+  FZoom100Btn.Font.Style := [fsBold];
+  FZoomFitBtn.Font.Style := [];
+end;
+
+procedure TMangoHudNextUiHelper.SidebarToggleBtnClick(Sender: TObject);
+var
+  MainForm: Tgoverlayform;
+begin
+  if FOwnerForm is Tgoverlayform then
+  begin
+    MainForm := Tgoverlayform(FOwnerForm);
+    MainForm.NavToggleClick(nil);
+  end;
+end;
+
+procedure TMangoHudNextUiHelper.SegmentBtnClick(Sender: TObject);
+begin
+  SelectInspectorLevel(TComponent(Sender).Tag);
+end;
+
+procedure TMangoHudNextUiHelper.StatusSegClick(Sender: TObject);
+begin
+  SelectInspectorLevel(TComponent(Sender).Tag);
+end;
+
+procedure TMangoHudNextUiHelper.RestoreThemeBtnClick(Sender: TObject);
+begin
+  FUpdating := True;
+  try
+    if Trim(FConfig.ActiveTheme) <> '' then
+      SelectTheme(FConfig.ActiveTheme)
+    else
+      FConfig.SyncDesignerFromLegacy;
+  finally
+    FUpdating := False;
+  end;
+  FConfig.DesignerDoc.EnsureNonEmpty;
+  FCanvasCtrl.SetDocument(FConfig.DesignerDoc);
+  FCanvasCtrl.Select(0, 0, 0, 0);
+  CommitDesignerMutation;
+end;
+
+procedure TMangoHudNextUiHelper.AppKeyDownHook(Sender: TObject; var Key: Word; Shift: TShiftState);
+var
+  AC: TControl;
+begin
+  if Assigned(FPrevAppKeyDown) then
+    FPrevAppKeyDown(Sender, Key, Shift);
+  if Key = 0 then Exit;
+  if not Assigned(FCanvasCtrl) then Exit;
+  // Only while the Designer sub-tab is the visible page
+  if (FDesignerTab.PageControl.ActivePage <> FDesignerTab) then Exit;
+  // Never steal keys from text-entry controls
+  AC := Screen.ActiveControl;
+  if Assigned(AC) and ((AC is TEdit) or (AC is TSpinEdit) or (AC is TComboBox) or (AC is TMemo)) then
+    Exit;
+  if FCanvasCtrl.HandleKeyDown(Key, Shift) then
+    Key := 0;
+end;
+
+procedure TMangoHudNextUiHelper.LayoutDesignerToolbar;
+var
+  X: Integer;
+  Ctl: TControl;
+  List: array[0..9] of TControl;
+  i: Integer;
+begin
+  if not Assigned(FToolbarPanel) then Exit;
+  List[0] := FSavePresetBtn;
+  List[1] := FUndoBtn;
+  List[2] := FRedoBtn;
+  List[3] := FResCombo;
+  List[4] := FZoomFitBtn;
+  List[5] := FZoom100Btn;
+  List[6] := FToggleHudBtn;
+  List[7] := FSidebarToggleBtn;
+  List[8] := FPaletteToggleBtn;
+  List[9] := FInspectorToggleBtn;
+  // Hide lower-priority controls before the row would clip at narrow widths
+  if FToolbarPanel.ClientWidth > 0 then
+  begin
+    FResCombo.Visible := FToolbarPanel.ClientWidth >= 760;
+    FToggleHudBtn.Visible := FToolbarPanel.ClientWidth >= 640;
+  end;
+  X := 8;
+  for i := 0 to 9 do
+  begin
+    Ctl := List[i];
+    if not Assigned(Ctl) or (not Ctl.Visible) then Continue;
+    Ctl.SetBounds(X, 8, Ctl.Width, 26);
+    Inc(X, Ctl.Width + 6);
+  end;
+end;
+
 
 procedure TMangoHudNextUiHelper.BrowseThemesBtnClick(Sender: TObject);
 var
@@ -2897,6 +3492,7 @@ end;
 
 procedure TMangoHudNextUiHelper.UndoBtnClick(Sender: TObject);
 begin
+  FlushUndoCoalesce;
   if FUndoStack.Undo(FConfig.DesignerDoc) then
   begin
     FCanvasCtrl.SetDocument(FConfig.DesignerDoc);
@@ -2908,6 +3504,7 @@ end;
 
 procedure TMangoHudNextUiHelper.RedoBtnClick(Sender: TObject);
 begin
+  FlushUndoCoalesce;
   if FUndoStack.Redo(FConfig.DesignerDoc) then
   begin
     FCanvasCtrl.SetDocument(FConfig.DesignerDoc);
@@ -2982,13 +3579,19 @@ end;
 procedure TMangoHudNextUiHelper.PaletteToggleBtnClick(Sender: TObject);
 begin
   FPalettePanel.Visible := not FPalettePanel.Visible;
+  FConfig.DesignerPaletteVisible := FPalettePanel.Visible;
+  if FPalettePanel.Visible then FPaletteToggleBtn.Font.Style := [fsBold] else FPaletteToggleBtn.Font.Style := [];
   FCanvasCtrl.Invalidate;
+  ScheduleAutosave;
 end;
 
 procedure TMangoHudNextUiHelper.InspectorToggleBtnClick(Sender: TObject);
 begin
   FInspectorPanel.Visible := not FInspectorPanel.Visible;
+  FConfig.DesignerInspectorVisible := FInspectorPanel.Visible;
+  if FInspectorPanel.Visible then FInspectorToggleBtn.Font.Style := [fsBold] else FInspectorToggleBtn.Font.Style := [];
   FCanvasCtrl.Invalidate;
+  ScheduleAutosave;
 end;
 
 procedure TMangoHudNextUiHelper.YamlThemeClearBtnClick(Sender: TObject);
@@ -3113,6 +3716,22 @@ begin
       FCanvasCtrl.Select(wi, si, ri + 1, ci);
       CommitDesignerMutation;
     end;
+  end
+  else if (ri >= 0) and (ri < S.RowCount) then
+  begin
+    // Row-level selection (no chip): arrows move the row itself
+    if (Dir = 0) and (ri > 0) then
+    begin
+      S.MoveRow(ri, ri - 1);
+      FCanvasCtrl.Select(wi, si, ri - 1, -1);
+      CommitDesignerMutation;
+    end
+    else if (Dir = 1) and (ri < S.RowCount - 1) then
+    begin
+      S.MoveRow(ri, ri + 1);
+      FCanvasCtrl.Select(wi, si, ri + 1, -1);
+      CommitDesignerMutation;
+    end;
   end;
 end;
 
@@ -3146,7 +3765,8 @@ begin
   else
     FConfig.DesignerDoc.DeleteWindow(wi);
 
-  FConfig.DesignerDoc.EnsureNonEmpty;
+  // Deliberately no EnsureNonEmpty here: an empty canvas shows the
+  // restore-active-theme action in the status footer instead.
   FCanvasCtrl.ClampSelection;
   CommitDesignerMutation;
 end;
@@ -3157,6 +3777,7 @@ var
   W: TMhWindow;
   S: TMhSection;
   C: TMhChip;
+  ELvl: TMhSelectionLevel;
 begin
   if FUpdating then Exit;
   wi := FCanvasCtrl.SelWin;
@@ -3165,43 +3786,85 @@ begin
   ci := FCanvasCtrl.SelChip;
   if (wi < 0) or (wi >= FConfig.DesignerDoc.WindowCount) then Exit;
 
+  // Undo coalescing: one push per field edit session, flushed on exit,
+  // on focus change to another control, or before Undo/Redo.
+  if Assigned(FCoalesceCtrl) and (FCoalesceCtrl <> Sender) then
+    FlushUndoCoalesce;
+  if not Assigned(FCoalesceCtrl) then
+    FCoalesceCtrl := Sender;
+
   W := FConfig.DesignerDoc.Windows[wi];
-  W.PosX := FWinPosXSpin.Value;
-  W.PosY := FWinPosYSpin.Value;
-  W.SectionGap := FWinGapSpin.Value;
-  W.Background := FWinBgToggle.Checked;
-  if FWinDirCombo.ItemIndex = 1 then W.SectionDirection := msdHorizontal else W.SectionDirection := msdVertical;
 
-  if (si >= 0) and (si < W.SectionCount) then
-  begin
-    S := W.Sections[si];
-    S.BgColor := Trim(FSecBgEdit.Text);
-    S.Padding := FSecPadSpin.Value;
-    S.ColGap := FSecColGapSpin.Value;
-    S.RowGap := FSecRowGapSpin.Value;
-    if FSecAccentCombo.ItemIndex >= 0 then
-      S.AccentEdge := TMhAccentEdge(FSecAccentCombo.ItemIndex);
-    S.AccentColor := Trim(FSecAccentColorEdit.Text);
-    S.SeparatorAfter := FSecSepToggle.Checked;
-
-    if (ri >= 0) and (ri < S.RowCount) and (ci >= 0) and (ci < S.Rows[ri].ChipCount) then
-    begin
-      C := S.Rows[ri].Chips[ci];
-      C.Text := FChipTextEdit.Text;
-      C.FormatStr := FChipFormatEdit.Text;
-      C.Color := Trim(FChipColorEdit.Text);
-      C.BgColor := Trim(FChipBgEdit.Text);
-      C.FontSize := FChipFontSizeSpin.Value;
-      C.Precision := FChipPrecisionSpin.Value;
-      C.ColSpan := FChipColSpanSpin.Value;
-      if FChipUnitCombo.ItemIndex >= 0 then C.UnitMode := TMhUnitMode(FChipUnitCombo.ItemIndex);
-      if FChipAlignCombo.ItemIndex >= 0 then C.Align := TMhAlign(FChipAlignCombo.ItemIndex);
-      if FChipSepRightCombo.ItemIndex >= 0 then C.SeparatorRight := TMhSepRight(FChipSepRightCombo.ItemIndex);
-      C.ExecCommand := FChipExecEdit.Text;
-    end;
+  // Write only the effective level's fields (explicit segment wins over canvas level).
+  case FInspectorLevel of
+    0: ELvl := mslWindow;
+    1: ELvl := mslSection;
+    2: ELvl := mslRow;
+    3: ELvl := mslChip;
+  else
+    ELvl := FCanvasCtrl.SelectionLevel;
+  end;
+  case ELvl of
+    mslWindow:
+      begin
+        W.PosX := FWinPosXSpin.Value;
+        W.PosY := FWinPosYSpin.Value;
+        W.SectionGap := FWinGapSpin.Value;
+        W.Background := FWinBgToggle.Checked;
+        if FWinDirCombo.ItemIndex = 1 then W.SectionDirection := msdHorizontal else W.SectionDirection := msdVertical;
+      end;
+    mslSection:
+      if (si >= 0) and (si < W.SectionCount) then
+      begin
+        S := W.Sections[si];
+        S.BgColor := Trim(FSecBgEdit.Text);
+        S.Padding := FSecPadSpin.Value;
+        S.ColGap := FSecColGapSpin.Value;
+        S.RowGap := FSecRowGapSpin.Value;
+        if FSecAccentCombo.ItemIndex >= 0 then
+          S.AccentEdge := TMhAccentEdge(FSecAccentCombo.ItemIndex);
+        S.AccentColor := Trim(FSecAccentColorEdit.Text);
+        S.SeparatorAfter := FSecSepToggle.Checked;
+      end;
+    mslChip:
+      if (si >= 0) and (si < W.SectionCount) then
+      begin
+        S := W.Sections[si];
+        if (ri >= 0) and (ri < S.RowCount) and (ci >= 0) and (ci < S.Rows[ri].ChipCount) then
+        begin
+          C := S.Rows[ri].Chips[ci];
+          C.Text := FChipTextEdit.Text;
+          C.FormatStr := FChipFormatEdit.Text;
+          C.Color := Trim(FChipColorEdit.Text);
+          C.BgColor := Trim(FChipBgEdit.Text);
+          C.FontSize := FChipFontSizeSpin.Value;
+          C.Precision := FChipPrecisionSpin.Value;
+          C.ColSpan := FChipColSpanSpin.Value;
+          if FChipUnitCombo.ItemIndex >= 0 then C.UnitMode := TMhUnitMode(FChipUnitCombo.ItemIndex);
+          if FChipAlignCombo.ItemIndex >= 0 then C.Align := TMhAlign(FChipAlignCombo.ItemIndex);
+          if FChipSepRightCombo.ItemIndex >= 0 then C.SeparatorRight := TMhSepRight(FChipSepRightCombo.ItemIndex);
+          C.ExecCommand := FChipExecEdit.Text;
+        end;
+      end;
+  else
+    Exit;
   end;
 
-  CommitDesignerMutation;
+  CommitDesignerMutationPushless;
+end;
+
+procedure TMangoHudNextUiHelper.InspectorControlExit(Sender: TObject);
+begin
+  if Assigned(FCoalesceCtrl) and (FCoalesceCtrl = Sender) then
+    FlushUndoCoalesce;
+end;
+
+procedure TMangoHudNextUiHelper.AdvancedToggleChanged(Sender: TObject);
+begin
+  if FUpdating then Exit;
+  FConfig.DesignerAdvancedVisible := FWinAdvToggle.Checked or FSecAdvToggle.Checked or FChipAdvToggle.Checked;
+  ApplyAdvancedVisibility;
+  ScheduleAutosave;
 end;
 
 procedure TMangoHudNextUiHelper.ChipColorBtnChanged(Sender: TObject);

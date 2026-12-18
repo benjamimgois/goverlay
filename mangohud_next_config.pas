@@ -37,6 +37,9 @@ type
     DesignerDoc: TMhDesignerDoc;
     UseDesignerLayout: Boolean;
     CanvasResMode: string; // 'auto', '1280x800', '1920x1080', etc.
+    DesignerPaletteVisible: Boolean;
+    DesignerInspectorVisible: Boolean;
+    DesignerAdvancedVisible: Boolean;
 
     // Options (mangohud-next server/config.h)
     Font: string;
@@ -294,6 +297,9 @@ begin
   CustomYaml := False;
   UseDesignerLayout := False;
   CanvasResMode := 'auto';
+  DesignerPaletteVisible := True;
+  DesignerInspectorVisible := True;
+  DesignerAdvancedVisible := False;
 
   Font := 'default';
   FontSize := 24;
@@ -756,6 +762,9 @@ begin
   CustomExecCommand := ASource.CustomExecCommand;
   UseDesignerLayout := ASource.UseDesignerLayout;
   CanvasResMode := ASource.CanvasResMode;
+  DesignerPaletteVisible := ASource.DesignerPaletteVisible;
+  DesignerInspectorVisible := ASource.DesignerInspectorVisible;
+  DesignerAdvancedVisible := ASource.DesignerAdvancedVisible;
   if Assigned(DesignerDoc) and Assigned(ASource.DesignerDoc) then
     DesignerDoc.Assign(ASource.DesignerDoc);
 end;
@@ -786,6 +795,9 @@ begin
     CustomYaml := Ini.ReadBool('Meta', 'CustomYaml', False);
     CanvasResMode := Trim(Ini.ReadString('Visual', 'CanvasResMode', 'auto'));
     if CanvasResMode = '' then CanvasResMode := 'auto';
+    DesignerPaletteVisible := Ini.ReadBool('Visual', 'DesignerPaletteVisible', True);
+    DesignerInspectorVisible := Ini.ReadBool('Visual', 'DesignerInspectorVisible', True);
+    DesignerAdvancedVisible := Ini.ReadBool('Visual', 'DesignerAdvancedVisible', False);
 
     Font := Ini.ReadString('Options', 'Font', Font);
     FontSize := Ini.ReadInteger('Options', 'FontSize', FontSize);
@@ -910,6 +922,9 @@ begin
     Ini.WriteString('Meta', 'ActiveTheme', ActiveTheme);
     Ini.WriteBool('Meta', 'CustomYaml', CustomYaml);
     Ini.WriteString('Visual', 'CanvasResMode', CanvasResMode);
+    Ini.WriteBool('Visual', 'DesignerPaletteVisible', DesignerPaletteVisible);
+    Ini.WriteBool('Visual', 'DesignerInspectorVisible', DesignerInspectorVisible);
+    Ini.WriteBool('Visual', 'DesignerAdvancedVisible', DesignerAdvancedVisible);
 
     Ini.WriteString('Options', 'Font', Font);
     Ini.WriteInteger('Options', 'FontSize', FontSize);
