@@ -234,7 +234,7 @@ type
 implementation
 
 uses
-  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, mangohud_next_themes, mangohud_next_themes_dialog, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys, profile_pill;
+  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, mangohud_next_themes, mangohud_next_themes_dialog, mangohud_next_designer_canvas, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys, profile_pill;
 
 const
   // State the MangoHud toggle buttons already carry: the click handlers switch
@@ -12692,6 +12692,20 @@ begin
     AssertTrue('Ctrl+Z key handled by canvas',
       goverlayform.FMangoHudNextUi.CanvasCtrl.HandleKeyDown(Ord('Z'), [ssCtrl]));
     goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+
+    // Canvas Labels/Values text mode + hover (designer-canvas-labels-values)
+    AssertTrue('Canvas defaults to Labels text mode',
+      goverlayform.FMangoHudNextUi.CanvasCtrl.CanvasTextMode = ctmLabels);
+    goverlayform.FMangoHudNextUi.CanvasCtrl.SetCanvasTextMode(ctmValues);
+    AssertTrue('SetCanvasTextMode(ctmValues) switches mode',
+      goverlayform.FMangoHudNextUi.CanvasCtrl.CanvasTextMode = ctmValues);
+    goverlayform.FMangoHudNextUi.CanvasCtrl.SetCanvasTextMode(ctmLabels);
+    AssertTrue('SetCanvasTextMode(ctmLabels) restores labels',
+      goverlayform.FMangoHudNextUi.CanvasCtrl.CanvasTextMode = ctmLabels);
+    AssertFalse('Hover outside canvas reports no chip',
+      goverlayform.FMangoHudNextUi.CanvasCtrl.HoverAt(-1000, -1000));
+    AssertEquals('Hover chip cleared after outside hover',
+      -1, goverlayform.FMangoHudNextUi.CanvasCtrl.HoverChip);
 
     // Test Save as Preset
     AssertTrue('SaveAsUserPreset succeeds',

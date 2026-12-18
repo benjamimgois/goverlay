@@ -107,6 +107,8 @@ type
     FStatusSegLbls: array[0..3] of TLabel;
     FStatusLiveLbl: TLabel;
     FZoomLbl: TLabel;
+    FModeLabelsBtn: TBitBtn;
+    FModeValuesBtn: TBitBtn;
     FRestoreThemeBtn: TBitBtn;
 
     // Window inspector controls
@@ -215,6 +217,8 @@ type
     procedure CanvasSelectionChanged(Sender: TObject);
     procedure CanvasMutated(Sender: TObject);
     procedure CanvasZoomChanged(Sender: TObject);
+    procedure CanvasTextModeChanged(Sender: TObject);
+    procedure TextModeBtnClick(Sender: TObject);
     procedure StyleDesignerControls;
     procedure UpdateSegmentStates;
     procedure CanvasUndoRequest(Sender: TObject);
@@ -1132,7 +1136,7 @@ begin
   // Section properties (Basic: color/padding/separator; Advanced: gaps/accent)
   FSecGroup := TPanel.Create(FInspectorInner);
   FSecGroup.Parent := FInspectorInner;
-  FSecGroup.SetBounds(0, 4, 230, 128);
+  FSecGroup.SetBounds(0, 4, 230, 174);
   FSecGroup.BevelOuter := bvNone;
 
   Lbl := TLabel.Create(FSecGroup);
@@ -1162,31 +1166,31 @@ begin
   Lbl := TLabel.Create(FSecGroup);
   Lbl.Parent := FSecGroup;
   Lbl.Caption := 'Padding';
-  Lbl.SetBounds(156, 22, 74, 18);
+  Lbl.SetBounds(6, 72, 110, 18);
   FSecPadSpin := TSpinEdit.Create(FSecGroup);
   FSecPadSpin.Parent := FSecGroup;
   FSecPadSpin.MinValue := 0; FSecPadSpin.MaxValue := 32;
   FSecPadSpin.Hint := 'Inner padding in pixels';
   FSecPadSpin.ShowHint := True;
-  FSecPadSpin.SetBounds(156, 42, 74, 24);
+  FSecPadSpin.SetBounds(6, 92, 80, 24);
   FSecPadSpin.OnChange := @InspectorControlChanged;
   FSecPadSpin.OnExit := @InspectorControlExit;
 
   FSecSepToggle := TToggleSwitch.Create(FSecGroup);
   FSecSepToggle.Parent := FSecGroup;
   FSecSepToggle.Caption := 'Separator after section';
-  FSecSepToggle.SetBounds(6, 72, 220, 22);
+  FSecSepToggle.SetBounds(6, 122, 220, 22);
   FSecSepToggle.OnChange := @InspectorControlChanged;
 
   FSecAdvToggle := TBitBtn.Create(FSecGroup);
   FSecAdvToggle.Parent := FSecGroup;
   FSecAdvToggle.Caption := '▸ Advanced';
-  FSecAdvToggle.SetBounds(6, 98, 150, 22);
+  FSecAdvToggle.SetBounds(6, 148, 150, 22);
   FSecAdvToggle.OnClick := @AdvancedToggleChanged;
 
   FSecAdvancedPanel := TPanel.Create(FSecGroup);
   FSecAdvancedPanel.Parent := FSecGroup;
-  FSecAdvancedPanel.SetBounds(6, 122, 218, 92);
+  FSecAdvancedPanel.SetBounds(6, 174, 218, 92);
   FSecAdvancedPanel.BevelOuter := bvNone;
 
   Lbl := TLabel.Create(FSecAdvancedPanel);
@@ -1494,19 +1498,37 @@ begin
     FStatusSegLbls[i].OnClick := @StatusSegClick;
   end;
 
+  FModeLabelsBtn := TBitBtn.Create(FStatusPanel);
+  FModeLabelsBtn.Parent := FStatusPanel;
+  FModeLabelsBtn.Caption := 'Labels';
+  FModeLabelsBtn.Tag := 0;
+  FModeLabelsBtn.Hint := 'Show chip names on the canvas';
+  FModeLabelsBtn.ShowHint := True;
+  FModeLabelsBtn.SetBounds(478, 3, 56, 22);
+  FModeLabelsBtn.OnClick := @TextModeBtnClick;
+
+  FModeValuesBtn := TBitBtn.Create(FStatusPanel);
+  FModeValuesBtn.Parent := FStatusPanel;
+  FModeValuesBtn.Caption := 'Values';
+  FModeValuesBtn.Tag := 1;
+  FModeValuesBtn.Hint := 'Show example values on the canvas';
+  FModeValuesBtn.ShowHint := True;
+  FModeValuesBtn.SetBounds(536, 3, 58, 22);
+  FModeValuesBtn.OnClick := @TextModeBtnClick;
+
   FZoomLbl := TLabel.Create(FStatusPanel);
   FZoomLbl.Parent := FStatusPanel;
   FZoomLbl.AutoSize := False;
   FZoomLbl.Layout := tlCenter;
   FZoomLbl.Font.Style := [fsBold];
-  FZoomLbl.SetBounds(478, 4, 86, 20);
+  FZoomLbl.SetBounds(600, 4, 70, 20);
   FZoomLbl.Caption := 'Fit';
 
   FStatusLiveLbl := TLabel.Create(FStatusPanel);
   FStatusLiveLbl.Parent := FStatusPanel;
   FStatusLiveLbl.AutoSize := False;
   FStatusLiveLbl.Layout := tlCenter;
-  FStatusLiveLbl.SetBounds(570, 4, 250, 20);
+  FStatusLiveLbl.SetBounds(676, 4, 300, 20);
 
   FRestoreThemeBtn := TBitBtn.Create(FStatusPanel);
   FRestoreThemeBtn.Parent := FStatusPanel;
@@ -1526,6 +1548,7 @@ begin
   FCanvasCtrl.OnSelectionChanged := @CanvasSelectionChanged;
   FCanvasCtrl.OnMutated := @CanvasMutated;
   FCanvasCtrl.OnZoomChanged := @CanvasZoomChanged;
+  FCanvasCtrl.OnTextModeChanged := @CanvasTextModeChanged;
   FCanvasCtrl.OnUndoRequest := @CanvasUndoRequest;
   FCanvasCtrl.OnRedoRequest := @CanvasRedoRequest;
   FCanvasCtrl.OnDeleteRequest := @CanvasDeleteRequest;
@@ -1968,7 +1991,7 @@ begin
   if FWinAdvExpanded then FWinPropsGroup.Height := 214 else FWinPropsGroup.Height := 170;
   FSecAdvancedPanel.Visible := FSecAdvExpanded;
   if FSecAdvExpanded then FSecAdvToggle.Caption := '▾ Advanced' else FSecAdvToggle.Caption := '▸ Advanced';
-  if FSecAdvExpanded then FSecGroup.Height := 218 else FSecGroup.Height := 128;
+  if FSecAdvExpanded then FSecGroup.Height := 270 else FSecGroup.Height := 174;
   FChipAdvancedPanel.Visible := FChipAdvExpanded;
   if FChipAdvExpanded then FChipAdvToggle.Caption := '▾ Advanced' else FChipAdvToggle.Caption := '▸ Advanced';
   if FChipAdvExpanded then FChipGroup.Height := 390 else FChipGroup.Height := 176;
@@ -2206,6 +2229,10 @@ begin
     FWinAdvExpanded := FConfig.DesignerAdvancedVisible;
     FSecAdvExpanded := FConfig.DesignerAdvancedVisible;
     FChipAdvExpanded := FConfig.DesignerAdvancedVisible;
+    if FConfig.DesignerCanvasTextMode = 1 then
+      FCanvasCtrl.SetCanvasTextMode(ctmValues)
+    else
+      FCanvasCtrl.SetCanvasTextMode(ctmLabels);
   finally
     FUpdating := False;
   end;
@@ -3398,6 +3425,21 @@ begin
   UpdateStatusFooter;
 end;
 
+procedure TMangoHudNextUiHelper.CanvasTextModeChanged(Sender: TObject);
+begin
+  UpdateSegmentStates;
+end;
+
+procedure TMangoHudNextUiHelper.TextModeBtnClick(Sender: TObject);
+begin
+  if TComponent(Sender).Tag = 1 then
+    FCanvasCtrl.SetCanvasTextMode(ctmValues)
+  else
+    FCanvasCtrl.SetCanvasTextMode(ctmLabels);
+  FConfig.DesignerCanvasTextMode := Ord(FCanvasCtrl.CanvasTextMode);
+  ScheduleAutosave;
+end;
+
 procedure TMangoHudNextUiHelper.UpdateSegmentStates;
 var
   Tok: TMhDesignerTokens;
@@ -3473,6 +3515,8 @@ begin
 
   StylePill(FZoomFitBtn, FCanvasCtrl.ZoomFit, 0);
   StylePill(FZoom100Btn, not FCanvasCtrl.ZoomFit, 2);
+  StylePill(FModeLabelsBtn, FCanvasCtrl.CanvasTextMode = ctmLabels, 0);
+  StylePill(FModeValuesBtn, FCanvasCtrl.CanvasTextMode = ctmValues, 2);
 end;
 
 procedure TMangoHudNextUiHelper.StyleDesignerControls;
@@ -3516,8 +3560,8 @@ begin
   Buttons[20] := FRestoreThemeBtn;
   Buttons[21] := FSegButtons[0]; Buttons[22] := FSegButtons[1];
   Buttons[23] := FSegButtons[2]; Buttons[24] := FSegButtons[3];
-  Buttons[25] := nil; Buttons[26] := nil; Buttons[27] := nil;
-  Buttons[28] := nil; Buttons[29] := nil;
+  Buttons[25] := FModeLabelsBtn; Buttons[26] := FModeValuesBtn;
+  Buttons[27] := nil; Buttons[28] := nil; Buttons[29] := nil;
   for i := 0 to 29 do
     if Assigned(Buttons[i]) then
       StyleBitBtnTheme(Buttons[i], Tok.Text, Tok.Panel);

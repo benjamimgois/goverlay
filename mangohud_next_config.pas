@@ -40,6 +40,7 @@ type
     DesignerPaletteVisible: Boolean;
     DesignerInspectorVisible: Boolean;
     DesignerAdvancedVisible: Boolean;
+    DesignerCanvasTextMode: Integer; // 0 = Labels, 1 = Values
 
     // Options (mangohud-next server/config.h)
     Font: string;
@@ -300,6 +301,7 @@ begin
   DesignerPaletteVisible := True;
   DesignerInspectorVisible := True;
   DesignerAdvancedVisible := False;
+  DesignerCanvasTextMode := 0;
 
   Font := 'default';
   FontSize := 24;
@@ -765,6 +767,7 @@ begin
   DesignerPaletteVisible := ASource.DesignerPaletteVisible;
   DesignerInspectorVisible := ASource.DesignerInspectorVisible;
   DesignerAdvancedVisible := ASource.DesignerAdvancedVisible;
+  DesignerCanvasTextMode := ASource.DesignerCanvasTextMode;
   if Assigned(DesignerDoc) and Assigned(ASource.DesignerDoc) then
     DesignerDoc.Assign(ASource.DesignerDoc);
 end;
@@ -798,6 +801,8 @@ begin
     DesignerPaletteVisible := Ini.ReadBool('Visual', 'DesignerPaletteVisible', True);
     DesignerInspectorVisible := Ini.ReadBool('Visual', 'DesignerInspectorVisible', True);
     DesignerAdvancedVisible := Ini.ReadBool('Visual', 'DesignerAdvancedVisible', False);
+    DesignerCanvasTextMode := Ini.ReadInteger('Visual', 'DesignerCanvasTextMode', 0);
+    if (DesignerCanvasTextMode < 0) or (DesignerCanvasTextMode > 1) then DesignerCanvasTextMode := 0;
 
     Font := Ini.ReadString('Options', 'Font', Font);
     FontSize := Ini.ReadInteger('Options', 'FontSize', FontSize);
@@ -925,6 +930,7 @@ begin
     Ini.WriteBool('Visual', 'DesignerPaletteVisible', DesignerPaletteVisible);
     Ini.WriteBool('Visual', 'DesignerInspectorVisible', DesignerInspectorVisible);
     Ini.WriteBool('Visual', 'DesignerAdvancedVisible', DesignerAdvancedVisible);
+    Ini.WriteInteger('Visual', 'DesignerCanvasTextMode', DesignerCanvasTextMode);
 
     Ini.WriteString('Options', 'Font', Font);
     Ini.WriteInteger('Options', 'FontSize', FontSize);

@@ -10,6 +10,7 @@ uses
 
 type
   TMhSelectionLevel = (mslNone, mslWindow, mslSection, mslRow, mslChip);
+  TCanvasTextMode = (ctmLabels, ctmValues);
 
   TMhDropZoneKind = (
     dzNone,
@@ -64,6 +65,15 @@ type
     FIsLight: Boolean;
     FShowGrid: Boolean;
 
+    FTextMode: TCanvasTextMode;
+    FOnTextModeChanged: TMhCanvasSelectionEvent;
+
+    // Hover (mouse over chip, no drag)
+    FHoverWin: Integer;
+    FHoverSec: Integer;
+    FHoverRow: Integer;
+    FHoverChip: Integer;
+
     // Selection
     FSelWin: Integer;
     FSelSec: Integer;
@@ -115,11 +125,12 @@ type
     procedure PaintBoxDragOver(Sender, Source: TObject; X, Y: Integer;
       State: TDragState; var Accept: Boolean);
     procedure PaintBoxDragDrop(Sender, Source: TObject; X, Y: Integer);
+    procedure PaintBoxMouseLeave(Sender: TObject);
     procedure PaintBoxMouseWheel(Sender: TObject; Shift: TShiftState;
       WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
 
     procedure RenderDocToCanvas(ACanvas: TCanvas; const AClientRect: TRect;
-      ACaptureHitBoxes, ADrawOverlays: Boolean);
+      ACaptureHitBoxes, ADrawOverlays: Boolean; AMode: TCanvasTextMode);
     procedure ApplyDropAction(const ATarget: TMhDropTarget; AChip: TMhChip);
   public
     constructor Create(APaintBox: TPaintBox);
@@ -130,6 +141,8 @@ type
     procedure SetTheme(AIsLight: Boolean);
     procedure SetFitZoom;
     procedure SetPercentZoom;
+    procedure SetCanvasTextMode(AMode: TCanvasTextMode);
+    function HoverAt(X, Y: Integer): Boolean;
     function HandleKeyDown(AKey: Word; AShift: TShiftState): Boolean;
     procedure Invalidate;
     procedure ClampSelection;
@@ -155,8 +168,14 @@ type
     property SelChip: Integer read FSelChip;
     property ZoomFit: Boolean read FZoomFit;
     property ZoomScale: Double read FZoomScale;
+    property CanvasTextMode: TCanvasTextMode read FTextMode write SetCanvasTextMode;
+    property HoverWin: Integer read FHoverWin;
+    property HoverSec: Integer read FHoverSec;
+    property HoverRow: Integer read FHoverRow;
+    property HoverChip: Integer read FHoverChip;
     property OnSelectionChanged: TMhCanvasSelectionEvent read FOnSelectionChanged write FOnSelectionChanged;
     property OnZoomChanged: TMhCanvasSelectionEvent read FOnZoomChanged write FOnZoomChanged;
+    property OnTextModeChanged: TMhCanvasSelectionEvent read FOnTextModeChanged write FOnTextModeChanged;
     property OnMutated: TMhCanvasMutatedEvent read FOnMutated write FOnMutated;
     property OnUndoRequest: TMhCanvasSelectionEvent read FOnUndoRequest write FOnUndoRequest;
     property OnRedoRequest: TMhCanvasSelectionEvent read FOnRedoRequest write FOnRedoRequest;
@@ -166,9 +185,9 @@ type
 
 procedure DetectPrimaryScreenResolution(out AW, AH: Integer);
 procedure ParseResolutionMode(const AMode: string; out AW, AH: Integer);
-procedure MeasureDesignerChip(AChip: TMhChip; out AW, AH: Integer);
-procedure MeasureDesignerSection(ASec: TMhSection; out AW, AH: Integer);
-procedure MeasureDesignerWindow(AWin: TMhWindow; out AW, AH: Integer);
+procedure MeasureDesignerChip(AChip: TMhChip; out AW, AH: Integer; AMode: TCanvasTextMode = ctmValues);
+procedure MeasureDesignerSection(ASec: TMhSection; out AW, AH: Integer; AMode: TCanvasTextMode = ctmValues);
+procedure MeasureDesignerWindow(AWin: TMhWindow; out AW, AH: Integer; AMode: TCanvasTextMode = ctmValues);
 procedure ApplyAnchorToWindow(AWin: TMhWindow; ACanvasW, ACanvasH: Integer);
 procedure RecalculateAnchoredWindows(ADoc: TMhDesignerDoc; ACanvasW, ACanvasH: Integer);
 function ParseHexToTColor(const AHex: string; AFallback: TColor; out AAlpha: Byte): TColor;
@@ -299,7 +318,15 @@ begin
   end;
 end;
 
-procedure MeasureDesignerChip(AChip: TMhChip; out AW, AH: Integer);
+function CanvasTextForChip(AChip: TMhChip; AMode: TCanvasTextMode): string;
+begin
+  if (AMode = ctmLabels) and (AChip.Kind = mckMetric) then
+    Result := AChip.DisplayLabel
+  else
+    Result := MockTextForChip(AChip);
+end;
+
+procedure MeasureDesignerChip(AChip: TMhChip; out AW, AH: Integer; AMode: TCanvasTextMode = ctmValues);
 var
   FS: Integer;
   Txt: string;
@@ -329,7 +356,7 @@ begin
       end;
   else
     begin
-      Txt := MockTextForChip(AChip);
+      Txt := CanvasTextForChip(AChip, AMode);
       if AChip.Truncate > 0 then
         Txt := Copy(Txt, 1, AChip.Truncate);
       AW := Max(28, Round(Length(Txt) * FS * 0.58) + 8);
@@ -343,7 +370,7 @@ begin
   end;
 end;
 
-procedure MeasureDesignerSection(ASec: TMhSection; out AW, AH: Integer);
+procedure MeasureDesignerSection(ASec: TMhSection; out AW, AH: Integer; AMode: TCanvasTextMode = ctmValues);
 var
   r, c, RowW, RowH, CW, CH, GapC, GapR: Integer;
   Row: TMhRow;
@@ -359,7 +386,7 @@ begin
     RowH := 16;
     for c := 0 to Row.ChipCount - 1 do
     begin
-      MeasureDesignerChip(Row.Chips[c], CW, CH);
+      MeasureDesignerChip(Row.Chips[c], CW, CH, AMode);
       if c > 0 then RowW := RowW + GapC;
       RowW := RowW + CW;
       if CH > RowH then RowH := CH;
@@ -379,7 +406,7 @@ begin
     AH := AH + Max(2, ASec.AccentThickness * 2);
 end;
 
-procedure MeasureDesignerWindow(AWin: TMhWindow; out AW, AH: Integer);
+procedure MeasureDesignerWindow(AWin: TMhWindow; out AW, AH: Integer; AMode: TCanvasTextMode = ctmValues);
 var
   i, SW, SH: Integer;
 begin
@@ -393,7 +420,7 @@ begin
   end;
   for i := 0 to AWin.SectionCount - 1 do
   begin
-    MeasureDesignerSection(AWin.Sections[i], SW, SH);
+    MeasureDesignerSection(AWin.Sections[i], SW, SH, AMode);
     if AWin.SectionDirection = msdHorizontal then
     begin
       if i > 0 then AW := AW + Max(0, AWin.SectionGap);
@@ -466,6 +493,8 @@ begin
   FScale := 0.5;
   FZoomFit := True;
   FZoomScale := 1.0;
+  FTextMode := ctmLabels;
+  FHoverWin := -1; FHoverSec := -1; FHoverRow := -1; FHoverChip := -1;
   FPanX := 0;
   FPanY := 0;
   FDraggingPan := False;
@@ -483,6 +512,7 @@ begin
     FPaintBox.OnDragOver := @PaintBoxDragOver;
     FPaintBox.OnDragDrop := @PaintBoxDragDrop;
     FPaintBox.OnMouseWheel := @PaintBoxMouseWheel;
+    FPaintBox.OnMouseLeave := @PaintBoxMouseLeave;
   end;
 end;
 
@@ -497,6 +527,7 @@ begin
     FPaintBox.OnDragOver := nil;
     FPaintBox.OnDragDrop := nil;
     FPaintBox.OnMouseWheel := nil;
+    FPaintBox.OnMouseLeave := nil;
   end;
   inherited Destroy;
 end;
@@ -540,6 +571,42 @@ begin
   FZoomScale := Min(4.0, Max(0.1, FZoomScale));
   Invalidate;
   if Assigned(FOnZoomChanged) then FOnZoomChanged(Self);
+end;
+
+procedure TMhDesignerCanvas.SetCanvasTextMode(AMode: TCanvasTextMode);
+begin
+  if FTextMode = AMode then Exit;
+  FTextMode := AMode;
+  Invalidate;
+  if Assigned(FOnTextModeChanged) then FOnTextModeChanged(Self);
+end;
+
+function TMhDesignerCanvas.HoverAt(X, Y: Integer): Boolean;
+var
+  W, S, R, C: Integer;
+  Changed: Boolean;
+begin
+  W := -1; S := -1; R := -1; C := -1;
+  if Assigned(FDoc) and (FExternalDragId = '') and
+     (not FDraggingWin) and (not FDraggingChip) and (not FDraggingPan) then
+    HitTest(X, Y, W, S, R, C);
+  if C < 0 then
+  begin
+    W := -1; S := -1; R := -1;
+  end;
+  Changed := (W <> FHoverWin) or (S <> FHoverSec) or (R <> FHoverRow) or (C <> FHoverChip);
+  FHoverWin := W; FHoverSec := S; FHoverRow := R; FHoverChip := C;
+  if Changed then Invalidate;
+  Result := C >= 0;
+end;
+
+procedure TMhDesignerCanvas.PaintBoxMouseLeave(Sender: TObject);
+begin
+  if (FHoverChip >= 0) and (not FDraggingChip) and (not FDraggingWin) then
+  begin
+    FHoverWin := -1; FHoverSec := -1; FHoverRow := -1; FHoverChip := -1;
+    Invalidate;
+  end;
 end;
 
 function TMhDesignerCanvas.HandleKeyDown(AKey: Word; AShift: TShiftState): Boolean;
@@ -650,7 +717,7 @@ begin
 end;
 
 procedure TMhDesignerCanvas.RenderDocToCanvas(ACanvas: TCanvas; const AClientRect: TRect;
-  ACaptureHitBoxes, ADrawOverlays: Boolean);
+  ACaptureHitBoxes, ADrawOverlays: Boolean; AMode: TCanvasTextMode);
 var
   AvailW, AvailH, VpW, VpH, VpX, VpY: Integer;
   wi, si, ri, ci: Integer;
@@ -669,33 +736,44 @@ var
   WavePts: array[0..7] of TPoint;
   k: Integer;
   Tok: TMhDesignerTokens;
+  HoverR: TRect;
+  HoverFound: Boolean;
+  HoverTxt, HoverLbl, HoverEx: string;
 
   function S(V: Integer): Integer; inline;
   begin
     Result := Round(V * FScale);
   end;
 
-  procedure DrawDimLabel(const R: TRect; AW, AH: Integer);
+  procedure DrawTagLabel(const R: TRect; const ATxt: string);
   var
     Txt: string;
     LW, LX, LY: Integer;
   begin
-    Txt := Format('%d × %d', [AW, AH]);
+    Txt := ATxt;
     ACanvas.Font.Size := 8;
     ACanvas.Font.Style := [fsBold];
-    LW := ACanvas.TextWidth(Txt) + 10;
+    // TextWidth underestimates rendered width under Qt DPI scaling; pad generously
+    LW := Round(ACanvas.TextWidth(Txt) * 1.5) + 16;
     LX := R.Left;
-    LY := R.Top - 16;
+    if LX + LW > FViewportRect.Right - 2 then
+      LX := Max(FViewportRect.Left + 2, FViewportRect.Right - LW - 2);
+    LY := R.Top - 18;
     if LY < FViewportRect.Top + 2 then
       LY := R.Top + 2;
     ACanvas.Brush.Style := bsSolid;
     ACanvas.Brush.Color := Tok.Accent;
     ACanvas.Pen.Color := Tok.Accent;
-    ACanvas.FillRect(Rect(LX, LY, LX + LW, LY + 14));
+    ACanvas.FillRect(Rect(LX, LY, LX + LW, LY + 16));
     ACanvas.Font.Color := RGBToColor(6, 32, 46);
     ACanvas.Brush.Style := bsClear;
-    ACanvas.TextOut(LX + 5, LY + 3, Txt);
+    ACanvas.TextOut(LX + 8, LY + 3, Txt);
     ACanvas.Font.Style := [];
+  end;
+
+  procedure DrawDimLabel(const R: TRect; AW, AH: Integer);
+  begin
+    DrawTagLabel(R, Format('%d × %d', [AW, AH]));
   end;
 
 begin
@@ -775,7 +853,7 @@ begin
   for wi := 0 to FDoc.WindowCount - 1 do
   begin
     Win := FDoc.Windows[wi];
-    MeasureDesignerWindow(Win, WinW, WinH);
+    MeasureDesignerWindow(Win, WinW, WinH, AMode);
     WinR := Rect(
       FViewportRect.Left + S(Win.PosX),
       FViewportRect.Top + S(Win.PosY),
@@ -812,7 +890,7 @@ begin
     for si := 0 to Win.SectionCount - 1 do
     begin
       Sec := Win.Sections[si];
-      MeasureDesignerSection(Sec, SecW, SecH);
+      MeasureDesignerSection(Sec, SecW, SecH, AMode);
       SecR := Rect(CurX, CurY, CurX + S(SecW), CurY + S(SecH));
 
       if ACaptureHitBoxes then
@@ -873,7 +951,7 @@ begin
         MaxRowW := 0;
         for ci := 0 to Row.ChipCount - 1 do
         begin
-          MeasureDesignerChip(Row.Chips[ci], ChipW, ChipH);
+          MeasureDesignerChip(Row.Chips[ci], ChipW, ChipH, AMode);
           if S(ChipH) > RowH then RowH := S(ChipH);
           if ci > 0 then Inc(MaxRowW, Max(2, S(Sec.ColGap)));
           Inc(MaxRowW, S(ChipW));
@@ -899,7 +977,7 @@ begin
         for ci := 0 to Row.ChipCount - 1 do
         begin
           Chip := Row.Chips[ci];
-          MeasureDesignerChip(Chip, ChipW, ChipH);
+          MeasureDesignerChip(Chip, ChipW, ChipH, AMode);
           ChipR := Rect(RowX, RowY, RowX + S(ChipW), RowY + RowH);
 
           if ACaptureHitBoxes then
@@ -955,7 +1033,7 @@ begin
               ; // empty cell
           else
             begin
-              MockTxt := MockTextForChip(Chip);
+              MockTxt := CanvasTextForChip(Chip, AMode);
               ACanvas.Brush.Style := bsClear;
               ACanvas.Font.Color := TxtCol;
               ACanvas.Font.Size := Max(7, Min(18, Round(IfThen(Chip.FontSize > 0, Chip.FontSize, 18) * FScale * 0.65)));
@@ -1035,12 +1113,45 @@ begin
     else
       ACanvas.FillRect(FCurrentDrop.IndicatorRect);
   end;
+
+  // Hover chip tag: name + example value, hidden during drags / when equal
+  if ADrawOverlays and (FHoverChip >= 0) and Assigned(FDoc) and
+     (not FDraggingChip) and (not FDraggingWin) and (not FDraggingPan) and
+     (FExternalDragId = '') then
+  begin
+    HoverFound := False;
+    for k := 0 to High(FChipBoxes) do
+      if (FChipBoxes[k].WinIdx = FHoverWin) and (FChipBoxes[k].SecIdx = FHoverSec) and
+         (FChipBoxes[k].RowIdx = FHoverRow) and (FChipBoxes[k].ChipIdx = FHoverChip) then
+      begin
+        HoverR := FChipBoxes[k].Rect;
+        HoverFound := True;
+        Break;
+      end;
+    if HoverFound and (FHoverWin >= 0) and (FHoverWin < FDoc.WindowCount) and
+       (FHoverSec >= 0) and (FHoverSec < FDoc.Windows[FHoverWin].SectionCount) and
+       (FHoverRow >= 0) and (FHoverRow < FDoc.Windows[FHoverWin].Sections[FHoverSec].RowCount) and
+       (FHoverChip < FDoc.Windows[FHoverWin].Sections[FHoverSec].Rows[FHoverRow].ChipCount) then
+    begin
+      Chip := FDoc.Windows[FHoverWin].Sections[FHoverSec].Rows[FHoverRow].Chips[FHoverChip];
+      HoverLbl := Chip.DisplayLabel;
+      HoverEx := MockTextForChip(Chip);
+      if HoverLbl <> HoverEx then
+      begin
+        if AMode = ctmLabels then
+          HoverTxt := HoverLbl + ' · ' + HoverEx
+        else
+          HoverTxt := HoverEx + ' · ' + HoverLbl;
+        DrawTagLabel(HoverR, HoverTxt);
+      end;
+    end;
+  end;
 end;
 
 procedure TMhDesignerCanvas.PaintBoxPaint(Sender: TObject);
 begin
   if not Assigned(FPaintBox) then Exit;
-  RenderDocToCanvas(FPaintBox.Canvas, FPaintBox.ClientRect, True, True);
+  RenderDocToCanvas(FPaintBox.Canvas, FPaintBox.ClientRect, True, True, FTextMode);
 end;
 
 function TMhDesignerCanvas.HitTest(X, Y: Integer; out AWin, ASec, ARow, AChip: Integer): Boolean;
@@ -1374,7 +1485,9 @@ begin
       FCurrentDrop := ComputeDropTarget(X, Y);
       Invalidate;
     end;
-  end;
+  end
+  else
+    HoverAt(X, Y);
 end;
 
 procedure TMhDesignerCanvas.PaintBoxMouseUp(Sender: TObject; Button: TMouseButton;
@@ -1474,7 +1587,7 @@ begin
   Png := TPortableNetworkGraphic.Create;
   try
     Bmp.SetSize(AWidth, AHeight);
-    RenderDocToCanvas(Bmp.Canvas, Rect(0, 0, AWidth, AHeight), False, False);
+    RenderDocToCanvas(Bmp.Canvas, Rect(0, 0, AWidth, AHeight), False, False, ctmValues);
     Png.Assign(Bmp);
     Png.SaveToStream(AOutStream);
     Result := AOutStream.Size > 0;
