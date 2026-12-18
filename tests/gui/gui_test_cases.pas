@@ -12551,7 +12551,9 @@ begin
   // Issue #512: a virtual absolute mouse with a js node was read as a gamepad
   AssertFalse('Mouse buttons only', HasGamepadButtons([$110, $111, $112, $113, $114]));
   AssertTrue('Gamepad buttons', HasGamepadButtons([$130, $131]));
-  AssertTrue('Joystick buttons', HasGamepadButtons([$120]));
+  // Issue #521: joystick-range-only devices (ASRock LED Controller, $124) are not gamepads
+  AssertFalse('Joystick buttons only', HasGamepadButtons([$120]));
+  AssertFalse('ASRock LED Controller buttons', HasGamepadButtons([$105, $108, $124, $142, $15A, $15B]));
 end;
 
 procedure TGoverlayGuiTests.TestGamepadDisconnectHidesVisuals;
