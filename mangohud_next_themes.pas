@@ -5,7 +5,10 @@ unit mangohud_next_themes;
 interface
 
 uses
-  Classes, SysUtils, StrUtils, fpjson, jsonparser;
+  Classes, SysUtils, StrUtils, fpjson, jsonparser, mangohud_next_designer_model;
+
+const
+  STOCK_THEME_ID = '__stock__';
 
 type
   { TMangoHudNextTheme }
@@ -19,9 +22,12 @@ type
     Tags: TStringList;
     Featured: Boolean;
     IsUserTheme: Boolean;
+    IsStock: Boolean;
     FolderPath: string;
     YamlPath: string;
+    LayoutPath: string;
     PreviewPath: string;
+    IsEditable: Boolean;
 
     constructor Create;
     destructor Destroy; override;
@@ -49,6 +55,10 @@ type
 
 function ExtractMangoHudNextHudSection(const ARawYaml: string): string;
 function LoadThemeHudYaml(const AYamlPath: string): string;
+function ResolveStockPreviewPath(const ABuiltInDir: string): string;
+function SlugifyThemeId(const AName: string): string;
+function SaveUserPreset(const AUserDir, APresetName: string; ADoc: TMhDesignerDoc;
+  APreviewPngStream: TStream = nil): string;
 
 implementation
 
@@ -58,6 +68,22 @@ begin
             (Pos('..', ARelPath) = 0) and
             (ARelPath[1] <> '/') and
             (ARelPath[1] <> '\');
+end;
+
+function ResolveStockPreviewPath(const ABuiltInDir: string): string;
+var
+  Cand: string;
+begin
+  Result := '';
+  if Trim(ABuiltInDir) <> '' then
+  begin
+    Cand := IncludeTrailingPathDelimiter(ExtractFileDir(ExcludeTrailingPathDelimiter(ABuiltInDir))) + 'stock-preview.png';
+    if FileExists(Cand) then Exit(Cand);
+  end;
+
+  Cand := IncludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0))) +
+    'data' + DirectorySeparator + 'mangohud-next' + DirectorySeparator + 'stock-preview.png';
+  if FileExists(Cand) then Exit(Cand);
 end;
 
 function ExtractMangoHudNextHudSection(const ARawYaml: string): string;
@@ -144,6 +170,8 @@ begin
   Category := 'other';
   Featured := False;
   IsUserTheme := False;
+  IsStock := False;
+  IsEditable := False;
 end;
 
 destructor TMangoHudNextTheme.Destroy;
@@ -224,7 +252,7 @@ end;
 procedure TMangoHudNextThemeRegistry.ScanRoot(const ARootDir: string; AIsUser: Boolean);
 var
   SR: TSearchRec;
-  BaseDir, ThemeDir, JsonPath, YamlRel, PrevRel, JsonStr: string;
+  BaseDir, ThemeDir, JsonPath, YamlRel, LayoutRel, PrevRel, JsonStr: string;
   Theme: TMangoHudNextTheme;
   SL: TStringList;
   JData: TJSONData;
@@ -243,6 +271,7 @@ begin
         begin
           ThemeDir := BaseDir + SR.Name + DirectorySeparator;
           YamlRel := 'theme.yml';
+          LayoutRel := 'layout.json';
           PrevRel := 'preview.png';
 
           Theme := TMangoHudNextTheme.Create;
@@ -278,6 +307,8 @@ begin
 
                   if IsSafeThemeRelPath(Trim(JObj.Get('yaml', ''))) then
                     YamlRel := Trim(JObj.Get('yaml', ''));
+                  if IsSafeThemeRelPath(Trim(JObj.Get('layout', ''))) then
+                    LayoutRel := Trim(JObj.Get('layout', ''));
                   if IsSafeThemeRelPath(Trim(JObj.Get('preview', ''))) then
                     PrevRel := Trim(JObj.Get('preview', ''));
 
@@ -297,12 +328,14 @@ begin
           end;
 
           Theme.YamlPath := ThemeDir + YamlRel;
+          Theme.LayoutPath := ThemeDir + LayoutRel;
+          Theme.IsEditable := FileExists(Theme.LayoutPath);
           if FileExists(ThemeDir + PrevRel) then
             Theme.PreviewPath := ThemeDir + PrevRel
           else
             Theme.PreviewPath := '';
 
-          if FileExists(Theme.YamlPath) then
+          if FileExists(Theme.YamlPath) or Theme.IsEditable then
           begin
             ExistingIdx := IndexOfId(Theme.Id);
             if ExistingIdx >= 0 then
@@ -335,7 +368,11 @@ begin
       A := TMangoHudNextTheme(FThemes[i]);
       B := TMangoHudNextTheme(FThemes[j]);
       SwapNeeded := False;
-      if (not A.Featured) and B.Featured then
+      if (not A.IsStock) and B.IsStock then
+        SwapNeeded := True
+      else if A.IsStock and (not B.IsStock) then
+        SwapNeeded := False
+      else if (not A.Featured) and B.Featured then
         SwapNeeded := True
       else if (A.Featured = B.Featured) and (CompareText(A.Name, B.Name) > 0) then
         SwapNeeded := True;
@@ -348,8 +385,31 @@ begin
 end;
 
 procedure TMangoHudNextThemeRegistry.ScanDirectories(const ABuiltInDir, AUserDir: string);
+var
+  StockTheme: TMangoHudNextTheme;
 begin
   Clear;
+
+  StockTheme := TMangoHudNextTheme.Create;
+  StockTheme.Id := STOCK_THEME_ID;
+  StockTheme.Name := 'Stock';
+  StockTheme.Author := 'flightlessmango (MangoHud)';
+  StockTheme.Description := 'Upstream MangoHud Next default HUD, customizable via Layouts & Color Theme above.';
+  StockTheme.Category := 'builtin';
+  StockTheme.Tags.Add('stock');
+  StockTheme.Tags.Add('default');
+  StockTheme.Tags.Add('mangohud');
+  StockTheme.Tags.Add('upstream');
+  StockTheme.Featured := True;
+  StockTheme.IsUserTheme := False;
+  StockTheme.IsStock := True;
+  StockTheme.IsEditable := True;
+  StockTheme.FolderPath := '';
+  StockTheme.YamlPath := '';
+  StockTheme.LayoutPath := '';
+  StockTheme.PreviewPath := ResolveStockPreviewPath(ABuiltInDir);
+  FThemes.Add(StockTheme);
+
   ScanRoot(ABuiltInDir, False);
   ScanRoot(AUserDir, True);
   SortThemes;
@@ -415,6 +475,99 @@ begin
     if Result.IndexOf(Candidate) < 0 then
       Result.Add(Candidate);
   end;
+end;
+
+function SlugifyThemeId(const AName: string): string;
+var
+  i: Integer;
+  Ch: Char;
+  LastDash: Boolean;
+begin
+  Result := '';
+  LastDash := False;
+  for i := 1 to Length(AName) do
+  begin
+    Ch := LowerCase(AName[i]);
+    if Ch in ['a'..'z', '0'..'9'] then
+    begin
+      Result := Result + Ch;
+      LastDash := False;
+    end
+    else if (not LastDash) and (Result <> '') then
+    begin
+      Result := Result + '-';
+      LastDash := True;
+    end;
+  end;
+  while (Result <> '') and (Result[Length(Result)] = '-') do
+    Delete(Result, Length(Result), 1);
+  if Result = '' then
+    Result := 'custom-preset';
+end;
+
+function SaveUserPreset(const AUserDir, APresetName: string; ADoc: TMhDesignerDoc;
+  APreviewPngStream: TStream): string;
+var
+  Slug, Dir: string;
+  JObj: TJSONObject;
+  TagsArr: TJSONArray;
+  SL: TStringList;
+  FS: TFileStream;
+begin
+  Result := '';
+  if (Trim(AUserDir) = '') or (not Assigned(ADoc)) then Exit;
+  Slug := SlugifyThemeId(APresetName);
+  Dir := IncludeTrailingPathDelimiter(AUserDir) + Slug + DirectorySeparator;
+  if not DirectoryExists(Dir) then
+    ForceDirectories(Dir);
+
+  if not ADoc.SaveToFile(Dir + 'layout.json') then Exit;
+
+  SL := TStringList.Create;
+  try
+    SL.Text := ADoc.CompileHudYaml;
+    SL.SaveToFile(Dir + 'theme.yml');
+  finally
+    SL.Free;
+  end;
+
+  JObj := TJSONObject.Create;
+  try
+    JObj.Add('name', Trim(APresetName));
+    JObj.Add('author', 'User');
+    JObj.Add('description', 'Custom layout created in GOverlay Designer');
+    JObj.Add('category', 'user');
+    JObj.Add('featured', False);
+    JObj.Add('layout', 'layout.json');
+    JObj.Add('yaml', 'theme.yml');
+    JObj.Add('preview', 'preview.png');
+    TagsArr := TJSONArray.Create;
+    TagsArr.Add('user');
+    TagsArr.Add('custom');
+    JObj.Add('tags', TagsArr);
+    SL := TStringList.Create;
+    try
+      SL.Text := JObj.FormatJSON([], 2);
+      SL.SaveToFile(Dir + 'theme.json');
+    finally
+      SL.Free;
+    end;
+  finally
+    JObj.Free;
+  end;
+
+  if Assigned(APreviewPngStream) and (APreviewPngStream.Size > 0) then
+  begin
+    APreviewPngStream.Position := 0;
+    FS := TFileStream.Create(Dir + 'preview.png', fmCreate);
+    try
+      FS.CopyFrom(APreviewPngStream, APreviewPngStream.Size);
+    finally
+      FS.Free;
+    end;
+  end;
+
+  Result := Slug;
 end;
 
 end.

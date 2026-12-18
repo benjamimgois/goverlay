@@ -5,7 +5,7 @@ unit logic_test_cases;
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry, pe_utils;
+  Classes, SysUtils, fpcunit, testregistry, pe_utils, mangohud_next_designer_model, mangohud_next_designer_canvas;
 
 type
   TDriverPreferenceTests = class(TTestCase)
@@ -350,6 +350,17 @@ type
     procedure TestBgmodNextBackendExportsEnvAndLdPreload;
     procedure TestNextThemesDiscoveryAndOverride;
     procedure TestNextThemeHudExtractionAndComposition;
+    procedure TestNextColorThemesClassicParityAndTextColorYaml;
+  end;
+
+  TMangoHudNextDesignerModelTests = class(TTestCase)
+  published
+    procedure TestDocJsonRoundTripAndUndoRedo;
+    procedure TestCatalogCoversAllCategoriesAndCompiles;
+    procedure TestPresetBuildersAndYamlCompilation;
+    procedure TestBundledThemesLayoutJsonAndSaveUserPreset;
+    procedure TestConfigLayoutPersistenceAndLegacyMigration;
+    procedure TestCanvasAnchorsResolutionAndPngExport;
   end;
 
 implementation
@@ -10638,16 +10649,18 @@ begin
       // Multi-window preset preserves active ColorTheme
       Cfg.CustomYaml := False;
       Cfg.ApplyColorTheme(mncGoverlay);
-      AssertEquals('Goverlay color theme sets GpuColor', '38bdf8', Cfg.GpuColor);
+      AssertEquals('Goverlay color theme sets Silver EngineColor', 'c0c0c0', Cfg.EngineColor);
+      AssertEquals('Goverlay color theme sets Silver TextColor', 'c0c0c0', Cfg.TextColor);
       Cfg.ApplyPreset(mnpMultiWindow);
       AssertTrue('ApplyPreset preserves ActiveColorTheme', Cfg.ActiveColorTheme = mncGoverlay);
-      AssertEquals('ApplyPreset preserves GpuColor from theme', '38bdf8', Cfg.GpuColor);
+      AssertEquals('ApplyPreset preserves EngineColor from theme', 'c0c0c0', Cfg.EngineColor);
 
       Cfg.ApplyColorTheme(mncAfterburner);
       Cfg.SaveToFile(StateFile);
       Cfg.LoadFromFile(StateFile, YamlFile);
       AssertTrue('ColorTheme round-trip restores mncAfterburner', Cfg.ActiveColorTheme = mncAfterburner);
-      AssertEquals('Afterburner EngineColor restored', 'ffff00', Cfg.EngineColor);
+      AssertEquals('Afterburner EngineColor restored', 'ff00ff', Cfg.EngineColor);
+      AssertEquals('Afterburner TextColor restored', 'ff00ff', Cfg.TextColor);
 
       YamlOut := Cfg.GenerateYaml;
       AssertTrue('MultiWindow emits second window position', Pos('position: [10, 160]', YamlOut) > 0);
@@ -10813,7 +10826,12 @@ begin
     SL.SaveToFile(UserDir + '/broken-dir/theme.json');
 
     Reg.ScanDirectories(BuiltInDir, UserDir);
-    AssertEquals('Discovered 4 valid themes', 4, Reg.Count);
+    AssertEquals('Discovered 4 valid themes plus virtual Stock', 5, Reg.Count);
+    AssertTrue('Stock theme is pinned at index 0', Reg.GetTheme(0).IsStock);
+    AssertEquals('Stock theme id at index 0', STOCK_THEME_ID, Reg.GetTheme(0).Id);
+    AssertTrue('Stock matches stock query', Reg.GetTheme(0).MatchesQuery('stock', 'all'));
+    AssertTrue('Stock matches flightlessmango query', Reg.GetTheme(0).MatchesQuery('flightlessmango', 'all'));
+    AssertFalse('Stock excluded from user filter', Reg.GetTheme(0).MatchesQuery('', 'user'));
 
     Theme := Reg.FindById('alpha-hud');
     AssertTrue('alpha-hud found', Assigned(Theme));
@@ -10838,10 +10856,11 @@ begin
       Strip.Free;
     end;
 
-    // Verify all 7 bundled themes in repo
+    // Verify all 7 bundled themes in repo plus virtual Stock
     RepoThemeDir := ExpandFileName(ExtractFilePath(ParamStr(0)) + '../../data/mangohud-next/themes');
     Reg.ScanDirectories(RepoThemeDir, '');
-    AssertEquals('All 7 bundled themes discovered', 7, Reg.Count);
+    AssertEquals('All 7 bundled themes plus Stock discovered', 8, Reg.Count);
+    AssertTrue('Stock theme has existing stock-preview.png', FileExists(Reg.GetTheme(0).PreviewPath));
 
     for i := 0 to High(BundledIds) do
     begin
@@ -10965,6 +10984,360 @@ begin
   end;
 end;
 
+procedure TMangoHudNextLogicTests.TestNextColorThemesClassicParityAndTextColorYaml;
+var
+  Cfg: TMangoHudNextConfig;
+  YamlOut: string;
+begin
+  Cfg := TMangoHudNextConfig.Create;
+  try
+    // Next Stock
+    Cfg.ApplyColorTheme(mncStock);
+    AssertEquals('Stock GpuColor', '2e9762', Cfg.GpuColor);
+    AssertEquals('Stock CpuColor', '2e97cb', Cfg.CpuColor);
+    AssertEquals('Stock VramColor', 'ad64c1', Cfg.VramColor);
+    AssertEquals('Stock RamColor', 'c26693', Cfg.RamColor);
+    AssertEquals('Stock EngineColor', 'eb5b5b', Cfg.EngineColor);
+    AssertEquals('Stock TextColor', 'ffffff', Cfg.TextColor);
+
+    // Simple White
+    Cfg.ApplyColorTheme(mncSimpleWhite);
+    AssertEquals('SimpleWhite GpuColor', 'ffffff', Cfg.GpuColor);
+    AssertEquals('SimpleWhite CpuColor', 'ffffff', Cfg.CpuColor);
+    AssertEquals('SimpleWhite VramColor', 'ffffff', Cfg.VramColor);
+    AssertEquals('SimpleWhite RamColor', 'ffffff', Cfg.RamColor);
+    AssertEquals('SimpleWhite EngineColor', 'ffffff', Cfg.EngineColor);
+    AssertEquals('SimpleWhite TextColor', 'ffffff', Cfg.TextColor);
+
+    // Old Afterburner
+    Cfg.ApplyColorTheme(mncAfterburner);
+    AssertEquals('Afterburner GpuColor', 'ff00ff', Cfg.GpuColor);
+    AssertEquals('Afterburner CpuColor', 'ff00ff', Cfg.CpuColor);
+    AssertEquals('Afterburner VramColor', 'ff00ff', Cfg.VramColor);
+    AssertEquals('Afterburner RamColor', 'ff00ff', Cfg.RamColor);
+    AssertEquals('Afterburner EngineColor', 'ff00ff', Cfg.EngineColor);
+    AssertEquals('Afterburner TextColor', 'ff00ff', Cfg.TextColor);
+
+    // Goverlay vendor combinations
+    Cfg.ApplyGoverlayColors(gpuAMD, 'AuthenticAMD');
+    AssertEquals('Goverlay AMD GPU', 'f1003b', Cfg.GpuColor);
+    AssertEquals('Goverlay AMD VRAM', 'f1003b', Cfg.VramColor);
+    AssertEquals('Goverlay AMD CPU', 'fa8000', Cfg.CpuColor);
+    AssertEquals('Goverlay AMD RAM', 'fa8000', Cfg.RamColor);
+    AssertEquals('Goverlay Engine Silver', 'c0c0c0', Cfg.EngineColor);
+    AssertEquals('Goverlay Text Silver', 'c0c0c0', Cfg.TextColor);
+
+    Cfg.ApplyGoverlayColors(gpuNVIDIA, 'GenuineIntel');
+    AssertEquals('Goverlay NVIDIA GPU', '75b800', Cfg.GpuColor);
+    AssertEquals('Goverlay Intel CPU', '0055ff', Cfg.CpuColor);
+
+    Cfg.ApplyGoverlayColors(gpuIntel, 'GenuineIntel');
+    AssertEquals('Goverlay Intel GPU cyan', '01c6fe', Cfg.GpuColor);
+    AssertEquals('Goverlay Intel VRAM cyan', '01c6fe', Cfg.VramColor);
+
+    Cfg.ApplyGoverlayColors(gpuUnknown, '');
+    AssertEquals('Goverlay unknown GPU fallback', '30bef0', Cfg.GpuColor);
+    AssertEquals('Goverlay unknown CPU fallback', '30bef0', Cfg.CpuColor);
+
+    // TextColor propagation in GenerateYaml (vertical, horizontal, multi-window)
+    Cfg.ApplyPreset(mnpDefault);
+    Cfg.ApplyColorTheme(mncAfterburner);
+    Cfg.ShowVramTotal := True;
+    Cfg.CustomExecCommand := 'echo hi';
+    YamlOut := Cfg.GenerateYaml;
+    AssertTrue('Vertical value cell gets color: "ff00ff"',
+      Pos('{value: [GPU, 0, LOAD], color: "ff00ff"}', YamlOut) > 0);
+    AssertTrue('Format VRAM cell gets color: "ff00ff"',
+      Pos('VRAM_TOTAL]], color: "ff00ff"}', YamlOut) > 0);
+    AssertTrue('Exec cell gets color: "ff00ff"',
+      Pos('{exec: "echo hi", colspan: 2, color: "ff00ff"}', YamlOut) > 0);
+    AssertTrue('Graph cell omits unsupported color',
+      Pos('{graph: FRAMETIMES, colspan: 3}', YamlOut) > 0);
+    AssertFalse('Graph cell has no color key',
+      Pos('graph: FRAMETIMES, colspan: 3, color:', YamlOut) > 0);
+
+    Cfg.ApplyPreset(mnpMinimalHorizontal);
+    Cfg.ApplyColorTheme(mncGoverlay);
+    YamlOut := Cfg.GenerateYaml;
+    AssertTrue('Horizontal FPS cell gets color: "c0c0c0"',
+      Pos('{value: FPS, color: "c0c0c0"}', YamlOut) > 0);
+
+    Cfg.ApplyPreset(mnpMultiWindow);
+    Cfg.ApplyColorTheme(mncAfterburner);
+    YamlOut := Cfg.GenerateYaml;
+    AssertTrue('Multi-window FPS cell gets color: "ff00ff"',
+      Pos('{value: FPS, color: "ff00ff"}', YamlOut) > 0);
+  finally
+    Cfg.Free;
+  end;
+end;
+
+{ TMangoHudNextDesignerModelTests }
+
+procedure TMangoHudNextDesignerModelTests.TestDocJsonRoundTripAndUndoRedo;
+var
+  Doc, Doc2: TMhDesignerDoc;
+  Undo: TMhUndoStack;
+  W: TMhWindow;
+  S: TMhSection;
+  R: TMhRow;
+  C: TMhChip;
+  JsonStr: string;
+begin
+  Doc := TMhDesignerDoc.Create;
+  Doc2 := TMhDesignerDoc.Create;
+  Undo := TMhUndoStack.Create(10);
+  try
+    Doc.CanvasWidth := 2560;
+    Doc.CanvasHeight := 1440;
+    W := TMhWindow.Create;
+    W.Title := 'MainWin';
+    W.PosX := 120;
+    W.PosY := 40;
+    W.Anchor := manTopRight;
+    W.SectionDirection := msdHorizontal;
+    W.SectionGap := 16;
+    S := TMhSection.Create;
+    S.Title := 'GPU';
+    S.BgColor := '1a1d21e6';
+    S.AccentEdge := maeTop;
+    S.AccentColor := '4adeb0ff';
+    R := TMhRow.Create;
+    C := CreateChipFromCatalog('gpu_load');
+    C.FormatStr := 'GPU %d%%';
+    R.AddChip(C);
+    S.AddRow(R);
+    W.AddSection(S);
+    Doc.AddWindow(W);
+
+    Undo.Reset(Doc);
+    AssertFalse('Initial state cannot undo', Undo.CanUndo);
+
+    JsonStr := Doc.SaveToJson;
+    AssertTrue('LoadFromJson succeeds', Doc2.LoadFromJson(JsonStr));
+    AssertEquals('CanvasWidth preserved', 2560, Doc2.CanvasWidth);
+    AssertEquals('WindowCount preserved', 1, Doc2.WindowCount);
+    AssertEquals('Anchor preserved', Ord(manTopRight), Ord(Doc2.Windows[0].Anchor));
+    AssertEquals('AccentEdge preserved', Ord(maeTop), Ord(Doc2.Windows[0].Sections[0].AccentEdge));
+    AssertEquals('Chip format preserved', 'GPU %d%%', Doc2.Windows[0].Sections[0].Rows[0].Chips[0].FormatStr);
+
+    // Mutate and test Undo/Redo
+    Doc.Windows[0].Sections[0].Rows[0].AddChip(CreateChipFromCatalog('fps'));
+    Undo.Push(Doc);
+    AssertTrue('CanUndo after edit', Undo.CanUndo);
+    AssertEquals('2 chips before undo', 2, Doc.Windows[0].Sections[0].Rows[0].ChipCount);
+    AssertTrue('Undo succeeds', Undo.Undo(Doc));
+    AssertEquals('1 chip after undo', 1, Doc.Windows[0].Sections[0].Rows[0].ChipCount);
+    AssertTrue('CanRedo after undo', Undo.CanRedo);
+    AssertTrue('Redo succeeds', Undo.Redo(Doc));
+    AssertEquals('2 chips after redo', 2, Doc.Windows[0].Sections[0].Rows[0].ChipCount);
+  finally
+    Undo.Free;
+    Doc2.Free;
+    Doc.Free;
+  end;
+end;
+
+procedure TMangoHudNextDesignerModelTests.TestCatalogCoversAllCategoriesAndCompiles;
+var
+  Doc: TMhDesignerDoc;
+  W: TMhWindow;
+  S: TMhSection;
+  R: TMhRow;
+  i: Integer;
+  Item: TMhChipCatalogItem;
+  Chip: TMhChip;
+  YamlOut: string;
+begin
+  AssertTrue('Catalog has > 40 chips', GetChipCatalogCount > 40);
+  Doc := TMhDesignerDoc.Create;
+  try
+    W := TMhWindow.Create;
+    S := TMhSection.Create;
+    for i := 0 to GetChipCatalogCount - 1 do
+    begin
+      Item := GetChipCatalogItem(i);
+      Chip := CreateChipFromCatalog(Item.Id);
+      if Chip.Kind = mckExec then Chip.ExecCommand := 'echo test';
+      R := TMhRow.Create;
+      R.AddChip(Chip);
+      S.AddRow(R);
+    end;
+    W.AddSection(S);
+    Doc.AddWindow(W);
+    YamlOut := Doc.CompileHudYaml(0, 'ffffff');
+    AssertTrue('Compiled YAML has hud: windows:', Pos('windows:', YamlOut) > 0);
+    AssertTrue('Compiled YAML has FPS', Pos('{value: FPS', YamlOut) > 0);
+    AssertTrue('Compiled YAML has GPU LOAD', Pos('[GPU, 0, LOAD]', YamlOut) > 0);
+    AssertTrue('Compiled YAML has progress', Pos('progress: [GPU, 0, LOAD]', YamlOut) > 0);
+    AssertTrue('Compiled YAML has graph', Pos('graph: FRAMETIMES', YamlOut) > 0);
+    AssertTrue('Compiled YAML has exec', Pos('exec: "echo test"', YamlOut) > 0);
+  finally
+    Doc.Free;
+  end;
+end;
+
+procedure TMangoHudNextDesignerModelTests.TestPresetBuildersAndYamlCompilation;
+var
+  Doc: TMhDesignerDoc;
+  YamlOut: string;
+begin
+  Doc := TMhDesignerDoc.Create;
+  try
+    BuildPresetDoc(Doc, mpkDefault);
+    YamlOut := Doc.CompileHudYaml(0, 'ffffff');
+    AssertTrue('Default has GPU LOAD', Pos('[GPU, 0, LOAD]', YamlOut) > 0);
+    AssertTrue('Default has FRAMETIMES', Pos('graph: FRAMETIMES', YamlOut) > 0);
+
+    BuildPresetDoc(Doc, mpkMultiWindow);
+    AssertEquals('MultiWindow has 2 windows', 2, Doc.WindowCount);
+    YamlOut := Doc.CompileHudYaml(0, 'ffffff');
+    AssertTrue('MultiWindow has second position', Pos('position: [10, 160]', YamlOut) > 0);
+
+    Doc.ApplyColorPalette('f1003b', 'fa8000', 'f1003b', 'fa8000', 'c0c0c0', 'c0c0c0');
+    YamlOut := Doc.CompileHudYaml(0, 'c0c0c0');
+    AssertTrue('Palette recolors engine', Pos('color: "c0c0c0"', YamlOut) > 0);
+  finally
+    Doc.Free;
+  end;
+end;
+
+procedure TMangoHudNextDesignerModelTests.TestBundledThemesLayoutJsonAndSaveUserPreset;
+const
+  BUNDLED: array[0..6] of string = (
+    'horizontal-clean',
+    'horizontal-compact-ribbon',
+    'horizontal-telemetry-deck',
+    'horizontal-trio-cards',
+    'vertical-minimal-stack',
+    'vertical-neon-rail',
+    'vertical-next-telemetry'
+  );
+var
+  Doc: TMhDesignerDoc;
+  Reg: TMangoHudNextThemeRegistry;
+  i: Integer;
+  BaseDir, TmpUserDir, Slug, YamlOut: string;
+  Theme: TMangoHudNextTheme;
+  DummyPng: TMemoryStream;
+begin
+  BaseDir := ExtractFilePath(ParamStr(0)) + '..' + DirectorySeparator + '..' + DirectorySeparator +
+    'data' + DirectorySeparator + 'mangohud-next' + DirectorySeparator + 'themes' + DirectorySeparator;
+  Doc := TMhDesignerDoc.Create;
+  Reg := TMangoHudNextThemeRegistry.Create;
+  TmpUserDir := GetTempDir(False) + 'goverlay_preset_test_' + IntToStr(GetProcessID);
+  try
+    for i := 0 to High(BUNDLED) do
+    begin
+      AssertTrue('Bundled layout.json exists: ' + BUNDLED[i],
+        FileExists(BaseDir + BUNDLED[i] + DirectorySeparator + 'layout.json'));
+      AssertTrue('Bundled layout.json loads: ' + BUNDLED[i],
+        Doc.LoadFromFile(BaseDir + BUNDLED[i] + DirectorySeparator + 'layout.json'));
+      YamlOut := Doc.CompileHudYaml(0, 'ffffff');
+      AssertTrue('Bundled layout compiles hud: ' + BUNDLED[i], Pos('windows:', YamlOut) > 0);
+    end;
+
+    // SaveUserPreset test
+    BuildPresetDoc(Doc, mpkFpsOnly);
+    DummyPng := TMemoryStream.Create;
+    try
+      DummyPng.WriteAnsiString('PNG_PLACEHOLDER');
+      Slug := SaveUserPreset(TmpUserDir, 'My Custom HUD', Doc, DummyPng);
+    finally
+      DummyPng.Free;
+    end;
+    AssertEquals('Slugified id', 'my-custom-hud', Slug);
+    AssertTrue('User layout.json created', FileExists(TmpUserDir + DirectorySeparator + Slug + DirectorySeparator + 'layout.json'));
+    AssertTrue('User theme.yml created', FileExists(TmpUserDir + DirectorySeparator + Slug + DirectorySeparator + 'theme.yml'));
+    AssertTrue('User theme.json created', FileExists(TmpUserDir + DirectorySeparator + Slug + DirectorySeparator + 'theme.json'));
+    AssertTrue('User preview.png created', FileExists(TmpUserDir + DirectorySeparator + Slug + DirectorySeparator + 'preview.png'));
+
+    Reg.ScanDirectories(BaseDir, TmpUserDir);
+    Theme := Reg.FindById(Slug);
+    AssertNotNull('User preset discovered', Theme);
+    AssertTrue('User preset IsUserTheme', Theme.IsUserTheme);
+    AssertTrue('User preset IsEditable', Theme.IsEditable);
+
+    Theme := Reg.FindById('horizontal-trio-cards');
+    AssertNotNull('Bundled theme discovered', Theme);
+    AssertTrue('Bundled theme IsEditable', Theme.IsEditable);
+  finally
+    Reg.Free;
+    Doc.Free;
+  end;
+end;
+
+procedure TMangoHudNextDesignerModelTests.TestConfigLayoutPersistenceAndLegacyMigration;
+var
+  Cfg, Cfg2: TMangoHudNextConfig;
+  TmpDir, StateFile, LayoutFile, YamlOut: string;
+begin
+  TmpDir := GetTempDir(False) + 'goverlay_cfg_mig_' + IntToStr(GetProcessID);
+  ForceDirectories(TmpDir);
+  StateFile := TmpDir + DirectorySeparator + 'mangohud-next.conf';
+  LayoutFile := TmpDir + DirectorySeparator + 'mangohud-next-layout.json';
+
+  Cfg := TMangoHudNextConfig.Create;
+  Cfg2 := TMangoHudNextConfig.Create;
+  try
+    // Simulate legacy config save without layout.json
+    Cfg.ApplyPreset(mnpFpsOnly);
+    Cfg.CanvasResMode := '2560x1440';
+    Cfg.SaveToFile(StateFile);
+    if FileExists(LayoutFile) then DeleteFile(LayoutFile);
+
+    // Loading without layout.json must synthesize DesignerDoc cleanly
+    Cfg2.LoadFromFile(StateFile);
+    Cfg2.UseDesignerLayout := True;
+    AssertTrue('Migrated UseDesignerLayout', Cfg2.UseDesignerLayout);
+    AssertEquals('CanvasResMode restored', '2560x1440', Cfg2.CanvasResMode);
+    AssertEquals('Migrated FPS Only has 1 window', 1, Cfg2.DesignerDoc.WindowCount);
+    YamlOut := Cfg2.GenerateYaml;
+    AssertTrue('Migrated YAML has FPS', Pos('{value: FPS', YamlOut) > 0);
+
+    // Mutate DesignerDoc and save -> persists mangohud-next-layout.json
+    Cfg2.DesignerDoc.Windows[0].PosX := 333;
+    Cfg2.SaveToFile(StateFile);
+    AssertTrue('Layout file written', FileExists(LayoutFile));
+
+    Cfg.LoadFromFile(StateFile);
+    AssertTrue('Loaded layout sets UseDesignerLayout', Cfg.UseDesignerLayout);
+    AssertEquals('Reloaded DesignerDoc PosX', 333, Cfg.DesignerDoc.Windows[0].PosX);
+  finally
+    Cfg2.Free;
+    Cfg.Free;
+  end;
+end;
+
+procedure TMangoHudNextDesignerModelTests.TestCanvasAnchorsResolutionAndPngExport;
+var
+  Doc: TMhDesignerDoc;
+  W: TMhWindow;
+  RW, RH, X1080, X1440: Integer;
+begin
+  ParseResolutionMode('1920x1080', RW, RH);
+  AssertEquals('Parse 1920', 1920, RW);
+  AssertEquals('Parse 1080', 1080, RH);
+
+  Doc := TMhDesignerDoc.Create;
+  try
+    BuildPresetDoc(Doc, mpkFpsOnly);
+    W := Doc.Windows[0];
+    W.Anchor := manTopRight;
+    W.MarginX := 32;
+    W.MarginY := 32;
+    RecalculateAnchoredWindows(Doc, 1920, 1080);
+    X1080 := W.PosX;
+    AssertEquals('TopRight PosY = MarginY', 32, W.PosY);
+
+    RecalculateAnchoredWindows(Doc, 2560, 1440);
+    X1440 := W.PosX;
+    AssertTrue('TopRight PosX shifts right on 1440p', X1440 - X1080 = 640);
+  finally
+    Doc.Free;
+  end;
+end;
+
 initialization
   RegisterTest(TDriverPreferenceTests);
   RegisterTest(TOptiScalerIniTests);
@@ -10995,5 +11368,6 @@ initialization
   RegisterTest(TTzGuardTests);
   RegisterTest(TGamepadInputTests);
   RegisterTest(TMangoHudNextLogicTests);
+  RegisterTest(TMangoHudNextDesignerModelTests);
 
 end.

@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "canvas_width": 1920,
+  "canvas_height": 1080,
+  "windows": [
+    {
+      "title": "Compact Ribbon",
+      "pos_x": 480,
+      "pos_y": 36,
+      "anchor": "top_center",
+      "margin_x": 32,
+      "margin_y": 36,
+      "background": false,
+      "section_direction": "horizontal",
+      "section_gap": 0,
+      "sections": [
+        {
+          "title": "Ribbon",
+          "bg_color": "090b10eb",
+          "padding": 8,
+          "col_gap": 10,
+          "row_gap": 0,
+          "accent_edge": "left_right",
+          "accent_color": "e879f9ff",
+          "accent_color_2": "4ade80ff",
+          "accent_thickness": 2,
+          "rows": [
+            {
+              "chips": [
+                { "kind": "text", "text": "GPU", "color": "e879f9", "font_size": 18, "separator_right": "char", "separator_char": "·", "separator_color": "e879f9", "role": "gpu" },
+                { "kind": "metric", "metric_key": "GPU.LOAD", "precision": 0, "color": "f8fafc", "font_size": 18, "value_reserve": 0, "role": "text" },
+                { "kind": "metric", "metric_key": "GPU.TEMP", "precision": 0, "color": "f8fafc", "font_size": 18, "value_reserve": 0, "role": "text" },
+                { "kind": "metric", "metric_key": "GPU.POWER", "precision": 0, "color": "cbd5e1", "font_size": 18, "value_reserve": 0, "separator_right": "line", "separator_color": "334155", "separator_thickness": 1, "role": "text" },
+                { "kind": "text", "text": "CPU", "color": "38bdf8", "font_size": 18, "separator_right": "char", "separator_char": "·", "separator_color": "38bdf8", "role": "cpu" },
+                { "kind": "metric", "metric_key": "CPU.LOAD", "precision": 0, "color": "f8fafc", "font_size": 18, "value_reserve": 0, "role": "text" },
+                { "kind": "metric", "metric_key": "CPU.TEMP", "precision": 0, "color": "f8fafc", "font_size": 18, "value_reserve": 0, "role": "text" },
+                { "kind": "metric", "metric_key": "CPU.POWER", "precision": 0, "color": "cbd5e1", "font_size": 18, "value_reserve": 0, "separator_right": "line", "separator_color": "334155", "separator_thickness": 1, "role": "text" },
+                { "kind": "text", "text": "RAM", "color": "a78bfa", "font_size": 18, "separator_right": "char", "separator_char": "·", "separator_color": "a78bfa", "role": "ram" },
+                { "kind": "metric", "metric_key": "RAM.USED", "precision": 1, "color": "f8fafc", "font_size": 18, "value_reserve": 0, "separator_right": "line", "separator_color": "334155", "separator_thickness": 1, "role": "text" },
+                { "kind": "text", "text": "FPS", "color": "4ade80", "font_size": 18, "separator_right": "char", "separator_char": "·", "separator_color": "4ade80", "role": "engine" },
+                { "kind": "metric", "metric_key": "FPS", "precision": 0, "unit_mode": "none", "color": "ffffff", "font_size": 20, "value_reserve": 0, "role": "text" },
+                { "kind": "metric", "metric_key": "FRAMETIME", "precision": 1, "color": "94a3b8", "font_size": 16, "value_reserve": 0, "role": "text" }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

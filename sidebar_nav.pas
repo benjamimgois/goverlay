@@ -788,18 +788,10 @@ begin
       FForm.SetControlTreeEnabled(FForm.extrasTabSheet,        AEnabled);
       if Assigned(FForm.benchmarksTabSheet) then
         FForm.SetControlTreeEnabled(FForm.benchmarksTabSheet,  AEnabled);
-      if Assigned(FForm.nextPresetTabSheet) then
-        FForm.SetControlTreeEnabled(FForm.nextPresetTabSheet,      AEnabled);
-      if Assigned(FForm.nextVisualTabSheet) then
-        FForm.SetControlTreeEnabled(FForm.nextVisualTabSheet,      AEnabled);
-      if Assigned(FForm.nextPerformanceTabSheet) then
-        FForm.SetControlTreeEnabled(FForm.nextPerformanceTabSheet, AEnabled);
-      if Assigned(FForm.nextMetricsTabSheet) then
-        FForm.SetControlTreeEnabled(FForm.nextMetricsTabSheet,     AEnabled);
-      if Assigned(FForm.nextExtrasTabSheet) then
-        FForm.SetControlTreeEnabled(FForm.nextExtrasTabSheet,      AEnabled);
-      if Assigned(FForm.nextYamlTabSheet) then
-        FForm.SetControlTreeEnabled(FForm.nextYamlTabSheet,        AEnabled);
+      if Assigned(FForm.nextDesignerTabSheet) then
+        FForm.SetControlTreeEnabled(FForm.nextDesignerTabSheet, AEnabled);
+      if Assigned(FForm.nextSettingsTabSheet) then
+        FForm.SetControlTreeEnabled(FForm.nextSettingsTabSheet, AEnabled);
     end;
     1:
     begin
@@ -864,10 +856,8 @@ begin
   if (P = FForm.presetTabSheet) or (P = FForm.visualTabSheet) or
      (P = FForm.performanceTabSheet) or (P = FForm.metricsTabSheet) or
      (P = FForm.extrasTabSheet) or (P = FForm.benchmarksTabSheet) or
-     (Assigned(FForm.nextPresetTabSheet) and (
-       (P = FForm.nextPresetTabSheet) or (P = FForm.nextVisualTabSheet) or
-       (P = FForm.nextPerformanceTabSheet) or (P = FForm.nextMetricsTabSheet) or
-       (P = FForm.nextExtrasTabSheet) or (P = FForm.nextYamlTabSheet)
+     (Assigned(FForm.nextDesignerTabSheet) and (
+       (P = FForm.nextDesignerTabSheet) or (P = FForm.nextSettingsTabSheet)
      )) then
     Result := 0
   else if (P = FForm.reshadeTabSheet) or (P = FForm.vkbasaltTabsheet) or (P = FForm.vksumiTabSheet) then

@@ -1,0 +1,120 @@
+{
+  "version": 1,
+  "canvas_width": 1920,
+  "canvas_height": 1080,
+  "windows": [
+    {
+      "title": "Vertical Neon Rail",
+      "pos_x": 1440,
+      "pos_y": 32,
+      "anchor": "top_right",
+      "margin_x": 32,
+      "margin_y": 32,
+      "background": false,
+      "section_direction": "vertical",
+      "section_gap": 8,
+      "sections": [
+        {
+          "title": "Performance",
+          "bg_color": "11141ce8",
+          "padding": 10,
+          "col_gap": 12,
+          "row_gap": 4,
+          "accent_edge": "left",
+          "accent_color": "22c55eff",
+          "accent_thickness": 2,
+          "rows": [
+            {
+              "chips": [
+                { "kind": "metric", "metric_key": "ENGINE_NAME", "color": "4ade80", "font_size": 16, "role": "engine" },
+                { "kind": "metric", "metric_key": "RESOLUTION", "color": "94a3b8", "font_size": 15, "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "metric", "metric_key": "FPS", "precision": 0, "unit_mode": "custom", "custom_unit": "FPS", "color": "ffffff", "font_size": 38, "align": "left", "value_reserve": 0, "role": "text" },
+                { "kind": "metric", "metric_key": "FRAMETIME", "precision": 2, "color": "4ade80", "font_size": 20, "role": "engine" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "graph", "metric_key": "FRAMETIMES", "colspan": 2 }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "metric", "metric_key": "FRAMETIME_MIN", "format": "MIN %.1f ms", "color": "94a3b8", "font_size": 14, "align": "left", "value_reserve": 0, "role": "text" },
+                { "kind": "metric", "metric_key": "FRAMETIME_MAX", "format": "MAX %.1f ms", "color": "94a3b8", "font_size": 14, "align": "right", "value_reserve": 0, "role": "text" }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "GPU",
+          "bg_color": "11141ce8",
+          "padding": 10,
+          "col_gap": 12,
+          "row_gap": 4,
+          "accent_edge": "left",
+          "accent_color": "38bdf8ff",
+          "accent_thickness": 2,
+          "rows": [
+            {
+              "chips": [
+                { "kind": "metric", "metric_key": "GPU.NAME", "color": "38bdf8", "font_size": 16, "truncate": 24, "colspan": 2, "role": "gpu" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "text", "text": "Load", "color": "94a3b8", "font_size": 16, "role": "text" },
+                { "kind": "metric", "metric_key": "GPU.LOAD", "precision": 0, "color": "f1f5f9", "font_size": 17, "value_reserve": 0, "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "text", "text": "Temp / Power", "color": "94a3b8", "font_size": 16, "role": "text" },
+                { "kind": "metric", "metric_key": "GPU.TEMP", "format": "%d °C", "color": "f1f5f9", "font_size": 16, "value_reserve": 0, "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "text", "text": "VRAM", "color": "94a3b8", "font_size": 16, "role": "vram" },
+                { "kind": "metric", "metric_key": "GPU.VRAM_USED_TOTAL", "format": "%.1f / %.1f", "unit_mode": "custom", "custom_unit": "GiB", "color": "e2e8f0", "font_size": 17, "value_reserve": 0, "role": "text" }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "CPU & RAM",
+          "bg_color": "11141ce8",
+          "padding": 10,
+          "col_gap": 12,
+          "row_gap": 4,
+          "accent_edge": "left",
+          "accent_color": "a855f7ff",
+          "accent_thickness": 2,
+          "rows": [
+            {
+              "chips": [
+                { "kind": "text", "text": "CPU", "color": "c084fc", "font_size": 16, "role": "cpu" },
+                { "kind": "metric", "metric_key": "CPU.LOAD", "precision": 0, "color": "f1f5f9", "font_size": 17, "value_reserve": 0, "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "text", "text": "Freq", "color": "94a3b8", "font_size": 16, "role": "text" },
+                { "kind": "metric", "metric_key": "CPU.FREQ", "format": "%d MHz", "color": "f1f5f9", "font_size": 16, "value_reserve": 0, "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "text", "text": "RAM", "color": "94a3b8", "font_size": 16, "role": "ram" },
+                { "kind": "metric", "metric_key": "RAM.USED_TOTAL", "format": "%.1f / %.1f", "unit_mode": "custom", "custom_unit": "GiB", "color": "e2e8f0", "font_size": 17, "value_reserve": 0, "role": "text" }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

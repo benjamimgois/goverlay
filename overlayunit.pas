@@ -1377,8 +1377,7 @@ type
     FMangoHudEngine: TMangoHudEngine;
     FMangoHudEnginePill: TMangoHudEnginePill;
     FMangoHudNextUi: TMangoHudNextUiHelper;
-    nextPresetTabSheet, nextVisualTabSheet, nextPerformanceTabSheet,
-    nextMetricsTabSheet, nextExtrasTabSheet, nextYamlTabSheet: TTabSheet;
+    nextDesignerTabSheet, nextSettingsTabSheet: TTabSheet;
     FRuntimeProfileItem: TMenuItem;
     FRuntimeProfile: Boolean;
     FGamepadNavItem: TMenuItem;
@@ -3491,12 +3490,8 @@ begin
   // MangoHud Next 6-tab UI
   FMangoHudNextUi := TMangoHudNextUiHelper.Create(Self, goverlayPageControl);
   FMangoHudNextUi.OnConfigSaved := @MangoHudNextConfigSaved;
-  nextPresetTabSheet      := FMangoHudNextUi.PresetTabSheet;
-  nextVisualTabSheet      := FMangoHudNextUi.VisualTabSheet;
-  nextPerformanceTabSheet := FMangoHudNextUi.PerformanceTabSheet;
-  nextMetricsTabSheet     := FMangoHudNextUi.MetricsTabSheet;
-  nextExtrasTabSheet      := FMangoHudNextUi.ExtrasTabSheet;
-  nextYamlTabSheet        := FMangoHudNextUi.YamlTabSheet;
+  nextDesignerTabSheet := FMangoHudNextUi.DesignerTabSheet;
+  nextSettingsTabSheet := FMangoHudNextUi.SettingsTabSheet;
 end;
 
 // Dock: Preview button — forwards to the existing pascube / vkcube launch logic
@@ -5548,7 +5543,7 @@ begin
     begin
       if not Assigned(FMangoHudNextMissingBanner) then
         FMangoHudNextMissingBanner := CreateDependencyWarningBanner(
-          nextPresetTabSheet,
+          nextDesignerTabSheet,
           'MangoHud Next',
           'flatpak install org.freedesktop.Platform.VulkanLayer.MangoHud',
           'mangohud-next',
@@ -12188,12 +12183,8 @@ end;
 
 procedure Tgoverlayform.HideMangoHudNextTabs;
 begin
-  if Assigned(nextPresetTabSheet) then nextPresetTabSheet.TabVisible := False;
-  if Assigned(nextVisualTabSheet) then nextVisualTabSheet.TabVisible := False;
-  if Assigned(nextPerformanceTabSheet) then nextPerformanceTabSheet.TabVisible := False;
-  if Assigned(nextMetricsTabSheet) then nextMetricsTabSheet.TabVisible := False;
-  if Assigned(nextExtrasTabSheet) then nextExtrasTabSheet.TabVisible := False;
-  if Assigned(nextYamlTabSheet) then nextYamlTabSheet.TabVisible := False;
+  if Assigned(nextDesignerTabSheet) then nextDesignerTabSheet.TabVisible := False;
+  if Assigned(nextSettingsTabSheet) then nextSettingsTabSheet.TabVisible := False;
 end;
 
 procedure Tgoverlayform.ApplyMangoHudEngineTabs;
@@ -12207,15 +12198,11 @@ begin
     extrasTabSheet.TabVisible := False;
     if Assigned(benchmarksTabSheet) then benchmarksTabSheet.TabVisible := False;
 
-    if Assigned(nextPresetTabSheet) then nextPresetTabSheet.TabVisible := True;
-    if Assigned(nextVisualTabSheet) then nextVisualTabSheet.TabVisible := True;
-    if Assigned(nextPerformanceTabSheet) then nextPerformanceTabSheet.TabVisible := True;
-    if Assigned(nextMetricsTabSheet) then nextMetricsTabSheet.TabVisible := True;
-    if Assigned(nextExtrasTabSheet) then nextExtrasTabSheet.TabVisible := True;
-    if Assigned(nextYamlTabSheet) then nextYamlTabSheet.TabVisible := True;
+    if Assigned(nextDesignerTabSheet) then nextDesignerTabSheet.TabVisible := True;
+    if Assigned(nextSettingsTabSheet) then nextSettingsTabSheet.TabVisible := True;
 
-    if Assigned(nextPresetTabSheet) then
-      goverlayPageControl.ActivePage := nextPresetTabSheet;
+    if Assigned(nextDesignerTabSheet) then
+      goverlayPageControl.ActivePage := nextDesignerTabSheet;
   end
   else
   begin

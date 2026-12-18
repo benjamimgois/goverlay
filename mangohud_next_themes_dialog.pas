@@ -458,9 +458,14 @@ begin
   begin
     FDetailTitleLbl.Caption := Theme.Name;
     if Theme.Author <> '' then AuthText := 'by ' + Theme.Author else AuthText := 'Community / Local';
-    CatText := Theme.Category;
-    if Theme.IsUserTheme then SrcText := 'User' else SrcText := 'Built-in';
-    FDetailMetaLbl.Caption := AuthText + '  ·  ' + CatText + '  ·  ' + SrcText;
+    if Theme.IsStock then
+      FDetailMetaLbl.Caption := AuthText + '  ·  Built-in'
+    else
+    begin
+      CatText := Theme.Category;
+      if Theme.IsUserTheme then SrcText := 'User' else SrcText := 'Built-in';
+      FDetailMetaLbl.Caption := AuthText + '  ·  ' + CatText + '  ·  ' + SrcText;
+    end;
     if Trim(Theme.Description) <> '' then
       FDetailDescLbl.Caption := Theme.Description
     else

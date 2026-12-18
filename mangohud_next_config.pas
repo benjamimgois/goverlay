@@ -5,7 +5,8 @@ unit mangohud_next_config;
 interface
 
 uses
-  Classes, SysUtils, IniFiles, StrUtils, constants, configmanager, mangohud_next_themes;
+  Classes, SysUtils, IniFiles, StrUtils, constants, configmanager, systemdetector,
+  mangohud_next_themes, mangohud_next_designer_model;
 
 type
   TMangoHudNextPreset = (
@@ -33,6 +34,9 @@ type
     ThemeBuiltInDir: string;
     ThemeUserDir: string;
     CustomYaml: Boolean;
+    DesignerDoc: TMhDesignerDoc;
+    UseDesignerLayout: Boolean;
+    CanvasResMode: string; // 'auto', '1280x800', '1920x1080', etc.
 
     // Options (mangohud-next server/config.h)
     Font: string;
@@ -133,7 +137,12 @@ type
     destructor Destroy; override;
 
     procedure SetDefaults;
+    procedure SyncDesignerFromLegacy;
+    function GetLayoutFilePath(const AStateFile: string): string;
+    function PresetToDesignerKind(APreset: TMangoHudNextPreset): TMhPresetKind;
+    function ActiveThemeIsEditable: Boolean;
     procedure ApplyPreset(APreset: TMangoHudNextPreset);
+    procedure ApplyGoverlayColors(AGpuVendor: TGPUVendor; const ACpuVendor: string);
     procedure ApplyColorTheme(ATheme: TMangoHudNextColorTheme);
     procedure Assign(ASource: TMangoHudNextConfig);
     procedure LoadFromFile(const AStateFile: string; const AYamlFile: string = '');
@@ -149,6 +158,7 @@ function PresetToString(APreset: TMangoHudNextPreset): string;
 function StringToPreset(const S: string): TMangoHudNextPreset;
 function ColorThemeToString(ATheme: TMangoHudNextColorTheme): string;
 function StringToColorTheme(const S: string): TMangoHudNextColorTheme;
+function DetectCpuVendor: string;
 function YamlQuote(const S: string): string;
 function SanitizeHexColor(const S, AFallback: string): string;
 
@@ -202,6 +212,33 @@ begin
   else Result := mncStock;
 end;
 
+function DetectCpuVendor: string;
+var
+  SL: TStringList;
+  i: Integer;
+begin
+  Result := '';
+  if not FileExists('/proc/cpuinfo') then Exit;
+  SL := TStringList.Create;
+  try
+    try
+      SL.LoadFromFile('/proc/cpuinfo');
+      for i := 0 to SL.Count - 1 do
+      begin
+        if Pos('vendor_id', SL[i]) > 0 then
+        begin
+          Result := Trim(Copy(SL[i], Pos(':', SL[i]) + 1, MaxInt));
+          Break;
+        end;
+      end;
+    except
+      Result := '';
+    end;
+  finally
+    SL.Free;
+  end;
+end;
+
 function YamlQuote(const S: string): string;
 var
   Escaped: string;
@@ -236,6 +273,7 @@ begin
   inherited Create;
   Blacklist := TStringList.Create;
   Blacklist.Duplicates := dupIgnore;
+  DesignerDoc := TMhDesignerDoc.Create;
   ThemeBuiltInDir := '';
   ThemeUserDir := '';
   SetDefaults;
@@ -243,6 +281,7 @@ end;
 
 destructor TMangoHudNextConfig.Destroy;
 begin
+  DesignerDoc.Free;
   Blacklist.Free;
   inherited Destroy;
 end;
@@ -253,6 +292,8 @@ begin
   ActiveColorTheme := mncStock;
   ActiveTheme := '';
   CustomYaml := False;
+  UseDesignerLayout := False;
+  CanvasResMode := 'auto';
 
   Font := 'default';
   FontSize := 24;
@@ -346,6 +387,116 @@ begin
   ShowMedia := False;
   CustomExecLabel := '';
   CustomExecCommand := '';
+  if Assigned(DesignerDoc) then
+    SyncDesignerFromLegacy;
+end;
+
+function TMangoHudNextConfig.PresetToDesignerKind(APreset: TMangoHudNextPreset): TMhPresetKind;
+begin
+  case APreset of
+    mnpFpsOnly:           Result := mpkFpsOnly;
+    mnpMinimalHorizontal: Result := mpkMinimalHorizontal;
+    mnpDetailed:          Result := mpkDetailed;
+    mnpMultiWindow:       Result := mpkMultiWindow;
+  else
+    Result := mpkDefault;
+  end;
+end;
+
+function TMangoHudNextConfig.GetLayoutFilePath(const AStateFile: string): string;
+var
+  Dir: string;
+begin
+  Dir := ExtractFileDir(AStateFile);
+  if Dir <> '' then
+    Result := IncludeTrailingPathDelimiter(Dir) + 'mangohud-next-layout.json'
+  else
+    Result := 'mangohud-next-layout.json';
+end;
+
+procedure TMangoHudNextConfig.SyncDesignerFromLegacy;
+begin
+  if not Assigned(DesignerDoc) then Exit;
+  BuildPresetDoc(
+    DesignerDoc,
+    PresetToDesignerKind(ActivePreset),
+    GpuColor, CpuColor, VramColor, RamColor, EngineColor, TextColor,
+    GpuIndex, GpuLabel, CpuLabel, UseIcons, PositionX, PositionY
+  );
+end;
+
+function TMangoHudNextConfig.ActiveThemeIsEditable: Boolean;
+var
+  Reg: TMangoHudNextThemeRegistry;
+  Theme: TMangoHudNextTheme;
+  BuiltInDir, UserDir: string;
+begin
+  Result := False;
+  if (Trim(ActiveTheme) = '') or SameText(Trim(ActiveTheme), STOCK_THEME_ID) then
+    Exit(True);
+  BuiltInDir := Trim(ThemeBuiltInDir);
+  if BuiltInDir = '' then
+    BuiltInDir := IncludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0))) +
+      'data' + DirectorySeparator + 'mangohud-next' + DirectorySeparator + 'themes';
+  UserDir := Trim(ThemeUserDir);
+  if UserDir = '' then
+    UserDir := TConfigManager.GetMangoHudNextUserThemesDir;
+  Reg := TMangoHudNextThemeRegistry.Create;
+  try
+    Reg.ScanDirectories(BuiltInDir, UserDir);
+    Theme := Reg.FindById(ActiveTheme);
+    if Assigned(Theme) then
+      Result := Theme.IsEditable;
+  finally
+    Reg.Free;
+  end;
+end;
+
+procedure TMangoHudNextConfig.ApplyGoverlayColors(AGpuVendor: TGPUVendor; const ACpuVendor: string);
+begin
+  ActiveTheme := '';
+  ActiveColorTheme := mncGoverlay;
+  EngineColor := 'c0c0c0';
+  TextColor := 'c0c0c0';
+
+  case AGpuVendor of
+    gpuAMD:
+      begin
+        GpuColor := 'f1003b';
+        VramColor := 'f1003b';
+      end;
+    gpuNVIDIA:
+      begin
+        GpuColor := '75b800';
+        VramColor := '75b800';
+      end;
+    gpuIntel:
+      begin
+        GpuColor := '01c6fe';
+        VramColor := '01c6fe';
+      end;
+  else
+    begin
+      GpuColor := '30bef0';
+      VramColor := '30bef0';
+    end;
+  end;
+
+  if Pos('AuthenticAMD', ACpuVendor) > 0 then
+  begin
+    CpuColor := 'fa8000';
+    RamColor := 'fa8000';
+  end
+  else if Pos('GenuineIntel', ACpuVendor) > 0 then
+  begin
+    CpuColor := '0055ff';
+    RamColor := '0055ff';
+  end
+  else
+  begin
+    CpuColor := '30bef0';
+    RamColor := '30bef0';
+  end;
 end;
 
 procedure TMangoHudNextConfig.ApplyColorTheme(ATheme: TMangoHudNextColorTheme);
@@ -363,31 +514,24 @@ begin
         TextColor := 'ffffff';
       end;
     mncGoverlay:
-      begin
-        GpuColor := '38bdf8';
-        CpuColor := '818cf8';
-        VramColor := 'c084fc';
-        RamColor := 'f472b6';
-        EngineColor := '22d3ee';
-        TextColor := 'ffffff';
-      end;
+      ApplyGoverlayColors(DetectGPUVendor, DetectCpuVendor);
     mncSimpleWhite:
       begin
         GpuColor := 'ffffff';
-        CpuColor := 'e2e8f0';
-        VramColor := 'cbd5e1';
-        RamColor := 'cbd5e1';
+        CpuColor := 'ffffff';
+        VramColor := 'ffffff';
+        RamColor := 'ffffff';
         EngineColor := 'ffffff';
         TextColor := 'ffffff';
       end;
     mncAfterburner:
       begin
-        GpuColor := 'ff6600';
-        CpuColor := 'ffaa00';
+        GpuColor := 'ff00ff';
+        CpuColor := 'ff00ff';
         VramColor := 'ff00ff';
-        RamColor := 'ff66cc';
-        EngineColor := 'ffff00';
-        TextColor := 'ffffff';
+        RamColor := 'ff00ff';
+        EngineColor := 'ff00ff';
+        TextColor := 'ff00ff';
       end;
   end;
 end;
@@ -509,6 +653,8 @@ begin
   finally
     SavedBlacklist.Free;
   end;
+  if Assigned(DesignerDoc) then
+    SyncDesignerFromLegacy;
 end;
 
 procedure TMangoHudNextConfig.Assign(ASource: TMangoHudNextConfig);
@@ -608,6 +754,10 @@ begin
   ShowMedia := ASource.ShowMedia;
   CustomExecLabel := ASource.CustomExecLabel;
   CustomExecCommand := ASource.CustomExecCommand;
+  UseDesignerLayout := ASource.UseDesignerLayout;
+  CanvasResMode := ASource.CanvasResMode;
+  if Assigned(DesignerDoc) and Assigned(ASource.DesignerDoc) then
+    DesignerDoc.Assign(ASource.DesignerDoc);
 end;
 
 procedure TMangoHudNextConfig.LoadFromFile(const AStateFile: string; const AYamlFile: string);
@@ -621,6 +771,8 @@ begin
   begin
     if (AYamlFile <> '') and FileExists(AYamlFile) then
       CustomYaml := True;
+    if FileExists(GetLayoutFilePath(AStateFile)) and DesignerDoc.LoadFromFile(GetLayoutFilePath(AStateFile)) then
+      UseDesignerLayout := True;
     Exit;
   end;
 
@@ -632,6 +784,8 @@ begin
     ActivePreset := StringToPreset(Ini.ReadString('Meta', 'ActivePreset', 'default'));
     ActiveTheme := Trim(Ini.ReadString('Meta', 'ActiveTheme', ''));
     CustomYaml := Ini.ReadBool('Meta', 'CustomYaml', False);
+    CanvasResMode := Trim(Ini.ReadString('Visual', 'CanvasResMode', 'auto'));
+    if CanvasResMode = '' then CanvasResMode := 'auto';
 
     Font := Ini.ReadString('Options', 'Font', Font);
     FontSize := Ini.ReadInteger('Options', 'FontSize', FontSize);
@@ -730,6 +884,11 @@ begin
   finally
     Ini.Free;
   end;
+
+  if DesignerDoc.LoadFromFile(GetLayoutFilePath(AStateFile)) then
+    UseDesignerLayout := True
+  else
+    SyncDesignerFromLegacy;
 end;
 
 procedure TMangoHudNextConfig.SaveToFile(const AStateFile: string);
@@ -750,6 +909,7 @@ begin
     Ini.WriteString('Meta', 'ActivePreset', PresetToString(ActivePreset));
     Ini.WriteString('Meta', 'ActiveTheme', ActiveTheme);
     Ini.WriteBool('Meta', 'CustomYaml', CustomYaml);
+    Ini.WriteString('Visual', 'CanvasResMode', CanvasResMode);
 
     Ini.WriteString('Options', 'Font', Font);
     Ini.WriteInteger('Options', 'FontSize', FontSize);
@@ -843,6 +1003,9 @@ begin
   finally
     Ini.Free;
   end;
+
+  if UseDesignerLayout and Assigned(DesignerDoc) and (DesignerDoc.WindowCount > 0) then
+    DesignerDoc.SaveToFile(GetLayoutFilePath(AStateFile));
 end;
 
 function TMangoHudNextConfig.ResolveThemeHudYaml(out AHudYaml: string): Boolean;
@@ -853,7 +1016,7 @@ var
 begin
   Result := False;
   AHudYaml := '';
-  if Trim(ActiveTheme) = '' then Exit;
+  if (Trim(ActiveTheme) = '') or SameText(Trim(ActiveTheme), STOCK_THEME_ID) then Exit;
 
   BuiltInDir := Trim(ThemeBuiltInDir);
   if BuiltInDir = '' then
@@ -893,7 +1056,7 @@ var
   SL: TStringList;
   ThemeHud: string;
   FS: TFormatSettings;
-  GpuCol, CpuCol, VramCol, RamCol, EngCol, TxtCol: string;
+  GpuCol, CpuCol, VramCol, RamCol, EngCol, TxtCol, ValColSuffix: string;
   GpuText, CpuText: string;
   GpuIdxStr, OutMode, FontVal: string;
   i: Integer;
@@ -978,15 +1141,15 @@ var
     // GPU
     SetLength(Vals, 0); Count := 0;
     if ShowGpuName then PushVal('{value: [GPU, ' + GpuIdxStr + ', NAME], color: "' + TxtCol + '"}');
-    if ShowGpuLoad then PushVal('{value: [GPU, ' + GpuIdxStr + ', LOAD]}');
-    if ShowGpuTemp then PushVal('{value: [GPU, ' + GpuIdxStr + ', TEMP]}');
-    if ShowGpuJunctionTemp then PushVal('{value: [GPU, ' + GpuIdxStr + ', JUNCTION_TEMP]}');
-    if ShowGpuCoreClock then PushVal('{value: [GPU, ' + GpuIdxStr + ', CORE_CLOCK]}');
-    if ShowGpuPower then PushVal('{value: [GPU, ' + GpuIdxStr + ', POWER]}');
-    if ShowGpuPowerLimit then PushVal('{value: [GPU, ' + GpuIdxStr + ', POWER_LIMIT]}');
-    if ShowGpuVoltage then PushVal('{value: [GPU, ' + GpuIdxStr + ', VOLTAGE]}');
-    if ShowGpuFan then PushVal('{value: [GPU, ' + GpuIdxStr + ', FAN_SPEED]}');
-    if ShowProcessGpuLoad then PushVal('{value: [GPU, ' + GpuIdxStr + ', PROCESS_LOAD]}');
+    if ShowGpuLoad then PushVal('{value: [GPU, ' + GpuIdxStr + ', LOAD]' + ValColSuffix + '}');
+    if ShowGpuTemp then PushVal('{value: [GPU, ' + GpuIdxStr + ', TEMP]' + ValColSuffix + '}');
+    if ShowGpuJunctionTemp then PushVal('{value: [GPU, ' + GpuIdxStr + ', JUNCTION_TEMP]' + ValColSuffix + '}');
+    if ShowGpuCoreClock then PushVal('{value: [GPU, ' + GpuIdxStr + ', CORE_CLOCK]' + ValColSuffix + '}');
+    if ShowGpuPower then PushVal('{value: [GPU, ' + GpuIdxStr + ', POWER]' + ValColSuffix + '}');
+    if ShowGpuPowerLimit then PushVal('{value: [GPU, ' + GpuIdxStr + ', POWER_LIMIT]' + ValColSuffix + '}');
+    if ShowGpuVoltage then PushVal('{value: [GPU, ' + GpuIdxStr + ', VOLTAGE]' + ValColSuffix + '}');
+    if ShowGpuFan then PushVal('{value: [GPU, ' + GpuIdxStr + ', FAN_SPEED]' + ValColSuffix + '}');
+    if ShowProcessGpuLoad then PushVal('{value: [GPU, ' + GpuIdxStr + ', PROCESS_LOAD]' + ValColSuffix + '}');
     if Count > 0 then
     begin
       EmitPairRows(AIndent, GpuText, GpuCol, 'tachometer', Vals);
@@ -996,16 +1159,16 @@ var
     // VRAM
     SetLength(Vals, 0); Count := 0;
     if ShowVramUsed and ShowVramTotal then
-      PushVal('{format: "%.1f / %.1f", unit: GiB, values: [[GPU, ' + GpuIdxStr + ', VRAM_USED], [GPU, ' + GpuIdxStr + ', VRAM_TOTAL]]}')
+      PushVal('{format: "%.1f / %.1f", unit: GiB, values: [[GPU, ' + GpuIdxStr + ', VRAM_USED], [GPU, ' + GpuIdxStr + ', VRAM_TOTAL]]' + ValColSuffix + '}')
     else
     begin
-      if ShowVramUsed then PushVal('{value: [GPU, ' + GpuIdxStr + ', VRAM_USED]}');
-      if ShowVramTotal then PushVal('{value: [GPU, ' + GpuIdxStr + ', VRAM_TOTAL]}');
+      if ShowVramUsed then PushVal('{value: [GPU, ' + GpuIdxStr + ', VRAM_USED]' + ValColSuffix + '}');
+      if ShowVramTotal then PushVal('{value: [GPU, ' + GpuIdxStr + ', VRAM_TOTAL]' + ValColSuffix + '}');
     end;
-    if ShowGttUsed then PushVal('{value: [GPU, ' + GpuIdxStr + ', GTT_USED]}');
-    if ShowVramClock then PushVal('{value: [GPU, ' + GpuIdxStr + ', VRAM_CLOCK]}');
-    if ShowVramTemp then PushVal('{value: [GPU, ' + GpuIdxStr + ', VRAM_TEMP]}');
-    if ShowProcessVram then PushVal('{value: [GPU, ' + GpuIdxStr + ', PROCESS_VRAM_USED]}');
+    if ShowGttUsed then PushVal('{value: [GPU, ' + GpuIdxStr + ', GTT_USED]' + ValColSuffix + '}');
+    if ShowVramClock then PushVal('{value: [GPU, ' + GpuIdxStr + ', VRAM_CLOCK]' + ValColSuffix + '}');
+    if ShowVramTemp then PushVal('{value: [GPU, ' + GpuIdxStr + ', VRAM_TEMP]' + ValColSuffix + '}');
+    if ShowProcessVram then PushVal('{value: [GPU, ' + GpuIdxStr + ', PROCESS_VRAM_USED]' + ValColSuffix + '}');
     if Count > 0 then
     begin
       EmitPairRows(AIndent, 'VRAM', VramCol, 'microchip', Vals);
@@ -1014,18 +1177,18 @@ var
 
     // CPU
     SetLength(Vals, 0); Count := 0;
-    if ShowCpuLoad then PushVal('{value: [CPU, LOAD]}');
-    if ShowCpuMaxLoad then PushVal('{value: [CPU, MAX_LOAD]}');
-    if ShowCpuFreq then PushVal('{value: [CPU, FREQ]}');
-    if ShowCpuTemp then PushVal('{value: [CPU, TEMP]}');
-    if ShowCpuPower then PushVal('{value: [CPU, POWER]}');
-    if ShowCpuUncorePower then PushVal('{value: [CPU, UNCORE_POWER]}');
+    if ShowCpuLoad then PushVal('{value: [CPU, LOAD]' + ValColSuffix + '}');
+    if ShowCpuMaxLoad then PushVal('{value: [CPU, MAX_LOAD]' + ValColSuffix + '}');
+    if ShowCpuFreq then PushVal('{value: [CPU, FREQ]' + ValColSuffix + '}');
+    if ShowCpuTemp then PushVal('{value: [CPU, TEMP]' + ValColSuffix + '}');
+    if ShowCpuPower then PushVal('{value: [CPU, POWER]' + ValColSuffix + '}');
+    if ShowCpuUncorePower then PushVal('{value: [CPU, UNCORE_POWER]' + ValColSuffix + '}');
     if ShowCpuPerCore then
     begin
-      PushVal('{value: [CPU, 0, LOAD]}');
-      PushVal('{value: [CPU, 1, LOAD]}');
-      PushVal('{value: [CPU, 2, LOAD]}');
-      PushVal('{value: [CPU, 3, LOAD]}');
+      PushVal('{value: [CPU, 0, LOAD]' + ValColSuffix + '}');
+      PushVal('{value: [CPU, 1, LOAD]' + ValColSuffix + '}');
+      PushVal('{value: [CPU, 2, LOAD]' + ValColSuffix + '}');
+      PushVal('{value: [CPU, 3, LOAD]' + ValColSuffix + '}');
     end;
     if Count > 0 then
     begin
@@ -1036,14 +1199,14 @@ var
     // RAM
     SetLength(Vals, 0); Count := 0;
     if ShowRamUsed and ShowRamTotal then
-      PushVal('{format: "%.1f / %.1f", unit: GiB, values: [[RAM, USED], [RAM, TOTAL]]}')
+      PushVal('{format: "%.1f / %.1f", unit: GiB, values: [[RAM, USED], [RAM, TOTAL]]' + ValColSuffix + '}')
     else
     begin
-      if ShowRamUsed then PushVal('{value: [RAM, USED]}');
-      if ShowRamTotal then PushVal('{value: [RAM, TOTAL]}');
+      if ShowRamUsed then PushVal('{value: [RAM, USED]' + ValColSuffix + '}');
+      if ShowRamTotal then PushVal('{value: [RAM, TOTAL]' + ValColSuffix + '}');
     end;
-    if ShowSwapUsed then PushVal('{value: [RAM, SWAP_USED]}');
-    if ShowRamTemp then PushVal('{value: [RAM, TEMP]}');
+    if ShowSwapUsed then PushVal('{value: [RAM, SWAP_USED]' + ValColSuffix + '}');
+    if ShowRamTemp then PushVal('{value: [RAM, TEMP]' + ValColSuffix + '}');
     if Count > 0 then
     begin
       EmitPairRows(AIndent, 'RAM', RamCol, 'memory', Vals);
@@ -1070,21 +1233,21 @@ var
     else
       FirstCell := '{text: "FPS", color: "' + EngCol + '"}';
 
-    if ShowFps then PushPerf('{value: FPS}');
-    if ShowFrametime then PushPerf('{value: FRAMETIME}');
+    if ShowFps then PushPerf('{value: FPS' + ValColSuffix + '}');
+    if ShowFrametime then PushPerf('{value: FRAMETIME' + ValColSuffix + '}');
     if ShowFrametimeMinMax then
     begin
-      PushPerf('{value: FRAMETIME_MIN, precision: 2}');
-      PushPerf('{value: FRAMETIME_MAX, precision: 2}');
+      PushPerf('{value: FRAMETIME_MIN, precision: 2' + ValColSuffix + '}');
+      PushPerf('{value: FRAMETIME_MAX, precision: 2' + ValColSuffix + '}');
     end;
-    if ShowVulkanDriver then PushPerf('{value: VULKAN_DRIVER}');
-    if ShowRefreshFps then PushPerf('{value: REFRESH_FPS}');
-    if ShowAppFps then PushPerf('{value: APP_FPS}');
-    if ShowHudFps then PushPerf('{value: HUD_FPS}');
-    if ShowFrameCount then PushPerf('{value: FRAME_COUNT}');
-    if ShowHdr then PushPerf('{value: HDR}');
-    if ShowAntiLag then PushPerf('{value: ANTI_LAG}');
-    if ShowResolution then PushPerf('{value: RESOLUTION}');
+    if ShowVulkanDriver then PushPerf('{value: VULKAN_DRIVER' + ValColSuffix + '}');
+    if ShowRefreshFps then PushPerf('{value: REFRESH_FPS' + ValColSuffix + '}');
+    if ShowAppFps then PushPerf('{value: APP_FPS' + ValColSuffix + '}');
+    if ShowHudFps then PushPerf('{value: HUD_FPS' + ValColSuffix + '}');
+    if ShowFrameCount then PushPerf('{value: FRAME_COUNT' + ValColSuffix + '}');
+    if ShowHdr then PushPerf('{value: HDR' + ValColSuffix + '}');
+    if ShowAntiLag then PushPerf('{value: ANTI_LAG' + ValColSuffix + '}');
+    if ShowResolution then PushPerf('{value: RESOLUTION' + ValColSuffix + '}');
 
     if Count > 0 then
     begin
@@ -1112,24 +1275,24 @@ var
     end;
 
     // Extras / System
-    if ShowOsName then begin AddRowCells(AIndent, ['{text: "OS", color: "' + TxtCol + '"}', '{value: OS_NAME, colspan: 2}']); Inc(ARowCount); end;
-    if ShowKernel then begin AddRowCells(AIndent, ['{text: "Kernel", color: "' + TxtCol + '"}', '{value: KERNEL, colspan: 2}']); Inc(ARowCount); end;
-    if ShowDesktopSession then begin AddRowCells(AIndent, ['{text: "Session", color: "' + TxtCol + '"}', '{value: DESKTOP_SESSION, colspan: 2}']); Inc(ARowCount); end;
-    if ShowArch then begin AddRowCells(AIndent, ['{text: "Arch", color: "' + TxtCol + '"}', '{value: ARCH, colspan: 2}']); Inc(ARowCount); end;
-    if ShowClientExe then begin AddRowCells(AIndent, ['{text: "Exe", color: "' + TxtCol + '"}', '{value: CLIENT_EXE, colspan: 2}']); Inc(ARowCount); end;
-    if ShowCpuName then begin AddRowCells(AIndent, ['{text: "CPU Model", color: "' + CpuCol + '"}', '{value: CPU_NAME, colspan: 2}']); Inc(ARowCount); end;
-    if ShowCpuGovernor then begin AddRowCells(AIndent, ['{text: "Governor", color: "' + CpuCol + '"}', '{value: CPU_GOVERNOR, colspan: 2}']); Inc(ARowCount); end;
-    if ShowPowerProfile then begin AddRowCells(AIndent, ['{text: "Power", color: "' + TxtCol + '"}', '{value: POWER_PROFILE, colspan: 2}']); Inc(ARowCount); end;
-    if ShowWineVersion then begin AddRowCells(AIndent, ['{text: "Wine", color: "' + TxtCol + '"}', '{value: WINE_VERSION, colspan: 2}']); Inc(ARowCount); end;
-    if ShowWineSync then begin AddRowCells(AIndent, ['{text: "WineSync", color: "' + TxtCol + '"}', '{value: WINESYNC, colspan: 2}']); Inc(ARowCount); end;
-    if ShowGameMode then begin AddRowCells(AIndent, ['{text: "GameMode", color: "' + TxtCol + '"}', '{value: GAMEMODE, colspan: 2}']); Inc(ARowCount); end;
-    if ShowVkBasalt then begin AddRowCells(AIndent, ['{text: "vkBasalt", color: "' + TxtCol + '"}', '{value: VKBASALT, colspan: 2}']); Inc(ARowCount); end;
-    if ShowMedia then begin AddRowCells(AIndent, ['{text: "Media", color: "' + TxtCol + '"}', '{value: MEDIA_TITLE, colspan: 2}']); Inc(ARowCount); end;
+    if ShowOsName then begin AddRowCells(AIndent, ['{text: "OS", color: "' + TxtCol + '"}', '{value: OS_NAME, colspan: 2' + ValColSuffix + '}']); Inc(ARowCount); end;
+    if ShowKernel then begin AddRowCells(AIndent, ['{text: "Kernel", color: "' + TxtCol + '"}', '{value: KERNEL, colspan: 2' + ValColSuffix + '}']); Inc(ARowCount); end;
+    if ShowDesktopSession then begin AddRowCells(AIndent, ['{text: "Session", color: "' + TxtCol + '"}', '{value: DESKTOP_SESSION, colspan: 2' + ValColSuffix + '}']); Inc(ARowCount); end;
+    if ShowArch then begin AddRowCells(AIndent, ['{text: "Arch", color: "' + TxtCol + '"}', '{value: ARCH, colspan: 2' + ValColSuffix + '}']); Inc(ARowCount); end;
+    if ShowClientExe then begin AddRowCells(AIndent, ['{text: "Exe", color: "' + TxtCol + '"}', '{value: CLIENT_EXE, colspan: 2' + ValColSuffix + '}']); Inc(ARowCount); end;
+    if ShowCpuName then begin AddRowCells(AIndent, ['{text: "CPU Model", color: "' + CpuCol + '"}', '{value: CPU_NAME, colspan: 2' + ValColSuffix + '}']); Inc(ARowCount); end;
+    if ShowCpuGovernor then begin AddRowCells(AIndent, ['{text: "Governor", color: "' + CpuCol + '"}', '{value: CPU_GOVERNOR, colspan: 2' + ValColSuffix + '}']); Inc(ARowCount); end;
+    if ShowPowerProfile then begin AddRowCells(AIndent, ['{text: "Power", color: "' + TxtCol + '"}', '{value: POWER_PROFILE, colspan: 2' + ValColSuffix + '}']); Inc(ARowCount); end;
+    if ShowWineVersion then begin AddRowCells(AIndent, ['{text: "Wine", color: "' + TxtCol + '"}', '{value: WINE_VERSION, colspan: 2' + ValColSuffix + '}']); Inc(ARowCount); end;
+    if ShowWineSync then begin AddRowCells(AIndent, ['{text: "WineSync", color: "' + TxtCol + '"}', '{value: WINESYNC, colspan: 2' + ValColSuffix + '}']); Inc(ARowCount); end;
+    if ShowGameMode then begin AddRowCells(AIndent, ['{text: "GameMode", color: "' + TxtCol + '"}', '{value: GAMEMODE, colspan: 2' + ValColSuffix + '}']); Inc(ARowCount); end;
+    if ShowVkBasalt then begin AddRowCells(AIndent, ['{text: "vkBasalt", color: "' + TxtCol + '"}', '{value: VKBASALT, colspan: 2' + ValColSuffix + '}']); Inc(ARowCount); end;
+    if ShowMedia then begin AddRowCells(AIndent, ['{text: "Media", color: "' + TxtCol + '"}', '{value: MEDIA_TITLE, colspan: 2' + ValColSuffix + '}']); Inc(ARowCount); end;
     if Trim(CustomExecCommand) <> '' then
     begin
       AddRowCells(AIndent, [
         '{text: ' + YamlQuote(IfThen(Trim(CustomExecLabel) <> '', CustomExecLabel, 'Exec')) + ', color: "' + TxtCol + '"}',
-        '{exec: ' + YamlQuote(CustomExecCommand) + ', colspan: 2}'
+        '{exec: ' + YamlQuote(CustomExecCommand) + ', colspan: 2' + ValColSuffix + '}'
       ]);
       Inc(ARowCount);
     end;
@@ -1151,21 +1314,21 @@ var
     if ShowGpuLoad or ShowGpuTemp then
     begin
       PushCell('{text: ' + YamlQuote(GpuText) + ', color: "' + GpuCol + '"}');
-      if ShowGpuLoad then PushCell('{value: [GPU, ' + GpuIdxStr + ', LOAD]}');
-      if ShowGpuTemp then PushCell('{value: [GPU, ' + GpuIdxStr + ', TEMP], separator: "|"}');
+      if ShowGpuLoad then PushCell('{value: [GPU, ' + GpuIdxStr + ', LOAD]' + ValColSuffix + '}');
+      if ShowGpuTemp then PushCell('{value: [GPU, ' + GpuIdxStr + ', TEMP], separator: "|"' + ValColSuffix + '}');
     end;
     if ShowCpuLoad or ShowCpuTemp then
     begin
       PushCell('{text: ' + YamlQuote(CpuText) + ', color: "' + CpuCol + '"}');
-      if ShowCpuLoad then PushCell('{value: [CPU, LOAD]}');
-      if ShowCpuTemp then PushCell('{value: [CPU, TEMP], separator: "|"}');
+      if ShowCpuLoad then PushCell('{value: [CPU, LOAD]' + ValColSuffix + '}');
+      if ShowCpuTemp then PushCell('{value: [CPU, TEMP], separator: "|"' + ValColSuffix + '}');
     end;
     if ShowEngineName then
       PushCell('{value: ENGINE_NAME, color: "' + EngCol + '"}');
     if ShowFps then
-      PushCell('{value: FPS}');
+      PushCell('{value: FPS' + ValColSuffix + '}');
     if ShowFrametime then
-      PushCell('{value: FRAMETIME}');
+      PushCell('{value: FRAMETIME' + ValColSuffix + '}');
     if Count > 0 then
     begin
       AddRowCells(AIndent, Cells);
@@ -1185,6 +1348,10 @@ begin
   RamCol := SanitizeHexColor(RamColor, 'c26693');
   EngCol := SanitizeHexColor(EngineColor, 'eb5b5b');
   TxtCol := SanitizeHexColor(TextColor, 'ffffff');
+  if TxtCol <> 'ffffff' then
+    ValColSuffix := ', color: "' + TxtCol + '"'
+  else
+    ValColSuffix := '';
   GpuText := Trim(GpuLabel);
   if GpuText = '' then GpuText := 'GPU';
   CpuText := Trim(CpuLabel);
@@ -1228,14 +1395,23 @@ begin
     end;
 
     SL.Add('');
-    if (Trim(ActiveTheme) <> '') and ResolveThemeHudYaml(ThemeHud) then
+    if (Trim(ActiveTheme) <> '') and (not SameText(Trim(ActiveTheme), STOCK_THEME_ID)) and
+       (not ActiveThemeIsEditable) and ResolveThemeHudYaml(ThemeHud) then
     begin
       SL.Add(ThemeHud);
       Result := SL.Text;
       Exit;
     end;
-    if Trim(ActiveTheme) <> '' then
+    if (Trim(ActiveTheme) <> '') and (not SameText(Trim(ActiveTheme), STOCK_THEME_ID)) and
+       (not ActiveThemeIsEditable) then
       ActiveTheme := '';
+
+    if UseDesignerLayout and Assigned(DesignerDoc) and (DesignerDoc.WindowCount > 0) then
+    begin
+      SL.Add(DesignerDoc.CompileHudYaml(GpuIndex, TextColor));
+      Result := SL.Text;
+      Exit;
+    end;
 
     SL.Add('hud:');
     SL.Add('  windows:');
