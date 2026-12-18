@@ -18,6 +18,9 @@ type
     GridDot: TColor;
     ViewportBg: TColor;
     ViewportBorder: TColor;
+    SelWindow: TColor;
+    SelRow: TColor;
+    SelChip: TColor;
   end;
 
 function DesignerTokens(AIsLight: Boolean): TMhDesignerTokens;
@@ -37,6 +40,9 @@ begin
     Result.GridDot := RGBToColor(203, 213, 225);
     Result.ViewportBg := RGBToColor(248, 250, 252);
     Result.ViewportBorder := RGBToColor(203, 213, 225);
+    Result.SelWindow := RGBToColor(124, 58, 237);
+    Result.SelRow := RGBToColor(22, 163, 74);
+    Result.SelChip := RGBToColor(217, 119, 6);
   end
   else
   begin
@@ -49,6 +55,9 @@ begin
     Result.GridDot := RGBToColor(38, 55, 84);
     Result.ViewportBg := RGBToColor(18, 22, 32);
     Result.ViewportBorder := RGBToColor(55, 70, 108);
+    Result.SelWindow := RGBToColor(167, 139, 250);
+    Result.SelRow := RGBToColor(74, 222, 128);
+    Result.SelChip := RGBToColor(251, 191, 36);
   end;
 end;
 

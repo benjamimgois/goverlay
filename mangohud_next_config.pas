@@ -1429,7 +1429,7 @@ begin
 
     if UseDesignerLayout and Assigned(DesignerDoc) and (DesignerDoc.WindowCount > 0) then
     begin
-      SL.Add(DesignerDoc.CompileHudYaml(GpuIndex, TextColor));
+      SL.Add(DesignerDoc.CompileHudYaml(GpuIndex, TextColor, FontSize));
       Result := SL.Text;
       Exit;
     end;

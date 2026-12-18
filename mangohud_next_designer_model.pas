@@ -5,7 +5,7 @@ unit mangohud_next_designer_model;
 interface
 
 uses
-  Classes, SysUtils, StrUtils, fpjson, jsonparser;
+  Classes, SysUtils, StrUtils, Math, fpjson, jsonparser;
 
 type
   TMhChipKind = (
@@ -139,6 +139,7 @@ type
     SeparatorAfter: Boolean;
     SeparatorColor: string;
     SeparatorThickness: Integer;
+    Scale: Double;
 
     constructor Create;
     destructor Destroy; override;
@@ -174,6 +175,7 @@ type
     WindowAccentEdge: TMhAccentEdge;
     WindowAccentColor: string;
     WindowAccentThickness: Integer;
+    Scale: Double;
 
     constructor Create;
     destructor Destroy; override;
@@ -215,7 +217,7 @@ type
     procedure EnsureNonEmpty;
     procedure ApplyColorPalette(const AGpuCol, ACpuCol, AVramCol, ARamCol, AEngCol, ATxtCol: string);
     function CompileHudYaml(AGlobalGpuIndex: Integer = 0;
-      const ADefaultTextColor: string = 'ffffff'): string;
+      const ADefaultTextColor: string = 'ffffff'; ABaseFontSize: Integer = 24): string;
 
     property WindowCount: Integer read GetWindowCount;
     property Windows[AIndex: Integer]: TMhWindow read GetWindow;
@@ -1076,6 +1078,7 @@ begin
   SeparatorAfter := False;
   SeparatorColor := '1e3246';
   SeparatorThickness := 1;
+  Scale := 1.0;
 end;
 
 destructor TMhSection.Destroy;
@@ -1150,6 +1153,7 @@ begin
   Result.SeparatorAfter := SeparatorAfter;
   Result.SeparatorColor := SeparatorColor;
   Result.SeparatorThickness := SeparatorThickness;
+  Result.Scale := Scale;
   for i := 0 to FRows.Count - 1 do
     Result.AddRow(Rows[i].Clone);
 end;
@@ -1174,6 +1178,7 @@ begin
     if AccentColor2 <> '' then Result.Add('accent_color_2', AccentColor2);
     Result.Add('accent_thickness', AccentThickness);
   end;
+  if Abs(Scale - 1.0) > 0.001 then Result.Add('scale', Scale);
   if SeparatorAfter then
   begin
     Result.Add('separator_after', True);
@@ -1208,6 +1213,9 @@ begin
   SeparatorAfter := AObj.Get('separator_after', False);
   SeparatorColor := AObj.Get('separator_color', '1e3246');
   SeparatorThickness := AObj.Get('separator_thickness', 1);
+  Scale := AObj.Get('scale', 1.0);
+  if Scale < 0.5 then Scale := 0.5;
+  if Scale > 3.0 then Scale := 3.0;
   Arr := AObj.Get('rows', TJSONArray(nil));
   if Assigned(Arr) then
     for i := 0 to Arr.Count - 1 do
@@ -1237,6 +1245,7 @@ begin
   WindowAccentEdge := maeNone;
   WindowAccentColor := '22d3eeff';
   WindowAccentThickness := 1;
+  Scale := 1.0;
 end;
 
 destructor TMhWindow.Destroy;
@@ -1309,6 +1318,7 @@ begin
   Result.WindowAccentEdge := WindowAccentEdge;
   Result.WindowAccentColor := WindowAccentColor;
   Result.WindowAccentThickness := WindowAccentThickness;
+  Result.Scale := Scale;
   for i := 0 to FSections.Count - 1 do
     Result.AddSection(Sections[i].Clone);
 end;
@@ -1328,6 +1338,7 @@ begin
   Result.Add('background', Background);
   Result.Add('section_direction', SectionDirToStr(SectionDirection));
   Result.Add('section_gap', SectionGap);
+  if Abs(Scale - 1.0) > 0.001 then Result.Add('scale', Scale);
   if WindowAccentEdge <> maeNone then
   begin
     Result.Add('window_accent_edge', AccentEdgeToStr(WindowAccentEdge));
@@ -1360,6 +1371,9 @@ begin
   WindowAccentEdge := StrToAccentEdge(AObj.Get('window_accent_edge', 'none'));
   WindowAccentColor := AObj.Get('window_accent_color', '22d3eeff');
   WindowAccentThickness := AObj.Get('window_accent_thickness', 1);
+  Scale := AObj.Get('scale', 1.0);
+  if Scale < 0.5 then Scale := 0.5;
+  if Scale > 3.0 then Scale := 3.0;
   Arr := AObj.Get('sections', TJSONArray(nil));
   if Assigned(Arr) then
     for i := 0 to Arr.Count - 1 do
@@ -1596,10 +1610,21 @@ begin
 end;
 
 function TMhDesignerDoc.CompileHudYaml(AGlobalGpuIndex: Integer;
-  const ADefaultTextColor: string): string;
+  const ADefaultTextColor: string; ABaseFontSize: Integer = 24): string;
 var
   SL: TStringList;
   DefTxtCol: string;
+  CurWinScale, CurSecScale: Double;
+
+  function ScaleGuard(AValue: Double): Double;
+  begin
+    if AValue > 0 then Result := AValue else Result := 1.0;
+  end;
+
+  function ScaledInt(AValue: Integer; AScale: Double): Integer;
+  begin
+    Result := Round(AValue * AScale);
+  end;
 
   function MaxRowCols(ASec: TMhSection): Integer;
   var
@@ -1621,7 +1646,7 @@ var
   function ChipToInlineYaml(AChip: TMhChip; const ARowBg: string; AMaxCols: Integer): string;
   var
     Parts: TStringList;
-    EffectiveGpu: Integer;
+    EffectiveGpu, EffFont: Integer;
     ValExpr, EffColor, EffBg: string;
     ColStr: string;
 
@@ -1722,10 +1747,14 @@ var
           AddPart('background_color: "' + ColStr + '"');
       end;
 
-      if AChip.FontSize > 0 then
-        AddPart('font_size: ' + IntToStr(AChip.FontSize));
+      if (AChip.FontSize > 0) or (Abs(CurWinScale * CurSecScale - 1.0) > 0.001) then
+      begin
+        EffFont := AChip.FontSize;
+        if EffFont <= 0 then EffFont := ABaseFontSize;
+        AddPart('font_size: ' + IntToStr(Max(1, Round(EffFont * CurWinScale * CurSecScale))));
+      end;
       if AChip.Padding >= 0 then
-        AddPart('padding: ' + IntToStr(AChip.Padding));
+        AddPart('padding: ' + IntToStr(ScaledInt(AChip.Padding, CurWinScale * CurSecScale)));
       if AChip.ColSpan > 1 then
         AddPart('colspan: ' + IntToStr(AChip.ColSpan));
       if AChip.Align <> maLeft then
@@ -1795,6 +1824,7 @@ var
     HasHorizontalAccent: Boolean;
     Accent: TMhAccentEdge;
   begin
+    CurSecScale := ScaleGuard(ASec.Scale);
     MaxCols := MaxRowCols(ASec);
     Accent := ASec.AccentEdge;
     if AForceNoAccent then
@@ -1823,7 +1853,7 @@ var
       SL.Add(BodyIndent + '- - table:');
       SL.Add(BodyIndent + '      rows: []');
       SL.Add(BodyIndent + '    background_color: "' + DesignerSanitizeHex(ASec.AccentColor, '22d3eeff') + '"');
-      SL.Add(BodyIndent + '    padding: ' + IntToStr(ASec.AccentThickness));
+      SL.Add(BodyIndent + '    padding: ' + IntToStr(ScaledInt(ASec.AccentThickness, CurWinScale * CurSecScale)));
       SL.Add(BodyIndent + '- - table:');
       BodyIndent := BodyIndent + '      ';
     end
@@ -1843,7 +1873,7 @@ var
         SL.Add(BodyIndent + '- - table:');
         SL.Add(BodyIndent + '      rows: []');
         SL.Add(BodyIndent + '    background_color: "' + DesignerSanitizeHex(ASec.AccentColor, '22d3eeff') + '"');
-        SL.Add(BodyIndent + '    padding: ' + IntToStr(ASec.AccentThickness));
+        SL.Add(BodyIndent + '    padding: ' + IntToStr(ScaledInt(ASec.AccentThickness, CurWinScale * CurSecScale)));
         SL.Add(BodyIndent + '  - table:');
       end
       else
@@ -1859,9 +1889,9 @@ var
       BodyIndent := TableIndent;
     end;
 
-    SL.Add(BodyIndent + 'padding: ' + IntToStr(ASec.Padding));
-    SL.Add(BodyIndent + 'col_gap: ' + IntToStr(ASec.ColGap));
-    SL.Add(BodyIndent + 'row_gap: ' + IntToStr(ASec.RowGap));
+    SL.Add(BodyIndent + 'padding: ' + IntToStr(ScaledInt(ASec.Padding, CurWinScale * CurSecScale)));
+    SL.Add(BodyIndent + 'col_gap: ' + IntToStr(ScaledInt(ASec.ColGap, CurWinScale * CurSecScale)));
+    SL.Add(BodyIndent + 'row_gap: ' + IntToStr(ScaledInt(ASec.RowGap, CurWinScale * CurSecScale)));
     if ASec.TrimBackground then
       SL.Add(BodyIndent + 'trim_background: true');
     if ASec.DebugCellBoxes then
@@ -1895,7 +1925,7 @@ var
       begin
         SL.Add(AIndent + '  separator: true');
         SL.Add(AIndent + '  separator_color: "' + DesignerSanitizeHex(ASec.SeparatorColor, '1e3246') + '"');
-        SL.Add(AIndent + '  separator_thickness: ' + IntToStr(ASec.SeparatorThickness));
+        SL.Add(AIndent + '  separator_thickness: ' + IntToStr(ScaledInt(ASec.SeparatorThickness, CurWinScale * CurSecScale)));
       end;
     end
     else
@@ -1910,7 +1940,7 @@ var
           SL.Add(AIndent + '      background_color: "' + DesignerSanitizeHex(ASec.AccentColor2, ASec.AccentColor) + '"')
         else
           SL.Add(AIndent + '      background_color: "' + DesignerSanitizeHex(ASec.AccentColor, '22d3eeff') + '"');
-        SL.Add(AIndent + '      padding: ' + IntToStr(ASec.AccentThickness));
+        SL.Add(AIndent + '      padding: ' + IntToStr(ScaledInt(ASec.AccentThickness, CurWinScale * CurSecScale)));
       end;
     end;
   end;
@@ -1921,6 +1951,7 @@ var
     Sec: TMhSection;
     InnerIndent: string;
   begin
+    CurWinScale := ScaleGuard(AWin.Scale);
     SL.Add('    - position: [' + IntToStr(AWin.PosX) + ', ' + IntToStr(AWin.PosY) + ']');
     SL.Add('      background: ' + LowerCase(BoolToStr(AWin.Background, True)));
     if AWin.SectionCount = 0 then
@@ -1941,13 +1972,13 @@ var
     SL.Add('        padding: 0');
     if AWin.SectionDirection = msdHorizontal then
     begin
-      SL.Add('        col_gap: ' + IntToStr(AWin.SectionGap));
+      SL.Add('        col_gap: ' + IntToStr(ScaledInt(AWin.SectionGap, CurWinScale)));
       SL.Add('        row_gap: 0');
     end
     else
     begin
       SL.Add('        col_gap: 0');
-      SL.Add('        row_gap: ' + IntToStr(AWin.SectionGap));
+      SL.Add('        row_gap: ' + IntToStr(ScaledInt(AWin.SectionGap, CurWinScale)));
     end;
     SL.Add('        rows:');
 
@@ -1956,7 +1987,7 @@ var
       SL.Add('        - - table:');
       SL.Add('              rows: []');
       SL.Add('            background_color: "' + DesignerSanitizeHex(AWin.WindowAccentColor, '22d3eeff') + '"');
-      SL.Add('            padding: ' + IntToStr(AWin.WindowAccentThickness));
+      SL.Add('            padding: ' + IntToStr(ScaledInt(AWin.WindowAccentThickness, CurWinScale)));
       if (AWin.SectionDirection = msdHorizontal) and (AWin.SectionCount > 1) then
         SL.Add('            colspan: ' + IntToStr(AWin.SectionCount));
     end;
@@ -1969,15 +2000,15 @@ var
       begin
         Sec := AWin.Sections[si];
         if Sec.AccentEdge in [maeLeft, maeLeftRight] then
-          EmitAccentCellItem(InnerIndent, Sec.AccentColor, Sec.AccentThickness);
+          EmitAccentCellItem(InnerIndent, Sec.AccentColor, ScaledInt(Sec.AccentThickness, CurWinScale * ScaleGuard(Sec.Scale)));
         EmitSectionTable(Sec, InnerIndent, True,
           Sec.AccentEdge in [maeLeft, maeRight, maeLeftRight]);
         if Sec.AccentEdge in [maeRight, maeLeftRight] then
         begin
           if Sec.AccentEdge = maeLeftRight then
-            EmitAccentCellItem(InnerIndent, Sec.AccentColor2, Sec.AccentThickness)
+            EmitAccentCellItem(InnerIndent, Sec.AccentColor2, ScaledInt(Sec.AccentThickness, CurWinScale * ScaleGuard(Sec.Scale)))
           else
-            EmitAccentCellItem(InnerIndent, Sec.AccentColor, Sec.AccentThickness);
+            EmitAccentCellItem(InnerIndent, Sec.AccentColor, ScaledInt(Sec.AccentThickness, CurWinScale * ScaleGuard(Sec.Scale)));
         end;
       end;
     end
@@ -1988,15 +2019,15 @@ var
         Sec := AWin.Sections[si];
         SL.Add('        -');
         if Sec.AccentEdge in [maeLeft, maeLeftRight] then
-          EmitAccentCellItem('          ', Sec.AccentColor, Sec.AccentThickness);
+          EmitAccentCellItem('          ', Sec.AccentColor, ScaledInt(Sec.AccentThickness, CurWinScale * ScaleGuard(Sec.Scale)));
         EmitSectionTable(Sec, '          ', True,
           Sec.AccentEdge in [maeLeft, maeRight, maeLeftRight]);
         if Sec.AccentEdge in [maeRight, maeLeftRight] then
         begin
           if Sec.AccentEdge = maeLeftRight then
-            EmitAccentCellItem('          ', Sec.AccentColor2, Sec.AccentThickness)
+            EmitAccentCellItem('          ', Sec.AccentColor2, ScaledInt(Sec.AccentThickness, CurWinScale * ScaleGuard(Sec.Scale)))
           else
-            EmitAccentCellItem('          ', Sec.AccentColor, Sec.AccentThickness);
+            EmitAccentCellItem('          ', Sec.AccentColor, ScaledInt(Sec.AccentThickness, CurWinScale * ScaleGuard(Sec.Scale)));
         end;
       end;
     end;

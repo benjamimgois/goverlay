@@ -12707,6 +12707,18 @@ begin
     AssertEquals('Hover chip cleared after outside hover',
       -1, goverlayform.FMangoHudNextUi.CanvasCtrl.HoverChip);
 
+    // Window/Section scale bake-in (designer-resize-scale)
+    AssertTrue('Window scale defaults to 1.0',
+      Abs(goverlayform.FMangoHudNextUi.Config.DesignerDoc.Windows[0].Scale - 1.0) < 0.001);
+    goverlayform.FMangoHudNextUi.Config.DesignerDoc.Windows[0].Scale := 2.0;
+    AssertTrue('Window scale 2.0 bakes doubled font_size into YAML',
+      Pos('font_size: 48', goverlayform.FMangoHudNextUi.Config.GenerateYaml) > 0);
+    goverlayform.FMangoHudNextUi.Config.DesignerDoc.Windows[0].Scale := 1.0;
+    goverlayform.FMangoHudNextUi.Config.DesignerDoc.Windows[0].Sections[0].Scale := 1.5;
+    AssertTrue('Section scale 1.5 bakes 1.5x font_size into YAML',
+      Pos('font_size: 36', goverlayform.FMangoHudNextUi.Config.GenerateYaml) > 0);
+    goverlayform.FMangoHudNextUi.Config.DesignerDoc.Windows[0].Sections[0].Scale := 1.0;
+
     // Test Save as Preset
     AssertTrue('SaveAsUserPreset succeeds',
       goverlayform.FMangoHudNextUi.SaveAsUserPreset('GUI Designer Preset'));

@@ -128,7 +128,8 @@ type
     FChipBgBtn: TColorButton;
     FRowGroup: TPanel;
     FAnchorBtns: array[0..8] of TBitBtn;
-    FWinPosXSpin, FWinPosYSpin, FWinGapSpin: TSpinEdit;
+    FWinPosXSpin, FWinPosYSpin, FWinGapSpin, FWinScaleSpin: TSpinEdit;
+    FSecScaleSpin: TSpinEdit;
     FWinBgToggle: TToggleSwitch;
     FWinDirCombo: TComboBox;
 
@@ -1036,7 +1037,7 @@ begin
   // Window properties (Basic: anchor/position/direction/background; Advanced: gap)
   FWinPropsGroup := TPanel.Create(FInspectorInner);
   FWinPropsGroup.Parent := FInspectorInner;
-  FWinPropsGroup.SetBounds(0, 4, 230, 214);
+  FWinPropsGroup.SetBounds(0, 4, 230, 238);
   FWinPropsGroup.BevelOuter := bvNone;
 
   Lbl := TLabel.Create(FWinPropsGroup);
@@ -1109,15 +1110,29 @@ begin
   FWinBgToggle.SetBounds(98, 120, 126, 22);
   FWinBgToggle.OnChange := @InspectorControlChanged;
 
+  Lbl := TLabel.Create(FWinPropsGroup);
+  Lbl.Parent := FWinPropsGroup;
+  Lbl.Caption := 'Scale %';
+  Lbl.SetBounds(6, 122, 86, 18);
+  FWinScaleSpin := TSpinEdit.Create(FWinPropsGroup);
+  FWinScaleSpin.Parent := FWinPropsGroup;
+  FWinScaleSpin.MinValue := 50; FWinScaleSpin.MaxValue := 300;
+  FWinScaleSpin.Value := 100;
+  FWinScaleSpin.SetBounds(6, 142, 80, 24);
+  FWinScaleSpin.Hint := 'Window scale (contents and fonts)';
+  FWinScaleSpin.ShowHint := True;
+  FWinScaleSpin.OnChange := @InspectorControlChanged;
+  FWinScaleSpin.OnExit := @InspectorControlExit;
+
   FWinAdvToggle := TBitBtn.Create(FWinPropsGroup);
   FWinAdvToggle.Parent := FWinPropsGroup;
   FWinAdvToggle.Caption := '▸ Advanced';
-  FWinAdvToggle.SetBounds(6, 146, 150, 22);
+  FWinAdvToggle.SetBounds(6, 170, 150, 22);
   FWinAdvToggle.OnClick := @AdvancedToggleChanged;
 
   FWinAdvancedPanel := TPanel.Create(FWinPropsGroup);
   FWinAdvancedPanel.Parent := FWinPropsGroup;
-  FWinAdvancedPanel.SetBounds(6, 170, 218, 40);
+  FWinAdvancedPanel.SetBounds(6, 196, 218, 40);
   FWinAdvancedPanel.BevelOuter := bvNone;
 
   Lbl := TLabel.Create(FWinAdvancedPanel);
@@ -1175,6 +1190,20 @@ begin
   FSecPadSpin.SetBounds(6, 92, 80, 24);
   FSecPadSpin.OnChange := @InspectorControlChanged;
   FSecPadSpin.OnExit := @InspectorControlExit;
+
+  Lbl := TLabel.Create(FSecGroup);
+  Lbl.Parent := FSecGroup;
+  Lbl.Caption := 'Scale %';
+  Lbl.SetBounds(120, 72, 80, 18);
+  FSecScaleSpin := TSpinEdit.Create(FSecGroup);
+  FSecScaleSpin.Parent := FSecGroup;
+  FSecScaleSpin.MinValue := 50; FSecScaleSpin.MaxValue := 300;
+  FSecScaleSpin.Value := 100;
+  FSecScaleSpin.SetBounds(120, 92, 80, 24);
+  FSecScaleSpin.Hint := 'Section scale (contents and fonts)';
+  FSecScaleSpin.ShowHint := True;
+  FSecScaleSpin.OnChange := @InspectorControlChanged;
+  FSecScaleSpin.OnExit := @InspectorControlExit;
 
   FSecSepToggle := TToggleSwitch.Create(FSecGroup);
   FSecSepToggle.Parent := FSecGroup;
@@ -1920,6 +1949,7 @@ begin
     FWinPosXSpin.Value := W.PosX;
     FWinPosYSpin.Value := W.PosY;
     FWinGapSpin.Value := W.SectionGap;
+    FWinScaleSpin.Value := Round(IfThen(W.Scale > 0, W.Scale, 1.0) * 100);
     FWinBgToggle.Checked := W.Background;
     if W.SectionDirection = msdHorizontal then FWinDirCombo.ItemIndex := 1 else FWinDirCombo.ItemIndex := 0;
 
@@ -1943,6 +1973,7 @@ begin
       FSecBgEdit.Text := S.BgColor;
       FSecBgBtn.ButtonColor := ParseHexToTColor(S.BgColor, clWhite, Alpha);
       FSecPadSpin.Value := S.Padding;
+      FSecScaleSpin.Value := Round(IfThen(S.Scale > 0, S.Scale, 1.0) * 100);
       FSecColGapSpin.Value := S.ColGap;
       FSecRowGapSpin.Value := S.RowGap;
       FSecAccentCombo.ItemIndex := Ord(S.AccentEdge);
@@ -1988,7 +2019,7 @@ begin
   if not Assigned(FWinAdvancedPanel) then Exit;
   FWinAdvancedPanel.Visible := FWinAdvExpanded;
   if FWinAdvExpanded then FWinAdvToggle.Caption := '▾ Advanced' else FWinAdvToggle.Caption := '▸ Advanced';
-  if FWinAdvExpanded then FWinPropsGroup.Height := 214 else FWinPropsGroup.Height := 170;
+  if FWinAdvExpanded then FWinPropsGroup.Height := 238 else FWinPropsGroup.Height := 194;
   FSecAdvancedPanel.Visible := FSecAdvExpanded;
   if FSecAdvExpanded then FSecAdvToggle.Caption := '▾ Advanced' else FSecAdvToggle.Caption := '▸ Advanced';
   if FSecAdvExpanded then FSecGroup.Height := 270 else FSecGroup.Height := 174;
@@ -3522,7 +3553,7 @@ end;
 procedure TMangoHudNextUiHelper.StyleDesignerControls;
 var
   Tok: TMhDesignerTokens;
-  Inputs: array[0..25] of TControl;
+  Inputs: array[0..27] of TControl;
   Buttons: array[0..29] of TBitBtn;
   i: Integer;
 begin
@@ -3540,11 +3571,12 @@ begin
   Inputs[18] := FChipColSpanSpin; Inputs[19] := FChipUnitCombo; Inputs[20] := FChipAlignCombo;
   Inputs[21] := FChipSepRightCombo; Inputs[22] := FChipExecEdit;
   Inputs[23] := nil; Inputs[24] := nil; Inputs[25] := nil;
-  for i := 0 to 25 do
+  Inputs[26] := FWinScaleSpin; Inputs[27] := FSecScaleSpin;
+  for i := 0 to 27 do
   begin
     if not Assigned(Inputs[i]) then Continue;
-    if Inputs[i] is TWinControl then
-      TWinControl(Inputs[i]).HandleNeeded;
+    // No HandleNeeded forcing here: allocating handles for every Designer
+    // input during construction perturbs Qt widget lifetimes on tab switches.
     StyleInputControl(Inputs[i]);
   end;
 
@@ -4052,6 +4084,7 @@ begin
         W.PosX := FWinPosXSpin.Value;
         W.PosY := FWinPosYSpin.Value;
         W.SectionGap := FWinGapSpin.Value;
+        W.Scale := FWinScaleSpin.Value / 100.0;
         W.Background := FWinBgToggle.Checked;
         if FWinDirCombo.ItemIndex = 1 then W.SectionDirection := msdHorizontal else W.SectionDirection := msdVertical;
       end;
@@ -4061,6 +4094,7 @@ begin
         S := W.Sections[si];
         S.BgColor := Trim(FSecBgEdit.Text);
         S.Padding := FSecPadSpin.Value;
+        S.Scale := FSecScaleSpin.Value / 100.0;
         S.ColGap := FSecColGapSpin.Value;
         S.RowGap := FSecRowGapSpin.Value;
         if FSecAccentCombo.ItemIndex >= 0 then

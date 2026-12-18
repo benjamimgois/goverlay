@@ -11230,6 +11230,15 @@ begin
     Doc.ApplyColorPalette('f1003b', 'fa8000', 'f1003b', 'fa8000', 'c0c0c0', 'c0c0c0');
     YamlOut := Doc.CompileHudYaml(0, 'c0c0c0');
     AssertTrue('Palette recolors engine', Pos('color: "c0c0c0"', YamlOut) > 0);
+
+    // Scale bake-in: scale 1.0 identical, scale 2.0 doubles emitted font sizes
+    YamlOut := Doc.CompileHudYaml(0, 'ffffff', 24);
+    Doc.Windows[0].Scale := 2.0;
+    AssertTrue('Scale 2.0 bakes doubled font_size',
+      Pos('font_size: 48', Doc.CompileHudYaml(0, 'ffffff', 24)) > 0);
+    Doc.Windows[0].Scale := 1.0;
+    AssertEquals('Scale back to 1.0 restores identical YAML',
+      YamlOut, Doc.CompileHudYaml(0, 'ffffff', 24));
   finally
     Doc.Free;
   end;

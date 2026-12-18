@@ -96,6 +96,14 @@ type
     FDraggingPan: Boolean;
     FPanLastMouse: TPoint;
 
+    // Resize-drag state (uniform scale via border/corner handles)
+    FResizing: Boolean;
+    FResizeWin: Integer;
+    FResizeSec: Integer;
+    FResizeStartScale: Double;
+    FResizeAnchor: TPoint;
+    FResizeStartDist: Double;
+
     // Dragging state
     FDraggingWin: Boolean;
     FDragWinIdx: Integer;
@@ -129,6 +137,9 @@ type
     procedure PaintBoxMouseWheel(Sender: TObject; Shift: TShiftState;
       WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
 
+    function SelectedLevelRect(out ARect: TRect): Boolean;
+    function ResizeEdgeAt(X, Y: Integer): Integer;
+    function BeginResize(X, Y: Integer): Boolean;
     procedure RenderDocToCanvas(ACanvas: TCanvas; const AClientRect: TRect;
       ACaptureHitBoxes, ADrawOverlays: Boolean; AMode: TCanvasTextMode);
     procedure ApplyDropAction(const ATarget: TMhDropTarget; AChip: TMhChip);
@@ -143,6 +154,7 @@ type
     procedure SetPercentZoom;
     procedure SetCanvasTextMode(AMode: TCanvasTextMode);
     function HoverAt(X, Y: Integer): Boolean;
+    function ResizeHandleAt(X, Y: Integer): Integer;
     function HandleKeyDown(AKey: Word; AShift: TShiftState): Boolean;
     procedure Invalidate;
     procedure ClampSelection;
@@ -185,8 +197,8 @@ type
 
 procedure DetectPrimaryScreenResolution(out AW, AH: Integer);
 procedure ParseResolutionMode(const AMode: string; out AW, AH: Integer);
-procedure MeasureDesignerChip(AChip: TMhChip; out AW, AH: Integer; AMode: TCanvasTextMode = ctmValues);
-procedure MeasureDesignerSection(ASec: TMhSection; out AW, AH: Integer; AMode: TCanvasTextMode = ctmValues);
+procedure MeasureDesignerChip(AChip: TMhChip; out AW, AH: Integer; AMode: TCanvasTextMode = ctmValues; AScale: Double = 1.0);
+procedure MeasureDesignerSection(ASec: TMhSection; out AW, AH: Integer; AMode: TCanvasTextMode = ctmValues; AWinScale: Double = 1.0);
 procedure MeasureDesignerWindow(AWin: TMhWindow; out AW, AH: Integer; AMode: TCanvasTextMode = ctmValues);
 procedure ApplyAnchorToWindow(AWin: TMhWindow; ACanvasW, ACanvasH: Integer);
 procedure RecalculateAnchoredWindows(ADoc: TMhDesignerDoc; ACanvasW, ACanvasH: Integer);
@@ -326,27 +338,29 @@ begin
     Result := MockTextForChip(AChip);
 end;
 
-procedure MeasureDesignerChip(AChip: TMhChip; out AW, AH: Integer; AMode: TCanvasTextMode = ctmValues);
+procedure MeasureDesignerChip(AChip: TMhChip; out AW, AH: Integer; AMode: TCanvasTextMode = ctmValues; AScale: Double = 1.0);
 var
   FS: Integer;
   Txt: string;
 begin
   FS := AChip.FontSize;
   if FS <= 0 then FS := 18;
+  if AScale <= 0 then AScale := 1.0;
+  FS := Max(1, Round(FS * AScale));
   case AChip.Kind of
     mckDivider:
       begin
-        AW := 160;
-        AH := 4;
+        AW := Max(8, Round(160 * AScale));
+        AH := Max(2, Round(4 * AScale));
       end;
     mckGraph:
       begin
-        AW := 180;
-        AH := 38;
+        AW := Max(20, Round(180 * AScale));
+        AH := Max(10, Round(38 * AScale));
       end;
     mckProgress:
       begin
-        AW := 170;
+        AW := Max(20, Round(170 * AScale));
         AH := Max(10, FS + 4);
       end;
     mckSpacer:
@@ -365,18 +379,23 @@ begin
   end;
   if AChip.Padding > 0 then
   begin
-    AW := AW + AChip.Padding * 2;
-    AH := AH + AChip.Padding * 2;
+    AW := AW + Round(AChip.Padding * AScale) * 2;
+    AH := AH + Round(AChip.Padding * AScale) * 2;
   end;
 end;
 
-procedure MeasureDesignerSection(ASec: TMhSection; out AW, AH: Integer; AMode: TCanvasTextMode = ctmValues);
+procedure MeasureDesignerSection(ASec: TMhSection; out AW, AH: Integer; AMode: TCanvasTextMode = ctmValues; AWinScale: Double = 1.0);
 var
-  r, c, RowW, RowH, CW, CH, GapC, GapR: Integer;
+  r, c, RowW, RowH, CW, CH, GapC, GapR, EffScale1000, PadPx: Integer;
   Row: TMhRow;
+  EffScale: Double;
 begin
-  GapC := Max(2, ASec.ColGap);
-  GapR := Max(2, ASec.RowGap);
+  if AWinScale <= 0 then AWinScale := 1.0;
+  EffScale := AWinScale * IfThen(ASec.Scale > 0, ASec.Scale, 1.0);
+  EffScale1000 := Round(EffScale * 1000);
+  GapC := Max(2, Round(ASec.ColGap * EffScale));
+  GapR := Max(2, Round(ASec.RowGap * EffScale));
+  PadPx := Max(4, Round(ASec.Padding * EffScale));
   AW := 60;
   AH := 0;
   for r := 0 to ASec.RowCount - 1 do
@@ -386,7 +405,7 @@ begin
     RowH := 16;
     for c := 0 to Row.ChipCount - 1 do
     begin
-      MeasureDesignerChip(Row.Chips[c], CW, CH, AMode);
+      MeasureDesignerChip(Row.Chips[c], CW, CH, AMode, EffScale);
       if c > 0 then RowW := RowW + GapC;
       RowW := RowW + CW;
       if CH > RowH then RowH := CH;
@@ -395,15 +414,16 @@ begin
     if r > 0 then AH := AH + GapR;
     AH := AH + RowH;
   end;
-  if ASec.RowCount = 0 then AH := 28;
-  AW := AW + Max(4, ASec.Padding) * 2;
-  AH := AH + Max(4, ASec.Padding) * 2;
+  if ASec.RowCount = 0 then AH := Max(28, Round(28 * EffScale));
+  AW := AW + PadPx * 2;
+  AH := AH + PadPx * 2;
   if ASec.AccentEdge in [maeLeft, maeRight] then
-    AW := AW + Max(2, ASec.AccentThickness * 2)
+    AW := AW + Max(2, Round(ASec.AccentThickness * 2 * EffScale))
   else if ASec.AccentEdge = maeLeftRight then
-    AW := AW + Max(4, ASec.AccentThickness * 4)
+    AW := AW + Max(4, Round(ASec.AccentThickness * 4 * EffScale))
   else if ASec.AccentEdge = maeTop then
-    AH := AH + Max(2, ASec.AccentThickness * 2);
+    AH := AH + Max(2, Round(ASec.AccentThickness * 2 * EffScale));
+  if EffScale1000 < 0 then AW := AW; // silence unused warning path
 end;
 
 procedure MeasureDesignerWindow(AWin: TMhWindow; out AW, AH: Integer; AMode: TCanvasTextMode = ctmValues);
@@ -420,22 +440,23 @@ begin
   end;
   for i := 0 to AWin.SectionCount - 1 do
   begin
-    MeasureDesignerSection(AWin.Sections[i], SW, SH, AMode);
+    MeasureDesignerSection(AWin.Sections[i], SW, SH, AMode,
+      IfThen(AWin.Scale > 0, AWin.Scale, 1.0));
     if AWin.SectionDirection = msdHorizontal then
     begin
-      if i > 0 then AW := AW + Max(0, AWin.SectionGap);
+      if i > 0 then AW := AW + Max(0, Round(AWin.SectionGap * IfThen(AWin.Scale > 0, AWin.Scale, 1.0)));
       AW := AW + SW;
       if SH > AH then AH := SH;
     end
     else
     begin
-      if i > 0 then AH := AH + Max(0, AWin.SectionGap);
+      if i > 0 then AH := AH + Max(0, Round(AWin.SectionGap * IfThen(AWin.Scale > 0, AWin.Scale, 1.0)));
       AH := AH + SH;
       if SW > AW then AW := SW;
     end;
   end;
   if AWin.WindowAccentEdge = maeTop then
-    AH := AH + Max(2, AWin.WindowAccentThickness * 2);
+    AH := AH + Max(2, Round(AWin.WindowAccentThickness * 2 * IfThen(AWin.Scale > 0, AWin.Scale, 1.0)));
 end;
 
 procedure ApplyAnchorToWindow(AWin: TMhWindow; ACanvasW, ACanvasH: Integer);
@@ -602,6 +623,7 @@ end;
 
 procedure TMhDesignerCanvas.PaintBoxMouseLeave(Sender: TObject);
 begin
+  FPaintBox.Cursor := crDefault;
   if (FHoverChip >= 0) and (not FDraggingChip) and (not FDraggingWin) then
   begin
     FHoverWin := -1; FHoverSec := -1; FHoverRow := -1; FHoverChip := -1;
@@ -681,7 +703,13 @@ begin
     FSelSec := -1; FSelRow := -1; FSelChip := -1;
     Exit;
   end;
-  if FSelSec < 0 then FSelSec := 0;
+  if FSelSec < 0 then
+  begin
+    // Preserve window-level selection (Section = -1) so clicking the
+    // window background/gaps can actually select the window.
+    FSelRow := -1; FSelChip := -1;
+    Exit;
+  end;
   if FSelSec >= FDoc.Windows[FSelWin].SectionCount then
     FSelSec := FDoc.Windows[FSelWin].SectionCount - 1;
   if (FSelRow >= FDoc.Windows[FSelWin].Sections[FSelSec].RowCount) then
@@ -736,6 +764,7 @@ var
   WavePts: array[0..7] of TPoint;
   k: Integer;
   Tok: TMhDesignerTokens;
+  WinScale, SecScale, EffScale: Double;
   HoverR: TRect;
   HoverFound: Boolean;
   HoverTxt, HoverLbl, HoverEx: string;
@@ -745,7 +774,12 @@ var
     Result := Round(V * FScale);
   end;
 
-  procedure DrawTagLabel(const R: TRect; const ATxt: string);
+  function SS(V: Integer; AScale: Double): Integer; inline;
+  begin
+    Result := S(Round(V * AScale));
+  end;
+
+  procedure DrawTagLabel(const R: TRect; const ATxt: string; AColor: TColor);
   var
     Txt: string;
     LW, LX, LY: Integer;
@@ -771,9 +805,9 @@ var
     ACanvas.Font.Style := [];
   end;
 
-  procedure DrawDimLabel(const R: TRect; AW, AH: Integer);
+  procedure DrawDimLabel(const R: TRect; AW, AH: Integer; AColor: TColor);
   begin
-    DrawTagLabel(R, Format('%d × %d', [AW, AH]));
+    DrawTagLabel(R, Format('%d × %d', [AW, AH]), AColor);
   end;
 
 begin
@@ -853,6 +887,7 @@ begin
   for wi := 0 to FDoc.WindowCount - 1 do
   begin
     Win := FDoc.Windows[wi];
+    WinScale := IfThen(Win.Scale > 0, Win.Scale, 1.0);
     MeasureDesignerWindow(Win, WinW, WinH, AMode);
     WinR := Rect(
       FViewportRect.Left + S(Win.PosX),
@@ -883,14 +918,16 @@ begin
       AccCol := ParseHexToTColor(Win.WindowAccentColor, Tok.Accent, Alpha);
       ACanvas.Brush.Style := bsSolid;
       ACanvas.Brush.Color := AccCol;
-      ACanvas.FillRect(Rect(WinR.Left, CurY, WinR.Right, CurY + Max(2, S(Win.WindowAccentThickness * 2))));
-      Inc(CurY, Max(2, S(Win.WindowAccentThickness * 2)));
+      ACanvas.FillRect(Rect(WinR.Left, CurY, WinR.Right, CurY + Max(2, SS(Win.WindowAccentThickness * 2, WinScale))));
+      Inc(CurY, Max(2, SS(Win.WindowAccentThickness * 2, WinScale)));
     end;
 
     for si := 0 to Win.SectionCount - 1 do
     begin
       Sec := Win.Sections[si];
-      MeasureDesignerSection(Sec, SecW, SecH, AMode);
+      SecScale := IfThen(Sec.Scale > 0, Sec.Scale, 1.0);
+      EffScale := WinScale * SecScale;
+      MeasureDesignerSection(Sec, SecW, SecH, AMode, WinScale);
       SecR := Rect(CurX, CurY, CurX + S(SecW), CurY + S(SecH));
 
       if ACaptureHitBoxes then
@@ -916,48 +953,48 @@ begin
       if Sec.AccentEdge = maeTop then
       begin
         ACanvas.Brush.Color := AccCol;
-        ACanvas.FillRect(Rect(SecR.Left, SecR.Top, SecR.Right, SecR.Top + Max(2, S(Sec.AccentThickness * 2))));
+        ACanvas.FillRect(Rect(SecR.Left, SecR.Top, SecR.Right, SecR.Top + Max(2, SS(Sec.AccentThickness * 2, EffScale))));
       end
       else if Sec.AccentEdge in [maeLeft, maeLeftRight] then
       begin
         ACanvas.Brush.Color := AccCol;
-        ACanvas.FillRect(Rect(SecR.Left, SecR.Top, SecR.Left + Max(2, S(Sec.AccentThickness * 2)), SecR.Bottom));
+        ACanvas.FillRect(Rect(SecR.Left, SecR.Top, SecR.Left + Max(2, SS(Sec.AccentThickness * 2, EffScale)), SecR.Bottom));
         if Sec.AccentEdge = maeLeftRight then
         begin
           AccCol := ParseHexToTColor(Sec.AccentColor2, AccCol, Alpha);
           ACanvas.Brush.Color := AccCol;
-          ACanvas.FillRect(Rect(SecR.Right - Max(2, S(Sec.AccentThickness * 2)), SecR.Top, SecR.Right, SecR.Bottom));
+          ACanvas.FillRect(Rect(SecR.Right - Max(2, SS(Sec.AccentThickness * 2, EffScale)), SecR.Top, SecR.Right, SecR.Bottom));
         end;
       end
       else if Sec.AccentEdge = maeRight then
       begin
         ACanvas.Brush.Color := AccCol;
-        ACanvas.FillRect(Rect(SecR.Right - Max(2, S(Sec.AccentThickness * 2)), SecR.Top, SecR.Right, SecR.Bottom));
+        ACanvas.FillRect(Rect(SecR.Right - Max(2, SS(Sec.AccentThickness * 2, EffScale)), SecR.Top, SecR.Right, SecR.Bottom));
       end;
 
       // Rows inside section
-      RowY := SecR.Top + Max(2, S(Sec.Padding));
+      RowY := SecR.Top + Max(2, SS(Sec.Padding, EffScale));
       if Sec.AccentEdge = maeTop then
-        Inc(RowY, Max(2, S(Sec.AccentThickness * 2)));
+        Inc(RowY, Max(2, SS(Sec.AccentThickness * 2, EffScale)));
 
       for ri := 0 to Sec.RowCount - 1 do
       begin
         Row := Sec.Rows[ri];
-        RowX := SecR.Left + Max(2, S(Sec.Padding));
+        RowX := SecR.Left + Max(2, SS(Sec.Padding, EffScale));
         if Sec.AccentEdge in [maeLeft, maeLeftRight] then
-          Inc(RowX, Max(2, S(Sec.AccentThickness * 2)));
+          Inc(RowX, Max(2, SS(Sec.AccentThickness * 2, EffScale)));
 
-        RowH := S(16);
+        RowH := SS(16, EffScale);
         MaxRowW := 0;
         for ci := 0 to Row.ChipCount - 1 do
         begin
-          MeasureDesignerChip(Row.Chips[ci], ChipW, ChipH, AMode);
+          MeasureDesignerChip(Row.Chips[ci], ChipW, ChipH, AMode, EffScale);
           if S(ChipH) > RowH then RowH := S(ChipH);
-          if ci > 0 then Inc(MaxRowW, Max(2, S(Sec.ColGap)));
+          if ci > 0 then Inc(MaxRowW, Max(2, SS(Sec.ColGap, EffScale)));
           Inc(MaxRowW, S(ChipW));
         end;
 
-        RowR := Rect(RowX, RowY, RowX + Max(MaxRowW, S(40)), RowY + RowH);
+        RowR := Rect(RowX, RowY, RowX + Max(MaxRowW, SS(40, EffScale)), RowY + RowH);
         if ACaptureHitBoxes then
         begin
           SetLength(FRowBoxes, Length(FRowBoxes) + 1);
@@ -977,7 +1014,7 @@ begin
         for ci := 0 to Row.ChipCount - 1 do
         begin
           Chip := Row.Chips[ci];
-          MeasureDesignerChip(Chip, ChipW, ChipH, AMode);
+          MeasureDesignerChip(Chip, ChipW, ChipH, AMode, EffScale);
           ChipR := Rect(RowX, RowY, RowX + S(ChipW), RowY + RowH);
 
           if ACaptureHitBoxes then
@@ -1036,7 +1073,7 @@ begin
               MockTxt := CanvasTextForChip(Chip, AMode);
               ACanvas.Brush.Style := bsClear;
               ACanvas.Font.Color := TxtCol;
-              ACanvas.Font.Size := Max(7, Min(18, Round(IfThen(Chip.FontSize > 0, Chip.FontSize, 18) * FScale * 0.65)));
+              ACanvas.Font.Size := Max(7, Round(IfThen(Chip.FontSize > 0, Chip.FontSize, 18) * FScale * 0.65 * EffScale));
               ACanvas.TextOut(ChipR.Left + 2, ChipR.Top + 1, MockTxt);
             end;
           end;
@@ -1046,13 +1083,13 @@ begin
              (ri = FSelRow) and (ci = FSelChip) then
           begin
             ACanvas.Brush.Style := bsClear;
-            ACanvas.Pen.Color := Tok.Accent;
+            ACanvas.Pen.Color := Tok.SelChip;
             ACanvas.Pen.Width := 2;
             ACanvas.Rectangle(ChipR);
             ACanvas.Pen.Width := 1;
           end;
 
-          Inc(RowX, S(ChipW) + Max(2, S(Sec.ColGap)));
+          Inc(RowX, S(ChipW) + Max(2, SS(Sec.ColGap, EffScale)));
         end;
 
         // Selection highlight on row (only when no chip below it is selected)
@@ -1060,12 +1097,21 @@ begin
            (ri = FSelRow) and (FSelChip < 0) then
         begin
           ACanvas.Brush.Style := bsClear;
-          ACanvas.Pen.Color := Tok.Accent;
+          ACanvas.Pen.Color := Tok.SelRow;
           ACanvas.Pen.Width := 2;
           ACanvas.Rectangle(Rect(RowR.Left - 1, RowR.Top - 1, RowR.Right + 1, RowR.Bottom + 1));
           ACanvas.Pen.Width := 1;
+        end
+        else if ADrawOverlays and (wi = FSelWin) and (si = FSelSec) and
+           (ri = FSelRow) and (FSelChip >= 0) then
+        begin
+          // Ancestor row of the selected chip: faint row color
+          ACanvas.Brush.Style := bsClear;
+          ACanvas.Pen.Color := Tok.SelRow;
+          ACanvas.Pen.Width := 1;
+          ACanvas.Rectangle(Rect(RowR.Left - 1, RowR.Top - 1, RowR.Right + 1, RowR.Bottom + 1));
         end;
-        Inc(RowY, RowH + Max(2, S(Sec.RowGap)));
+        Inc(RowY, RowH + Max(2, SS(Sec.RowGap, EffScale)));
       end;
 
       // Selection highlight on section
@@ -1076,24 +1122,59 @@ begin
         ACanvas.Pen.Width := 2;
         ACanvas.Rectangle(SecR);
         ACanvas.Pen.Width := 1;
-        DrawDimLabel(SecR, SecW, SecH);
+        DrawDimLabel(SecR, SecW, SecH, Tok.Accent);
+      end
+      else if ADrawOverlays and (wi = FSelWin) and (si = FSelSec) and (FSelRow >= 0) then
+      begin
+        // Ancestor section of the selected row/chip: faint accent outline
+        ACanvas.Brush.Style := bsClear;
+        ACanvas.Pen.Color := Tok.Accent;
+        ACanvas.Pen.Width := 1;
+        ACanvas.Rectangle(SecR);
       end;
 
       if Win.SectionDirection = msdHorizontal then
-        Inc(CurX, S(SecW) + Max(0, S(Win.SectionGap)))
+        Inc(CurX, S(SecW) + Max(0, SS(Win.SectionGap, WinScale)))
       else
-        Inc(CurY, S(SecH) + Max(0, S(Win.SectionGap)));
+        Inc(CurY, S(SecH) + Max(0, SS(Win.SectionGap, WinScale)));
     end;
 
-    // Window selection outline (single emphasized outline: only at window level)
-    if ADrawOverlays and (wi = FSelWin) and (FSelSec < 0) then
+    // Editor-only window boundary + title: makes the Window container
+    // visible even when it has no background or sections fill it exactly.
+    if ADrawOverlays then
     begin
       ACanvas.Brush.Style := bsClear;
-      ACanvas.Pen.Color := Tok.Accent;
-      ACanvas.Pen.Width := 2;
-      ACanvas.Rectangle(Rect(WinR.Left - 2, WinR.Top - 2, WinR.Right + 2, WinR.Bottom + 2));
-      ACanvas.Pen.Width := 1;
-      DrawDimLabel(WinR, WinW, WinH);
+      if (wi = FSelWin) and (FSelSec < 0) then
+      begin
+        // Window-level selection: violet outline + dimension label
+        ACanvas.Pen.Color := Tok.SelWindow;
+        ACanvas.Pen.Width := 2;
+        ACanvas.Rectangle(Rect(WinR.Left - 2, WinR.Top - 2, WinR.Right + 2, WinR.Bottom + 2));
+        ACanvas.Pen.Width := 1;
+        DrawDimLabel(WinR, WinW, WinH, Tok.SelWindow);
+      end
+      else
+      begin
+        if wi = FSelWin then
+          ACanvas.Pen.Color := Tok.SelWindow
+        else
+          ACanvas.Pen.Color := Tok.Muted;
+        ACanvas.Pen.Style := psDash;
+        ACanvas.Rectangle(Rect(WinR.Left - 2, WinR.Top - 2, WinR.Right + 2, WinR.Bottom + 2));
+        ACanvas.Pen.Style := psSolid;
+      end;
+      if (Win.Title <> '') and (wi <> FSelWin) then
+      begin
+        ACanvas.Font.Size := 8;
+        ACanvas.Font.Style := [fsBold];
+        ACanvas.Font.Color := Tok.Muted;
+        ACanvas.Brush.Style := bsClear;
+        if WinR.Top - 14 >= FViewportRect.Top + 2 then
+          ACanvas.TextOut(WinR.Left, WinR.Top - 14, Win.Title)
+        else
+          ACanvas.TextOut(WinR.Left + 4, WinR.Top + 3, Win.Title);
+        ACanvas.Font.Style := [];
+      end;
     end;
   end;
 
@@ -1142,7 +1223,7 @@ begin
           HoverTxt := HoverLbl + ' · ' + HoverEx
         else
           HoverTxt := HoverEx + ' · ' + HoverLbl;
-        DrawTagLabel(HoverR, HoverTxt);
+        DrawTagLabel(HoverR, HoverTxt, Tok.Accent);
       end;
     end;
   end;
@@ -1401,12 +1482,101 @@ begin
   Invalidate;
 end;
 
+function TMhDesignerCanvas.SelectedLevelRect(out ARect: TRect): Boolean;
+var
+  i: Integer;
+begin
+  Result := False;
+  ARect := Rect(0, 0, 0, 0);
+  if not Assigned(FDoc) then Exit;
+  if SelectionLevel = mslWindow then
+  begin
+    for i := 0 to High(FWinBoxes) do
+      if FWinBoxes[i].WinIdx = FSelWin then
+      begin
+        ARect := FWinBoxes[i].Rect;
+        Exit(True);
+      end;
+  end
+  else if SelectionLevel = mslSection then
+  begin
+    for i := 0 to High(FSecBoxes) do
+      if (FSecBoxes[i].WinIdx = FSelWin) and (FSecBoxes[i].SecIdx = FSelSec) then
+      begin
+        ARect := FSecBoxes[i].Rect;
+        Exit(True);
+      end;
+  end;
+end;
+
+function TMhDesignerCanvas.ResizeEdgeAt(X, Y: Integer): Integer;
+var
+  R: TRect;
+begin
+  Result := 0;
+  if FResizing then Exit;
+  if not SelectedLevelRect(R) then Exit;
+  if (X < R.Left - 6) or (X > R.Right + 6) or (Y < R.Top - 6) or (Y > R.Bottom + 6) then
+    Exit;
+  if Abs(X - R.Left) <= 6 then Result := Result or 1;
+  if Abs(X - R.Right) <= 6 then Result := Result or 2;
+  if Abs(Y - R.Top) <= 6 then Result := Result or 4;
+  if Abs(Y - R.Bottom) <= 6 then Result := Result or 8;
+end;
+
+function TMhDesignerCanvas.ResizeHandleAt(X, Y: Integer): Integer;
+begin
+  Result := ResizeEdgeAt(X, Y);
+end;
+
+function TMhDesignerCanvas.BeginResize(X, Y: Integer): Boolean;
+var
+  R: TRect;
+  Edge: Integer;
+  DX, DY: Integer;
+begin
+  Result := False;
+  Edge := ResizeEdgeAt(X, Y);
+  if Edge = 0 then Exit;
+  if not SelectedLevelRect(R) then Exit;
+  if SelectionLevel = mslWindow then
+  begin
+    if (FSelWin < 0) or (FSelWin >= FDoc.WindowCount) then Exit;
+    FResizeStartScale := IfThen(FDoc.Windows[FSelWin].Scale > 0, FDoc.Windows[FSelWin].Scale, 1.0);
+    FResizeWin := FSelWin;
+    FResizeSec := -1;
+  end
+  else if SelectionLevel = mslSection then
+  begin
+    if (FSelWin < 0) or (FSelWin >= FDoc.WindowCount) or
+       (FSelSec < 0) or (FSelSec >= FDoc.Windows[FSelWin].SectionCount) then Exit;
+    FResizeStartScale := IfThen(FDoc.Windows[FSelWin].Sections[FSelSec].Scale > 0,
+      FDoc.Windows[FSelWin].Sections[FSelSec].Scale, 1.0);
+    FResizeWin := FSelWin;
+    FResizeSec := FSelSec;
+  end
+  else
+    Exit;
+  // Anchor = opposite corner from the grabbed edge(s)
+  FResizeAnchor := Point(
+    IfThen((Edge and 1) <> 0, R.Right, R.Left),
+    IfThen((Edge and 4) <> 0, R.Bottom, R.Top));
+  DX := X - FResizeAnchor.X;
+  DY := Y - FResizeAnchor.Y;
+  FResizeStartDist := Sqrt(DX * DX + DY * DY);
+  if FResizeStartDist < 8 then Exit;
+  FResizing := True;
+  FHasDragged := False;
+  Result := True;
+end;
+
 procedure TMhDesignerCanvas.PaintBoxMouseDown(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
 var
   W, S, R, C: Integer;
 begin
   if (Button <> mbLeft) or (not Assigned(FDoc)) then Exit;
+  if BeginResize(X, Y) then Exit;
   if HitTest(X, Y, W, S, R, C) then
   begin
     Select(W, S, R, C);
@@ -1440,11 +1610,29 @@ end;
 
 procedure TMhDesignerCanvas.PaintBoxMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
 var
-  DX, DY, NewX, NewY: Integer;
+  DX, DY, NewX, NewY, Edge: Integer;
   Win: TMhWindow;
+  Dist, NewScale: Double;
 begin
   if not Assigned(FDoc) then Exit;
-  if FDraggingPan then
+  if FResizing then
+  begin
+    DX := X - FResizeAnchor.X;
+    DY := Y - FResizeAnchor.Y;
+    Dist := Sqrt(DX * DX + DY * DY);
+    if FResizeStartDist > 1 then
+    begin
+      NewScale := Round(FResizeStartScale * (Dist / FResizeStartDist) * 20) / 20;
+      NewScale := Min(3.0, Max(0.5, NewScale));
+      if FResizeSec >= 0 then
+        FDoc.Windows[FResizeWin].Sections[FResizeSec].Scale := NewScale
+      else
+        FDoc.Windows[FResizeWin].Scale := NewScale;
+      FHasDragged := True;
+      Invalidate;
+    end;
+  end
+  else if FDraggingPan then
   begin
     if (Abs(X - FPanLastMouse.X) > 3) or (Abs(Y - FPanLastMouse.Y) > 3) then
       FHasDragged := True;
@@ -1487,7 +1675,23 @@ begin
     end;
   end
   else
+  begin
+    Edge := ResizeEdgeAt(X, Y);
+    if Edge <> 0 then
+    begin
+      if (Edge = 1) or (Edge = 2) then
+        FPaintBox.Cursor := crSizeWE
+      else if (Edge = 4) or (Edge = 8) then
+        FPaintBox.Cursor := crSizeNS
+      else if (Edge = 5) or (Edge = 10) then
+        FPaintBox.Cursor := crSizeNWSE
+      else
+        FPaintBox.Cursor := crSizeNESW;
+    end
+    else
+      FPaintBox.Cursor := crDefault;
     HoverAt(X, Y);
+  end;
 end;
 
 procedure TMhDesignerCanvas.PaintBoxMouseUp(Sender: TObject; Button: TMouseButton;
@@ -1498,6 +1702,15 @@ var
   SrcRow: TMhRow;
   SrcSec: TMhSection;
 begin
+  if FResizing then
+  begin
+    FResizing := False;
+    FPaintBox.Cursor := crDefault;
+    if Assigned(FOnMutated) then
+      FOnMutated(Self);
+    Exit;
+  end;
+
   if FDraggingPan then
   begin
     FDraggingPan := False;
