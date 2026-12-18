@@ -68,12 +68,26 @@ type
     FResCombo: TComboBox;
     FZoomFitBtn: TBitBtn;
     FZoom100Btn: TBitBtn;
-    FSidebarToggleBtn: TBitBtn;
-    FToggleHudBtn: TBitBtn;
-    FPaletteToggleBtn: TBitBtn;
-    FInspectorToggleBtn: TBitBtn;
+    FPaletteArrowBtn: TBitBtn;
+    FInspectorArrowBtn: TBitBtn;
+    FPanelAnimTimer: TTimer;
+    FAnimPanel: TPanel;
+    FAnimFromW, FAnimToW, FAnimStep: Integer;
+    FPaletteTargetW, FInspectorTargetW: Integer;
     FPaletteCollapsed: TStringList;
     FPaletteLastW: Integer;
+    FPaletteEntries: array of record
+      Ctrl: TControl;
+      Cat: string;
+      IsHeader: Boolean;
+      ExpTop: Integer;
+    end;
+    FPaletteAnimTimer: TTimer;
+    FPaletteAnimCat: string;
+    FPaletteAnimExpand: Boolean;
+    FPaletteAnimStep: Integer;
+    FPaletteAnimFrom, FPaletteAnimTo: array of Integer;
+    FPaletteAnimFromH, FPaletteAnimToH: Integer;
     FInspectorLevel: Integer; // -1 = follow canvas selection; 0..3 = explicit segment
     FCoalesceCtrl: TObject;
     FPrevAppKeyDown: TKeyEvent;
@@ -123,6 +137,10 @@ type
     FChipAdvancedPanel: TPanel;
     FChipAdvToggle: TBitBtn;
     FChipAdvExpanded: Boolean;
+    FAdvAnimTimer: TTimer;
+    FAdvAnimPanel, FAdvAnimGroup: TPanel;
+    FAdvAnimFromH, FAdvAnimToH, FAdvAnimFromGH, FAdvAnimToGH, FAdvAnimFullH, FAdvAnimStep: Integer;
+    FAdvAnimExpand: Boolean;
     FSecBgBtn: TColorButton;
     FSecAccentBtn: TColorButton;
     FChipBgBtn: TColorButton;
@@ -229,21 +247,27 @@ type
     procedure BrowseThemesBtnClick(Sender: TObject);
     procedure ZoomFitBtnClick(Sender: TObject);
     procedure Zoom100BtnClick(Sender: TObject);
-    procedure SidebarToggleBtnClick(Sender: TObject);
     procedure SegmentBtnClick(Sender: TObject);
     procedure StatusSegClick(Sender: TObject);
     procedure RestoreThemeBtnClick(Sender: TObject);
     procedure PaletteCategoryClick(Sender: TObject);
+    procedure PaletteRebuildAsync(Data: PtrInt);
+    procedure PaletteAnimTick(Sender: TObject);
+    procedure StartPaletteCategoryAnim(const ACat: string; AExpand: Boolean);
     procedure InspectorControlExit(Sender: TObject);
     procedure AdvancedToggleChanged(Sender: TObject);
+    procedure AdvAnimTick(Sender: TObject);
     procedure SavePresetBtnClick(Sender: TObject);
     procedure UndoBtnClick(Sender: TObject);
     procedure RedoBtnClick(Sender: TObject);
     procedure ResComboChange(Sender: TObject);
-    procedure ToggleHudLiveClick(Sender: TObject);
     procedure ReloadLiveConfig;
-    procedure PaletteToggleBtnClick(Sender: TObject);
-    procedure InspectorToggleBtnClick(Sender: TObject);
+    procedure PaletteArrowClick(Sender: TObject);
+    procedure InspectorArrowClick(Sender: TObject);
+    procedure PanelAnimTick(Sender: TObject);
+    procedure TogglePanelAnimation(APanel: TPanel; AShow: Boolean);
+    procedure UpdatePanelArrows;
+    procedure LayoutPanelArrows;
     procedure YamlThemeClearBtnClick(Sender: TObject);
 
     procedure AnchorBtnClick(Sender: TObject);
@@ -379,6 +403,22 @@ begin
   FHoveredPresetCard := nil;
   FUpdating := False;
   FHasPendingSave := False;
+  FPaletteTargetW := 215;
+  FInspectorTargetW := 255;
+  FAnimPanel := nil;
+  FAnimFromW := 0; FAnimToW := 0; FAnimStep := 0;
+  FPanelAnimTimer := TTimer.Create(nil);
+  FPanelAnimTimer.Enabled := False;
+  FPanelAnimTimer.Interval := 16;
+  FPanelAnimTimer.OnTimer := @PanelAnimTick;
+  FPaletteAnimTimer := TTimer.Create(nil);
+  FPaletteAnimTimer.Enabled := False;
+  FPaletteAnimTimer.Interval := 16;
+  FPaletteAnimTimer.OnTimer := @PaletteAnimTick;
+  FAdvAnimTimer := TTimer.Create(nil);
+  FAdvAnimTimer.Enabled := False;
+  FAdvAnimTimer.Interval := 16;
+  FAdvAnimTimer.OnTimer := @AdvAnimTick;
   FPaletteCollapsed := TStringList.Create;
   FPaletteCollapsed.Sorted := True;
   FCoalesceCtrl := nil;
@@ -421,6 +461,12 @@ begin
     FOwnerForm.OnKeyDown := FPrevAppKeyDown;
     FAppKeyHookInstalled := False;
   end;
+  FPanelAnimTimer.Enabled := False;
+  FPanelAnimTimer.Free;
+  FPaletteAnimTimer.Enabled := False;
+  FPaletteAnimTimer.Free;
+  FAdvAnimTimer.Enabled := False;
+  FAdvAnimTimer.Free;
   FPaletteCollapsed.Free;
   FCanvasCtrl.Free;
   FUndoStack.Free;
@@ -842,35 +888,6 @@ begin
   FZoom100Btn.SetBounds(372, 8, 48, 26);
   FZoom100Btn.OnClick := @Zoom100BtnClick;
 
-  FToggleHudBtn := TBitBtn.Create(FToolbarPanel);
-  FToggleHudBtn.Parent := FToolbarPanel;
-  FToggleHudBtn.Caption := 'Toggle HUD';
-  FToggleHudBtn.SetBounds(426, 8, 90, 26);
-  FToggleHudBtn.OnClick := @ToggleHudLiveClick;
-
-  FSidebarToggleBtn := TBitBtn.Create(FToolbarPanel);
-  FSidebarToggleBtn.Parent := FToolbarPanel;
-  FSidebarToggleBtn.Caption := '« Nav';
-  FSidebarToggleBtn.Hint := 'Collapse/expand the global sidebar to give the canvas more room';
-  FSidebarToggleBtn.ShowHint := True;
-  FSidebarToggleBtn.SetBounds(522, 8, 56, 26);
-  FSidebarToggleBtn.OnClick := @SidebarToggleBtnClick;
-
-  FPaletteToggleBtn := TBitBtn.Create(FToolbarPanel);
-  FPaletteToggleBtn.Parent := FToolbarPanel;
-  FPaletteToggleBtn.Caption := 'Chips';
-  FPaletteToggleBtn.Hint := 'Show/hide the chip palette (drag chips onto the canvas)';
-  FPaletteToggleBtn.ShowHint := True;
-  FPaletteToggleBtn.SetBounds(584, 8, 56, 26);
-  FPaletteToggleBtn.OnClick := @PaletteToggleBtnClick;
-
-  FInspectorToggleBtn := TBitBtn.Create(FToolbarPanel);
-  FInspectorToggleBtn.Parent := FToolbarPanel;
-  FInspectorToggleBtn.Caption := 'Props';
-  FInspectorToggleBtn.Hint := 'Show/hide the properties panel for the current selection';
-  FInspectorToggleBtn.ShowHint := True;
-  FInspectorToggleBtn.SetBounds(646, 8, 56, 26);
-  FInspectorToggleBtn.OnClick := @InspectorToggleBtnClick;
 
   // Main 3-Pane Body
   FDesignerBody := TPanel.Create(FDesignerBg);
@@ -1578,6 +1595,25 @@ begin
   FCanvasCtrl.OnMutated := @CanvasMutated;
   FCanvasCtrl.OnZoomChanged := @CanvasZoomChanged;
   FCanvasCtrl.OnTextModeChanged := @CanvasTextModeChanged;
+
+  // Floating collapse arrows at canvas edges: always visible (unlike the
+  // panels they toggle), so collapsed panels can always be reopened.
+  FPaletteArrowBtn := TBitBtn.Create(FCanvasPanel);
+  FPaletteArrowBtn.Parent := FCanvasPanel;
+  FPaletteArrowBtn.Caption := '‹';
+  FPaletteArrowBtn.Hint := 'Collapse chip palette';
+  FPaletteArrowBtn.ShowHint := True;
+  FPaletteArrowBtn.SetBounds(4, 8, 26, 30);
+  FPaletteArrowBtn.OnClick := @PaletteArrowClick;
+
+  FInspectorArrowBtn := TBitBtn.Create(FCanvasPanel);
+  FInspectorArrowBtn.Parent := FCanvasPanel;
+  FInspectorArrowBtn.Caption := '›';
+  FInspectorArrowBtn.Hint := 'Collapse properties panel';
+  FInspectorArrowBtn.ShowHint := True;
+  FInspectorArrowBtn.SetBounds(4, 8, 26, 30);
+  FInspectorArrowBtn.OnClick := @InspectorArrowClick;
+  LayoutPanelArrows;
   FCanvasCtrl.OnUndoRequest := @CanvasUndoRequest;
   FCanvasCtrl.OnRedoRequest := @CanvasRedoRequest;
   FCanvasCtrl.OnDeleteRequest := @CanvasDeleteRequest;
@@ -1763,7 +1799,7 @@ end;
 
 procedure TMangoHudNextUiHelper.RebuildPaletteList(const AFilter: string);
 var
-  i, Y, W, MatchCount: Integer;
+  i, Y, W, MatchCount, YExp, HeaderTopCol: Integer;
   Q, LastCat: string;
   Item: TMhChipCatalogItem;
   CatLbl: TLabel;
@@ -1771,8 +1807,11 @@ var
   IsLight, CatCollapsed: Boolean;
   Tok: TMhDesignerTokens;
 begin
+  if Assigned(FPaletteAnimTimer) then
+    FPaletteAnimTimer.Enabled := False;
   while FPaletteListPanel.ControlCount > 0 do
     FPaletteListPanel.Controls[0].Free;
+  SetLength(FPaletteEntries, 0);
 
   IsLight := CurrentTheme = tmLight;
   Tok := DesignerTokens(IsLight);
@@ -1780,6 +1819,8 @@ begin
   LastCat := '';
   MatchCount := 0;
   Y := 4;
+  YExp := 4;
+  HeaderTopCol := 4;
   W := Max(180, FPaletteScroll.ClientWidth - 12);
   FPaletteLastW := W;
   CatCollapsed := False;
@@ -1814,11 +1855,18 @@ begin
       if IsLight then CatLbl.Font.Color := RGBToColor(71, 85, 105)
       else CatLbl.Font.Color := RGBToColor(148, 163, 184);
       CatLbl.SetBounds(4, Y, W, 22);
+      HeaderTopCol := Y;
+      SetLength(FPaletteEntries, Length(FPaletteEntries) + 1);
+      with FPaletteEntries[High(FPaletteEntries)] do
+      begin
+        Ctrl := CatLbl;
+        Cat := LastCat;
+        IsHeader := True;
+        ExpTop := YExp;
+      end;
       Inc(Y, 24);
+      Inc(YExp, 24);
     end;
-
-    if CatCollapsed then
-      Continue;
 
     Inc(MatchCount);
     Btn := TBitBtn.Create(FPaletteListPanel);
@@ -1827,8 +1875,24 @@ begin
     Btn.Hint := Item.Description + ' (click or drag to canvas)';
     Btn.ShowHint := True;
     Btn.Tag := i;
-    Btn.SetBounds(4, Y, W, 26);
-    Inc(Y, 28);
+    if CatCollapsed then
+    begin
+      Btn.SetBounds(4, HeaderTopCol, W, 26);
+      Btn.Visible := False;
+    end
+    else
+      Btn.SetBounds(4, Y, W, 26);
+    SetLength(FPaletteEntries, Length(FPaletteEntries) + 1);
+    with FPaletteEntries[High(FPaletteEntries)] do
+    begin
+      Ctrl := Btn;
+      Cat := LastCat;
+      IsHeader := False;
+      ExpTop := YExp;
+    end;
+    Inc(YExp, 28);
+    if not CatCollapsed then
+      Inc(Y, 28);
     StyleBitBtnTheme(Btn, Tok.Text, Tok.Panel);
     Btn.OnClick := @PaletteChipClick;
     Btn.OnMouseDown := @PaletteChipMouseDown;
@@ -1851,16 +1915,126 @@ procedure TMangoHudNextUiHelper.PaletteCategoryClick(Sender: TObject);
 var
   Cat: string;
   Idx: Integer;
+  WasCollapsed: Boolean;
 begin
   if not (Sender is TLabel) then Exit;
   Cat := TLabel(Sender).Hint;
   if Cat = '' then Exit;
+  if not Assigned(FPaletteCollapsed) then
+  begin
+    FPaletteCollapsed := TStringList.Create;
+    FPaletteCollapsed.Sorted := True;
+  end;
   Idx := FPaletteCollapsed.IndexOf(Cat);
-  if Idx >= 0 then
+  WasCollapsed := Idx >= 0;
+  if WasCollapsed then
     FPaletteCollapsed.Delete(Idx)
   else
     FPaletteCollapsed.Add(Cat);
+  if Trim(FPaletteSearchEdit.Text) <> '' then
+    // Search active: instant rebuild, deferred so the clicked label is
+    // not freed inside its own click dispatch.
+    Application.QueueAsyncCall(@PaletteRebuildAsync, 0)
+  else
+    StartPaletteCategoryAnim(Cat, WasCollapsed);
+end;
+
+procedure TMangoHudNextUiHelper.PaletteRebuildAsync(Data: PtrInt);
+begin
   RebuildPaletteList(FPaletteSearchEdit.Text);
+end;
+
+procedure TMangoHudNextUiHelper.StartPaletteCategoryAnim(const ACat: string; AExpand: Boolean);
+var
+  i, Y, HdrTop: Integer;
+  CurCat: string;
+begin
+  if (Length(FPaletteEntries) = 0) or (not Assigned(FPaletteAnimTimer)) then
+  begin
+    Application.QueueAsyncCall(@PaletteRebuildAsync, 0);
+    Exit;
+  end;
+  SetLength(FPaletteAnimFrom, Length(FPaletteEntries));
+  SetLength(FPaletteAnimTo, Length(FPaletteEntries));
+  Y := 4;
+  CurCat := '';
+  HdrTop := 4;
+  for i := 0 to High(FPaletteEntries) do
+  begin
+    FPaletteAnimFrom[i] := FPaletteEntries[i].Ctrl.Top;
+    if FPaletteEntries[i].IsHeader then
+    begin
+      CurCat := FPaletteEntries[i].Cat;
+      HdrTop := Y;
+      FPaletteAnimTo[i] := Y;
+      Inc(Y, 24);
+    end
+    else if FPaletteCollapsed.IndexOf(CurCat) >= 0 then
+      FPaletteAnimTo[i] := HdrTop
+    else
+    begin
+      FPaletteAnimTo[i] := Y;
+      Inc(Y, 28);
+    end;
+  end;
+  FPaletteAnimCat := ACat;
+  FPaletteAnimExpand := AExpand;
+  FPaletteAnimStep := 0;
+  FPaletteAnimFromH := FPaletteListPanel.Height;
+  FPaletteAnimToH := Y + 4;
+  for i := 0 to High(FPaletteEntries) do
+    if FPaletteEntries[i].IsHeader and (FPaletteEntries[i].Cat = ACat) then
+    begin
+      if AExpand then
+        TLabel(FPaletteEntries[i].Ctrl).Caption := '  ▾ ' + ACat
+      else
+        TLabel(FPaletteEntries[i].Ctrl).Caption := '  ▸ ' + ACat;
+    end
+    else if AExpand and (FPaletteEntries[i].Cat = ACat) then
+      FPaletteEntries[i].Ctrl.Visible := False;
+  FPaletteAnimTimer.Enabled := True;
+end;
+
+procedure TMangoHudNextUiHelper.PaletteAnimTick(Sender: TObject);
+var
+  i, W: Integer;
+  T, Ease: Double;
+begin
+  if Length(FPaletteEntries) = 0 then
+  begin
+    FPaletteAnimTimer.Enabled := False;
+    Exit;
+  end;
+  Inc(FPaletteAnimStep);
+  T := FPaletteAnimStep / 8;
+  if T >= 1 then
+  begin
+    for i := 0 to High(FPaletteEntries) do
+      FPaletteEntries[i].Ctrl.Top := FPaletteAnimTo[i];
+    FPaletteListPanel.Height := FPaletteAnimToH;
+    if not FPaletteAnimExpand then
+      for i := 0 to High(FPaletteEntries) do
+        if (not FPaletteEntries[i].IsHeader) and (FPaletteEntries[i].Cat = FPaletteAnimCat) then
+          FPaletteEntries[i].Ctrl.Visible := False;
+    FPaletteAnimTimer.Enabled := False;
+    Exit;
+  end;
+  Ease := 1 - (1 - T) * (1 - T);
+  for i := 0 to High(FPaletteEntries) do
+  begin
+    W := FPaletteAnimFrom[i] + Round((FPaletteAnimTo[i] - FPaletteAnimFrom[i]) * Ease);
+    FPaletteEntries[i].Ctrl.Top := W;
+    // Category items only visible briefly at the start of a collapse (and
+    // late in an expand) so they never pile over the group header.
+    if (not FPaletteEntries[i].IsHeader) and (FPaletteEntries[i].Cat = FPaletteAnimCat) then
+    begin
+      if FPaletteAnimExpand then
+        FPaletteEntries[i].Ctrl.Visible := FPaletteAnimStep >= 3
+      else
+        FPaletteEntries[i].Ctrl.Visible := FPaletteAnimStep < 3;
+    end;
+  end;
+  FPaletteListPanel.Height := FPaletteAnimFromH + Round((FPaletteAnimToH - FPaletteAnimFromH) * Ease);
 end;
 
 
@@ -2018,12 +2192,15 @@ procedure TMangoHudNextUiHelper.ApplyAdvancedVisibility;
 begin
   if not Assigned(FWinAdvancedPanel) then Exit;
   FWinAdvancedPanel.Visible := FWinAdvExpanded;
+  if FWinAdvExpanded then FWinAdvancedPanel.Height := 40;
   if FWinAdvExpanded then FWinAdvToggle.Caption := '▾ Advanced' else FWinAdvToggle.Caption := '▸ Advanced';
   if FWinAdvExpanded then FWinPropsGroup.Height := 238 else FWinPropsGroup.Height := 194;
   FSecAdvancedPanel.Visible := FSecAdvExpanded;
+  if FSecAdvExpanded then FSecAdvancedPanel.Height := 92;
   if FSecAdvExpanded then FSecAdvToggle.Caption := '▾ Advanced' else FSecAdvToggle.Caption := '▸ Advanced';
   if FSecAdvExpanded then FSecGroup.Height := 270 else FSecGroup.Height := 174;
   FChipAdvancedPanel.Visible := FChipAdvExpanded;
+  if FChipAdvExpanded then FChipAdvancedPanel.Height := 240;
   if FChipAdvExpanded then FChipAdvToggle.Caption := '▾ Advanced' else FChipAdvToggle.Caption := '▸ Advanced';
   if FChipAdvExpanded then FChipGroup.Height := 390 else FChipGroup.Height := 176;
 end;
@@ -2255,8 +2432,9 @@ begin
     if i >= 0 then FResCombo.ItemIndex := i else FResCombo.ItemIndex := 0;
     FPalettePanel.Visible := FConfig.DesignerPaletteVisible;
     FInspectorPanel.Visible := FConfig.DesignerInspectorVisible;
-    if FPalettePanel.Visible then FPaletteToggleBtn.Font.Style := [fsBold] else FPaletteToggleBtn.Font.Style := [];
-    if FInspectorPanel.Visible then FInspectorToggleBtn.Font.Style := [fsBold] else FInspectorToggleBtn.Font.Style := [];
+    if not FPalettePanel.Visible then FPalettePanel.Width := 0;
+    if not FInspectorPanel.Visible then FInspectorPanel.Width := 0;
+    UpdatePanelArrows;
     FWinAdvExpanded := FConfig.DesignerAdvancedVisible;
     FSecAdvExpanded := FConfig.DesignerAdvancedVisible;
     FChipAdvExpanded := FConfig.DesignerAdvancedVisible;
@@ -2479,16 +2657,23 @@ begin
 
   if AContentW < 1100 then
   begin
-    FPalettePanel.Width := 185;
-    FInspectorPanel.Width := 230;
+    FPaletteTargetW := 185;
+    FInspectorTargetW := 230;
   end
   else
   begin
-    FPalettePanel.Width := 215;
-    FInspectorPanel.Width := 255;
+    FPaletteTargetW := 215;
+    FInspectorTargetW := 255;
+  end;
+  if not (Assigned(FPanelAnimTimer) and FPanelAnimTimer.Enabled) then
+  begin
+    if FPalettePanel.Visible then FPalettePanel.Width := FPaletteTargetW;
+    if FInspectorPanel.Visible then FInspectorPanel.Width := FInspectorTargetW;
   end;
   LayoutDesignerToolbar;
+  LayoutPanelArrows;
   if Assigned(FPaletteSearchEdit) and Assigned(FPaletteScroll) and
+     (not (Assigned(FPanelAnimTimer) and FPanelAnimTimer.Enabled)) and
      (FPaletteScroll.ClientWidth > 0) and
      (Max(180, FPaletteScroll.ClientWidth - 12) <> FPaletteLastW) then
     RebuildPaletteList(FPaletteSearchEdit.Text);
@@ -3581,8 +3766,8 @@ begin
   end;
 
   Buttons[0] := FSavePresetBtn; Buttons[1] := FUndoBtn; Buttons[2] := FRedoBtn;
-  Buttons[3] := FToggleHudBtn; Buttons[4] := FSidebarToggleBtn;
-  Buttons[5] := FPaletteToggleBtn; Buttons[6] := FInspectorToggleBtn;
+  Buttons[3] := nil; Buttons[4] := nil;
+  Buttons[5] := nil; Buttons[6] := nil;
   Buttons[7] := FAddWinBtn; Buttons[8] := FAddSecBtn; Buttons[9] := FAddRowBtn;
   Buttons[10] := FDeleteElemBtn;
   Buttons[11] := FMoveUpBtn; Buttons[12] := FMoveDownBtn;
@@ -3593,7 +3778,8 @@ begin
   Buttons[21] := FSegButtons[0]; Buttons[22] := FSegButtons[1];
   Buttons[23] := FSegButtons[2]; Buttons[24] := FSegButtons[3];
   Buttons[25] := FModeLabelsBtn; Buttons[26] := FModeValuesBtn;
-  Buttons[27] := nil; Buttons[28] := nil; Buttons[29] := nil;
+  Buttons[27] := FPaletteArrowBtn; Buttons[28] := FInspectorArrowBtn;
+  Buttons[29] := nil;
   for i := 0 to 29 do
     if Assigned(Buttons[i]) then
       StyleBitBtnTheme(Buttons[i], Tok.Text, Tok.Panel);
@@ -3642,17 +3828,6 @@ end;
 procedure TMangoHudNextUiHelper.Zoom100BtnClick(Sender: TObject);
 begin
   FCanvasCtrl.SetPercentZoom;
-end;
-
-procedure TMangoHudNextUiHelper.SidebarToggleBtnClick(Sender: TObject);
-var
-  MainForm: Tgoverlayform;
-begin
-  if FOwnerForm is Tgoverlayform then
-  begin
-    MainForm := Tgoverlayform(FOwnerForm);
-    MainForm.NavToggleClick(nil);
-  end;
 end;
 
 procedure TMangoHudNextUiHelper.SegmentBtnClick(Sender: TObject);
@@ -3714,15 +3889,14 @@ begin
   List[3] := FResCombo;
   List[4] := FZoomFitBtn;
   List[5] := FZoom100Btn;
-  List[6] := FToggleHudBtn;
-  List[7] := FSidebarToggleBtn;
-  List[8] := FPaletteToggleBtn;
-  List[9] := FInspectorToggleBtn;
+  List[6] := nil;
+  List[7] := nil;
+  List[8] := nil;
+  List[9] := nil;
   // Hide lower-priority controls before the row would clip at narrow widths
   if FToolbarPanel.ClientWidth > 0 then
   begin
     FResCombo.Visible := FToolbarPanel.ClientWidth >= 760;
-    FToggleHudBtn.Visible := FToolbarPanel.ClientWidth >= 640;
   end;
   X := 8;
   for i := 0 to 9 do
@@ -3814,22 +3988,6 @@ begin
   ScheduleAutosave;
 end;
 
-procedure TMangoHudNextUiHelper.ToggleHudLiveClick(Sender: TObject);
-var
-  Proc: TProcess;
-begin
-  Proc := TProcess.Create(nil);
-  try
-    Proc.Executable := 'sh';
-    Proc.Parameters.Add('-c');
-    Proc.Parameters.Add('mangohud-next toggle_hud 2>/dev/null || busctl --user call io.mangohud.socket /io/mangohud/socket io.mangohud.socket1 toggle_hud 2>/dev/null || true');
-    Proc.Options := [poNoConsole];
-    Proc.Execute;
-  finally
-    Proc.Free;
-  end;
-end;
-
 procedure TMangoHudNextUiHelper.ReloadLiveConfig;
 var
   Proc: TProcess;
@@ -3850,22 +4008,125 @@ begin
   end;
 end;
 
-procedure TMangoHudNextUiHelper.PaletteToggleBtnClick(Sender: TObject);
+procedure TMangoHudNextUiHelper.PaletteArrowClick(Sender: TObject);
 begin
-  FPalettePanel.Visible := not FPalettePanel.Visible;
-  FConfig.DesignerPaletteVisible := FPalettePanel.Visible;
-  if FPalettePanel.Visible then FPaletteToggleBtn.Font.Style := [fsBold] else FPaletteToggleBtn.Font.Style := [];
+  if Assigned(FAnimPanel) and (FAnimPanel = FPalettePanel) then
+    TogglePanelAnimation(FPalettePanel, FAnimToW = 0)
+  else
+    TogglePanelAnimation(FPalettePanel, not FPalettePanel.Visible);
+end;
+
+procedure TMangoHudNextUiHelper.InspectorArrowClick(Sender: TObject);
+begin
+  if Assigned(FAnimPanel) and (FAnimPanel = FInspectorPanel) then
+    TogglePanelAnimation(FInspectorPanel, FAnimToW = 0)
+  else
+    TogglePanelAnimation(FInspectorPanel, not FInspectorPanel.Visible);
+end;
+
+procedure TMangoHudNextUiHelper.UpdatePanelArrows;
+var
+  PalShown, InspShown: Boolean;
+begin
+  if not Assigned(FPaletteArrowBtn) then Exit;
+  PalShown := FPalettePanel.Visible or
+    (Assigned(FAnimPanel) and (FAnimPanel = FPalettePanel) and (FAnimToW > 0));
+  InspShown := FInspectorPanel.Visible or
+    (Assigned(FAnimPanel) and (FAnimPanel = FInspectorPanel) and (FAnimToW > 0));
+  if PalShown then
+  begin
+    FPaletteArrowBtn.Caption := '‹';
+    FPaletteArrowBtn.Hint := 'Collapse chip palette';
+  end
+  else
+  begin
+    FPaletteArrowBtn.Caption := '›';
+    FPaletteArrowBtn.Hint := 'Expand chip palette';
+  end;
+  if InspShown then
+  begin
+    FInspectorArrowBtn.Caption := '›';
+    FInspectorArrowBtn.Hint := 'Collapse properties panel';
+  end
+  else
+  begin
+    FInspectorArrowBtn.Caption := '‹';
+    FInspectorArrowBtn.Hint := 'Expand properties panel';
+  end;
+end;
+
+procedure TMangoHudNextUiHelper.LayoutPanelArrows;
+begin
+  if not Assigned(FPaletteArrowBtn) then Exit;
+  FPaletteArrowBtn.SetBounds(4, 8, 26, 30);
+  FInspectorArrowBtn.SetBounds(Max(4, FCanvasPanel.ClientWidth - 30), 8, 26, 30);
+end;
+
+procedure TMangoHudNextUiHelper.TogglePanelAnimation(APanel: TPanel; AShow: Boolean);
+var
+  TargetW: Integer;
+begin
+  if APanel = FPalettePanel then
+  begin
+    TargetW := FPaletteTargetW;
+    FConfig.DesignerPaletteVisible := AShow;
+  end
+  else
+  begin
+    TargetW := FInspectorTargetW;
+    FConfig.DesignerInspectorVisible := AShow;
+  end;
+  FAnimPanel := APanel;
+  if AShow then
+  begin
+    APanel.Visible := True;
+    APanel.Width := 0;
+    FAnimFromW := 0;
+    FAnimToW := TargetW;
+  end
+  else
+  begin
+    FAnimFromW := APanel.Width;
+    FAnimToW := 0;
+  end;
+  FAnimStep := 0;
+  UpdatePanelArrows;
+  FPanelAnimTimer.Enabled := True;
   FCanvasCtrl.Invalidate;
   ScheduleAutosave;
 end;
 
-procedure TMangoHudNextUiHelper.InspectorToggleBtnClick(Sender: TObject);
+procedure TMangoHudNextUiHelper.PanelAnimTick(Sender: TObject);
+var
+  T, Ease: Double;
+  W: Integer;
 begin
-  FInspectorPanel.Visible := not FInspectorPanel.Visible;
-  FConfig.DesignerInspectorVisible := FInspectorPanel.Visible;
-  if FInspectorPanel.Visible then FInspectorToggleBtn.Font.Style := [fsBold] else FInspectorToggleBtn.Font.Style := [];
+  if not Assigned(FAnimPanel) then
+  begin
+    FPanelAnimTimer.Enabled := False;
+    Exit;
+  end;
+  Inc(FAnimStep);
+  T := FAnimStep / 8;
+  if T >= 1 then
+  begin
+    FAnimPanel.Width := FAnimToW;
+    if FAnimToW = 0 then
+      FAnimPanel.Visible := False;
+    FPanelAnimTimer.Enabled := False;
+    if FAnimPanel = FPalettePanel then
+      RebuildPaletteList(FPaletteSearchEdit.Text);
+    LayoutPanelArrows;
+    UpdatePanelArrows;
+    FCanvasCtrl.Invalidate;
+    FAnimPanel := nil;
+    Exit;
+  end;
+  Ease := 1 - (1 - T) * (1 - T);
+  W := FAnimFromW + Round((FAnimToW - FAnimFromW) * Ease);
+  FAnimPanel.Width := W;
+  LayoutPanelArrows;
   FCanvasCtrl.Invalidate;
-  ScheduleAutosave;
 end;
 
 procedure TMangoHudNextUiHelper.YamlThemeClearBtnClick(Sender: TObject);
@@ -4136,19 +4397,86 @@ begin
 end;
 
 procedure TMangoHudNextUiHelper.AdvancedToggleChanged(Sender: TObject);
+var
+  CollapsedGH, ExpandedGH: Integer;
 begin
   if FUpdating then Exit;
   if Sender = FWinAdvToggle then
-    FWinAdvExpanded := not FWinAdvExpanded
+  begin
+    FWinAdvExpanded := not FWinAdvExpanded;
+    FAdvAnimPanel := FWinAdvancedPanel;
+    FAdvAnimGroup := FWinPropsGroup;
+    FAdvAnimFullH := 40;
+    CollapsedGH := 194; ExpandedGH := 238;
+    FAdvAnimExpand := FWinAdvExpanded;
+  end
   else if Sender = FSecAdvToggle then
-    FSecAdvExpanded := not FSecAdvExpanded
+  begin
+    FSecAdvExpanded := not FSecAdvExpanded;
+    FAdvAnimPanel := FSecAdvancedPanel;
+    FAdvAnimGroup := FSecGroup;
+    FAdvAnimFullH := 92;
+    CollapsedGH := 174; ExpandedGH := 270;
+    FAdvAnimExpand := FSecAdvExpanded;
+  end
   else if Sender = FChipAdvToggle then
-    FChipAdvExpanded := not FChipAdvExpanded
+  begin
+    FChipAdvExpanded := not FChipAdvExpanded;
+    FAdvAnimPanel := FChipAdvancedPanel;
+    FAdvAnimGroup := FChipGroup;
+    FAdvAnimFullH := 240;
+    CollapsedGH := 176; ExpandedGH := 390;
+    FAdvAnimExpand := FChipAdvExpanded;
+  end
   else
     Exit;
   FConfig.DesignerAdvancedVisible := FWinAdvExpanded or FSecAdvExpanded or FChipAdvExpanded;
-  ApplyAdvancedVisibility;
+  // Animated height toggle (same ease as side panels); instant state is
+  // restored by ApplyAdvancedVisibility on LoadConfig.
+  FAdvAnimFromH := FAdvAnimPanel.Height;
+  FAdvAnimFromGH := FAdvAnimGroup.Height;
+  if FAdvAnimExpand then
+  begin
+    FAdvAnimToH := FAdvAnimFullH;
+    FAdvAnimToGH := ExpandedGH;
+  end
+  else
+  begin
+    FAdvAnimToH := 0;
+    FAdvAnimToGH := CollapsedGH;
+  end;
+  FAdvAnimStep := 0;
+  FAdvAnimPanel.Visible := True;
+  FAdvAnimPanel.Height := FAdvAnimFromH;
+  FAdvAnimGroup.Height := FAdvAnimFromGH;
+  TBitBtn(Sender).Caption := IfThen(FAdvAnimExpand, '▾ Advanced', '▸ Advanced');
+  FAdvAnimTimer.Enabled := True;
   ScheduleAutosave;
+end;
+
+procedure TMangoHudNextUiHelper.AdvAnimTick(Sender: TObject);
+var
+  T, Ease: Double;
+begin
+  if not Assigned(FAdvAnimPanel) then
+  begin
+    FAdvAnimTimer.Enabled := False;
+    Exit;
+  end;
+  Inc(FAdvAnimStep);
+  T := FAdvAnimStep / 8;
+  if T >= 1 then
+  begin
+    FAdvAnimPanel.Height := FAdvAnimFullH;
+    if not FAdvAnimExpand then
+      FAdvAnimPanel.Visible := False;
+    FAdvAnimGroup.Height := FAdvAnimToGH;
+    FAdvAnimTimer.Enabled := False;
+    Exit;
+  end;
+  Ease := 1 - (1 - T) * (1 - T);
+  FAdvAnimPanel.Height := FAdvAnimFromH + Round((FAdvAnimToH - FAdvAnimFromH) * Ease);
+  FAdvAnimGroup.Height := FAdvAnimFromGH + Round((FAdvAnimToGH - FAdvAnimFromGH) * Ease);
 end;
 
 procedure TMangoHudNextUiHelper.ChipColorBtnChanged(Sender: TObject);
