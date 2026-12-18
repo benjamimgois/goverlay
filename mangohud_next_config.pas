@@ -1463,7 +1463,7 @@ end;
 
 function TMangoHudNextConfig.WriteRawYamlFile(const AYamlFile, ARawYaml: string): Boolean;
 var
-  Dir, TmpFile: string;
+  Dir: string;
   SL: TStringList;
 begin
   Result := False;
@@ -1472,23 +1472,16 @@ begin
   if (Dir <> '') and (not DirectoryExists(Dir)) then
     ForceDirectories(Dir);
 
-  TmpFile := AYamlFile + '.tmp';
   SL := TStringList.Create;
   try
     SL.Text := ARawYaml;
-    SL.SaveToFile(TmpFile);
-    if FileExists(AYamlFile) then
-      DeleteFile(AYamlFile);
-    Result := RenameFile(TmpFile, AYamlFile);
-    if not Result then
-    begin
-      SL.SaveToFile(AYamlFile);
-      Result := FileExists(AYamlFile);
-    end;
+    // In-place write (truncate existing inode) instead of delete+rename:
+    // replacing the file would break mangohud-next's inotify file watch,
+    // so a running preview would never hot-reload the new YAML.
+    SL.SaveToFile(AYamlFile);
+    Result := FileExists(AYamlFile);
   finally
     SL.Free;
-    if FileExists(TmpFile) then
-      DeleteFile(TmpFile);
   end;
 end;
 

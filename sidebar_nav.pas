@@ -788,6 +788,8 @@ begin
       FForm.SetControlTreeEnabled(FForm.extrasTabSheet,        AEnabled);
       if Assigned(FForm.benchmarksTabSheet) then
         FForm.SetControlTreeEnabled(FForm.benchmarksTabSheet,  AEnabled);
+      if Assigned(FForm.nextPresetTabSheet) then
+        FForm.SetControlTreeEnabled(FForm.nextPresetTabSheet, AEnabled);
       if Assigned(FForm.nextDesignerTabSheet) then
         FForm.SetControlTreeEnabled(FForm.nextDesignerTabSheet, AEnabled);
       if Assigned(FForm.nextSettingsTabSheet) then
@@ -856,8 +858,9 @@ begin
   if (P = FForm.presetTabSheet) or (P = FForm.visualTabSheet) or
      (P = FForm.performanceTabSheet) or (P = FForm.metricsTabSheet) or
      (P = FForm.extrasTabSheet) or (P = FForm.benchmarksTabSheet) or
-     (Assigned(FForm.nextDesignerTabSheet) and (
-       (P = FForm.nextDesignerTabSheet) or (P = FForm.nextSettingsTabSheet)
+     (Assigned(FForm.nextPresetTabSheet) and (
+       (P = FForm.nextPresetTabSheet) or (P = FForm.nextDesignerTabSheet) or
+       (P = FForm.nextSettingsTabSheet)
      )) then
     Result := 0
   else if (P = FForm.reshadeTabSheet) or (P = FForm.vkbasaltTabsheet) or (P = FForm.vksumiTabSheet) then

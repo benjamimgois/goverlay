@@ -38,11 +38,11 @@ GOverlay SHALL persist the selected MangoHud engine globally in `goverlay.conf` 
 - **THEN** GOverlay restores that engine selection regardless of auto-detection
 
 ### Requirement: Sub-tab switching between Classic and Next
-Selecting `Classic` or `Next` on the engine pill SHALL switch the MangoHud sub-tab bar between the Classic 6-tab set (`Presets`, `Visual`, `Performance`, `Metrics`, `Extras`, `PasPlot`) and the Next 6-tab set (`Presets`, `Visual`, `Performance`, `Metrics`, `Extras`, `YAML`) without modifying `MangoHud.conf` when entering or editing `Next`.
+Selecting `Classic` or `Next` on the engine pill SHALL switch the MangoHud sub-tab bar between the Classic 6-tab set (`Presets`, `Visual`, `Performance`, `Metrics`, `Extras`, `PasPlot`) and the Next 3-tab set (`Presets`, `Designer`, `Settings`) without modifying `MangoHud.conf` when entering or editing `Next`.
 
 #### Scenario: Switching from Classic to Next
 - **WHEN** the user clicks `Next` on the engine pill while viewing MangoHud Classic tabs
-- **THEN** Classic sub-tabs are hidden, Next sub-tabs are shown with `Presets` active, and `MangoHud.conf` is left untouched
+- **THEN** Classic sub-tabs are hidden, Next's `Presets`, `Designer`, and `Settings` sub-tabs are shown with `Presets` active, and `MangoHud.conf` is left untouched
 
 #### Scenario: Switching from Next to Classic
 - **WHEN** the user clicks `Classic` on the engine pill while viewing MangoHud Next tabs

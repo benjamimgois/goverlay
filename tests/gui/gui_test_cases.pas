@@ -12477,15 +12477,20 @@ begin
       goverlayform.FGameProfilePill.ContainerPanel.Left);
     AssertFalse('Profile pill unlocked in Classic mode', goverlayform.FGameProfilePill.LockedToGlobal);
     AssertTrue('Classic presetTabSheet visible', goverlayform.presetTabSheet.TabVisible);
+    AssertFalse('Next PresetTabSheet hidden in Classic', goverlayform.nextPresetTabSheet.TabVisible);
     AssertFalse('Next DesignerTabSheet hidden in Classic', goverlayform.nextDesignerTabSheet.TabVisible);
+    AssertFalse('Next SettingsTabSheet hidden in Classic', goverlayform.nextSettingsTabSheet.TabVisible);
 
     // Switch to Next via pill
     goverlayform.FMangoHudEnginePill.PerformNextClick;
     Application.ProcessMessages;
 
     AssertTrue('Engine switched to mheNext', goverlayform.FMangoHudEngine = mheNext);
+    AssertTrue('Next PresetTabSheet visible', goverlayform.nextPresetTabSheet.TabVisible);
     AssertTrue('Next DesignerTabSheet visible', goverlayform.nextDesignerTabSheet.TabVisible);
     AssertTrue('Next SettingsTabSheet visible', goverlayform.nextSettingsTabSheet.TabVisible);
+    AssertTrue('Next PresetTabSheet active after switching engine',
+      goverlayform.goverlayPageControl.ActivePage = goverlayform.nextPresetTabSheet);
     AssertFalse('Classic presetTabSheet hidden in Next', goverlayform.presetTabSheet.TabVisible);
     AssertTrue('Profile pill locked to Global in Next mode', goverlayform.FGameProfilePill.LockedToGlobal);
     AssertTrue('GetMangoHudLaunchEnv uses MANGOHUD_NEXT=1 and DISABLE_MANGOHUD=1',
@@ -12608,11 +12613,13 @@ end;
 procedure TGoverlayGuiTests.TestMangoHudNextThemesStripBannersAndGallery;
 var
   OrigEngine: TMangoHudEngine;
+  OrigFormWidth: Integer;
   UserThemesDir, YamlPath, StatePath: string;
   SL: TStringList;
   Dlg: TMangoHudNextThemesDialog;
 begin
   OrigEngine := goverlayform.FMangoHudEngine;
+  OrigFormWidth := goverlayform.Width;
   UserThemesDir := TConfigManager.GetMangoHudNextUserThemesDir;
   YamlPath := TConfigManager.GetMangoHudNextYamlPath;
   StatePath := TConfigManager.GetMangoHudNextStatePath;
@@ -12625,6 +12632,10 @@ begin
     goverlayform.mangohudLabelClick(nil);
     Application.ProcessMessages;
 
+    AssertTrue('Next Presets tab active on entering MangoHud Next',
+      goverlayform.goverlayPageControl.ActivePage = goverlayform.nextPresetTabSheet);
+    AssertTrue('Presets tab visible in Next', goverlayform.nextPresetTabSheet.TabVisible);
+
     goverlayform.FMangoHudNextUi.ReloadThemes;
     AssertTrue('Bundled horizontal-clean discovered in UI registry',
       Assigned(goverlayform.FMangoHudNextUi.ThemeRegistry.FindById('horizontal-clean')));
@@ -12632,6 +12643,30 @@ begin
       goverlayform.FMangoHudNextUi.ThemeRegistry.FindById('horizontal-clean').IsEditable);
     AssertTrue('BrowseThemesBtn visible in Designer toolbar',
       goverlayform.FMangoHudNextUi.BrowseThemesBtn.Visible);
+    AssertTrue('Preset theme strip Browse button visible',
+      goverlayform.FMangoHudNextUi.PresetBrowseThemesBtn.Visible);
+    AssertEquals('Builder Mode shows Stock as selected theme card',
+      1, goverlayform.FMangoHudNextUi.VisibleThemeCardCount);
+    AssertEquals('Builder Mode defaults to Stock theme',
+      STOCK_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
+    AssertFalse('ClearThemeBtn hidden for default Stock theme',
+      goverlayform.FMangoHudNextUi.ClearThemeBtn.Visible);
+
+    // Maximized window: Presets grid expands to full tab width (no centered
+    // 920px column) and the wrapper hugs the left pad.
+    goverlayform.Width := 2100;
+    Application.ProcessMessages;
+    goverlayform.FMangoHudNextUi.Reflow(goverlayform.ClientWidth, goverlayform.ClientHeight);
+    Application.ProcessMessages;
+    AssertTrue('Presets ActiveThemeCard fills wide window width',
+      goverlayform.FMangoHudNextUi.ActiveThemeCard.Width > 1400);
+    AssertEquals('Presets wrapper left pad on wide window',
+      20, goverlayform.FMangoHudNextUi.ActiveThemeCard.Parent.Left);
+    AssertEquals('ActiveThemeCard fills presets wrapper width',
+      goverlayform.FMangoHudNextUi.ActiveThemeCard.Parent.Width,
+      goverlayform.FMangoHudNextUi.ActiveThemeCard.Width);
+    goverlayform.Width := OrigFormWidth;
+    Application.ProcessMessages;
 
     // Test chip insertion + debounced autosave
     goverlayform.FMangoHudNextUi.SelectPreset(mnpFpsOnly);
@@ -12677,6 +12712,13 @@ begin
     goverlayform.FMangoHudNextUi.FlushPendingAutosave;
     Application.ProcessMessages;
 
+    AssertEquals('Active Theme bar shows 1 active theme',
+      1, goverlayform.FMangoHudNextUi.VisibleThemeCardCount);
+    AssertEquals('Active non-featured theme shown in Active Theme bar',
+      'z-custom-user-theme', goverlayform.FMangoHudNextUi.GetThemeCardId(0));
+    AssertTrue('ClearThemeBtn visible when theme is active',
+      goverlayform.FMangoHudNextUi.ClearThemeBtn.Visible);
+
     SL.LoadFromFile(YamlPath);
     AssertTrue('Composed MangoHud.yml includes theme hud position', Pos('position: [77, 88]', SL.Text) > 0);
     AssertFalse('Composed MangoHud.yml strips theme options:', Pos('fps_limit: 25', SL.Text) > 0);
@@ -12686,6 +12728,21 @@ begin
     goverlayform.FMangoHudNextUi.FlushPendingAutosave;
     Application.ProcessMessages;
     AssertEquals('ClearTheme clears ActiveTheme', '', goverlayform.FMangoHudNextUi.Config.ActiveTheme);
+    AssertEquals('ClearTheme falls back to Stock theme card',
+      1, goverlayform.FMangoHudNextUi.VisibleThemeCardCount);
+    AssertEquals('ClearTheme shows Stock as selected theme',
+      STOCK_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
+    AssertFalse('ClearTheme hides ClearThemeBtn for Stock',
+      goverlayform.FMangoHudNextUi.ClearThemeBtn.Visible);
+
+    // Selecting Stock theme shows it as selected in the Themes field
+    goverlayform.FMangoHudNextUi.SelectTheme(STOCK_THEME_ID);
+    goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+    Application.ProcessMessages;
+    AssertEquals('SelectTheme(Stock) shows Stock selected in Themes field',
+      STOCK_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
+    AssertEquals('SelectTheme(Stock) shows 1 theme card',
+      1, goverlayform.FMangoHudNextUi.VisibleThemeCardCount);
 
     // SelectPreset exits YAML-only Theme Mode
     goverlayform.FMangoHudNextUi.SelectTheme('z-custom-user-theme');
@@ -12693,6 +12750,23 @@ begin
     goverlayform.FMangoHudNextUi.FlushPendingAutosave;
     Application.ProcessMessages;
     AssertEquals('SelectPreset clears ActiveTheme', '', goverlayform.FMangoHudNextUi.Config.ActiveTheme);
+    AssertEquals('SelectPreset shows Stock selected in Themes field',
+      STOCK_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
+
+    // Editable theme selection compiles its Designer layout into MangoHud.yml
+    goverlayform.FMangoHudNextUi.SelectTheme('horizontal-telemetry-deck');
+    goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+    Application.ProcessMessages;
+    SL.LoadFromFile(YamlPath);
+    AssertTrue('Editable Telemetry Deck theme compiles progress cell into MangoHud.yml',
+      Pos('progress: [GPU, 0, LOAD]', SL.Text) > 0);
+    AssertEquals('Telemetry Deck shown active in Themes field',
+      'horizontal-telemetry-deck', goverlayform.FMangoHudNextUi.GetThemeCardId(0));
+    goverlayform.FMangoHudNextUi.ClearTheme;
+    goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+    Application.ProcessMessages;
+    AssertEquals('ClearTheme after editable theme returns to Stock',
+      STOCK_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
 
     // Gallery Dialog search, Stock pre-selection, category filtering, and Apply action
     Dlg := TMangoHudNextThemesDialog.CreateWithRegistry(goverlayform,
@@ -12730,6 +12804,7 @@ begin
     goverlayform.FMangoHudNextUi.SetCustomYamlMode(False);
     Application.ProcessMessages;
   finally
+    goverlayform.Width := OrigFormWidth;
     goverlayform.FMangoHudNextUi.SelectPreset(mnpDefault);
     goverlayform.FMangoHudNextUi.FlushPendingAutosave;
     DeleteDirectory(UserThemesDir + '/gui-designer-preset', False);

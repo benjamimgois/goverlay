@@ -1777,24 +1777,45 @@ var
     SL.Add(Line);
   end;
 
-  procedure EmitSectionTable(ASec: TMhSection; const AIndent: string; AAsCellItem: Boolean);
+  procedure EmitAccentCellItem(const AIndent, AColor: string; AThickness: Integer);
+  begin
+    SL.Add(AIndent + '- table:');
+    SL.Add(AIndent + '    rows: []');
+    SL.Add(AIndent + '  background_color: "' + DesignerSanitizeHex(AColor, '22d3eeff') + '"');
+    SL.Add(AIndent + '  padding: ' + IntToStr(AThickness));
+  end;
+
+  procedure EmitSectionTable(ASec: TMhSection; const AIndent: string; AAsCellItem: Boolean;
+    AForceNoAccent: Boolean = False);
   var
     r, c, MaxCols: Integer;
     Row: TMhRow;
     RowLine: string;
-    BodyIndent: string;
+    BodyIndent, TableIndent: string;
     HasHorizontalAccent: Boolean;
+    Accent: TMhAccentEdge;
   begin
     MaxCols := MaxRowCols(ASec);
-    HasHorizontalAccent := ASec.AccentEdge in [maeLeft, maeRight, maeLeftRight];
+    Accent := ASec.AccentEdge;
+    if AForceNoAccent then
+      Accent := maeNone;
+    HasHorizontalAccent := Accent in [maeLeft, maeRight, maeLeftRight];
+    // Content indent inside the emitted `table:` map. For a cell item the
+    // `table` key sits 2 columns right of the dash, so its map must indent
+    // 4 from AIndent; indenting by only 2 leaves `table:` null and flattens
+    // every section property into the cell map, which mangohud-next rejects.
+    if AAsCellItem then
+      TableIndent := AIndent + '    '
+    else
+      TableIndent := AIndent + '  ';
 
-    if ASec.AccentEdge = maeTop then
+    if Accent = maeTop then
     begin
       if AAsCellItem then
         SL.Add(AIndent + '- table:')
       else
         SL.Add(AIndent + 'table:');
-      BodyIndent := AIndent + '  ';
+      BodyIndent := TableIndent;
       SL.Add(BodyIndent + 'padding: 0');
       SL.Add(BodyIndent + 'col_gap: 0');
       SL.Add(BodyIndent + 'row_gap: 0');
@@ -1812,12 +1833,12 @@ var
         SL.Add(AIndent + '- table:')
       else
         SL.Add(AIndent + 'table:');
-      BodyIndent := AIndent + '  ';
+      BodyIndent := TableIndent;
       SL.Add(BodyIndent + 'padding: 0');
       SL.Add(BodyIndent + 'col_gap: 0');
       SL.Add(BodyIndent + 'row_gap: 0');
       SL.Add(BodyIndent + 'rows:');
-      if ASec.AccentEdge in [maeLeft, maeLeftRight] then
+      if Accent in [maeLeft, maeLeftRight] then
       begin
         SL.Add(BodyIndent + '- - table:');
         SL.Add(BodyIndent + '      rows: []');
@@ -1835,7 +1856,7 @@ var
         SL.Add(AIndent + '- table:')
       else
         SL.Add(AIndent + 'table:');
-      BodyIndent := AIndent + '  ';
+      BodyIndent := TableIndent;
     end;
 
     SL.Add(BodyIndent + 'padding: ' + IntToStr(ASec.Padding));
@@ -1866,7 +1887,7 @@ var
       end;
     end;
 
-    if (ASec.AccentEdge <> maeTop) and (not HasHorizontalAccent) then
+    if (Accent <> maeTop) and (not HasHorizontalAccent) then
     begin
       if ASec.BgColor <> '' then
         SL.Add(AIndent + '  background_color: "' + DesignerSanitizeHex(ASec.BgColor, '14171ae8') + '"');
@@ -1881,11 +1902,11 @@ var
     begin
       if ASec.BgColor <> '' then
         SL.Add(BodyIndent + 'background_color: "' + DesignerSanitizeHex(ASec.BgColor, '14171ae8') + '"');
-      if ASec.AccentEdge in [maeRight, maeLeftRight] then
+      if Accent in [maeRight, maeLeftRight] then
       begin
         SL.Add(AIndent + '    - table:');
         SL.Add(AIndent + '        rows: []');
-        if ASec.AccentEdge = maeLeftRight then
+        if Accent = maeLeftRight then
           SL.Add(AIndent + '      background_color: "' + DesignerSanitizeHex(ASec.AccentColor2, ASec.AccentColor) + '"')
         else
           SL.Add(AIndent + '      background_color: "' + DesignerSanitizeHex(ASec.AccentColor, '22d3eeff') + '"');
@@ -1947,15 +1968,36 @@ var
       for si := 0 to AWin.SectionCount - 1 do
       begin
         Sec := AWin.Sections[si];
-        EmitSectionTable(Sec, InnerIndent, True);
+        if Sec.AccentEdge in [maeLeft, maeLeftRight] then
+          EmitAccentCellItem(InnerIndent, Sec.AccentColor, Sec.AccentThickness);
+        EmitSectionTable(Sec, InnerIndent, True,
+          Sec.AccentEdge in [maeLeft, maeRight, maeLeftRight]);
+        if Sec.AccentEdge in [maeRight, maeLeftRight] then
+        begin
+          if Sec.AccentEdge = maeLeftRight then
+            EmitAccentCellItem(InnerIndent, Sec.AccentColor2, Sec.AccentThickness)
+          else
+            EmitAccentCellItem(InnerIndent, Sec.AccentColor, Sec.AccentThickness);
+        end;
       end;
     end
     else
     begin
       for si := 0 to AWin.SectionCount - 1 do
       begin
+        Sec := AWin.Sections[si];
         SL.Add('        -');
-        EmitSectionTable(AWin.Sections[si], '          ', True);
+        if Sec.AccentEdge in [maeLeft, maeLeftRight] then
+          EmitAccentCellItem('          ', Sec.AccentColor, Sec.AccentThickness);
+        EmitSectionTable(Sec, '          ', True,
+          Sec.AccentEdge in [maeLeft, maeRight, maeLeftRight]);
+        if Sec.AccentEdge in [maeRight, maeLeftRight] then
+        begin
+          if Sec.AccentEdge = maeLeftRight then
+            EmitAccentCellItem('          ', Sec.AccentColor2, Sec.AccentThickness)
+          else
+            EmitAccentCellItem('          ', Sec.AccentColor, Sec.AccentThickness);
+        end;
       end;
     end;
   end;

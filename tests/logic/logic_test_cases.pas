@@ -347,6 +347,7 @@ type
     procedure TestGetMangoHudEngineAutoDetectAndPersistence;
     procedure TestNextConfigStateRoundTripAndYamlGeneration;
     procedure TestNextConfigPresetsAndCustomYamlPreservation;
+    procedure TestNextYamlWritePreservesInode;
     procedure TestBgmodNextBackendExportsEnvAndLdPreload;
     procedure TestNextThemesDiscoveryAndOverride;
     procedure TestNextThemeHudExtractionAndComposition;
@@ -10681,6 +10682,38 @@ begin
   end;
 end;
 
+procedure TMangoHudNextLogicTests.TestNextYamlWritePreservesInode;
+var
+  TmpDir, YamlFile: string;
+  Cfg: TMangoHudNextConfig;
+  Stat1, Stat2: stat;
+  SL: TStringList;
+begin
+  TmpDir := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'mhnext_inode_' + IntToStr(Random(100000));
+  ForceDirectories(TmpDir);
+  try
+    YamlFile := IncludeTrailingPathDelimiter(TmpDir) + 'MangoHud.yml';
+    Cfg := TMangoHudNextConfig.Create;
+    SL := TStringList.Create;
+    try
+      AssertTrue('First YAML write succeeds', Cfg.WriteRawYamlFile(YamlFile, 'options:' + LineEnding + '  font_size: 24' + LineEnding));
+      AssertEquals('fpstat first write', 0, fpstat(YamlFile, Stat1));
+      AssertTrue('Second YAML write succeeds', Cfg.WriteRawYamlFile(YamlFile, 'options:' + LineEnding + '  font_size: 42' + LineEnding));
+      AssertEquals('fpstat second write', 0, fpstat(YamlFile, Stat2));
+      AssertEquals('YAML rewrite preserves inode for mangohud-next file watch',
+        Int64(Stat1.st_ino), Int64(Stat2.st_ino));
+      AssertFalse('No tmp file left by YAML write', FileExists(YamlFile + '.tmp'));
+      SL.LoadFromFile(YamlFile);
+      AssertTrue('Second YAML content written', Pos('font_size: 42', SL.Text) > 0);
+    finally
+      SL.Free;
+      Cfg.Free;
+    end;
+  finally
+    DeleteDirectory(TmpDir, False);
+  end;
+end;
+
 procedure TMangoHudNextLogicTests.TestBgmodNextBackendExportsEnvAndLdPreload;
 var
   TmpDir, BgmodDir, GlobalDir, GameDir, GameScript, DumpFile, BgmodSrc: string;
@@ -11216,15 +11249,17 @@ const
 var
   Doc: TMhDesignerDoc;
   Reg: TMangoHudNextThemeRegistry;
-  i: Integer;
-  BaseDir, TmpUserDir, Slug, YamlOut: string;
+  i, j, KeyCol, NextIndent: Integer;
+  BaseDir, TmpUserDir, Slug, YamlOut, Line: string;
   Theme: TMangoHudNextTheme;
   DummyPng: TMemoryStream;
+  SL2: TStringList;
 begin
   BaseDir := ExtractFilePath(ParamStr(0)) + '..' + DirectorySeparator + '..' + DirectorySeparator +
     'data' + DirectorySeparator + 'mangohud-next' + DirectorySeparator + 'themes' + DirectorySeparator;
   Doc := TMhDesignerDoc.Create;
   Reg := TMangoHudNextThemeRegistry.Create;
+  SL2 := TStringList.Create;
   TmpUserDir := GetTempDir(False) + 'goverlay_preset_test_' + IntToStr(GetProcessID);
   try
     for i := 0 to High(BUNDLED) do
@@ -11235,6 +11270,23 @@ begin
         Doc.LoadFromFile(BaseDir + BUNDLED[i] + DirectorySeparator + 'layout.json'));
       YamlOut := Doc.CompileHudYaml(0, 'ffffff');
       AssertTrue('Bundled layout compiles hud: ' + BUNDLED[i], Pos('windows:', YamlOut) > 0);
+      // Every bare `table:` key must own a nested map (next line indented
+      // past the key). A null table (section props flattened into the cell
+      // map) is rejected by mangohud-next, which then shows its default HUD.
+      SL2.Text := YamlOut;
+      for j := 0 to SL2.Count - 2 do
+      begin
+        Line := SL2[j];
+        KeyCol := Pos('table:', Line);
+        if (KeyCol > 0) and (Copy(Trim(Line), Length(Trim(Line)) - 5, 6) = 'table:') then
+        begin
+          NextIndent := 0;
+          while (NextIndent < Length(SL2[j + 1])) and (SL2[j + 1][NextIndent + 1] = ' ') do
+            Inc(NextIndent);
+          AssertTrue('table: has nested content: ' + BUNDLED[i] + ' line ' + IntToStr(j + 1),
+            NextIndent >= KeyCol);
+        end;
+      end;
     end;
 
     // SaveUserPreset test
@@ -11264,6 +11316,7 @@ begin
   finally
     Reg.Free;
     Doc.Free;
+    SL2.Free;
   end;
 end;
 

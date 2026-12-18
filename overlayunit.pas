@@ -1377,7 +1377,7 @@ type
     FMangoHudEngine: TMangoHudEngine;
     FMangoHudEnginePill: TMangoHudEnginePill;
     FMangoHudNextUi: TMangoHudNextUiHelper;
-    nextDesignerTabSheet, nextSettingsTabSheet: TTabSheet;
+    nextPresetTabSheet, nextDesignerTabSheet, nextSettingsTabSheet: TTabSheet;
     FRuntimeProfileItem: TMenuItem;
     FRuntimeProfile: Boolean;
     FGamepadNavItem: TMenuItem;
@@ -3487,9 +3487,10 @@ begin
   FMangoHudEnginePill.SetEngine(FMangoHudEngine, False);
   FMangoHudEnginePill.OnSelectEngine := @MangoHudEnginePillChanged;
 
-  // MangoHud Next 6-tab UI
+  // MangoHud Next 3-tab UI
   FMangoHudNextUi := TMangoHudNextUiHelper.Create(Self, goverlayPageControl);
   FMangoHudNextUi.OnConfigSaved := @MangoHudNextConfigSaved;
+  nextPresetTabSheet := FMangoHudNextUi.PresetTabSheet;
   nextDesignerTabSheet := FMangoHudNextUi.DesignerTabSheet;
   nextSettingsTabSheet := FMangoHudNextUi.SettingsTabSheet;
 end;
@@ -5543,7 +5544,7 @@ begin
     begin
       if not Assigned(FMangoHudNextMissingBanner) then
         FMangoHudNextMissingBanner := CreateDependencyWarningBanner(
-          nextDesignerTabSheet,
+          nextPresetTabSheet,
           'MangoHud Next',
           'flatpak install org.freedesktop.Platform.VulkanLayer.MangoHud',
           'mangohud-next',
@@ -11472,6 +11473,11 @@ begin
     Exit;
   end;
 
+  // Flush debounced MangoHud Next autosave so a just-selected theme/layout
+  // is already in MangoHud.yml when the preview cube launches.
+  if (FMangoHudEngine = mheNext) and Assigned(FMangoHudNextUi) then
+    FMangoHudNextUi.FlushPendingAutosave;
+
   if IsPasCubeAvailable then
   begin
     WarnIfVkSumiLsfgConflict;
@@ -12183,6 +12189,7 @@ end;
 
 procedure Tgoverlayform.HideMangoHudNextTabs;
 begin
+  if Assigned(nextPresetTabSheet) then nextPresetTabSheet.TabVisible := False;
   if Assigned(nextDesignerTabSheet) then nextDesignerTabSheet.TabVisible := False;
   if Assigned(nextSettingsTabSheet) then nextSettingsTabSheet.TabVisible := False;
 end;
@@ -12198,11 +12205,12 @@ begin
     extrasTabSheet.TabVisible := False;
     if Assigned(benchmarksTabSheet) then benchmarksTabSheet.TabVisible := False;
 
+    if Assigned(nextPresetTabSheet) then nextPresetTabSheet.TabVisible := True;
     if Assigned(nextDesignerTabSheet) then nextDesignerTabSheet.TabVisible := True;
     if Assigned(nextSettingsTabSheet) then nextSettingsTabSheet.TabVisible := True;
 
-    if Assigned(nextDesignerTabSheet) then
-      goverlayPageControl.ActivePage := nextDesignerTabSheet;
+    if Assigned(nextPresetTabSheet) then
+      goverlayPageControl.ActivePage := nextPresetTabSheet;
   end
   else
   begin
