@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Types, Math, Forms, Controls, Graphics, ExtCtrls, LCLType,
-  mangohud_next_designer_model;
+  mangohud_next_designer_model, mangohud_next_designer_tokens;
 
 type
   TMhSelectionLevel = (mslNone, mslWindow, mslSection, mslRow, mslChip);
@@ -100,6 +100,7 @@ type
 
     FOnSelectionChanged: TMhCanvasSelectionEvent;
     FOnMutated: TMhCanvasMutatedEvent;
+    FOnZoomChanged: TMhCanvasSelectionEvent;
     FOnUndoRequest: TMhCanvasSelectionEvent;
     FOnRedoRequest: TMhCanvasSelectionEvent;
     FOnDeleteRequest: TMhCanvasSelectionEvent;
@@ -153,7 +154,9 @@ type
     property SelRow: Integer read FSelRow;
     property SelChip: Integer read FSelChip;
     property ZoomFit: Boolean read FZoomFit;
+    property ZoomScale: Double read FZoomScale;
     property OnSelectionChanged: TMhCanvasSelectionEvent read FOnSelectionChanged write FOnSelectionChanged;
+    property OnZoomChanged: TMhCanvasSelectionEvent read FOnZoomChanged write FOnZoomChanged;
     property OnMutated: TMhCanvasMutatedEvent read FOnMutated write FOnMutated;
     property OnUndoRequest: TMhCanvasSelectionEvent read FOnUndoRequest write FOnUndoRequest;
     property OnRedoRequest: TMhCanvasSelectionEvent read FOnRedoRequest write FOnRedoRequest;
@@ -527,6 +530,7 @@ begin
   FPanX := 0;
   FPanY := 0;
   Invalidate;
+  if Assigned(FOnZoomChanged) then FOnZoomChanged(Self);
 end;
 
 procedure TMhDesignerCanvas.SetPercentZoom;
@@ -535,6 +539,7 @@ begin
   if FZoomScale <= 0 then FZoomScale := 1.0;
   FZoomScale := Min(4.0, Max(0.1, FZoomScale));
   Invalidate;
+  if Assigned(FOnZoomChanged) then FOnZoomChanged(Self);
 end;
 
 function TMhDesignerCanvas.HandleKeyDown(AKey: Word; AShift: TShiftState): Boolean;
@@ -585,6 +590,7 @@ begin
     Exit;
   FZoomFit := False;
   Invalidate;
+  if Assigned(FOnZoomChanged) then FOnZoomChanged(Self);
   Handled := True;
 end;
 
@@ -662,10 +668,34 @@ var
   BarPct: Double;
   WavePts: array[0..7] of TPoint;
   k: Integer;
+  Tok: TMhDesignerTokens;
 
   function S(V: Integer): Integer; inline;
   begin
     Result := Round(V * FScale);
+  end;
+
+  procedure DrawDimLabel(const R: TRect; AW, AH: Integer);
+  var
+    Txt: string;
+    LW, LX, LY: Integer;
+  begin
+    Txt := Format('%d × %d', [AW, AH]);
+    ACanvas.Font.Size := 8;
+    ACanvas.Font.Style := [fsBold];
+    LW := ACanvas.TextWidth(Txt) + 10;
+    LX := R.Left;
+    LY := R.Top - 16;
+    if LY < FViewportRect.Top + 2 then
+      LY := R.Top + 2;
+    ACanvas.Brush.Style := bsSolid;
+    ACanvas.Brush.Color := Tok.Accent;
+    ACanvas.Pen.Color := Tok.Accent;
+    ACanvas.FillRect(Rect(LX, LY, LX + LW, LY + 14));
+    ACanvas.Font.Color := RGBToColor(6, 32, 46);
+    ACanvas.Brush.Style := bsClear;
+    ACanvas.TextOut(LX + 5, LY + 3, Txt);
+    ACanvas.Font.Style := [];
   end;
 
 begin
@@ -677,12 +707,11 @@ begin
     SetLength(FChipBoxes, 0);
   end;
 
+  Tok := DesignerTokens(FIsLight);
+
   // Outer canvas background
   ACanvas.Brush.Style := bsSolid;
-  if FIsLight then
-    ACanvas.Brush.Color := RGBToColor(226, 232, 240)
-  else
-    ACanvas.Brush.Color := RGBToColor(15, 23, 42);
+  ACanvas.Brush.Color := Tok.Bg;
   ACanvas.FillRect(AClientRect);
 
   AvailW := Max(100, AClientRect.Right - AClientRect.Left - 16);
@@ -709,34 +738,33 @@ begin
   FViewportRect := Rect(VpX, VpY, VpX + VpW, VpY + VpH);
 
   // Simulated game screen viewport
-  ACanvas.Brush.Color := RGBToColor(18, 22, 32);
-  ACanvas.Pen.Color := RGBToColor(51, 65, 85);
+  ACanvas.Brush.Color := Tok.ViewportBg;
+  ACanvas.Pen.Color := Tok.ViewportBorder;
   ACanvas.Pen.Width := 1;
   ACanvas.Rectangle(FViewportRect);
 
-  // Subtle grid
+  // Dot grid (theme-aware)
   if FShowGrid then
   begin
     GridStep := Max(16, S(96));
-    ACanvas.Pen.Color := RGBToColor(26, 33, 48);
+    ACanvas.Brush.Color := Tok.GridDot;
     Gx := FViewportRect.Left + GridStep;
-    while Gx < FViewportRect.Right do
+    while Gx < FViewportRect.Right - 1 do
     begin
-      ACanvas.Line(Gx, FViewportRect.Top + 1, Gx, FViewportRect.Bottom - 1);
+      Gy := FViewportRect.Top + GridStep;
+      while Gy < FViewportRect.Bottom - 1 do
+      begin
+        ACanvas.FillRect(Rect(Gx, Gy, Gx + 2, Gy + 2));
+        Inc(Gy, GridStep);
+      end;
       Inc(Gx, GridStep);
-    end;
-    Gy := FViewportRect.Top + GridStep;
-    while Gy < FViewportRect.Bottom do
-    begin
-      ACanvas.Line(FViewportRect.Left + 1, Gy, FViewportRect.Right - 1, Gy);
-      Inc(Gy, GridStep);
     end;
   end;
 
   if ADrawOverlays then
   begin
     ACanvas.Font.Size := 8;
-    ACanvas.Font.Color := RGBToColor(100, 116, 139);
+    ACanvas.Font.Color := Tok.Muted;
     ACanvas.Brush.Style := bsClear;
     ACanvas.TextOut(FViewportRect.Left + 8, FViewportRect.Bottom - 18,
       Format('%dx%d (%s)', [FRefWidth, FRefHeight, FResMode]));
@@ -774,7 +802,7 @@ begin
     CurY := WinR.Top;
     if Win.WindowAccentEdge = maeTop then
     begin
-      AccCol := ParseHexToTColor(Win.WindowAccentColor, RGBToColor(34, 211, 238), Alpha);
+      AccCol := ParseHexToTColor(Win.WindowAccentColor, Tok.Accent, Alpha);
       ACanvas.Brush.Style := bsSolid;
       ACanvas.Brush.Color := AccCol;
       ACanvas.FillRect(Rect(WinR.Left, CurY, WinR.Right, CurY + Max(2, S(Win.WindowAccentThickness * 2))));
@@ -806,7 +834,7 @@ begin
       ACanvas.Rectangle(SecR);
 
       // Section accent edge
-      AccCol := ParseHexToTColor(Sec.AccentColor, RGBToColor(34, 211, 238), Alpha);
+      AccCol := ParseHexToTColor(Sec.AccentColor, Tok.Accent, Alpha);
       if Sec.AccentEdge = maeTop then
       begin
         ACanvas.Brush.Color := AccCol;
@@ -904,7 +932,7 @@ begin
               begin
                 ACanvas.Brush.Style := bsSolid;
                 ACanvas.Brush.Color := RGBToColor(15, 23, 36);
-                ACanvas.Pen.Color := RGBToColor(56, 189, 248);
+                ACanvas.Pen.Color := Tok.Accent;
                 ACanvas.Rectangle(ChipR);
                 for k := 0 to 7 do
                 begin
@@ -940,7 +968,7 @@ begin
              (ri = FSelRow) and (ci = FSelChip) then
           begin
             ACanvas.Brush.Style := bsClear;
-            ACanvas.Pen.Color := RGBToColor(56, 189, 248);
+            ACanvas.Pen.Color := Tok.Accent;
             ACanvas.Pen.Width := 2;
             ACanvas.Rectangle(ChipR);
             ACanvas.Pen.Width := 1;
@@ -954,7 +982,7 @@ begin
            (ri = FSelRow) and (FSelChip < 0) then
         begin
           ACanvas.Brush.Style := bsClear;
-          ACanvas.Pen.Color := RGBToColor(56, 189, 248);
+          ACanvas.Pen.Color := Tok.Accent;
           ACanvas.Pen.Width := 2;
           ACanvas.Rectangle(Rect(RowR.Left - 1, RowR.Top - 1, RowR.Right + 1, RowR.Bottom + 1));
           ACanvas.Pen.Width := 1;
@@ -966,10 +994,11 @@ begin
       if ADrawOverlays and (wi = FSelWin) and (si = FSelSec) and (FSelRow < 0) then
       begin
         ACanvas.Brush.Style := bsClear;
-        ACanvas.Pen.Color := RGBToColor(56, 189, 248);
+        ACanvas.Pen.Color := Tok.Accent;
         ACanvas.Pen.Width := 2;
         ACanvas.Rectangle(SecR);
         ACanvas.Pen.Width := 1;
+        DrawDimLabel(SecR, SecW, SecH);
       end;
 
       if Win.SectionDirection = msdHorizontal then
@@ -982,10 +1011,11 @@ begin
     if ADrawOverlays and (wi = FSelWin) and (FSelSec < 0) then
     begin
       ACanvas.Brush.Style := bsClear;
-      ACanvas.Pen.Color := RGBToColor(250, 204, 21);
-      ACanvas.Pen.Style := psDot;
+      ACanvas.Pen.Color := Tok.Accent;
+      ACanvas.Pen.Width := 2;
       ACanvas.Rectangle(Rect(WinR.Left - 2, WinR.Top - 2, WinR.Right + 2, WinR.Bottom + 2));
-      ACanvas.Pen.Style := psSolid;
+      ACanvas.Pen.Width := 1;
+      DrawDimLabel(WinR, WinW, WinH);
     end;
   end;
 
@@ -993,8 +1023,8 @@ begin
   if ADrawOverlays and (FCurrentDrop.Kind <> dzNone) then
   begin
     ACanvas.Brush.Style := bsSolid;
-    ACanvas.Brush.Color := RGBToColor(34, 211, 238);
-    ACanvas.Pen.Color := RGBToColor(34, 211, 238);
+    ACanvas.Brush.Color := Tok.Accent;
+    ACanvas.Pen.Color := Tok.Accent;
     if FCurrentDrop.Kind = dzNewWindow then
     begin
       ACanvas.Brush.Style := bsClear;

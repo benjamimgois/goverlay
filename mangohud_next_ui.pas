@@ -9,7 +9,8 @@ uses
   Buttons, ComCtrls, Spin, Math, LCLIntf, LCLType, Process,
   themeunit, constants, configmanager, toggle_switch,
   mangohud_next_config, mangohud_next_themes, mangohud_next_themes_dialog,
-  mangohud_next_designer_model, mangohud_next_designer_canvas;
+  mangohud_next_designer_model, mangohud_next_designer_canvas,
+  mangohud_next_designer_tokens;
 
 type
   { TMangoHudNextUiHelper }
@@ -105,17 +106,24 @@ type
     FStatusPanel: TPanel;
     FStatusSegLbls: array[0..3] of TLabel;
     FStatusLiveLbl: TLabel;
+    FZoomLbl: TLabel;
     FRestoreThemeBtn: TBitBtn;
 
     // Window inspector controls
     FWinGroup: TPanel;
     FWinPropsGroup: TPanel;
     FWinAdvancedPanel: TPanel;
-    FWinAdvToggle: TCheckBox;
+    FWinAdvToggle: TBitBtn;
+    FWinAdvExpanded: Boolean;
     FSecAdvancedPanel: TPanel;
-    FSecAdvToggle: TCheckBox;
+    FSecAdvToggle: TBitBtn;
+    FSecAdvExpanded: Boolean;
     FChipAdvancedPanel: TPanel;
-    FChipAdvToggle: TCheckBox;
+    FChipAdvToggle: TBitBtn;
+    FChipAdvExpanded: Boolean;
+    FSecBgBtn: TColorButton;
+    FSecAccentBtn: TColorButton;
+    FChipBgBtn: TColorButton;
     FRowGroup: TPanel;
     FAnchorBtns: array[0..8] of TBitBtn;
     FWinPosXSpin, FWinPosYSpin, FWinGapSpin: TSpinEdit;
@@ -206,6 +214,9 @@ type
       Shift: TShiftState; X, Y: Integer);
     procedure CanvasSelectionChanged(Sender: TObject);
     procedure CanvasMutated(Sender: TObject);
+    procedure CanvasZoomChanged(Sender: TObject);
+    procedure StyleDesignerControls;
+    procedure UpdateSegmentStates;
     procedure CanvasUndoRequest(Sender: TObject);
     procedure CanvasRedoRequest(Sender: TObject);
     procedure CanvasDeleteRequest(Sender: TObject);
@@ -238,6 +249,9 @@ type
     procedure DeleteElemBtnClick(Sender: TObject);
     procedure InspectorControlChanged(Sender: TObject);
     procedure ChipColorBtnChanged(Sender: TObject);
+    procedure SecBgBtnChanged(Sender: TObject);
+    procedure SecAccentBtnChanged(Sender: TObject);
+    procedure ChipBgBtnChanged(Sender: TObject);
 
     procedure SettingsControlChanged(Sender: TObject);
     procedure CustomYamlToggleChanged(Sender: TObject);
@@ -1091,11 +1105,11 @@ begin
   FWinBgToggle.SetBounds(98, 120, 126, 22);
   FWinBgToggle.OnChange := @InspectorControlChanged;
 
-  FWinAdvToggle := TCheckBox.Create(FWinPropsGroup);
+  FWinAdvToggle := TBitBtn.Create(FWinPropsGroup);
   FWinAdvToggle.Parent := FWinPropsGroup;
-  FWinAdvToggle.Caption := 'Advanced';
-  FWinAdvToggle.SetBounds(6, 146, 120, 20);
-  FWinAdvToggle.OnChange := @AdvancedToggleChanged;
+  FWinAdvToggle.Caption := '▸ Advanced';
+  FWinAdvToggle.SetBounds(6, 146, 150, 22);
+  FWinAdvToggle.OnClick := @AdvancedToggleChanged;
 
   FWinAdvancedPanel := TPanel.Create(FWinPropsGroup);
   FWinAdvancedPanel.Parent := FWinPropsGroup;
@@ -1138,6 +1152,13 @@ begin
   FSecBgEdit.OnChange := @InspectorControlChanged;
   FSecBgEdit.OnExit := @InspectorControlExit;
 
+  FSecBgBtn := TColorButton.Create(FSecGroup);
+  FSecBgBtn.Parent := FSecGroup;
+  FSecBgBtn.Hint := 'Pick section background color';
+  FSecBgBtn.ShowHint := True;
+  FSecBgBtn.SetBounds(160, 42, 26, 24);
+  FSecBgBtn.OnColorChanged := @SecBgBtnChanged;
+
   Lbl := TLabel.Create(FSecGroup);
   Lbl.Parent := FSecGroup;
   Lbl.Caption := 'Padding';
@@ -1157,11 +1178,11 @@ begin
   FSecSepToggle.SetBounds(6, 72, 220, 22);
   FSecSepToggle.OnChange := @InspectorControlChanged;
 
-  FSecAdvToggle := TCheckBox.Create(FSecGroup);
+  FSecAdvToggle := TBitBtn.Create(FSecGroup);
   FSecAdvToggle.Parent := FSecGroup;
-  FSecAdvToggle.Caption := 'Advanced';
-  FSecAdvToggle.SetBounds(6, 98, 120, 20);
-  FSecAdvToggle.OnChange := @AdvancedToggleChanged;
+  FSecAdvToggle.Caption := '▸ Advanced';
+  FSecAdvToggle.SetBounds(6, 98, 150, 22);
+  FSecAdvToggle.OnClick := @AdvancedToggleChanged;
 
   FSecAdvancedPanel := TPanel.Create(FSecGroup);
   FSecAdvancedPanel.Parent := FSecGroup;
@@ -1217,6 +1238,13 @@ begin
   FSecAccentColorEdit.OnChange := @InspectorControlChanged;
   FSecAccentColorEdit.OnExit := @InspectorControlExit;
 
+  FSecAccentBtn := TColorButton.Create(FSecAdvancedPanel);
+  FSecAccentBtn.Parent := FSecAdvancedPanel;
+  FSecAccentBtn.Hint := 'Pick accent color';
+  FSecAccentBtn.ShowHint := True;
+  FSecAccentBtn.SetBounds(154, 68, 26, 24);
+  FSecAccentBtn.OnColorChanged := @SecAccentBtnChanged;
+
   // Chip properties (Basic: text/color/font size; Advanced: format/bg/precision/...)
   FChipGroup := TPanel.Create(FInspectorInner);
   FChipGroup.Parent := FInspectorInner;
@@ -1271,11 +1299,11 @@ begin
   FChipFontSizeSpin.OnChange := @InspectorControlChanged;
   FChipFontSizeSpin.OnExit := @InspectorControlExit;
 
-  FChipAdvToggle := TCheckBox.Create(FChipGroup);
+  FChipAdvToggle := TBitBtn.Create(FChipGroup);
   FChipAdvToggle.Parent := FChipGroup;
-  FChipAdvToggle.Caption := 'Advanced';
-  FChipAdvToggle.SetBounds(6, 122, 120, 20);
-  FChipAdvToggle.OnChange := @AdvancedToggleChanged;
+  FChipAdvToggle.Caption := '▸ Advanced';
+  FChipAdvToggle.SetBounds(6, 122, 150, 22);
+  FChipAdvToggle.OnClick := @AdvancedToggleChanged;
 
   FChipAdvancedPanel := TPanel.Create(FChipGroup);
   FChipAdvancedPanel.Parent := FChipGroup;
@@ -1300,9 +1328,16 @@ begin
   FChipBgEdit := TEdit.Create(FChipAdvancedPanel);
   FChipBgEdit.Parent := FChipAdvancedPanel;
   FChipBgEdit.TextHint := '1a1d21e6';
-  FChipBgEdit.SetBounds(0, 68, 218, 24);
+  FChipBgEdit.SetBounds(0, 68, 184, 24);
   FChipBgEdit.OnChange := @InspectorControlChanged;
   FChipBgEdit.OnExit := @InspectorControlExit;
+
+  FChipBgBtn := TColorButton.Create(FChipAdvancedPanel);
+  FChipBgBtn.Parent := FChipAdvancedPanel;
+  FChipBgBtn.Hint := 'Pick chip background color';
+  FChipBgBtn.ShowHint := True;
+  FChipBgBtn.SetBounds(188, 68, 26, 24);
+  FChipBgBtn.OnColorChanged := @ChipBgBtnChanged;
 
   Lbl := TLabel.Create(FChipAdvancedPanel);
   Lbl.Parent := FChipAdvancedPanel;
@@ -1459,11 +1494,19 @@ begin
     FStatusSegLbls[i].OnClick := @StatusSegClick;
   end;
 
+  FZoomLbl := TLabel.Create(FStatusPanel);
+  FZoomLbl.Parent := FStatusPanel;
+  FZoomLbl.AutoSize := False;
+  FZoomLbl.Layout := tlCenter;
+  FZoomLbl.Font.Style := [fsBold];
+  FZoomLbl.SetBounds(478, 4, 86, 20);
+  FZoomLbl.Caption := 'Fit';
+
   FStatusLiveLbl := TLabel.Create(FStatusPanel);
   FStatusLiveLbl.Parent := FStatusPanel;
   FStatusLiveLbl.AutoSize := False;
   FStatusLiveLbl.Layout := tlCenter;
-  FStatusLiveLbl.SetBounds(480, 4, 320, 20);
+  FStatusLiveLbl.SetBounds(570, 4, 250, 20);
 
   FRestoreThemeBtn := TBitBtn.Create(FStatusPanel);
   FRestoreThemeBtn.Parent := FStatusPanel;
@@ -1482,6 +1525,7 @@ begin
   FCanvasCtrl := TMhDesignerCanvas.Create(FCanvasPaintBox);
   FCanvasCtrl.OnSelectionChanged := @CanvasSelectionChanged;
   FCanvasCtrl.OnMutated := @CanvasMutated;
+  FCanvasCtrl.OnZoomChanged := @CanvasZoomChanged;
   FCanvasCtrl.OnUndoRequest := @CanvasUndoRequest;
   FCanvasCtrl.OnRedoRequest := @CanvasRedoRequest;
   FCanvasCtrl.OnDeleteRequest := @CanvasDeleteRequest;
@@ -1673,11 +1717,13 @@ var
   CatLbl: TLabel;
   Btn: TBitBtn;
   IsLight, CatCollapsed: Boolean;
+  Tok: TMhDesignerTokens;
 begin
   while FPaletteListPanel.ControlCount > 0 do
     FPaletteListPanel.Controls[0].Free;
 
   IsLight := CurrentTheme = tmLight;
+  Tok := DesignerTokens(IsLight);
   Q := LowerCase(Trim(AFilter));
   LastCat := '';
   MatchCount := 0;
@@ -1731,6 +1777,7 @@ begin
     Btn.Tag := i;
     Btn.SetBounds(4, Y, W, 26);
     Inc(Y, 28);
+    StyleBitBtnTheme(Btn, Tok.Text, Tok.Panel);
     Btn.OnClick := @PaletteChipClick;
     Btn.OnMouseDown := @PaletteChipMouseDown;
   end;
@@ -1819,6 +1866,7 @@ begin
     begin
       FBreadcrumbLbl.Caption := ' No selection — click an element or drag a chip onto the canvas';
       FUpdating := False;
+      UpdateSegmentStates;
       UpdateStatusFooter;
       Exit;
     end;
@@ -1870,11 +1918,13 @@ begin
       S := W.Sections[si];
       FBreadcrumbLbl.Caption := FBreadcrumbLbl.Caption + ' › ' + IfThen(S.Title <> '', S.Title, 'Section');
       FSecBgEdit.Text := S.BgColor;
+      FSecBgBtn.ButtonColor := ParseHexToTColor(S.BgColor, clWhite, Alpha);
       FSecPadSpin.Value := S.Padding;
       FSecColGapSpin.Value := S.ColGap;
       FSecRowGapSpin.Value := S.RowGap;
       FSecAccentCombo.ItemIndex := Ord(S.AccentEdge);
       FSecAccentColorEdit.Text := S.AccentColor;
+      FSecAccentBtn.ButtonColor := ParseHexToTColor(S.AccentColor, clWhite, Alpha);
       FSecSepToggle.Checked := S.SeparatorAfter;
     end;
 
@@ -1894,6 +1944,7 @@ begin
       Col := ParseHexToTColor(C.Color, clWhite, Alpha);
       FChipColorBtn.ButtonColor := Col;
       FChipBgEdit.Text := C.BgColor;
+      FChipBgBtn.ButtonColor := ParseHexToTColor(C.BgColor, clWhite, Alpha);
       FChipFontSizeSpin.Value := C.FontSize;
       FChipPrecisionSpin.Value := C.Precision;
       FChipColSpanSpin.Value := C.ColSpan;
@@ -1905,18 +1956,22 @@ begin
   finally
     FUpdating := False;
   end;
+  UpdateSegmentStates;
   UpdateStatusFooter;
 end;
 
 procedure TMangoHudNextUiHelper.ApplyAdvancedVisibility;
 begin
   if not Assigned(FWinAdvancedPanel) then Exit;
-  FWinAdvancedPanel.Visible := FWinAdvToggle.Checked;
-  if FWinAdvToggle.Checked then FWinPropsGroup.Height := 214 else FWinPropsGroup.Height := 170;
-  FSecAdvancedPanel.Visible := FSecAdvToggle.Checked;
-  if FSecAdvToggle.Checked then FSecGroup.Height := 218 else FSecGroup.Height := 128;
-  FChipAdvancedPanel.Visible := FChipAdvToggle.Checked;
-  if FChipAdvToggle.Checked then FChipGroup.Height := 390 else FChipGroup.Height := 176;
+  FWinAdvancedPanel.Visible := FWinAdvExpanded;
+  if FWinAdvExpanded then FWinAdvToggle.Caption := '▾ Advanced' else FWinAdvToggle.Caption := '▸ Advanced';
+  if FWinAdvExpanded then FWinPropsGroup.Height := 214 else FWinPropsGroup.Height := 170;
+  FSecAdvancedPanel.Visible := FSecAdvExpanded;
+  if FSecAdvExpanded then FSecAdvToggle.Caption := '▾ Advanced' else FSecAdvToggle.Caption := '▸ Advanced';
+  if FSecAdvExpanded then FSecGroup.Height := 218 else FSecGroup.Height := 128;
+  FChipAdvancedPanel.Visible := FChipAdvExpanded;
+  if FChipAdvExpanded then FChipAdvToggle.Caption := '▾ Advanced' else FChipAdvToggle.Caption := '▸ Advanced';
+  if FChipAdvExpanded then FChipGroup.Height := 390 else FChipGroup.Height := 176;
 end;
 
 procedure TMangoHudNextUiHelper.UpdateStatusFooter;
@@ -1936,6 +1991,11 @@ begin
     FStatusLiveLbl.Caption := 'Custom YAML active — Designer edits do not overwrite it'
   else
     FStatusLiveLbl.Caption := '● Changes apply live (autosave)';
+
+  if FCanvasCtrl.ZoomFit then
+    FZoomLbl.Caption := 'Fit'
+  else
+    FZoomLbl.Caption := IntToStr(Round(FCanvasCtrl.ZoomScale * 100)) + '%';
 
   FRestoreThemeBtn.Visible := Assigned(FConfig.DesignerDoc) and
     (FConfig.DesignerDoc.WindowCount = 0);
@@ -2143,9 +2203,9 @@ begin
     FInspectorPanel.Visible := FConfig.DesignerInspectorVisible;
     if FPalettePanel.Visible then FPaletteToggleBtn.Font.Style := [fsBold] else FPaletteToggleBtn.Font.Style := [];
     if FInspectorPanel.Visible then FInspectorToggleBtn.Font.Style := [fsBold] else FInspectorToggleBtn.Font.Style := [];
-    FWinAdvToggle.Checked := FConfig.DesignerAdvancedVisible;
-    FSecAdvToggle.Checked := FConfig.DesignerAdvancedVisible;
-    FChipAdvToggle.Checked := FConfig.DesignerAdvancedVisible;
+    FWinAdvExpanded := FConfig.DesignerAdvancedVisible;
+    FSecAdvExpanded := FConfig.DesignerAdvancedVisible;
+    FChipAdvExpanded := FConfig.DesignerAdvancedVisible;
   finally
     FUpdating := False;
   end;
@@ -2178,20 +2238,14 @@ procedure TMangoHudNextUiHelper.ApplyTheme;
 var
   IsLight: Boolean;
   BgCol, CardCol, TxtCol: TColor;
+  Tok: TMhDesignerTokens;
+  i: Integer;
 begin
   IsLight := CurrentTheme = tmLight;
-  if IsLight then
-  begin
-    BgCol := RGBToColor(241, 245, 249);
-    CardCol := RGBToColor(255, 255, 255);
-    TxtCol := RGBToColor(30, 41, 59);
-  end
-  else
-  begin
-    BgCol := RGBToColor(15, 23, 42);
-    CardCol := RGBToColor(24, 34, 56);
-    TxtCol := RGBToColor(226, 232, 240);
-  end;
+  Tok := DesignerTokens(IsLight);
+  BgCol := Tok.Bg;
+  CardCol := Tok.Panel;
+  TxtCol := Tok.Text;
 
   FDesignerBg.Color := BgCol;
   FToolbarPanel.Color := CardCol;
@@ -2216,7 +2270,17 @@ begin
   end;
 
   FCanvasCtrl.SetTheme(IsLight);
+  if Assigned(FZoomLbl) then
+    FZoomLbl.Font.Color := Tok.Accent;
+  if Assigned(FStatusPanel) then
+  begin
+    FStatusPanel.Color := CardCol;
+    for i := 0 to 3 do
+      FStatusSegLbls[i].Font.Color := Tok.Muted;
+    FStatusLiveLbl.Font.Color := Tok.Muted;
+  end;
   RebuildPaletteList(FPaletteSearchEdit.Text);
+  StyleDesignerControls;
   if Assigned(FPresetsScrollBox) then
   begin
     FPresetsScrollBox.Color := BgCol;
@@ -3328,6 +3392,143 @@ begin
   CommitDesignerMutation;
 end;
 
+procedure TMangoHudNextUiHelper.CanvasZoomChanged(Sender: TObject);
+begin
+  UpdateSegmentStates;
+  UpdateStatusFooter;
+end;
+
+procedure TMangoHudNextUiHelper.UpdateSegmentStates;
+var
+  Tok: TMhDesignerTokens;
+  IsLight: Boolean;
+  i, ActiveSeg: Integer;
+
+  function RGBStr(C: TColor): string;
+  var
+    R: Longint;
+  begin
+    R := ColorToRGB(C);
+    Result := Format('rgb(%d,%d,%d)', [Red(R), Green(R), Blue(R)]);
+  end;
+
+  procedure StylePill(ABtn: TBitBtn; AActive: Boolean; APos: Integer);
+  var
+    SS: WideString;
+    Bg, Fg, Rad: string;
+  begin
+    if not Assigned(ABtn) then Exit;
+    if AActive then
+    begin
+      Bg := RGBStr(Tok.Accent);
+      if IsLight then Fg := 'rgb(255,255,255)' else Fg := 'rgb(6,32,46)';
+      ABtn.Font.Style := [fsBold];
+    end
+    else
+    begin
+      Bg := RGBStr(Tok.Bg);
+      Fg := RGBStr(Tok.Muted);
+      ABtn.Font.Style := [];
+    end;
+    case APos of
+      0: Rad := '10px 0px 0px 10px';
+      2: Rad := '0px 10px 10px 0px';
+    else
+      Rad := '0px';
+    end;
+    SS := WideString(Format(
+      'QPushButton { background-color: %s; color: %s; border: 1px solid %s; border-radius: %s; padding: 2px 4px; font-weight: %s; } ' +
+      'QPushButton:hover { border: 1px solid %s; }',
+      [Bg, Fg, RGBStr(Tok.Border), Rad, IfThen(AActive, '800', '500'), RGBStr(Tok.Accent)]));
+    if not ABtn.HandleAllocated then ABtn.HandleNeeded;
+    if ABtn.HandleAllocated then
+      QWidget_setStyleSheet(TQtWidget(ABtn.Handle).Widget, @SS);
+  end;
+
+begin
+  if not Assigned(FSegButtons[0]) then Exit;
+  IsLight := CurrentTheme = tmLight;
+  Tok := DesignerTokens(IsLight);
+
+  if (FCanvasCtrl.SelWin < 0) or (FCanvasCtrl.SelWin >= FConfig.DesignerDoc.WindowCount) then
+    ActiveSeg := -1
+  else if FInspectorLevel >= 0 then
+    ActiveSeg := FInspectorLevel
+  else
+    case FCanvasCtrl.SelectionLevel of
+      mslWindow: ActiveSeg := 0;
+      mslSection: ActiveSeg := 1;
+      mslRow: ActiveSeg := 2;
+      mslChip: ActiveSeg := 3;
+    else
+      ActiveSeg := -1;
+    end;
+
+  for i := 0 to 3 do
+  begin
+    if i = 0 then StylePill(FSegButtons[i], i = ActiveSeg, 0)
+    else if i = 3 then StylePill(FSegButtons[i], i = ActiveSeg, 2)
+    else StylePill(FSegButtons[i], i = ActiveSeg, 1);
+  end;
+
+  StylePill(FZoomFitBtn, FCanvasCtrl.ZoomFit, 0);
+  StylePill(FZoom100Btn, not FCanvasCtrl.ZoomFit, 2);
+end;
+
+procedure TMangoHudNextUiHelper.StyleDesignerControls;
+var
+  Tok: TMhDesignerTokens;
+  Inputs: array[0..25] of TControl;
+  Buttons: array[0..29] of TBitBtn;
+  i: Integer;
+begin
+  if not Assigned(FDesignerBg) then Exit;
+  Tok := DesignerTokens(CurrentTheme = tmLight);
+
+  Inputs[0] := FPaletteSearchEdit;
+  Inputs[1] := FResCombo;
+  Inputs[2] := FWinPosXSpin; Inputs[3] := FWinPosYSpin; Inputs[4] := FWinGapSpin;
+  Inputs[5] := FWinDirCombo;
+  Inputs[6] := FSecBgEdit; Inputs[7] := FSecPadSpin; Inputs[8] := FSecColGapSpin;
+  Inputs[9] := FSecRowGapSpin; Inputs[10] := FSecAccentCombo; Inputs[11] := FSecAccentColorEdit;
+  Inputs[12] := FChipTextEdit; Inputs[13] := FChipFormatEdit; Inputs[14] := FChipColorEdit;
+  Inputs[15] := FChipBgEdit; Inputs[16] := FChipFontSizeSpin; Inputs[17] := FChipPrecisionSpin;
+  Inputs[18] := FChipColSpanSpin; Inputs[19] := FChipUnitCombo; Inputs[20] := FChipAlignCombo;
+  Inputs[21] := FChipSepRightCombo; Inputs[22] := FChipExecEdit;
+  Inputs[23] := nil; Inputs[24] := nil; Inputs[25] := nil;
+  for i := 0 to 25 do
+  begin
+    if not Assigned(Inputs[i]) then Continue;
+    if Inputs[i] is TWinControl then
+      TWinControl(Inputs[i]).HandleNeeded;
+    StyleInputControl(Inputs[i]);
+  end;
+
+  Buttons[0] := FSavePresetBtn; Buttons[1] := FUndoBtn; Buttons[2] := FRedoBtn;
+  Buttons[3] := FToggleHudBtn; Buttons[4] := FSidebarToggleBtn;
+  Buttons[5] := FPaletteToggleBtn; Buttons[6] := FInspectorToggleBtn;
+  Buttons[7] := FAddWinBtn; Buttons[8] := FAddSecBtn; Buttons[9] := FAddRowBtn;
+  Buttons[10] := FDeleteElemBtn;
+  Buttons[11] := FMoveUpBtn; Buttons[12] := FMoveDownBtn;
+  Buttons[13] := FMoveLeftBtn; Buttons[14] := FMoveRightBtn;
+  Buttons[15] := FZoomFitBtn; Buttons[16] := FZoom100Btn;
+  Buttons[17] := FWinAdvToggle; Buttons[18] := FSecAdvToggle; Buttons[19] := FChipAdvToggle;
+  Buttons[20] := FRestoreThemeBtn;
+  Buttons[21] := FSegButtons[0]; Buttons[22] := FSegButtons[1];
+  Buttons[23] := FSegButtons[2]; Buttons[24] := FSegButtons[3];
+  Buttons[25] := nil; Buttons[26] := nil; Buttons[27] := nil;
+  Buttons[28] := nil; Buttons[29] := nil;
+  for i := 0 to 29 do
+    if Assigned(Buttons[i]) then
+      StyleBitBtnTheme(Buttons[i], Tok.Text, Tok.Panel);
+  for i := 0 to 8 do
+    if Assigned(FAnchorBtns[i]) then
+      StyleBitBtnTheme(FAnchorBtns[i], Tok.Text, Tok.Panel);
+
+  // Segmented pills override the generic button look (order matters in Qt QSS).
+  UpdateSegmentStates;
+end;
+
 procedure TMangoHudNextUiHelper.CanvasUndoRequest(Sender: TObject);
 begin
   UndoBtnClick(nil);
@@ -3358,16 +3559,13 @@ end;
 
 procedure TMangoHudNextUiHelper.ZoomFitBtnClick(Sender: TObject);
 begin
+  // OnZoomChanged -> CanvasZoomChanged updates pills + zoom label
   FCanvasCtrl.SetFitZoom;
-  FZoomFitBtn.Font.Style := [fsBold];
-  FZoom100Btn.Font.Style := [];
 end;
 
 procedure TMangoHudNextUiHelper.Zoom100BtnClick(Sender: TObject);
 begin
   FCanvasCtrl.SetPercentZoom;
-  FZoom100Btn.Font.Style := [fsBold];
-  FZoomFitBtn.Font.Style := [];
 end;
 
 procedure TMangoHudNextUiHelper.SidebarToggleBtnClick(Sender: TObject);
@@ -3862,7 +4060,15 @@ end;
 procedure TMangoHudNextUiHelper.AdvancedToggleChanged(Sender: TObject);
 begin
   if FUpdating then Exit;
-  FConfig.DesignerAdvancedVisible := FWinAdvToggle.Checked or FSecAdvToggle.Checked or FChipAdvToggle.Checked;
+  if Sender = FWinAdvToggle then
+    FWinAdvExpanded := not FWinAdvExpanded
+  else if Sender = FSecAdvToggle then
+    FSecAdvExpanded := not FSecAdvExpanded
+  else if Sender = FChipAdvToggle then
+    FChipAdvExpanded := not FChipAdvExpanded
+  else
+    Exit;
+  FConfig.DesignerAdvancedVisible := FWinAdvExpanded or FSecAdvExpanded or FChipAdvExpanded;
   ApplyAdvancedVisibility;
   ScheduleAutosave;
 end;
@@ -3874,6 +4080,33 @@ begin
   if FUpdating then Exit;
   C := ColorToRGB(FChipColorBtn.ButtonColor);
   FChipColorEdit.Text := LowerCase(Format('%.2x%.2x%.2x', [Red(C), Green(C), Blue(C)]));
+end;
+
+procedure TMangoHudNextUiHelper.SecBgBtnChanged(Sender: TObject);
+var
+  C: TColor;
+begin
+  if FUpdating then Exit;
+  C := ColorToRGB(FSecBgBtn.ButtonColor);
+  FSecBgEdit.Text := LowerCase(Format('%.2x%.2x%.2x', [Red(C), Green(C), Blue(C)]));
+end;
+
+procedure TMangoHudNextUiHelper.SecAccentBtnChanged(Sender: TObject);
+var
+  C: TColor;
+begin
+  if FUpdating then Exit;
+  C := ColorToRGB(FSecAccentBtn.ButtonColor);
+  FSecAccentColorEdit.Text := LowerCase(Format('%.2x%.2x%.2x', [Red(C), Green(C), Blue(C)]));
+end;
+
+procedure TMangoHudNextUiHelper.ChipBgBtnChanged(Sender: TObject);
+var
+  C: TColor;
+begin
+  if FUpdating then Exit;
+  C := ColorToRGB(FChipBgBtn.ButtonColor);
+  FChipBgEdit.Text := LowerCase(Format('%.2x%.2x%.2x', [Red(C), Green(C), Blue(C)]));
 end;
 
 procedure TMangoHudNextUiHelper.SettingsControlChanged(Sender: TObject);
