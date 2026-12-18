@@ -337,6 +337,7 @@ type
     procedure TestNormalizeStickAxisDeadzoneAndClamp;
     procedure TestUpdateDirectionRepeatTiming;
     procedure TestApplyJsEventToState;
+    procedure TestJsRestPositionAtRail;
     procedure TestApplyEvdevEventToState;
     procedure TestMissingSDL2GracefulFallback;
   end;
@@ -10472,6 +10473,38 @@ begin
   Ev.Value := 0;
   ApplyJsEventToState(Ev, St);
   AssertFalse('gbDpadLeft released', gbDpadLeft in St.Buttons);
+end;
+
+procedure TGamepadInputTests.TestJsRestPositionAtRail;
+var
+  St: TGamepadState;
+begin
+  FillChar(St, SizeOf(St), 0);
+  AssertFalse('Centered sticks accepted', JsRestPositionAtRail(St));
+
+  // Issue #521: ASRock LED Controller rests every axis at -32767
+  St.RightX := -32767;
+  AssertTrue('RightX at negative rail rejected', JsRestPositionAtRail(St));
+  St.RightX := 0;
+
+  St.LeftY := 32767;
+  AssertTrue('LeftY at positive rail rejected', JsRestPositionAtRail(St));
+  St.LeftY := 0;
+
+  St.LeftX := 30000;
+  AssertTrue('LeftX at threshold rejected', JsRestPositionAtRail(St));
+  St.LeftX := 29999;
+  AssertFalse('LeftX below threshold accepted', JsRestPositionAtRail(St));
+  St.LeftX := 0;
+
+  St.RightY := 12000;
+  AssertFalse('Mild drift accepted', JsRestPositionAtRail(St));
+  St.RightY := 0;
+
+  // Triggers are not consumed as sticks and may rest at extremes on real pads
+  St.LeftTrigger := -32768;
+  St.RightTrigger := 32767;
+  AssertFalse('Trigger extremes alone accepted', JsRestPositionAtRail(St));
 end;
 
 procedure TGamepadInputTests.TestApplyEvdevEventToState;

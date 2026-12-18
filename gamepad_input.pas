@@ -81,9 +81,11 @@ const
   GAMEPAD_REPEAT_INITIAL_MS  = 350;
   GAMEPAD_REPEAT_INTERVAL_MS = 110;
   GAMEPAD_HOTPLUG_SCAN_MS    = 2000;
+  GAMEPAD_JS_REST_RAIL       = 30000;
 
 function NormalizeStickAxis(ARaw: SmallInt; ADeadzone: SmallInt = GAMEPAD_STICK_DEADZONE): Single;
 function HasGamepadButtons(const ACodes: array of Word): Boolean;
+function JsRestPositionAtRail(const AState: TGamepadState): Boolean;
 procedure ApplyJsEventToState(const AEv: TJsEvent; var AState: TGamepadState);
 procedure ApplyEvdevEventToState(const AEv: TEvdevInputEvent; var AState: TGamepadState);
 function UpdateDirectionRepeat(ADir: TGamepadAction; ANowMs: QWord;
@@ -218,9 +220,11 @@ const
   // _IOR('E', 0x20 + EV_KEY, 96) on Linux x86_64/arm64: (2 shl 30) or (96 shl 16) or ($45 shl 8) or $21
   EVIOCGBIT_KEY_96 = culong($80604521);
 
-  // Button code ranges for joysticks ($120..) and gamepads ($130..$13F)
-  BTN_JOYSTICK = $120;
-  BTN_DIGI     = $140;
+  // Gamepad button range: BTN_SOUTH ($130) .. BTN_THUMB region, excl. $140.
+  // The wider joystick range ($120..$12F, e.g. BTN_TOP2) also matches
+  // non-gamepad HID devices, so the js fallback requires this range (#521).
+  BTN_GAMEPAD_FIRST = $130;
+  BTN_DIGI          = $140;
 
   // _IOR('j', 0x12, __u8) and _IOR('j', 0x34, __u16[KEY_MAX - BTN_MISC + 1])
   JSIOCGBUTTONS = culong($80016A12);
@@ -256,9 +260,21 @@ var
   i: Integer;
 begin
   for i := 0 to High(ACodes) do
-    if (ACodes[i] >= BTN_JOYSTICK) and (ACodes[i] < BTN_DIGI) then
+    if (ACodes[i] >= BTN_GAMEPAD_FIRST) and (ACodes[i] < BTN_DIGI) then
       Exit(True);
   Result := False;
+end;
+
+// Non-gamepad HID devices exposed via js* (e.g. motherboard RGB controllers,
+// issue #521) rest with stick axes pinned at a rail. Only axes Goverlay
+// consumes as sticks are judged; triggers/unused axes may rest at extremes
+// on real pads and must not cause rejection.
+function JsRestPositionAtRail(const AState: TGamepadState): Boolean;
+begin
+  Result := (Abs(Int32(AState.LeftX)) >= GAMEPAD_JS_REST_RAIL) or
+            (Abs(Int32(AState.LeftY)) >= GAMEPAD_JS_REST_RAIL) or
+            (Abs(Int32(AState.RightX)) >= GAMEPAD_JS_REST_RAIL) or
+            (Abs(Int32(AState.RightY)) >= GAMEPAD_JS_REST_RAIL);
 end;
 
 // The js interface also exposes devices that are not controllers, such as the
@@ -578,6 +594,10 @@ var
   i: Integer;
   Path: string;
   Fd: cint;
+  TempState: TGamepadState;
+  Ev: TJsEvent;
+  N: ssize_t;
+  ProbeCount: Integer;
 begin
   Result := False;
   for i := 0 to 7 do
@@ -588,10 +608,26 @@ begin
     if Fd < 0 then Continue;
     if IsJsGamepad(Fd) then
     begin
-      FFd := Fd;
-      FBackendKind := gbkJoystick;
-      FState.Connected := True;
-      Exit(True);
+      // Probe resting position (#521): drain the init batch queued by the
+      // kernel on open. Rejection here only skips this scan round; the
+      // hotplug re-scan accepts the device once its sticks centre.
+      FillChar(TempState, SizeOf(TempState), 0);
+      ProbeCount := 0;
+      while ProbeCount < 64 do
+      begin
+        N := fpRead(Fd, Ev, SizeOf(Ev));
+        if N <> SizeOf(Ev) then Break;
+        ApplyJsEventToState(Ev, TempState);
+        Inc(ProbeCount);
+      end;
+      if not JsRestPositionAtRail(TempState) then
+      begin
+        FFd := Fd;
+        FBackendKind := gbkJoystick;
+        FState := TempState;
+        FState.Connected := True;
+        Exit(True);
+      end;
     end;
     fpClose(Fd);
   end;
