@@ -338,6 +338,7 @@ type
     procedure TestUpdateDirectionRepeatTiming;
     procedure TestApplyJsEventToState;
     procedure TestJsRestPositionAtRail;
+    procedure TestEvdevLooksLikeGamepad;
     procedure TestApplyEvdevEventToState;
     procedure TestMissingSDL2GracefulFallback;
   end;
@@ -10505,6 +10506,65 @@ begin
   St.LeftTrigger := -32768;
   St.RightTrigger := 32767;
   AssertFalse('Trigger extremes alone accepted', JsRestPositionAtRail(St));
+end;
+
+procedure TGamepadInputTests.TestEvdevLooksLikeGamepad;
+var
+  KeyBits: array[0..95] of Byte;
+  AbsBits: array[0..7] of Byte;
+  i: Integer;
+begin
+  // Real pad via evdev: BTN_SOUTH ($130 -> byte 38 bit 0) + ABS_X/ABS_Y
+  FillChar(KeyBits, SizeOf(KeyBits), 0);
+  FillChar(AbsBits, SizeOf(AbsBits), 0);
+  KeyBits[38] := 1;
+  AbsBits[0] := 1 or 2;
+  AssertTrue('Pad with BTN_SOUTH and ABS_X/Y accepted', EvdevLooksLikeGamepad(KeyBits, AbsBits));
+
+  // D-pad/hat-only pad: BTN_SOUTH + ABS_HAT0X ($10) / ABS_HAT0Y ($11)
+  FillChar(AbsBits, SizeOf(AbsBits), 0);
+  AbsBits[2] := 1 or 2;
+  AssertTrue('Hat-only pad accepted', EvdevLooksLikeGamepad(KeyBits, AbsBits));
+
+  // No BTN_SOUTH: sticks alone do not qualify
+  FillChar(KeyBits, SizeOf(KeyBits), 0);
+  FillChar(AbsBits, SizeOf(AbsBits), 0);
+  AbsBits[0] := 1 or 2;
+  AssertFalse('Sticks without BTN_SOUTH rejected', EvdevLooksLikeGamepad(KeyBits, AbsBits));
+
+  // Half a stick pair does not qualify
+  KeyBits[38] := 1;
+  FillChar(AbsBits, SizeOf(AbsBits), 0);
+  AbsBits[0] := 1;
+  AssertFalse('ABS_X alone rejected', EvdevLooksLikeGamepad(KeyBits, AbsBits));
+
+  // #521 follow-up: RustDesk-style virtual keyboard advertises nearly every
+  // key code (including BTN_SOUTH) but has no ABS axes
+  FillChar(KeyBits, SizeOf(KeyBits), 0);
+  FillChar(AbsBits, SizeOf(AbsBits), 0);
+  for i := 0 to 11 do KeyBits[i] := $FF;
+  KeyBits[38] := 1;
+  AssertFalse('Virtual keyboard with BTN_SOUTH rejected', EvdevLooksLikeGamepad(KeyBits, AbsBits));
+
+  // Same keyboard spoofing ABS axes: keyboard-key flood still rejects it
+  AbsBits[0] := 1 or 2;
+  AssertFalse('Keyboard flood with spoofed axes rejected', EvdevLooksLikeGamepad(KeyBits, AbsBits));
+
+  // A few stray keyboard codes on a real pad stay below the limit
+  // (KEY_ESC=1, KEY_Q=16, KEY_ENTER=28)
+  FillChar(KeyBits, SizeOf(KeyBits), 0);
+  KeyBits[38] := 1;
+  KeyBits[0] := KeyBits[0] or 2;
+  KeyBits[2] := KeyBits[2] or 1;
+  KeyBits[3] := KeyBits[3] or 16;
+  AssertTrue('Pad with few keyboard codes accepted', EvdevLooksLikeGamepad(KeyBits, AbsBits));
+
+  // At the limit (codes 1..8) the device reads as a keyboard
+  FillChar(KeyBits, SizeOf(KeyBits), 0);
+  KeyBits[38] := 1;
+  KeyBits[0] := $FE;
+  KeyBits[1] := 1;
+  AssertFalse('Keyboard codes at limit rejected', EvdevLooksLikeGamepad(KeyBits, AbsBits));
 end;
 
 procedure TGamepadInputTests.TestApplyEvdevEventToState;

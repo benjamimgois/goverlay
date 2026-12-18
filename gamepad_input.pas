@@ -82,9 +82,11 @@ const
   GAMEPAD_REPEAT_INTERVAL_MS = 110;
   GAMEPAD_HOTPLUG_SCAN_MS    = 2000;
   GAMEPAD_JS_REST_RAIL       = 30000;
+  GAMEPAD_EVDEV_KEYBOARD_LIMIT = 8;
 
 function NormalizeStickAxis(ARaw: SmallInt; ADeadzone: SmallInt = GAMEPAD_STICK_DEADZONE): Single;
 function HasGamepadButtons(const ACodes: array of Word): Boolean;
+function EvdevLooksLikeGamepad(const AKeyBits, AAbsBits: array of Byte): Boolean;
 function JsRestPositionAtRail(const AState: TGamepadState): Boolean;
 procedure ApplyJsEventToState(const AEv: TJsEvent; var AState: TGamepadState);
 procedure ApplyEvdevEventToState(const AEv: TEvdevInputEvent; var AState: TGamepadState);
@@ -219,6 +221,12 @@ const
 
   // _IOR('E', 0x20 + EV_KEY, 96) on Linux x86_64/arm64: (2 shl 30) or (96 shl 16) or ($45 shl 8) or $21
   EVIOCGBIT_KEY_96 = culong($80604521);
+  // _IOR('E', 0x20 + EV_ABS, 8): ABS_MAX is $3F, so 8 bytes cover every ABS code
+  EVIOCGBIT_ABS_8  = culong($80084523);
+
+  // Standard keyboard codes span $01 (KEY_ESC) .. $58 (KEY_F12), keypad included.
+  KEYBOARD_KEY_FIRST = 1;
+  KEYBOARD_KEY_LAST  = $58;
 
   // Gamepad button range: BTN_SOUTH ($130) .. BTN_THUMB region, excl. $140.
   // The wider joystick range ($120..$12F, e.g. BTN_TOP2) also matches
@@ -263,6 +271,38 @@ begin
     if (ACodes[i] >= BTN_GAMEPAD_FIRST) and (ACodes[i] < BTN_DIGI) then
       Exit(True);
   Result := False;
+end;
+
+function EvdevBitIsSet(const ABits: array of Byte; ACode: Integer): Boolean;
+var
+  ByteIdx, BitIdx: Integer;
+begin
+  ByteIdx := ACode div 8;
+  BitIdx := ACode mod 8;
+  Result := (ByteIdx >= 0) and (ByteIdx <= High(ABits)) and
+            ((ABits[ByteIdx] and (1 shl BitIdx)) <> 0);
+end;
+
+function EvdevKeyboardKeyCount(const AKeyBits: array of Byte): Integer;
+var
+  Code: Integer;
+begin
+  Result := 0;
+  for Code := KEYBOARD_KEY_FIRST to KEYBOARD_KEY_LAST do
+    if EvdevBitIsSet(AKeyBits, Code) then
+      Inc(Result);
+end;
+
+// Virtual keyboards (e.g. RustDesk UInput, #521 follow-up) advertise nearly
+// every key code, including BTN_SOUTH, so that bit alone is not enough on the
+// evdev path: a gamepad must also expose stick/hat axes, and a device flooding
+// standard keyboard codes is a keyboard even if it spoofs axes.
+function EvdevLooksLikeGamepad(const AKeyBits, AAbsBits: array of Byte): Boolean;
+begin
+  Result := EvdevBitIsSet(AKeyBits, BTN_SOUTH) and
+    ((EvdevBitIsSet(AAbsBits, ABS_X) and EvdevBitIsSet(AAbsBits, ABS_Y)) or
+     (EvdevBitIsSet(AAbsBits, ABS_HAT0X) and EvdevBitIsSet(AAbsBits, ABS_HAT0Y))) and
+    (EvdevKeyboardKeyCount(AKeyBits) < GAMEPAD_EVDEV_KEYBOARD_LIMIT);
 end;
 
 // Non-gamepad HID devices exposed via js* (e.g. motherboard RGB controllers,
@@ -562,7 +602,7 @@ var
   Path: string;
   Fd: cint;
   KeyBits: array[0..95] of Byte;
-  ByteIdx, BitIdx: Integer;
+  AbsBits: array[0..7] of Byte;
 begin
   Result := False;
   for i := 0 to 31 do
@@ -573,17 +613,15 @@ begin
     if Fd < 0 then Continue;
 
     FillChar(KeyBits, SizeOf(KeyBits), 0);
-    if fpIOCtl(Fd, EVIOCGBIT_KEY_96, @KeyBits[0]) >= 0 then
+    FillChar(AbsBits, SizeOf(AbsBits), 0);
+    if (fpIOCtl(Fd, EVIOCGBIT_KEY_96, @KeyBits[0]) >= 0) and
+       (fpIOCtl(Fd, EVIOCGBIT_ABS_8, @AbsBits[0]) >= 0) and
+       EvdevLooksLikeGamepad(KeyBits, AbsBits) then
     begin
-      ByteIdx := BTN_SOUTH div 8;
-      BitIdx := BTN_SOUTH mod 8;
-      if (ByteIdx < SizeOf(KeyBits)) and ((KeyBits[ByteIdx] and (1 shl BitIdx)) <> 0) then
-      begin
-        FFd := Fd;
-        FBackendKind := gbkEvdev;
-        FState.Connected := True;
-        Exit(True);
-      end;
+      FFd := Fd;
+      FBackendKind := gbkEvdev;
+      FState.Connected := True;
+      Exit(True);
     end;
     fpClose(Fd);
   end;
