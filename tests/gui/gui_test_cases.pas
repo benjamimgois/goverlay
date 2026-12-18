@@ -12779,6 +12779,9 @@ begin
       STOCK_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
     AssertFalse('ClearTheme hides ClearThemeBtn for Stock',
       goverlayform.FMangoHudNextUi.ClearThemeBtn.Visible);
+    SL.LoadFromFile(YamlPath);
+    AssertFalse('ClearTheme recompiles YAML without the old theme hud',
+      Pos('position: [77, 88]', SL.Text) > 0);
 
     // Selecting Stock theme shows it as selected in the Themes field
     goverlayform.FMangoHudNextUi.SelectTheme(STOCK_THEME_ID);

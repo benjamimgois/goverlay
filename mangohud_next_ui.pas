@@ -252,6 +252,7 @@ type
     procedure CanvasMenuSelectClick(Sender: TObject);
     procedure CanvasMenuMoveSecClick(Sender: TObject);
     procedure StyleDesignerControls;
+    procedure StylePanelArrows;
     procedure UpdateSegmentStates;
     procedure CanvasUndoRequest(Sender: TObject);
     procedure CanvasRedoRequest(Sender: TObject);
@@ -978,21 +979,6 @@ begin
     end;
     FSegButtons[i].OnClick := @SegmentBtnClick;
   end;
-
-  // Quick action bar inside Inspector
-  FWinGroup := TPanel.Create(FInspectorPanel);
-  FWinGroup.Parent := FInspectorPanel;
-  FWinGroup.Align := alTop;
-  FWinGroup.Height := 30;
-  FWinGroup.BevelOuter := bvNone;
-
-  FDeleteElemBtn := TBitBtn.Create(FWinGroup);
-  FDeleteElemBtn.Parent := FWinGroup;
-  FDeleteElemBtn.Caption := 'Delete';
-  FDeleteElemBtn.Hint := 'Delete the current selection (Delete key)';
-  FDeleteElemBtn.ShowHint := True;
-  FDeleteElemBtn.SetBounds(4, 2, 110, 24);
-  FDeleteElemBtn.OnClick := @DeleteElemBtnClick;
 
 
   FInspectorScroll := TScrollBox.Create(FInspectorPanel);
@@ -2818,12 +2804,10 @@ end;
 
 procedure TMangoHudNextUiHelper.ClearTheme;
 begin
-  FConfig.ActiveTheme := '';
-  FConfig.UseDesignerLayout := True;
-  UpdateYamlBanner;
-  RefreshThemeStrip;
-  UpdatePresetCardStyles;
-  ScheduleAutosave;
+  // Clearing must rebuild the Designer document from the default (Stock)
+  // preset, not just forget the theme id: compilation renders the document,
+  // so keeping the old theme's layout would keep showing the old theme.
+  SelectPreset(mnpDefault);
 end;
 
 procedure TMangoHudNextUiHelper.EditThemeInYaml(const AThemeId: string);
@@ -3790,6 +3774,7 @@ var
   Tok: TMhDesignerTokens;
   IsLight: Boolean;
   i, ActiveSeg: Integer;
+  LevelColors: array[0..3] of TColor;
 
   function RGBStr(C: TColor): string;
   var
@@ -3799,7 +3784,7 @@ var
     Result := Format('rgb(%d,%d,%d)', [Red(R), Green(R), Blue(R)]);
   end;
 
-  procedure StylePill(ABtn: TBitBtn; AActive: Boolean; APos: Integer);
+  procedure StylePill(ABtn: TBitBtn; AActive: Boolean; APos: Integer; AActiveColor: TColor);
   var
     SS: WideString;
     Bg, Fg, Rad: string;
@@ -3807,7 +3792,7 @@ var
     if not Assigned(ABtn) then Exit;
     if AActive then
     begin
-      Bg := RGBStr(Tok.Accent);
+      Bg := RGBStr(AActiveColor);
       if IsLight then Fg := 'rgb(255,255,255)' else Fg := 'rgb(6,32,46)';
       ABtn.Font.Style := [fsBold];
     end
@@ -3851,17 +3836,21 @@ begin
       ActiveSeg := -1;
     end;
 
+  LevelColors[0] := Tok.SelWindow;
+  LevelColors[1] := Tok.Accent;
+  LevelColors[2] := Tok.SelRow;
+  LevelColors[3] := Tok.SelChip;
   for i := 0 to 3 do
   begin
-    if i = 0 then StylePill(FSegButtons[i], i = ActiveSeg, 0)
-    else if i = 3 then StylePill(FSegButtons[i], i = ActiveSeg, 2)
-    else StylePill(FSegButtons[i], i = ActiveSeg, 1);
+    if i = 0 then StylePill(FSegButtons[i], i = ActiveSeg, 0, LevelColors[i])
+    else if i = 3 then StylePill(FSegButtons[i], i = ActiveSeg, 2, LevelColors[i])
+    else StylePill(FSegButtons[i], i = ActiveSeg, 1, LevelColors[i]);
   end;
 
-  StylePill(FZoomFitBtn, FCanvasCtrl.ZoomFit, 0);
-  StylePill(FZoom100Btn, not FCanvasCtrl.ZoomFit, 2);
-  StylePill(FModeLabelsBtn, FCanvasCtrl.CanvasTextMode = ctmLabels, 0);
-  StylePill(FModeValuesBtn, FCanvasCtrl.CanvasTextMode = ctmValues, 2);
+  StylePill(FZoomFitBtn, FCanvasCtrl.ZoomFit, 0, Tok.Accent);
+  StylePill(FZoom100Btn, not FCanvasCtrl.ZoomFit, 2, Tok.Accent);
+  StylePill(FModeLabelsBtn, FCanvasCtrl.CanvasTextMode = ctmLabels, 0, Tok.Accent);
+  StylePill(FModeValuesBtn, FCanvasCtrl.CanvasTextMode = ctmValues, 2, Tok.Accent);
 end;
 
 procedure TMangoHudNextUiHelper.StyleDesignerControls;
@@ -3898,7 +3887,7 @@ begin
   Buttons[3] := nil; Buttons[4] := nil;
   Buttons[5] := nil; Buttons[6] := nil;
   Buttons[7] := FAddWinBtn; Buttons[8] := FAddSecBtn; Buttons[9] := FAddRowBtn;
-  Buttons[10] := FDeleteElemBtn;
+  Buttons[10] := nil; // Delete lives in the canvas context menu + Delete key
   Buttons[11] := FMoveUpBtn; Buttons[12] := FMoveDownBtn;
   Buttons[13] := FMoveLeftBtn; Buttons[14] := FMoveRightBtn;
   Buttons[15] := FZoomFitBtn; Buttons[16] := FZoom100Btn;
@@ -3916,8 +3905,53 @@ begin
     if Assigned(FAnchorBtns[i]) then
       StyleBitBtnTheme(FAnchorBtns[i], Tok.Text, Tok.Panel);
 
+  StylePanelArrows;
   // Segmented pills override the generic button look (order matters in Qt QSS).
   UpdateSegmentStates;
+end;
+
+procedure TMangoHudNextUiHelper.StylePanelArrows;
+var
+  Tok: TMhDesignerTokens;
+  SS: WideString;
+
+  function RGBStr(C: TColor): string;
+  var
+    R: Longint;
+  begin
+    R := ColorToRGB(C);
+    Result := Format('rgb(%d,%d,%d)', [Red(R), Green(R), Blue(R)]);
+  end;
+
+  procedure ApplyArrow(ABtn: TBitBtn; ALeftSide: Boolean);
+  var
+    Rad, Borders: string;
+  begin
+    if not Assigned(ABtn) then Exit;
+    if ALeftSide then
+    begin
+      Rad := '0px 8px 8px 0px';
+      Borders := 'border-left: none;';
+    end
+    else
+    begin
+      Rad := '8px 0px 0px 8px';
+      Borders := 'border-right: none;';
+    end;
+    SS := WideString(Format(
+      'QPushButton { background-color: %s; color: %s; border: 1px solid %s; %s border-radius: %s; padding: 0px; } ' +
+      'QPushButton:hover { border: 1px solid %s; %s }',
+      [RGBStr(Tok.Panel), RGBStr(Tok.Text), RGBStr(Tok.Border), Borders, Rad,
+       RGBStr(Tok.Accent), Borders]));
+    if not ABtn.HandleAllocated then ABtn.HandleNeeded;
+    if ABtn.HandleAllocated then
+      QWidget_setStyleSheet(TQtWidget(ABtn.Handle).Widget, @SS);
+  end;
+
+begin
+  Tok := DesignerTokens(CurrentTheme = tmLight);
+  ApplyArrow(FPaletteArrowBtn, True);
+  ApplyArrow(FInspectorArrowBtn, False);
 end;
 
 procedure TMangoHudNextUiHelper.CanvasUndoRequest(Sender: TObject);
@@ -4187,8 +4221,8 @@ end;
 procedure TMangoHudNextUiHelper.LayoutPanelArrows;
 begin
   if not Assigned(FPaletteArrowBtn) then Exit;
-  FPaletteArrowBtn.SetBounds(4, 8, 26, 30);
-  FInspectorArrowBtn.SetBounds(Max(4, FCanvasPanel.ClientWidth - 30), 8, 26, 30);
+  FPaletteArrowBtn.SetBounds(0, 8, 20, 36);
+  FInspectorArrowBtn.SetBounds(Max(0, FCanvasPanel.ClientWidth - 20), 8, 20, 36);
 end;
 
 procedure TMangoHudNextUiHelper.TogglePanelAnimation(APanel: TPanel; AShow: Boolean);
@@ -4283,11 +4317,18 @@ var
   W: TMhWindow;
   S: TMhSection;
   R: TMhRow;
+  DocX, DocY: Integer;
 begin
   W := TMhWindow.Create;
   W.Title := 'Window ' + IntToStr(FConfig.DesignerDoc.WindowCount + 1);
   W.PosX := 32 + FConfig.DesignerDoc.WindowCount * 40;
   W.PosY := 32 + FConfig.DesignerDoc.WindowCount * 40;
+  // From the canvas context menu: place the new window at the click point
+  if FCanvasCtrl.TakeContextDoc(DocX, DocY) then
+  begin
+    W.PosX := DocX;
+    W.PosY := DocY;
+  end;
   W.Background := True;
   S := TMhSection.Create;
   S.Title := 'Main';

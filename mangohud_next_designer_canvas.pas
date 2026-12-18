@@ -73,6 +73,9 @@ type
     FHoverSec: Integer;
     FHoverRow: Integer;
     FHoverChip: Integer;
+    FContextDocX: Integer;
+    FContextDocY: Integer;
+    FContextDocValid: Boolean;
 
     // Selection
     FSelWin: Integer;
@@ -155,6 +158,7 @@ type
     procedure SetPercentZoom;
     procedure SetCanvasTextMode(AMode: TCanvasTextMode);
     function HoverAt(X, Y: Integer): Boolean;
+    function TakeContextDoc(out ADocX, ADocY: Integer): Boolean;
     function ResizeHandleAt(X, Y: Integer): Integer;
     function HandleKeyDown(AKey: Word; AShift: TShiftState): Boolean;
     procedure Invalidate;
@@ -518,6 +522,7 @@ begin
   FZoomScale := 1.0;
   FTextMode := ctmLabels;
   FHoverWin := -1; FHoverSec := -1; FHoverRow := -1; FHoverChip := -1;
+  FContextDocX := 0; FContextDocY := 0; FContextDocValid := False;
   FPanX := 0;
   FPanY := 0;
   FDraggingPan := False;
@@ -623,12 +628,21 @@ begin
   Result := C >= 0;
 end;
 
+function TMhDesignerCanvas.TakeContextDoc(out ADocX, ADocY: Integer): Boolean;
+begin
+  Result := FContextDocValid;
+  ADocX := FContextDocX;
+  ADocY := FContextDocY;
+  FContextDocValid := False;
+end;
+
 procedure TMhDesignerCanvas.PaintBoxMouseLeave(Sender: TObject);
 begin
   FPaintBox.Cursor := crDefault;
   if (FHoverChip >= 0) and (not FDraggingChip) and (not FDraggingWin) then
   begin
     FHoverWin := -1; FHoverSec := -1; FHoverRow := -1; FHoverChip := -1;
+  FContextDocX := 0; FContextDocY := 0; FContextDocValid := False;
     Invalidate;
   end;
 end;
@@ -698,7 +712,13 @@ begin
     FSelWin := -1; FSelSec := -1; FSelRow := -1; FSelChip := -1;
     Exit;
   end;
-  if FSelWin < 0 then FSelWin := 0;
+  if FSelWin < 0 then
+  begin
+    // Explicit deselection (e.g. click on empty canvas): preserve
+    // "no selection" instead of silently reselecting the first window.
+    FSelSec := -1; FSelRow := -1; FSelChip := -1;
+    Exit;
+  end;
   if FSelWin >= FDoc.WindowCount then FSelWin := FDoc.WindowCount - 1;
   if FDoc.Windows[FSelWin].SectionCount = 0 then
   begin
@@ -757,7 +777,8 @@ var
   Chip: TMhChip;
   WinW, WinH, SecW, SecH, ChipW, ChipH: Integer;
   CurX, CurY, RowX, RowY, RowH, MaxRowW: Integer;
-  WinR, SecR, RowR, ChipR: TRect;
+  WinR, WinRealR, SecR, RowR, ChipR: TRect;
+  WinPadPx: Integer;
   BgCol, AccCol, TxtCol: TColor;
   Alpha: Byte;
   Gx, Gy, GridStep: Integer;
@@ -891,12 +912,21 @@ begin
     Win := FDoc.Windows[wi];
     WinScale := IfThen(Win.Scale > 0, Win.Scale, 1.0);
     MeasureDesignerWindow(Win, WinW, WinH, AMode);
-    WinR := Rect(
+    WinRealR := Rect(
       FViewportRect.Left + S(Win.PosX),
       FViewportRect.Top + S(Win.PosY),
       FViewportRect.Left + S(Win.PosX + WinW),
       FViewportRect.Top + S(Win.PosY + WinH)
     );
+    WinR := WinRealR;
+    if ADrawOverlays then
+    begin
+      // Editor-only margin around the window so its background/gaps are
+      // actually clickable (sections otherwise fill the window entirely).
+      WinPadPx := Max(6, S(Round(10 * WinScale)));
+      WinR := Rect(WinR.Left - WinPadPx, WinR.Top - WinPadPx,
+                   WinR.Right + WinPadPx, WinR.Bottom + WinPadPx);
+    end;
 
     if ACaptureHitBoxes then
     begin
@@ -910,17 +940,17 @@ begin
       ACanvas.Brush.Style := bsSolid;
       ACanvas.Brush.Color := RGBToColor(14, 18, 26);
       ACanvas.Pen.Color := RGBToColor(45, 55, 72);
-      ACanvas.Rectangle(WinR);
+      ACanvas.Rectangle(WinRealR);
     end;
 
-    CurX := WinR.Left;
-    CurY := WinR.Top;
+    CurX := WinRealR.Left;
+    CurY := WinRealR.Top;
     if Win.WindowAccentEdge = maeTop then
     begin
       AccCol := ParseHexToTColor(Win.WindowAccentColor, Tok.Accent, Alpha);
       ACanvas.Brush.Style := bsSolid;
       ACanvas.Brush.Color := AccCol;
-      ACanvas.FillRect(Rect(WinR.Left, CurY, WinR.Right, CurY + Max(2, SS(Win.WindowAccentThickness * 2, WinScale))));
+      ACanvas.FillRect(Rect(WinRealR.Left, CurY, WinRealR.Right, CurY + Max(2, SS(Win.WindowAccentThickness * 2, WinScale))));
       Inc(CurY, Max(2, SS(Win.WindowAccentThickness * 2, WinScale)));
     end;
 
@@ -1580,6 +1610,15 @@ begin
   if (not Assigned(FDoc)) then Exit;
   if Button = mbRight then
   begin
+    FContextDocValid := False;
+    if FScale > 0 then
+    begin
+      FContextDocX := Max(0, Round((X - FViewportRect.Left) / FScale));
+      FContextDocY := Max(0, Round((Y - FViewportRect.Top) / FScale));
+      FContextDocX := (FContextDocX div 8) * 8;
+      FContextDocY := (FContextDocY div 8) * 8;
+      FContextDocValid := True;
+    end;
     if Assigned(FOnContextRequest) then FOnContextRequest(Self);
     Exit;
   end;
