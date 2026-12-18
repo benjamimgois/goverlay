@@ -1,0 +1,178 @@
+## ADDED Requirements
+
+### Requirement: Two-tab MangoHud Next UI architecture
+GOverlay SHALL organize MangoHud Next configuration into two sub-tabs: `Designer` for visual HUD layout composition and `Settings` for global engine options, hardware overrides, blacklist, live HUD toggle, and opt-in manual YAML editing.
+
+#### Scenario: Entering MangoHud Next displays Designer and Settings tabs
+- **WHEN** the user activates the MangoHud Next engine
+- **THEN** GOverlay displays only the `Designer` and `Settings` sub-tabs with `Designer` active by default
+
+### Requirement: Hierarchical Designer document model
+GOverlay SHALL represent editable MangoHud Next HUD layouts as a 3-level hierarchy of `Windows` (with free position, section direction, gap, and optional window background/accent), `Sections` (with RGBA background, padding, gaps, accent edges, and separator), `Rows` (with optional row background and padding), and atomic `Chips`, persisted as JSON in `mangohud-next-layout.json`.
+
+#### Scenario: Designer layout persists and restores across restarts
+- **WHEN** the user arranges windows, sections, rows, and chips in the `Designer` tab and restarts GOverlay
+- **THEN** GOverlay reloads `mangohud-next-layout.json` and restores the exact window positions, sections, rows, and chip properties
+
+### Requirement: Searchable atomic chip palette and canvas composition
+The `Designer` tab SHALL provide a searchable, categorized palette of atomic chips covering Performance, GPU, CPU & RAM, System/Extras metrics, and layout widgets (`Frametime Graph`, `Progress Bar`, `Text`, `Icon`, `Horizontal Divider`, `Vertical Separator`, `Spacer`, `Custom Exec`), supporting drag-and-drop and double-click insertion into the active section.
+
+#### Scenario: Dragging a chip into a row, between rows, or onto empty canvas
+- **WHEN** the user drags a chip from the palette and drops it beside an existing chip, between two rows, or on empty canvas space
+- **THEN** GOverlay inserts the chip into that row, creates a new row at the drop position, or creates a new window containing that chip, respectively
+
+#### Scenario: Filtering the chip palette by search text
+- **WHEN** the user types a metric or widget keyword into the palette search box
+- **THEN** the palette filters to show only matching chips while keeping their category headers clear
+
+### Requirement: WYSIWYG canvas with resolution reference and quick anchors
+The `Designer` canvas SHALL render windows, sections, accent bars, and chips with mock telemetry scaled to a reference display resolution—auto-detected from the active display by default, with a selector to force standard or custom `W×H` resolutions—and SHALL provide 3×3 quick anchor controls (`↖ ↑ ↗ / ← · → / ↙ ↓ ↘`) to position any selected window.
+
+#### Scenario: Changing resolution recalculates anchored window coordinates
+- **WHEN** a window is placed using a quick anchor and the user switches the canvas resolution override (e.g., from `1920×1080` to `2560×1440`)
+- **THEN** GOverlay recalculates that window's `[x, y]` coordinates to preserve its anchored corner or edge alignment
+
+#### Scenario: Auto-detect resolution option uses active display dimensions
+- **WHEN** the canvas resolution selector is set to `Auto`
+- **THEN** GOverlay uses the detected primary display dimensions as the canvas coordinate space
+
+### Requirement: Contextual Inspector and Undo/Redo history
+The `Designer` tab SHALL provide a contextual Inspector displaying a 3-level selection breadcrumb (`Window › Section › Chip`), editable properties for the selected element, reorder controls, and Undo/Redo history for layout edits.
+
+#### Scenario: Undo and Redo revert and restore layout edits
+- **WHEN** the user moves or deletes a chip and triggers Undo followed by Redo
+- **THEN** the Designer restores the previous document state on Undo and reapplies the edit on Redo, recompiling `MangoHud.yml` each time
+
+### Requirement: Editable migration of built-in presets and bundled themes
+GOverlay SHALL provide editable Designer `layout.json` templates for all built-in presets (*Default*, *FPS Only*, *Minimal Horizontal*, *Detailed*, *Multi-Window*) and all bundled themes (`horizontal-clean`, `horizontal-compact-ribbon`, `horizontal-telemetry-deck`, `horizontal-trio-cards`, `vertical-minimal-stack`, `vertical-neon-rail`, `vertical-next-telemetry`) so selecting any of them populates the `Designer` canvas for direct customization.
+
+#### Scenario: Selecting a bundled theme loads editable chips into Designer
+- **WHEN** the user selects a bundled theme such as `horizontal-trio-cards` or `vertical-next-telemetry`
+- **THEN** GOverlay loads its `layout.json` into the `Designer` canvas with all windows, sections, accent bars, and chips immediately editable
+
+### Requirement: Save as Preset user export
+The `Designer` toolbar SHALL provide a `Save as Preset` action that prompts for a preset name and writes `layout.json`, compiled `theme.yml`, `theme.json`, and a rendered `preview.png` into `<GoverlayConfigDir>/mangohud-next/themes/<slug>/`, making it immediately selectable in the preset and theme pickers.
+
+#### Scenario: Saving a custom layout as a user preset
+- **WHEN** the user clicks `Save as Preset`, enters a valid name, and confirms
+- **THEN** GOverlay creates `<GoverlayConfigDir>/mangohud-next/themes/<slug>/` containing `layout.json`, `theme.yml`, `theme.json`, and `preview.png` and selects the new preset
+
+### Requirement: Debounced automatic YAML persistence
+Changes made in the `Designer` or `Settings` tabs SHALL trigger a debounced autosave timer that persists `mangohud-next-layout.json` and `mangohud-next.conf` and recompiles `MangoHud.yml` automatically, unless `CustomYaml` mode is active.
+
+#### Scenario: Editing a chip autosaves and hot-reloads preview
+- **WHEN** the user adds, moves, or edits a chip in the `Designer` tab while `CustomYaml` is disabled
+- **THEN** after the debounce interval elapses, GOverlay persists the layout and writes `MangoHud.yml` automatically without restarting any running `pascube` preview
+
+#### Scenario: CustomYaml mode prevents automatic overwrite
+- **WHEN** `CustomYaml` mode is enabled in `Settings` and the user switches tabs or edits settings
+- **THEN** GOverlay does not overwrite the manual `MangoHud.yml` file
+
+## MODIFIED Requirements
+
+### Requirement: Strategy A state persistence and YAML compilation
+GOverlay SHALL persist structured MangoHud Next options in `mangohud-next.conf` and visual Designer layouts in `mangohud-next-layout.json` inside Goverlay's configuration directory, compiling both into valid YAML at `$XDG_CONFIG_HOME/MangoHud/MangoHud.yml` (falling back to `~/.config/MangoHud/MangoHud.yml` when `XDG_CONFIG_HOME` is unset or empty).
+
+#### Scenario: Saving Next settings writes both state and MangoHud.yml
+- **WHEN** the user modifies a layout in `Designer` or an option in `Settings` and the debounced autosave (or explicit save) runs
+- **THEN** GOverlay updates `mangohud-next.conf`, `mangohud-next-layout.json`, and writes the compiled YAML configuration to `$XDG_CONFIG_HOME/MangoHud/MangoHud.yml` (or `~/.config/MangoHud/MangoHud.yml`)
+
+#### Scenario: Reloading Next UI restores persisted state
+- **WHEN** GOverlay opens the MangoHud Next view after a restart
+- **THEN** GOverlay loads `mangohud-next.conf` and `mangohud-next-layout.json` (or initializes defaults if absent) and synchronizes the `Designer` and `Settings` tabs without parsing arbitrary external YAML structures
+
+### Requirement: Valid mangohud-next YAML schema output
+The YAML compiler SHALL emit a valid `mangohud-next` configuration containing `options:` (`font`, `font_size`, `fps_limit`, `output`, `no_display`, `cpu_sensor`, `remember_focus`, `blacklist`) and `hud.windows:` with `position`, `background`, nested section `table` entries, and `rows` of supported cells (`text`, `icon`, `value`, `format`, `graph`, `progress`, `exec`).
+
+#### Scenario: Single-window layout emits hud_table or single window with options
+- **WHEN** a single-window sectioned layout is configured with GPU, CPU, RAM, and FPS metrics, progress bars, or graphs
+- **THEN** the generated YAML includes the `options` map and `hud.windows` with valid nested `table` structures, section styling (`padding`, `col_gap`, `row_gap`, `background_color`, `separator`), and metric cells with `color`, `font_size`, `align`, `colspan`, `truncate`, and `value_reserve`
+
+#### Scenario: Multi-Window preset emits hud.windows list
+- **WHEN** the Designer document contains two or more windows at different canvas coordinates
+- **THEN** the generated YAML emits `hud.windows` with multiple window entries each specifying `position`, `background`, and section `table` rows
+
+#### Scenario: Blacklist entries are emitted as a YAML string list
+- **WHEN** the user configures one or more blacklisted executable names for MangoHud Next in `Settings`
+- **THEN** the generated YAML includes `options.blacklist` as a valid YAML sequence of non-empty executable strings
+
+### Requirement: Opt-in Custom YAML manual editing mode
+The `Settings` tab SHALL provide an Advanced YAML section displaying the live contents of `MangoHud.yml` and an opt-in "Custom YAML" toggle that, when enabled, allows direct editing and saving of `MangoHud.yml` while preventing GOverlay's structured `Designer` and `Settings` saves from overwriting the manual YAML file.
+
+#### Scenario: Enabling Custom YAML preserves manual edits
+- **WHEN** the user enables Custom YAML mode in `Settings`, edits `MangoHud.yml`, and saves
+- **THEN** GOverlay writes the editor text directly to `MangoHud.yml` and skips overwriting `MangoHud.yml` from Designer or Settings autosave until Custom YAML mode is disabled or reset
+
+#### Scenario: Disabling Custom YAML restores compiler output
+- **WHEN** the user disables Custom YAML mode (or clicks Reset to Default)
+- **THEN** GOverlay recompiles `MangoHud.yml` from `mangohud-next.conf` and `mangohud-next-layout.json`
+
+### Requirement: Drop-in MangoHud Next theme discovery
+GOverlay SHALL discover MangoHud Next themes from two directories using an identical per-theme folder structure: the bundled `data/mangohud-next/themes/<theme-id>/` directory and the user-local `<GoverlayConfigDir>/mangohud-next/themes/<theme-id>/` directory. Each theme folder SHALL contain `theme.yml` and/or `layout.json` and optional `theme.json` metadata and `preview.png` image, with user-local themes overriding bundled themes of the same ID.
+
+#### Scenario: Discovering bundled and user-local themes
+- **WHEN** GOverlay scans bundled and user-local theme directories
+- **THEN** GOverlay lists all valid themes from both roots, marks themes with `layout.json` as editable Designer templates and `theme.yml`-only themes as YAML-only, marks user-local themes with a user source indicator, and gives user-local themes precedence on ID collision
+
+#### Scenario: Graceful fallback when optional theme metadata or preview is absent
+- **WHEN** a theme folder contains a valid `layout.json` or `theme.yml` but omits `theme.json` or `preview.png`
+- **THEN** GOverlay still loads the theme using the folder name as its display title and renders a placeholder preview
+
+### Requirement: Theme Mode options-and-hud composition
+When a YAML-only MangoHud Next theme (without `layout.json`) is active and `CustomYaml` mode is disabled, GOverlay SHALL persist the selected theme ID in `mangohud-next.conf` and compose `MangoHud.yml` by generating the user's `options:` block from `Settings` and appending only the `hud:` section from that theme's `theme.yml`, ignoring any `options:` block inside the theme file.
+
+#### Scenario: Applying a theme preserves user options
+- **WHEN** the user has configured personal `options:` values in `Settings` and applies a YAML-only theme without `layout.json`
+- **THEN** GOverlay writes `MangoHud.yml` containing the user's `options:` block followed by the theme's `hud:` block, and persists the active theme ID in `mangohud-next.conf`
+
+#### Scenario: Theme YAML containing an accidental options block is sanitized
+- **WHEN** a YAML-only theme file includes an `options:` section in addition to `hud:`
+- **THEN** GOverlay strips or ignores the theme's `options:` section and emits only the user-managed `options:` block alongside the theme's `hud:` block
+
+#### Scenario: Missing active theme falls back to Builder Mode
+- **WHEN** GOverlay loads `mangohud-next.conf` referencing an active YAML-only theme ID whose folder no longer exists on disk
+- **THEN** GOverlay clears the missing active theme reference and falls back cleanly to compiling `mangohud-next-layout.json`
+
+#### Scenario: Selecting a Layout or Color Theme exits Theme Mode
+- **WHEN** a YAML-only theme is active and the user loads an editable preset or edits the layout in `Designer`
+- **THEN** GOverlay clears the YAML-only theme override and recompiles `MangoHud.yml` from `mangohud-next-layout.json`
+
+### Requirement: Bundled Horizontal Clean theme
+GOverlay SHALL ship a built-in `horizontal-clean` theme under `data/mangohud-next/themes/horizontal-clean/` containing `theme.json`, `layout.json`, `theme.yml`, and `preview.png`, with its GPU name cell bound dynamically to `[GPU, 0, NAME]` rather than a hardcoded GPU model string.
+
+#### Scenario: Horizontal Clean theme is available out of the box
+- **WHEN** GOverlay opens the MangoHud Next `Designer` tab on a fresh installation and the user selects `Horizontal Clean`
+- **THEN** the `Designer` canvas loads the editable `horizontal-clean` sections and chips with its GPU label bound to `[GPU, 0, NAME]`
+
+### Requirement: Master-Detail Theme Gallery dialog
+Activating `Browse All` from the `Designer` toolbar SHALL open a Theme Gallery modal dialog with text search, category filter controls (`All`, `Horizontal`, `Vertical`, `Minimal`, `User`), a scrollable theme list, and a detail pane showing an aspect-fit preview, metadata, and `Apply Theme`, `Edit in YAML`, and `Open User Themes Folder` actions.
+
+#### Scenario: Filtering and searching themes in the gallery
+- **WHEN** the user enters a search query or selects a category filter in the Theme Gallery dialog
+- **THEN** the theme list updates to show only themes matching both the search text and the selected category
+
+#### Scenario: Applying an editable theme loads it into Designer
+- **WHEN** the user clicks `Apply Theme` for a theme that includes `layout.json`
+- **THEN** GOverlay loads `layout.json` into the `Designer` canvas, closes the gallery, and recompiles `MangoHud.yml`
+
+#### Scenario: Converting an active or gallery theme to manual YAML editing
+- **WHEN** the user clicks `Edit in YAML` for a theme in the Theme Gallery dialog
+- **THEN** GOverlay writes the composed YAML (`options:` plus the theme's `hud:`), enables Custom YAML mode, closes the gallery, and switches to the `Settings` tab focusing the Custom YAML editor
+
+#### Scenario: Opening the user themes folder
+- **WHEN** the user clicks `Open User Themes Folder` in the Theme Gallery dialog
+- **THEN** GOverlay ensures `<GoverlayConfigDir>/mangohud-next/themes/` exists on disk and opens it in the system file manager
+
+## REMOVED Requirements
+
+### Requirement: Classic-aligned 6-tab MangoHud Next UI
+**Reason**: The 6-tab toggle structure (`Presets`, `Visual`, `Performance`, `Metrics`, `Extras`, `YAML`) cannot represent MangoHud Next's nested tree layouts and forced users into manual YAML for customization.
+**Migration**: Replaced by the 2-tab `Designer` + `Settings` architecture.
+
+### Requirement: Presets tab Themes strip and active theme promotion
+**Reason**: The standalone `Presets` tab and its 3-card themes strip are superseded by the unified preset/theme picker and `Browse All` gallery in the `Designer` toolbar.
+**Migration**: Users select presets and themes from the `Designer` toolbar picker or the `Browse All` Theme Gallery modal.
+
+### Requirement: Theme Mode guidance on managed sub-tabs
+**Reason**: The 4 toggle sub-tabs (`Visual`, `Performance`, `Metrics`, `Extras`) are removed; bundled themes are now directly editable in the `Designer` canvas, and only external YAML-only themes bypass the canvas.
+**Migration**: If an external YAML-only theme is active, a concise banner inside the `Designer` canvas informs the user and offers a one-click action to switch back to editable Designer mode or edit in `Settings` YAML.
