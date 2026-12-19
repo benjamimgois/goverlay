@@ -153,6 +153,7 @@ type
     procedure SaveToFile(const AStateFile: string);
     function ResolveThemeHudYaml(out AHudYaml: string): Boolean;
     function ValidateActiveTheme: Boolean;
+    function RecoverActiveThemeFromYaml(const AYamlFile: string): Boolean;
     function GenerateYaml: string;
     function WriteYamlFile(const AYamlFile: string; AForce: Boolean = False): Boolean;
     function WriteRawYamlFile(const AYamlFile, ARawYaml: string): Boolean;
@@ -781,10 +782,13 @@ begin
   SetDefaults;
   if not FileExists(AStateFile) then
   begin
-    if (AYamlFile <> '') and FileExists(AYamlFile) then
-      CustomYaml := True;
-    if FileExists(GetLayoutFilePath(AStateFile)) and DesignerDoc.LoadFromFile(GetLayoutFilePath(AStateFile)) then
-      UseDesignerLayout := True;
+    if not RecoverActiveThemeFromYaml(AYamlFile) then
+    begin
+      if (AYamlFile <> '') and FileExists(AYamlFile) then
+        CustomYaml := True;
+      if FileExists(GetLayoutFilePath(AStateFile)) and DesignerDoc.LoadFromFile(GetLayoutFilePath(AStateFile)) then
+        UseDesignerLayout := True;
+    end;
     Exit;
   end;
 
@@ -1056,6 +1060,65 @@ begin
     begin
       AHudYaml := LoadThemeHudYaml(Theme.YamlPath);
       Result := Trim(AHudYaml) <> '';
+    end;
+  finally
+    Reg.Free;
+  end;
+end;
+
+function TMangoHudNextConfig.RecoverActiveThemeFromYaml(const AYamlFile: string): Boolean;
+var
+  Reg: TMangoHudNextThemeRegistry;
+  Theme: TMangoHudNextTheme;
+  BuiltInDir, UserDir, ActiveHud, ThemeHud: string;
+  SL: TStringList;
+  i: Integer;
+begin
+  // The state file is gone (e.g. Clear Configuration wipes it but not the
+  // mangohud-next YAML) yet a YAML is active: if its hud section is
+  // verbatim a known theme's, that theme is still the active one —
+  // restore it instead of misreporting a manual custom-YAML edit.
+  Result := False;
+  if (AYamlFile = '') or (not FileExists(AYamlFile)) then Exit;
+
+  BuiltInDir := Trim(ThemeBuiltInDir);
+  if BuiltInDir = '' then
+    BuiltInDir := IncludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0))) +
+      'data' + DirectorySeparator + 'mangohud-next' + DirectorySeparator + 'themes';
+
+  UserDir := Trim(ThemeUserDir);
+  if UserDir = '' then
+    UserDir := TConfigManager.GetMangoHudNextUserThemesDir;
+
+  SL := TStringList.Create;
+  try
+    try
+      SL.LoadFromFile(AYamlFile);
+      ActiveHud := Trim(ExtractMangoHudNextHudSection(SL.Text));
+    except
+      ActiveHud := '';
+    end;
+  finally
+    SL.Free;
+  end;
+  if ActiveHud = '' then Exit;
+
+  Reg := TMangoHudNextThemeRegistry.Create;
+  try
+    Reg.ScanDirectories(BuiltInDir, UserDir);
+    for i := 0 to Reg.Count - 1 do
+    begin
+      Theme := Reg.GetTheme(i);
+      if (Theme.YamlPath = '') or (not FileExists(Theme.YamlPath)) then Continue;
+      ThemeHud := Trim(LoadThemeHudYaml(Theme.YamlPath));
+      if (ThemeHud <> '') and (ThemeHud = ActiveHud) then
+      begin
+        ActiveTheme := Theme.Id;
+        if Theme.IsEditable and DesignerDoc.LoadFromFile(Theme.LayoutPath) then
+          UseDesignerLayout := True;
+        Result := True;
+        Break;
+      end;
     end;
   finally
     Reg.Free;

@@ -360,6 +360,7 @@ type
     procedure TestBgmodNextBackendExportsEnvAndLdPreload;
     procedure TestNextThemesDiscoveryAndOverride;
     procedure TestNextThemeHudExtractionAndComposition;
+    procedure TestOrphanYamlRecoversActiveTheme;
     procedure TestNextColorThemesClassicParityAndTextColorYaml;
   end;
 
@@ -11111,6 +11112,68 @@ begin
     YamlOut := Cfg.GenerateYaml;
     AssertEquals('Missing theme clears ActiveTheme', '', Cfg.ActiveTheme);
     AssertTrue('Fallback emits Builder Mode hud:', Pos('hud:', YamlOut) > 0);
+  finally
+    Cfg.Free;
+    SL.Free;
+    DeleteDirectory(TmpDir, False);
+  end;
+end;
+
+procedure TMangoHudNextLogicTests.TestOrphanYamlRecoversActiveTheme;
+var
+  TmpDir, BuiltInDir, UserDir, StateFile, ActiveYaml, ManualYaml: string;
+  SL: TStringList;
+  Cfg: TMangoHudNextConfig;
+begin
+  // Clear Configuration wipes the state file but not the mangohud-next
+  // YAML: an orphaned YAML that is verbatim a known theme's hud section
+  // must recover that theme, not be misreported as a manual custom-YAML
+  // edit (which left Presets unselected and the Designer on Default
+  // while the Preview showed the real theme).
+  TmpDir := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'mhnext_torphan_' + IntToStr(Random(100000));
+  BuiltInDir := IncludeTrailingPathDelimiter(TmpDir) + 'builtin';
+  UserDir := IncludeTrailingPathDelimiter(TmpDir) + 'user';
+  StateFile := IncludeTrailingPathDelimiter(TmpDir) + 'mangohud-next.conf';
+  ActiveYaml := IncludeTrailingPathDelimiter(TmpDir) + 'active.yaml';
+  ManualYaml := IncludeTrailingPathDelimiter(TmpDir) + 'manual.yaml';
+  ForceDirectories(BuiltInDir + '/sample-theme');
+  ForceDirectories(UserDir);
+  SL := TStringList.Create;
+  Cfg := TMangoHudNextConfig.Create;
+  try
+    SL.Text :=
+      'hud:' + LineEnding +
+      '  windows:' + LineEnding +
+      '  - position: [480, 36]' + LineEnding +
+      '    background: false';
+    SL.SaveToFile(BuiltInDir + '/sample-theme/theme.yml');
+
+    SL.Text :=
+      'options:' + LineEnding +
+      '  fps_limit: 144' + LineEnding +
+      'hud:' + LineEnding +
+      '  windows:' + LineEnding +
+      '  - position: [480, 36]' + LineEnding +
+      '    background: false';
+    SL.SaveToFile(ActiveYaml);
+
+    SL.Text :=
+      'hud:' + LineEnding +
+      '  windows:' + LineEnding +
+      '  - position: [10, 10]' + LineEnding +
+      '    background: false';
+    SL.SaveToFile(ManualYaml);
+
+    Cfg.ThemeBuiltInDir := BuiltInDir;
+    Cfg.ThemeUserDir := UserDir;
+
+    Cfg.LoadFromFile(StateFile, ActiveYaml);
+    AssertEquals('orphaned theme YAML recovers ActiveTheme', 'sample-theme', Cfg.ActiveTheme);
+    AssertFalse('recovered theme is not a manual custom YAML', Cfg.CustomYaml);
+
+    Cfg.LoadFromFile(StateFile, ManualYaml);
+    AssertEquals('unknown orphan YAML keeps no theme', '', Cfg.ActiveTheme);
+    AssertTrue('unknown orphan YAML stays custom YAML', Cfg.CustomYaml);
   finally
     Cfg.Free;
     SL.Free;
