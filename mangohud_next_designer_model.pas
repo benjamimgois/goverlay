@@ -1617,6 +1617,7 @@ var
   SL: TStringList;
   DefTxtCol: string;
   CurWinScale, CurSecScale: Double;
+  CurSecBg: string;
 
   function ScaleGuard(AValue: Double): Double;
   begin
@@ -1742,6 +1743,9 @@ var
 
       EffBg := Trim(AChip.BgColor);
       if EffBg = '' then EffBg := Trim(ARowBg);
+      // Section background reaches the runtime per-cell: mangohud-next
+      // paints cell background_color, not the table-level key.
+      if EffBg = '' then EffBg := Trim(CurSecBg);
       if EffBg <> '' then
       begin
         ColStr := DesignerSanitizeHex(EffBg, '');
@@ -1827,6 +1831,7 @@ var
     Accent: TMhAccentEdge;
   begin
     CurSecScale := ScaleGuard(ASec.Scale);
+    CurSecBg := ASec.BgColor;
     MaxCols := MaxRowCols(ASec);
     Accent := ASec.AccentEdge;
     if AForceNoAccent then
