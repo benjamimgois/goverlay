@@ -19,7 +19,7 @@ type
     mckExec
   );
 
-  TMhAlign = (maLeft, maCenter, maRight);
+  TMhAlign = (maLeft, maCenter, maRight, maDefault);
   TMhUnitMode = (mumAuto, mumNone, mumCustom);
   TMhSepRight = (msrNone, msrChar, msrLine);
   TMhAccentEdge = (maeNone, maeTop, maeLeft, maeRight, maeLeftRight);
@@ -590,8 +590,9 @@ end;
 function AlignToStr(A: TMhAlign): string;
 begin
   case A of
-    maCenter: Result := 'center';
-    maRight:  Result := 'right';
+    maCenter:  Result := 'center';
+    maRight:   Result := 'right';
+    maDefault: Result := 'default';
   else
     Result := 'left';
   end;
@@ -604,7 +605,8 @@ begin
   L := LowerCase(Trim(S));
   if L = 'center' then Result := maCenter
   else if L = 'right' then Result := maRight
-  else Result := maLeft;
+  else if L = 'left' then Result := maLeft
+  else Result := maDefault;
 end;
 
 function UnitModeToStr(U: TMhUnitMode): string;
@@ -815,7 +817,7 @@ begin
   BgColor := '';
   FontSize := 0;
   Padding := -1;
-  Align := maLeft;
+  Align := maDefault;
   ColSpan := 1;
   Truncate := 0;
   ValueReserve := -1;
@@ -899,7 +901,7 @@ begin
   if BgColor <> '' then Result.Add('bg_color', BgColor);
   if FontSize > 0 then Result.Add('font_size', FontSize);
   if Padding >= 0 then Result.Add('padding', Padding);
-  if Align <> maLeft then Result.Add('align', AlignToStr(Align));
+  if Align <> maDefault then Result.Add('align', AlignToStr(Align));
   if ColSpan > 1 then Result.Add('colspan', ColSpan);
   if Truncate > 0 then Result.Add('truncate', Truncate);
   if ValueReserve >= 0 then Result.Add('value_reserve', ValueReserve);
@@ -931,7 +933,7 @@ begin
   BgColor := AObj.Get('bg_color', '');
   FontSize := AObj.Get('font_size', 0);
   Padding := AObj.Get('padding', -1);
-  Align := StrToAlign(AObj.Get('align', 'left'));
+  Align := StrToAlign(AObj.Get('align', 'default'));
   ColSpan := AObj.Get('colspan', 1);
   if ColSpan < 1 then ColSpan := 1;
   Truncate := AObj.Get('truncate', 0);
@@ -1757,7 +1759,7 @@ var
         AddPart('padding: ' + IntToStr(ScaledInt(AChip.Padding, CurWinScale * CurSecScale)));
       if AChip.ColSpan > 1 then
         AddPart('colspan: ' + IntToStr(AChip.ColSpan));
-      if AChip.Align <> maLeft then
+      if AChip.Align <> maDefault then
         AddPart('align: ' + AlignToStr(AChip.Align));
       if AChip.Truncate > 0 then
         AddPart('truncate: ' + IntToStr(AChip.Truncate));

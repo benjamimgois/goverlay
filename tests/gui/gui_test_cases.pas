@@ -234,7 +234,7 @@ type
 implementation
 
 uses
-  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, mangohud_next_themes, mangohud_next_themes_dialog, mangohud_next_designer_canvas, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys, profile_pill;
+  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, mangohud_next_themes, mangohud_next_themes_dialog, mangohud_next_designer_canvas, mangohud_next_designer_model, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys, profile_pill;
 
 const
   // State the MangoHud toggle buttons already carry: the click handlers switch
@@ -12619,6 +12619,12 @@ var
   UserThemesDir, YamlPath, StatePath: string;
   SL: TStringList;
   Dlg: TMangoHudNextThemesDialog;
+  TestSec: TMhSection;
+  TestRow: TMhRow;
+  TestChip: TMhChip;
+  TestWin: TMhWindow;
+  TestDoc: TMhDesignerDoc;
+  MW, MH: Integer;
 begin
   OrigEngine := goverlayform.FMangoHudEngine;
   OrigFormWidth := goverlayform.Width;
@@ -12708,6 +12714,118 @@ begin
       goverlayform.FMangoHudNextUi.CanvasCtrl.HoverAt(-1000, -1000));
     AssertEquals('Hover chip cleared after outside hover',
       -1, goverlayform.FMangoHudNextUi.CanvasCtrl.HoverChip);
+
+    // Two-column aligned measurement (designer-canvas-table-alignment):
+    // text chips at font 16 measure Round(len*16*0.58)+8 px wide.
+    // Col maxima come from different rows (long label in row 1, long value
+    // in row 2), so the aligned pair width exceeds every flow row width.
+    TestSec := TMhSection.Create;
+    try
+      TestSec.Padding := 10;
+      TestSec.ColGap := 10;
+      TestSec.RowGap := -2;
+      TestRow := TMhRow.Create;
+      TestChip := TMhChip.Create;
+      TestChip.Kind := mckText; TestChip.Text := 'Medium Name Row'; TestChip.FontSize := 16;
+      TestRow.AddChip(TestChip);
+      TestSec.AddRow(TestRow);
+      TestRow := TMhRow.Create;
+      TestChip := TMhChip.Create;
+      TestChip.Kind := mckText; TestChip.Text := 'Temp / Power'; TestChip.FontSize := 16;
+      TestRow.AddChip(TestChip);
+      TestChip := TMhChip.Create;
+      TestChip.Kind := mckText; TestChip.Text := 'CPU Load'; TestChip.FontSize := 16;
+      TestRow.AddChip(TestChip);
+      TestSec.AddRow(TestRow);
+      TestRow := TMhRow.Create;
+      TestChip := TMhChip.Create;
+      TestChip.Kind := mckText; TestChip.Text := 'VRAM'; TestChip.FontSize := 16;
+      TestRow.AddChip(TestChip);
+      TestChip := TMhChip.Create;
+      TestChip.Kind := mckText; TestChip.Text := 'VRAM Used/Total'; TestChip.FontSize := 16;
+      TestRow.AddChip(TestChip);
+      TestSec.AddRow(TestRow);
+      // Table columns: col0=max(147 name row, 119 label, 45)=147 (single
+      // span-1 chip inflates its column like the engine), col1=147.
+      // Content=147+10+147=304; AW=304+2*10 padding.
+      MeasureDesignerSection(TestSec, MW, MH, ctmLabels);
+      AssertEquals('Table section width uses column maxima', 324, MW);
+      // Negative row gap tightens rows like the engine (3*21 - 2*2 + 2*10):
+      AssertEquals('Negative row gap reduces section height', 79, MH);
+
+      // Anchored window over the aligned section still anchors by measured size
+      TestDoc := TMhDesignerDoc.Create;
+      try
+        TestWin := TMhWindow.Create;
+        TestWin.Anchor := manTopRight;
+        TestWin.MarginX := 32;
+        TestWin.MarginY := 24;
+        TestWin.AddSection(TestSec);
+        TestSec := nil;
+        TestDoc.AddWindow(TestWin);
+        MeasureDesignerWindow(TestWin, MW, MH, ctmValues);
+        RecalculateAnchoredWindows(TestDoc, 1920, 1080);
+        AssertEquals('Anchored window hugs right edge after aligned re-measure',
+          1920 - MW - 32, TestWin.PosX);
+        AssertEquals('Anchored window hugs top edge after aligned re-measure',
+          24, TestWin.PosY);
+      finally
+        TestDoc.Free;
+      end;
+    finally
+      if Assigned(TestSec) then TestSec.Free;
+    end;
+
+    // Three-column section under the generalized table model (scope A):
+    // col0=max(119,45,45)=119, col1=max(82,147,64)=147, col2=28 (chip
+    // minimum width); content=119+10+147+10+28=314, AW=314+2*10.
+    TestSec := TMhSection.Create;
+    try
+      TestSec.Padding := 10;
+      TestSec.ColGap := 10;
+      TestRow := TMhRow.Create;
+      TestChip := TMhChip.Create;
+      TestChip.Kind := mckText; TestChip.Text := 'Temp / Power'; TestChip.FontSize := 16;
+      TestRow.AddChip(TestChip);
+      TestChip := TMhChip.Create;
+      TestChip.Kind := mckText; TestChip.Text := 'CPU Load'; TestChip.FontSize := 16;
+      TestRow.AddChip(TestChip);
+      TestSec.AddRow(TestRow);
+      TestRow := TMhRow.Create;
+      TestChip := TMhChip.Create;
+      TestChip.Kind := mckText; TestChip.Text := 'VRAM'; TestChip.FontSize := 16;
+      TestRow.AddChip(TestChip);
+      TestChip := TMhChip.Create;
+      TestChip.Kind := mckText; TestChip.Text := 'VRAM Used/Total'; TestChip.FontSize := 16;
+      TestRow.AddChip(TestChip);
+      TestSec.AddRow(TestRow);
+      TestRow := TMhRow.Create;
+      TestChip := TMhChip.Create;
+      TestChip.Kind := mckText; TestChip.Text := 'AAAA'; TestChip.FontSize := 16;
+      TestRow.AddChip(TestChip);
+      TestChip := TMhChip.Create;
+      TestChip.Kind := mckText; TestChip.Text := 'BBBBBB'; TestChip.FontSize := 16;
+      TestRow.AddChip(TestChip);
+      TestChip := TMhChip.Create;
+      TestChip.Kind := mckText; TestChip.Text := 'CC'; TestChip.FontSize := 16;
+      TestRow.AddChip(TestChip);
+      TestSec.AddRow(TestRow);
+      MeasureDesignerSection(TestSec, MW, MH, ctmLabels);
+      AssertEquals('3-column section uses table measurement', 334, MW);
+    finally
+      TestSec.Free;
+    end;
+
+    // Labels-mode measurement uses the longer mock value for name chips:
+    // CPU_NAME label 'CPU Model' (9) vs mock model string (36) at font 18
+    // -> Round(36*18*0.58)+8 = 384, so its column inflates like the engine.
+    TestChip := CreateChipFromCatalog('cpu_name');
+    try
+      MeasureDesignerChip(TestChip, MW, MH, ctmLabels);
+      AssertEquals('CPU name chip measures mock name width in Labels mode', 384, MW);
+    finally
+      TestChip.Free;
+    end;
 
     // Window/Section scale bake-in (designer-resize-scale)
     AssertTrue('Window scale defaults to 1.0',

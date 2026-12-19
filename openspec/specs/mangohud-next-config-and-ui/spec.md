@@ -113,6 +113,7 @@ Activating `Browse All` from the `Presets` sub-tab SHALL open a Theme Gallery mo
 #### Scenario: Designer toolbar does not duplicate gallery or preset pickers
 - **WHEN** the user views the `Designer` sub-tab
 - **THEN** no `Browse All` button, layout-preset combo, or color-theme combo is shown, because preset and color selection lives only on the `Presets` sub-tab
+
 ### Requirement: Three-tab MangoHud Next UI architecture
 GOverlay SHALL organize MangoHud Next configuration into three sub-tabs: `Presets` for layout preset cards, color theme cards, and the theme gallery strip; `Designer` for visual HUD layout composition; and `Settings` for global engine options, hardware overrides, blacklist, live HUD toggle, and opt-in manual YAML editing.
 
@@ -157,6 +158,7 @@ The `Designer` tab SHALL provide a searchable, categorized palette of atomic chi
 #### Scenario: Palette search with no matches shows an empty state
 - **WHEN** the user types a palette search query that matches no chip
 - **THEN** the palette shows a "no results" message instead of a blank panel
+
 ### Requirement: WYSIWYG canvas with resolution reference and quick anchors
 The `Designer` canvas SHALL render windows, sections, accent bars, and chips with mock telemetry scaled to a reference display resolution—auto-detected from the active display by default, with a selector to force standard or custom `W×H` resolutions—and SHALL provide 3×3 quick anchor controls (`↖ ↑ ↗ / ← · → / ↙ ↓ ↘`) to position any selected window. The canvas SHALL open on the currently active theme's layout (generally Stock) rather than a blank document, SHALL support Fit/100% zoom and panning, and SHALL highlight the selection at every hierarchy level including rows.
 
@@ -179,6 +181,7 @@ The `Designer` canvas SHALL render windows, sections, accent bars, and chips wit
 #### Scenario: Deleting everything offers restoring the active theme
 - **WHEN** the user deletes all windows so the canvas becomes empty
 - **THEN** GOverlay shows an empty-canvas message with an action to restore the active theme's layout
+
 ### Requirement: Contextual Inspector and Undo/Redo history
 The `Designer` tab SHALL provide a contextual Inspector displaying a 4-level selection breadcrumb (`Window › Section › Row › Chip`) whose segments select that hierarchy level, editable properties for the selected element only, reorder controls, and Undo/Redo history for layout edits. Every editable field SHALL have a visible label. The Inspector SHALL present a Basic group for the selected level (Window: anchor, direction, background; Section: color, padding, separator; Chip: text, color, font size) with the remaining existing controls under a collapsed Advanced disclosure.
 
@@ -193,6 +196,7 @@ The `Designer` tab SHALL provide a contextual Inspector displaying a 4-level sel
 #### Scenario: Typing in a field creates one undo step
 - **WHEN** the user types a multi-character value into an Inspector text field
 - **THEN** a single Undo restores the value from before the edit began, instead of one undo step per character
+
 ### Requirement: Editable migration of built-in presets and bundled themes
 GOverlay SHALL provide editable Designer `layout.json` templates for all built-in presets (*Default*, *FPS Only*, *Minimal Horizontal*, *Detailed*, *Multi-Window*) and all bundled themes (`horizontal-clean`, `horizontal-compact-ribbon`, `horizontal-telemetry-deck`, `horizontal-trio-cards`, `vertical-minimal-stack`, `vertical-neon-rail`, `vertical-next-telemetry`) so selecting any of them populates the `Designer` canvas for direct customization.
 
@@ -307,11 +311,15 @@ The `Designer` canvas SHALL render metric chips in one of two editor text modes:
 - **THEN** the canvas still shows mock values and the toggle reflects `Values`
 
 ### Requirement: Hover floating chip tag
-While the mouse hovers a chip without dragging, the canvas SHALL draw a floating tag above that chip combining its name and example value (`GPU Power · 185 W`, emphasis following the representation not currently shown). The tag SHALL be hidden when name and value are identical, and SHALL NOT appear during chip/window drags.
+While the mouse hovers a chip without dragging, the canvas SHALL draw a floating tag above that chip combining its name and example value (`GPU Power · 185 W`, emphasis following the representation not currently shown) and its rendered dimensions as `W × H`. The tag SHALL be hidden when name and value are identical, and SHALL NOT appear during chip/window drags.
 
 #### Scenario: Hovering a metric chip shows name and example
 - **WHEN** the user moves the mouse over a GPU Power chip in Labels mode
 - **THEN** a floating tag appears above the chip showing its example value `185 W` together with its name
+
+#### Scenario: Hover tag shows chip dimensions
+- **WHEN** the user hovers a chip in either editor text mode
+- **THEN** the floating tag also shows the chip's rendered width and height as `W × H`
 
 #### Scenario: No tag during drag
 - **WHEN** the user drags a chip across the canvas
@@ -371,3 +379,41 @@ The Window and Section Basic groups SHALL each provide a `Scale %` spin (50–30
 #### Scenario: Spin edit rescales without dragging
 - **WHEN** the user sets a window's `Scale %` to 80
 - **THEN** the window's contents render at 0.8× and the value persists in the layout document
+
+### Requirement: Table-aligned chip layout on canvas
+The canvas SHALL lay out chips using the engine's table model for any column count (counting `colspan`): each column's width is its widest span-1 cell, a spanning cell's excess width goes to its last spanned column, and section width is the sum of column widths plus gaps. Text inside a cell SHALL follow the chip's `align` state (default, left, center, right).
+
+#### Scenario: Label-value values share the section right edge
+- **WHEN** a section contains label→value rows such as `Load`, `Temp / Power`, and `VRAM` paired with metric chips
+- **THEN** all value cells share the same right edge at the section's right inner edge, regardless of each label's length
+
+#### Scenario: Chip align moves text inside its cell
+- **WHEN** the user sets a value chip's Alignment to Left, Center, or Right
+- **THEN** the chip text sits at the left, center, or right of its cell respectively, and changing the property visibly moves the text
+
+#### Scenario: Default alignment follows engine column rule
+- **WHEN** a value chip's Alignment is Default
+- **THEN** its text sits at the left in the first column and flush right in later columns, matching the engine, and the exported YAML omits `align` for that chip
+
+#### Scenario: Long single-chip row inflates its column
+- **WHEN** a section contains a long single-chip row such as a CPU name above label→value rows
+- **THEN** the first column widens to that chip's width, pushing the value cells right, as in the live preview
+
+#### Scenario: Negative row gap tightens row spacing
+- **WHEN** the user sets a section's Row gap below zero in the Designer
+- **THEN** canvas rows move closer together by that amount (never overlapping), matching the engine, and the control is visible in the Section Basic group without expanding Advanced
+
+#### Scenario: Three-column section aligns by column
+- **WHEN** a section's widest row spans three columns (e.g. a name chip with `colspan` 2 beside another chip)
+- **THEN** cells align by column across rows instead of sequential flow
+
+### Requirement: Editor-visible chip rectangles
+The Designer canvas SHALL draw every chip as a visible rectangle in the editor, sized to the chip's table cell, including spacer chips. Chip rectangles SHALL distinguish the selected chip from unselected ones, and SHALL NOT appear in exported preview images.
+
+#### Scenario: Chip pieces are legible in the editor
+- **WHEN** the user views a section on the canvas
+- **THEN** each chip, including spacers, renders as a rectangle showing its width and height, with gaps between adjacent pieces
+
+#### Scenario: Preview export stays rectangle-free
+- **WHEN** the user saves a preset and its `preview.png` is rendered
+- **THEN** the exported image contains no chip rectangles, even though the editor shows them

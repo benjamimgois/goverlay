@@ -1110,7 +1110,7 @@ begin
   // Section properties (Basic: color/padding/separator; Advanced: gaps/accent)
   FSecGroup := TPanel.Create(FInspectorInner);
   FSecGroup.Parent := FInspectorInner;
-  FSecGroup.SetBounds(0, 4, 230, 174);
+  FSecGroup.SetBounds(0, 4, 230, 220);
   FSecGroup.BevelOuter := bvNone;
 
   Lbl := TLabel.Create(FSecGroup);
@@ -1146,19 +1146,19 @@ begin
   FSecPadSpin.MinValue := 0; FSecPadSpin.MaxValue := 32;
   FSecPadSpin.Hint := 'Inner padding in pixels';
   FSecPadSpin.ShowHint := True;
-  FSecPadSpin.SetBounds(6, 92, 80, 24);
+  FSecPadSpin.SetBounds(6, 92, 68, 24);
   FSecPadSpin.OnChange := @InspectorControlChanged;
   FSecPadSpin.OnExit := @InspectorControlExit;
 
   Lbl := TLabel.Create(FSecGroup);
   Lbl.Parent := FSecGroup;
   Lbl.Caption := 'Scale %';
-  Lbl.SetBounds(120, 72, 80, 18);
+  Lbl.SetBounds(6, 116, 110, 18);
   FSecScaleSpin := TSpinEdit.Create(FSecGroup);
   FSecScaleSpin.Parent := FSecGroup;
   FSecScaleSpin.MinValue := 50; FSecScaleSpin.MaxValue := 300;
   FSecScaleSpin.Value := 100;
-  FSecScaleSpin.SetBounds(120, 92, 80, 24);
+  FSecScaleSpin.SetBounds(6, 136, 80, 24);
   FSecScaleSpin.Hint := 'Section scale (contents and fonts)';
   FSecScaleSpin.ShowHint := True;
   FSecScaleSpin.OnChange := @InspectorControlChanged;
@@ -1167,46 +1167,52 @@ begin
   FSecSepToggle := TToggleSwitch.Create(FSecGroup);
   FSecSepToggle.Parent := FSecGroup;
   FSecSepToggle.Caption := 'Separator after section';
-  FSecSepToggle.SetBounds(6, 122, 220, 22);
+  FSecSepToggle.SetBounds(6, 166, 220, 22);
   FSecSepToggle.OnChange := @InspectorControlChanged;
 
   FSecAdvToggle := TBitBtn.Create(FSecGroup);
   FSecAdvToggle.Parent := FSecGroup;
   FSecAdvToggle.Caption := '▸ Advanced';
-  FSecAdvToggle.SetBounds(6, 148, 150, 22);
+  FSecAdvToggle.SetBounds(6, 192, 150, 22);
   FSecAdvToggle.OnClick := @AdvancedToggleChanged;
 
   FSecAdvancedPanel := TPanel.Create(FSecGroup);
   FSecAdvancedPanel.Parent := FSecGroup;
-  FSecAdvancedPanel.SetBounds(6, 174, 218, 92);
+  FSecAdvancedPanel.SetBounds(6, 218, 218, 92);
   FSecAdvancedPanel.BevelOuter := bvNone;
 
-  Lbl := TLabel.Create(FSecAdvancedPanel);
-  Lbl.Parent := FSecAdvancedPanel;
+  // Spacing controls live in the Basic group (next to Padding): users look
+  // for row/column spacing first, so they must not hide in Advanced.
+  Lbl := TLabel.Create(FSecGroup);
+  Lbl.Parent := FSecGroup;
+  Lbl.Caption := 'Row gap';
+  Lbl.SetBounds(82, 72, 72, 18);
+  FSecRowGapSpin := TSpinEdit.Create(FSecGroup);
+  FSecRowGapSpin.Parent := FSecGroup;
+  FSecRowGapSpin.MinValue := -4; FSecRowGapSpin.MaxValue := 32;
+  FSecRowGapSpin.Hint := 'Space between rows in pixels (negative pulls rows closer)';
+  FSecRowGapSpin.ShowHint := True;
+  FSecRowGapSpin.SetBounds(82, 92, 68, 24);
+  FSecRowGapSpin.OnChange := @InspectorControlChanged;
+  FSecRowGapSpin.OnExit := @InspectorControlExit;
+
+  Lbl := TLabel.Create(FSecGroup);
+  Lbl.Parent := FSecGroup;
   Lbl.Caption := 'Column gap';
-  Lbl.SetBounds(0, 0, 74, 18);
-  FSecColGapSpin := TSpinEdit.Create(FSecAdvancedPanel);
-  FSecColGapSpin.Parent := FSecAdvancedPanel;
+  Lbl.SetBounds(158, 72, 72, 18);
+  FSecColGapSpin := TSpinEdit.Create(FSecGroup);
+  FSecColGapSpin.Parent := FSecGroup;
   FSecColGapSpin.MinValue := 0; FSecColGapSpin.MaxValue := 48;
-  FSecColGapSpin.SetBounds(0, 20, 74, 24);
+  FSecColGapSpin.Hint := 'Space between columns in pixels';
+  FSecColGapSpin.ShowHint := True;
+  FSecColGapSpin.SetBounds(158, 92, 68, 24);
   FSecColGapSpin.OnChange := @InspectorControlChanged;
   FSecColGapSpin.OnExit := @InspectorControlExit;
 
   Lbl := TLabel.Create(FSecAdvancedPanel);
   Lbl.Parent := FSecAdvancedPanel;
-  Lbl.Caption := 'Row gap';
-  Lbl.SetBounds(80, 0, 74, 18);
-  FSecRowGapSpin := TSpinEdit.Create(FSecAdvancedPanel);
-  FSecRowGapSpin.Parent := FSecAdvancedPanel;
-  FSecRowGapSpin.MinValue := -4; FSecRowGapSpin.MaxValue := 32;
-  FSecRowGapSpin.SetBounds(80, 20, 74, 24);
-  FSecRowGapSpin.OnChange := @InspectorControlChanged;
-  FSecRowGapSpin.OnExit := @InspectorControlExit;
-
-  Lbl := TLabel.Create(FSecAdvancedPanel);
-  Lbl.Parent := FSecAdvancedPanel;
   Lbl.Caption := 'Accent edge';
-  Lbl.SetBounds(144, 0, 74, 18);
+  Lbl.SetBounds(0, 0, 110, 18);
   FSecAccentCombo := TComboBox.Create(FSecAdvancedPanel);
   FSecAccentCombo.Parent := FSecAdvancedPanel;
   FSecAccentCombo.Style := csDropDownList;
@@ -1215,7 +1221,7 @@ begin
   FSecAccentCombo.Items.Add('Left Bar');
   FSecAccentCombo.Items.Add('Right Bar');
   FSecAccentCombo.Items.Add('Left+Right');
-  FSecAccentCombo.SetBounds(144, 20, 74, 24);
+  FSecAccentCombo.SetBounds(0, 20, 110, 24);
   FSecAccentCombo.OnChange := @InspectorControlChanged;
   FSecAccentCombo.OnExit := @InspectorControlExit;
 
@@ -1378,6 +1384,7 @@ begin
   FChipAlignCombo := TComboBox.Create(FChipAdvancedPanel);
   FChipAlignCombo.Parent := FChipAdvancedPanel;
   FChipAlignCombo.Style := csDropDownList;
+  FChipAlignCombo.Items.Add('Align: Default');
   FChipAlignCombo.Items.Add('Align: Left');
   FChipAlignCombo.Items.Add('Align: Center');
   FChipAlignCombo.Items.Add('Align: Right');
@@ -2203,7 +2210,13 @@ begin
       FChipPrecisionSpin.Value := C.Precision;
       FChipColSpanSpin.Value := C.ColSpan;
       FChipUnitCombo.ItemIndex := Ord(C.UnitMode);
-      FChipAlignCombo.ItemIndex := Ord(C.Align);
+      case C.Align of
+        maLeft:   FChipAlignCombo.ItemIndex := 1;
+        maCenter: FChipAlignCombo.ItemIndex := 2;
+        maRight:  FChipAlignCombo.ItemIndex := 3;
+      else
+        FChipAlignCombo.ItemIndex := 0;
+      end;
       FChipSepRightCombo.ItemIndex := Ord(C.SeparatorRight);
       FChipExecEdit.Text := C.ExecCommand;
     end;
@@ -2224,7 +2237,7 @@ begin
   FSecAdvancedPanel.Visible := FSecAdvExpanded;
   if FSecAdvExpanded then FSecAdvancedPanel.Height := 92;
   if FSecAdvExpanded then FSecAdvToggle.Caption := '▾ Advanced' else FSecAdvToggle.Caption := '▸ Advanced';
-  if FSecAdvExpanded then FSecGroup.Height := 270 else FSecGroup.Height := 174;
+  if FSecAdvExpanded then FSecGroup.Height := 316 else FSecGroup.Height := 220;
   FChipAdvancedPanel.Visible := FChipAdvExpanded;
   if FChipAdvExpanded then FChipAdvancedPanel.Height := 292;
   if FChipAdvExpanded then FChipAdvToggle.Caption := '▾ Advanced' else FChipAdvToggle.Caption := '▸ Advanced';
@@ -4548,7 +4561,13 @@ begin
           C.Precision := FChipPrecisionSpin.Value;
           C.ColSpan := FChipColSpanSpin.Value;
           if FChipUnitCombo.ItemIndex >= 0 then C.UnitMode := TMhUnitMode(FChipUnitCombo.ItemIndex);
-          if FChipAlignCombo.ItemIndex >= 0 then C.Align := TMhAlign(FChipAlignCombo.ItemIndex);
+          case FChipAlignCombo.ItemIndex of
+            1: C.Align := maLeft;
+            2: C.Align := maCenter;
+            3: C.Align := maRight;
+          else
+            C.Align := maDefault;
+          end;
           if FChipSepRightCombo.ItemIndex >= 0 then C.SeparatorRight := TMhSepRight(FChipSepRightCombo.ItemIndex);
           C.ExecCommand := FChipExecEdit.Text;
         end;
@@ -4586,7 +4605,7 @@ begin
     FAdvAnimPanel := FSecAdvancedPanel;
     FAdvAnimGroup := FSecGroup;
     FAdvAnimFullH := 92;
-    CollapsedGH := 174; ExpandedGH := 270;
+    CollapsedGH := 220; ExpandedGH := 316;
     FAdvAnimExpand := FSecAdvExpanded;
   end
   else if Sender = FChipAdvToggle then

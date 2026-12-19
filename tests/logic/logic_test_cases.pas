@@ -364,6 +364,7 @@ type
     procedure TestBundledThemesLayoutJsonAndSaveUserPreset;
     procedure TestConfigLayoutPersistenceAndLegacyMigration;
     procedure TestCanvasAnchorsResolutionAndPngExport;
+    procedure TestChipAlignDefaultVsLeft;
   end;
 
 implementation
@@ -11490,6 +11491,60 @@ begin
     AssertTrue('TopRight PosX shifts right on 1440p', X1440 - X1080 = 640);
   finally
     Doc.Free;
+  end;
+end;
+
+procedure TMangoHudNextDesignerModelTests.TestChipAlignDefaultVsLeft;
+var
+  Doc, Doc2: TMhDesignerDoc;
+  W: TMhWindow;
+  S: TMhSection;
+  R: TMhRow;
+  C: TMhChip;
+  YamlOut, JsonStr: string;
+begin
+  // Engine distinguishes Default (absent align) from explicit Left:
+  // Default resolves to Left in column 0 and Right in later columns.
+  AssertEquals('New chip defaults to maDefault', Ord(maDefault), Ord(TMhChip.Create.Align));
+  AssertEquals('StrToAlign empty is default', Ord(maDefault), Ord(StrToAlign('')));
+  AssertEquals('StrToAlign left is explicit', Ord(maLeft), Ord(StrToAlign('left')));
+  AssertEquals('AlignToStr default', 'default', AlignToStr(maDefault));
+
+  Doc := TMhDesignerDoc.Create;
+  Doc2 := TMhDesignerDoc.Create;
+  try
+    W := TMhWindow.Create;
+    S := TMhSection.Create;
+    R := TMhRow.Create;
+    C := TMhChip.Create;
+    C.Kind := mckText; C.Text := 'L'; C.Align := maLeft;
+    R.AddChip(C);
+    C := TMhChip.Create;
+    C.Kind := mckText; C.Text := 'D';
+    R.AddChip(C);
+    C := TMhChip.Create;
+    C.Kind := mckText; C.Text := 'C'; C.Align := maCenter;
+    R.AddChip(C);
+    S.AddRow(R);
+    W.AddSection(S);
+    Doc.AddWindow(W);
+
+    YamlOut := Doc.CompileHudYaml(0, 'ffffff');
+    AssertTrue('Explicit left emitted to YAML', Pos('align: left', YamlOut) > 0);
+    AssertTrue('Center emitted to YAML', Pos('align: center', YamlOut) > 0);
+    AssertFalse('Default omitted from YAML', Pos('align: default', YamlOut) > 0);
+
+    JsonStr := Doc.SaveToJson;
+    AssertTrue('LoadFromJson succeeds', Doc2.LoadFromJson(JsonStr));
+    AssertEquals('Left survives JSON round-trip', Ord(maLeft),
+      Ord(Doc2.Windows[0].Sections[0].Rows[0].Chips[0].Align));
+    AssertEquals('Default survives JSON round-trip', Ord(maDefault),
+      Ord(Doc2.Windows[0].Sections[0].Rows[0].Chips[1].Align));
+    AssertEquals('Center survives JSON round-trip', Ord(maCenter),
+      Ord(Doc2.Windows[0].Sections[0].Rows[0].Chips[2].Align));
+  finally
+    Doc.Free;
+    Doc2.Free;
   end;
 end;
 

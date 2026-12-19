@@ -312,6 +312,7 @@ begin
       else if Key = 'GPU.VRAM_USED' then Result := '5.2 GiB'
       else if Key = 'GPU.VRAM_USED_TOTAL' then Result := '5.2 / 16.0 GiB'
       else if Key = 'GPU.VRAM_CLOCK' then Result := '2438 MHz'
+      else if Key = 'CPU_NAME' then Result := 'AMD Ryzen 7 7800X3D 8-Core Processor'
       else if Key = 'CPU.LOAD' then Result := '34%'
       else if Key = 'CPU.MAX_LOAD' then Result := '52%'
       else if Key = 'CPU.FREQ' then Result := '4650 MHz'
@@ -347,7 +348,7 @@ end;
 procedure MeasureDesignerChip(AChip: TMhChip; out AW, AH: Integer; AMode: TCanvasTextMode = ctmValues; AScale: Double = 1.0);
 var
   FS: Integer;
-  Txt: string;
+  Txt, MockTxt: string;
 begin
   FS := AChip.FontSize;
   if FS <= 0 then FS := 18;
@@ -379,6 +380,18 @@ begin
       Txt := CanvasTextForChip(AChip, AMode);
       if AChip.Truncate > 0 then
         Txt := Copy(Txt, 1, AChip.Truncate);
+      // Labels mode paints the catalog label, but name-like values (e.g.
+      // CPU_NAME: 'CPU Model' vs the real 36-char model string) drive the
+      // engine's column widths; measure by the longer of label/mock so
+      // long-name rows inflate their column on canvas like in the preview.
+      if (AMode = ctmLabels) and (AChip.Kind = mckMetric) then
+      begin
+        MockTxt := MockTextForChip(AChip);
+        if AChip.Truncate > 0 then
+          MockTxt := Copy(MockTxt, 1, AChip.Truncate);
+        if Length(MockTxt) > Length(Txt) then
+          Txt := MockTxt;
+      end;
       AW := Max(28, Round(Length(Txt) * FS * 0.58) + 8);
       AH := Max(16, Round(FS * 1.32));
     end;
@@ -390,33 +403,151 @@ begin
   end;
 end;
 
+type
+  TIntArray = array of Integer;
+
+// Widest row column count (sum of ColSpan per row), mirroring MaxRowCols in
+// the model unit's YAML export and the engine's table column counting.
+function SectionMaxCols(ASec: TMhSection): Integer;
+var
+  r, c, Sum: Integer;
+  Row: TMhRow;
+begin
+  Result := 0;
+  for r := 0 to ASec.RowCount - 1 do
+  begin
+    Row := ASec.Rows[r];
+    Sum := 0;
+    for c := 0 to Row.ChipCount - 1 do
+      Inc(Sum, Max(1, Row.Chips[c].ColSpan));
+    if Sum > Result then Result := Sum;
+  end;
+end;
+
+// Measured chip width with the engine's value_reserve minimum applied
+// (later-column metric cells only): explicit ValueReserve wins, otherwise
+// the engine default of 4 '0' characters unless any cell ending in the
+// same column carries an override. Approximated with the canvas estimate.
+function MeasuredChipWidthWithReserve(AChip: TMhChip; AMode: TCanvasTextMode;
+  AScale: Double; ACol: Integer; AColHasOverride: Boolean): Integer;
+var
+  CW, CH, FS, ReserveChars: Integer;
+begin
+  MeasureDesignerChip(AChip, CW, CH, AMode, AScale);
+  Result := CW;
+  if (AChip.Kind <> mckMetric) or (ACol <= 0) then Exit;
+  if AChip.ValueReserve >= 0 then
+    ReserveChars := AChip.ValueReserve
+  else if not AColHasOverride then
+    ReserveChars := 4
+  else
+    ReserveChars := 0;
+  if ReserveChars > 0 then
+  begin
+    FS := AChip.FontSize;
+    if FS <= 0 then FS := 18;
+    FS := Max(1, Round(FS * AScale));
+    Result := Max(Result, Round(ReserveChars * FS * 0.58) + 8);
+  end;
+end;
+
+// Per-column widths (AScale units) following the engine table model
+// (hud_layout.cpp @86674f31): span-1 cells size their column, then
+// spanning cells push any deficit onto their last spanned column.
+procedure SectionColumnWidths(ASec: TMhSection; AMode: TCanvasTextMode;
+  AScale: Double; out AWidths: TIntArray);
+var
+  r, c, Col, Span, LastCol, CW, CH, GapC, Cols, SpanLen, Available, i: Integer;
+  Row: TMhRow;
+  HasOverride: array of Boolean;
+begin
+  Cols := SectionMaxCols(ASec);
+  SetLength(AWidths, Cols);
+  if Cols = 0 then Exit;
+  GapC := Max(2, Round(ASec.ColGap * AScale));
+  SetLength(HasOverride, Cols);
+  for r := 0 to ASec.RowCount - 1 do
+  begin
+    Row := ASec.Rows[r];
+    Col := 0;
+    for c := 0 to Row.ChipCount - 1 do
+    begin
+      Span := Max(1, Row.Chips[c].ColSpan);
+      LastCol := Min(Col + Span - 1, Cols - 1);
+      if Row.Chips[c].ValueReserve >= 0 then
+        HasOverride[LastCol] := True;
+      Inc(Col, Span);
+    end;
+  end;
+  for r := 0 to ASec.RowCount - 1 do
+  begin
+    Row := ASec.Rows[r];
+    Col := 0;
+    for c := 0 to Row.ChipCount - 1 do
+    begin
+      Span := Max(1, Row.Chips[c].ColSpan);
+      LastCol := Min(Col + Span - 1, Cols - 1);
+      if Span = 1 then
+      begin
+        CW := MeasuredChipWidthWithReserve(Row.Chips[c], AMode, AScale, Col, HasOverride[Col]);
+        if CW > AWidths[Col] then AWidths[Col] := CW;
+      end;
+      Inc(Col, Span);
+    end;
+  end;
+  for SpanLen := 2 to Cols do
+    for r := 0 to ASec.RowCount - 1 do
+    begin
+      Row := ASec.Rows[r];
+      Col := 0;
+      for c := 0 to Row.ChipCount - 1 do
+      begin
+        Span := Max(1, Row.Chips[c].ColSpan);
+        LastCol := Min(Col + Span - 1, Cols - 1);
+        if Span = SpanLen then
+        begin
+          Available := GapC * (Span - 1);
+          for i := Col to LastCol do
+            Inc(Available, AWidths[i]);
+          CW := MeasuredChipWidthWithReserve(Row.Chips[c], AMode, AScale, Col, HasOverride[LastCol]);
+          if CW > Available then
+            AWidths[LastCol] := AWidths[LastCol] + (CW - Available);
+        end;
+        Inc(Col, Span);
+      end;
+    end;
+end;
+
 procedure MeasureDesignerSection(ASec: TMhSection; out AW, AH: Integer; AMode: TCanvasTextMode = ctmValues; AWinScale: Double = 1.0);
 var
-  r, c, RowW, RowH, CW, CH, GapC, GapR, EffScale1000, PadPx: Integer;
+  r, c, RowH, CW, CH, GapC, GapR, EffScale1000, PadPx, ContentW: Integer;
   Row: TMhRow;
   EffScale: Double;
+  ColWidths: TIntArray;
 begin
   if AWinScale <= 0 then AWinScale := 1.0;
   EffScale := AWinScale * IfThen(ASec.Scale > 0, ASec.Scale, 1.0);
   EffScale1000 := Round(EffScale * 1000);
   GapC := Max(2, Round(ASec.ColGap * EffScale));
-  GapR := Max(2, Round(ASec.RowGap * EffScale));
+  GapR := Round(ASec.RowGap * EffScale);
   PadPx := Max(4, Round(ASec.Padding * EffScale));
-  AW := 60;
+  SectionColumnWidths(ASec, AMode, EffScale, ColWidths);
+  ContentW := 0;
+  for c := 0 to High(ColWidths) do
+    Inc(ContentW, ColWidths[c]);
+  if Length(ColWidths) > 1 then
+    Inc(ContentW, GapC * (Length(ColWidths) - 1));
+  AW := Max(60, ContentW);
   AH := 0;
   for r := 0 to ASec.RowCount - 1 do
   begin
     Row := ASec.Rows[r];
-    RowW := 0;
     RowH := 16;
     for c := 0 to Row.ChipCount - 1 do
     begin
       MeasureDesignerChip(Row.Chips[c], CW, CH, AMode, EffScale);
-      if c > 0 then RowW := RowW + GapC;
-      RowW := RowW + CW;
       if CH > RowH then RowH := CH;
     end;
-    if RowW > AW then AW := RowW;
     if r > 0 then AH := AH + GapR;
     AH := AH + RowH;
   end;
@@ -788,6 +919,9 @@ var
   k: Integer;
   Tok: TMhDesignerTokens;
   WinScale, SecScale, EffScale: Double;
+  SecGapPx, SecContentLeft, SecTableW, RowCol, ChipCol, ChipSpan: Integer;
+  SecColWidths, SecColX: TIntArray;
+  EffAlign: TMhAlign;
   HoverR: TRect;
   HoverFound: Boolean;
   HoverTxt, HoverLbl, HoverEx: string;
@@ -1009,12 +1143,26 @@ begin
       if Sec.AccentEdge = maeTop then
         Inc(RowY, Max(2, SS(Sec.AccentThickness * 2, EffScale)));
 
+      SectionColumnWidths(Sec, AMode, EffScale, SecColWidths);
+      SecGapPx := Max(2, SS(Sec.ColGap, EffScale));
+      SecContentLeft := SecR.Left + Max(2, SS(Sec.Padding, EffScale));
+      if Sec.AccentEdge in [maeLeft, maeLeftRight] then
+        Inc(SecContentLeft, Max(2, SS(Sec.AccentThickness * 2, EffScale)));
+      SetLength(SecColX, Length(SecColWidths));
+      SecTableW := 0;
+      for ci := 0 to High(SecColWidths) do
+      begin
+        if ci = 0 then
+          SecColX[ci] := SecContentLeft
+        else
+          SecColX[ci] := SecColX[ci - 1] + S(SecColWidths[ci - 1]) + SecGapPx;
+        SecTableW := SecColX[ci] + S(SecColWidths[ci]) - SecContentLeft;
+      end;
+
       for ri := 0 to Sec.RowCount - 1 do
       begin
         Row := Sec.Rows[ri];
-        RowX := SecR.Left + Max(2, SS(Sec.Padding, EffScale));
-        if Sec.AccentEdge in [maeLeft, maeLeftRight] then
-          Inc(RowX, Max(2, SS(Sec.AccentThickness * 2, EffScale)));
+        RowX := SecContentLeft;
 
         RowH := SS(16, EffScale);
         MaxRowW := 0;
@@ -1025,6 +1173,9 @@ begin
           if ci > 0 then Inc(MaxRowW, Max(2, SS(Sec.ColGap, EffScale)));
           Inc(MaxRowW, S(ChipW));
         end;
+        if Length(SecColWidths) > 0 then
+          MaxRowW := SecTableW;
+        RowCol := 0;
 
         RowR := Rect(RowX, RowY, RowX + Max(MaxRowW, SS(40, EffScale)), RowY + RowH);
         if ACaptureHitBoxes then
@@ -1047,7 +1198,14 @@ begin
         begin
           Chip := Row.Chips[ci];
           MeasureDesignerChip(Chip, ChipW, ChipH, AMode, EffScale);
-          ChipR := Rect(RowX, RowY, RowX + S(ChipW), RowY + RowH);
+          ChipCol := RowCol;
+          ChipSpan := Max(1, Chip.ColSpan);
+          if Length(SecColWidths) > 0 then
+            ChipR := Rect(SecColX[ChipCol], RowY,
+              SecColX[Min(ChipCol + ChipSpan - 1, High(SecColWidths))] +
+              S(SecColWidths[Min(ChipCol + ChipSpan - 1, High(SecColWidths))]), RowY + RowH)
+          else
+            ChipR := Rect(RowX, RowY, RowX + S(ChipW), RowY + RowH);
 
           if ACaptureHitBoxes then
           begin
@@ -1064,6 +1222,17 @@ begin
             ACanvas.Brush.Style := bsSolid;
             ACanvas.Brush.Color := ParseHexToTColor(Chip.BgColor, BgCol, Alpha);
             ACanvas.FillRect(ChipR);
+          end;
+
+          // Editor-only chip piece: makes every chip's cell extents visible
+          // (including spacers, which otherwise paint nothing). Preview
+          // export renders with overlays off, so pieces never reach it.
+          if ADrawOverlays then
+          begin
+            ACanvas.Brush.Style := bsClear;
+            ACanvas.Pen.Color := Tok.Border;
+            ACanvas.Pen.Width := 1;
+            ACanvas.Rectangle(ChipR);
           end;
 
           TxtCol := ParseHexToTColor(Chip.Color, RGBToColor(241, 245, 249), Alpha);
@@ -1106,7 +1275,18 @@ begin
               ACanvas.Brush.Style := bsClear;
               ACanvas.Font.Color := TxtCol;
               ACanvas.Font.Size := Max(7, Round(IfThen(Chip.FontSize > 0, Chip.FontSize, 18) * FScale * 0.65 * EffScale));
-              ACanvas.TextOut(ChipR.Left + 2, ChipR.Top + 1, MockTxt);
+              EffAlign := Chip.Align;
+              if EffAlign = maDefault then
+              begin
+                if ChipCol = 0 then EffAlign := maLeft else EffAlign := maRight;
+              end;
+              if (EffAlign = maRight) and (ChipR.Right - ChipR.Left > ACanvas.TextWidth(MockTxt)) then
+                ACanvas.TextOut(ChipR.Right - ACanvas.TextWidth(MockTxt) - 2, ChipR.Top + 1, MockTxt)
+              else if EffAlign = maCenter then
+                ACanvas.TextOut(ChipR.Left + Max(0, (ChipR.Right - ChipR.Left -
+                  ACanvas.TextWidth(MockTxt)) div 2), ChipR.Top + 1, MockTxt)
+              else
+                ACanvas.TextOut(ChipR.Left + 2, ChipR.Top + 1, MockTxt);
             end;
           end;
 
@@ -1122,6 +1302,7 @@ begin
           end;
 
           Inc(RowX, S(ChipW) + Max(2, SS(Sec.ColGap, EffScale)));
+          Inc(RowCol, ChipSpan);
         end;
 
         // Selection highlight on row (only when no chip below it is selected)
@@ -1143,7 +1324,7 @@ begin
           ACanvas.Pen.Width := 1;
           ACanvas.Rectangle(Rect(RowR.Left - 1, RowR.Top - 1, RowR.Right + 1, RowR.Bottom + 1));
         end;
-        Inc(RowY, RowH + Max(2, SS(Sec.RowGap, EffScale)));
+        Inc(RowY, Max(0, RowH + SS(Sec.RowGap, EffScale)));
       end;
 
       // Selection highlight on section
@@ -1255,6 +1436,8 @@ begin
           HoverTxt := HoverLbl + ' · ' + HoverEx
         else
           HoverTxt := HoverEx + ' · ' + HoverLbl;
+        HoverTxt := HoverTxt + ' · ' + Format('%d × %d',
+          [HoverR.Right - HoverR.Left, HoverR.Bottom - HoverR.Top]);
         DrawTagLabel(HoverR, HoverTxt, Tok.Accent);
       end;
     end;
