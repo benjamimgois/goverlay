@@ -245,6 +245,8 @@ function GetChipCatalogCount: Integer;
 function GetChipCatalogItem(AIndex: Integer): TMhChipCatalogItem;
 function FindChipCatalogItem(const AId: string; out AItem: TMhChipCatalogItem): Boolean;
 function CreateChipFromCatalog(const AId: string): TMhChip;
+function MockSampleTextForChip(AChip: TMhChip): string;
+function MockSampleTextForCatalogItem(const AItem: TMhChipCatalogItem): string;
 procedure BuildPresetDoc(ADoc: TMhDesignerDoc; APreset: TMhPresetKind;
   const AGpuCol: string = '2e9762'; const ACpuCol: string = '2e97cb';
   const AVramCol: string = 'ad64c1'; const ARamCol: string = 'c26693';
@@ -776,6 +778,110 @@ begin
     AItem := GetChipCatalogItem(i);
     if LowerCase(AItem.Id) = Target then
       Exit(True);
+  end;
+end;
+
+function MockSampleTextForChip(AChip: TMhChip): string;
+var
+  Key: string;
+begin
+  // Shared mock telemetry for canvas rendering and palette previews:
+  // one mapping, so a chip samples the same in both places.
+  case AChip.Kind of
+    mckText:     Result := AChip.Text;
+    mckIcon:     Result := '[' + AChip.Text + ']';
+    mckGraph:    Result := 'FRAMETIMES';
+    mckProgress: Result := AChip.Text;
+    mckDivider:  Result := '';
+    mckSpacer:   Result := '';
+    mckExec:     if AChip.Text <> '' then Result := AChip.Text + ': ok' else Result := 'ok';
+  else
+    begin
+      Key := UpperCase(AChip.MetricKey);
+      if Key = 'FPS' then Result := '144 FPS'
+      else if Key = 'FRAMETIME' then Result := '6.9 ms'
+      else if Key = 'FRAMETIME_MIN' then Result := 'MIN 5.8 ms'
+      else if Key = 'FRAMETIME_MAX' then Result := 'MAX 9.2 ms'
+      else if Key = 'ENGINE_NAME' then Result := 'VULKAN'
+      else if Key = 'VULKAN_DRIVER' then Result := 'RADV'
+      else if Key = 'RESOLUTION' then Result := '1920x1080'
+      else if Key = 'GPU.NAME' then Result := 'AMD Radeon RX 7800 XT'
+      else if Key = 'GPU.LOAD' then Result := '68%'
+      else if Key = 'GPU.TEMP' then Result := '64 °C'
+      else if Key = 'GPU.JUNCTION_TEMP' then Result := '74 °C'
+      else if Key = 'GPU.CORE_CLOCK' then Result := '2420 MHz'
+      else if Key = 'GPU.POWER' then Result := '185 W'
+      else if Key = 'GPU.POWER_LIMIT' then Result := '263 W'
+      else if Key = 'GPU.VOLTAGE' then Result := '1050 mV'
+      else if Key = 'GPU.FAN_SPEED' then Result := '1450 RPM'
+      else if Key = 'GPU.VRAM_USED' then Result := '5.2 GiB'
+      else if Key = 'GPU.VRAM_USED_TOTAL' then Result := '5.2 / 16.0 GiB'
+      else if Key = 'GPU.VRAM_CLOCK' then Result := '2438 MHz'
+      else if Key = 'CPU_NAME' then Result := 'AMD Ryzen 7 7800X3D 8-Core Processor'
+      else if Key = 'CPU.LOAD' then Result := '34%'
+      else if Key = 'CPU.MAX_LOAD' then Result := '52%'
+      else if Key = 'CPU.FREQ' then Result := '4650 MHz'
+      else if Key = 'CPU.TEMP' then Result := '58 °C'
+      else if Key = 'CPU.POWER' then Result := '65 W'
+      else if Key = 'RAM.USED' then Result := '12.4 GiB'
+      else if Key = 'RAM.USED_TOTAL' then Result := '12.4 / 32.0 GiB'
+      else if Key = 'RAM.SWAP_USED' then Result := '0.2 GiB'
+      else if Key = 'RAM.TEMP' then Result := '42 °C'
+      else if Key = 'REFRESH_FPS' then Result := '144 Hz'
+      else if Key = 'APP_FPS' then Result := '144 FPS'
+      else if Key = 'HUD_FPS' then Result := '144 FPS'
+      else if Key = 'FRAME_COUNT' then Result := '1.2M'
+      else if Key = 'HDR' then Result := 'HDR10'
+      else if Key = 'ANTI_LAG' then Result := 'Anti-Lag 2'
+      else if Key = 'ARCH' then Result := 'x86_64'
+      else if Key = 'CLIENT_EXE' then Result := 'vkcube'
+      else if Key = 'CPU.CORE_LOAD' then Result := '18 %'
+      else if Key = 'CPU.UNCORE_POWER' then Result := '0 W'
+      else if Key = 'CPU_GOVERNOR' then Result := 'performance'
+      else if Key = 'DESKTOP_SESSION' then Result := 'Plasma'
+      else if Key = 'GAMEMODE' then Result := 'ON'
+      else if Key = 'GPU.GTT_USED' then Result := '0.4 GiB'
+      else if Key = 'GPU.PROCESS_LOAD' then Result := '12 %'
+      else if Key = 'GPU.PROCESS_VRAM_USED' then Result := '0.8 GiB'
+      else if Key = 'GPU.VRAM_TEMP' then Result := '52 °C'
+      else if Key = 'KERNEL' then Result := '6.12.4'
+      else if Key = 'MEDIA_TITLE' then Result := 'Track Title'
+      else if Key = 'OS_NAME' then Result := 'Arch Linux'
+      else if Key = 'POWER_PROFILE' then Result := 'balanced'
+      else if Key = 'VKBASALT' then Result := 'ON'
+      else if Key = 'WINESYNC' then Result := 'futex2'
+      else if Key = 'WINE_VERSION' then Result := 'Proton 9.0'
+      else Result := AChip.DisplayLabel;
+
+      if AChip.FormatStr <> '' then
+      begin
+        if Pos('GPU', AChip.FormatStr) > 0 then Result := 'GPU 68%'
+        else if Pos('CPU', AChip.FormatStr) > 0 then Result := 'CPU 34%'
+        else if Pos('VRAM', AChip.FormatStr) > 0 then Result := 'VRAM 5.2 GiB'
+        else if Pos('RAM', AChip.FormatStr) > 0 then Result := 'RAM 12.4 GiB'
+        else if Pos('MIN', AChip.FormatStr) > 0 then Result := 'MIN 5.8 ms'
+        else if Pos('MAX', AChip.FormatStr) > 0 then Result := 'MAX 9.2 ms';
+      end;
+    end;
+  end;
+end;
+
+function MockSampleTextForCatalogItem(const AItem: TMhChipCatalogItem): string;
+var
+  Chip: TMhChip;
+begin
+  Chip := CreateChipFromCatalog(AItem.Id);
+  try
+    Result := MockSampleTextForChip(Chip);
+    // Kinds whose sample is their own text (progress bars) sample empty
+    // from the catalog defaults: preview the bound metric instead.
+    if (Result = '') and (AItem.MetricKey <> '') then
+    begin
+      Chip.Kind := mckMetric;
+      Result := MockSampleTextForChip(Chip);
+    end;
+  finally
+    Chip.Free;
   end;
 end;
 

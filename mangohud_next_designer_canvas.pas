@@ -279,62 +279,9 @@ begin
 end;
 
 function MockTextForChip(AChip: TMhChip): string;
-var
-  Key: string;
 begin
-  case AChip.Kind of
-    mckText:     Result := AChip.Text;
-    mckIcon:     Result := '[' + AChip.Text + ']';
-    mckGraph:    Result := 'FRAMETIMES';
-    mckProgress: Result := AChip.Text;
-    mckDivider:  Result := '';
-    mckSpacer:   Result := '';
-    mckExec:     if AChip.Text <> '' then Result := AChip.Text + ': ok' else Result := 'ok';
-  else
-    begin
-      Key := UpperCase(AChip.MetricKey);
-      if Key = 'FPS' then Result := '144 FPS'
-      else if Key = 'FRAMETIME' then Result := '6.9 ms'
-      else if Key = 'FRAMETIME_MIN' then Result := 'MIN 5.8 ms'
-      else if Key = 'FRAMETIME_MAX' then Result := 'MAX 9.2 ms'
-      else if Key = 'ENGINE_NAME' then Result := 'VULKAN'
-      else if Key = 'VULKAN_DRIVER' then Result := 'RADV'
-      else if Key = 'RESOLUTION' then Result := '1920x1080'
-      else if Key = 'GPU.NAME' then Result := 'AMD Radeon RX 7800 XT'
-      else if Key = 'GPU.LOAD' then Result := '68%'
-      else if Key = 'GPU.TEMP' then Result := '64 °C'
-      else if Key = 'GPU.JUNCTION_TEMP' then Result := '74 °C'
-      else if Key = 'GPU.CORE_CLOCK' then Result := '2420 MHz'
-      else if Key = 'GPU.POWER' then Result := '185 W'
-      else if Key = 'GPU.POWER_LIMIT' then Result := '263 W'
-      else if Key = 'GPU.VOLTAGE' then Result := '1050 mV'
-      else if Key = 'GPU.FAN_SPEED' then Result := '1450 RPM'
-      else if Key = 'GPU.VRAM_USED' then Result := '5.2 GiB'
-      else if Key = 'GPU.VRAM_USED_TOTAL' then Result := '5.2 / 16.0 GiB'
-      else if Key = 'GPU.VRAM_CLOCK' then Result := '2438 MHz'
-      else if Key = 'CPU_NAME' then Result := 'AMD Ryzen 7 7800X3D 8-Core Processor'
-      else if Key = 'CPU.LOAD' then Result := '34%'
-      else if Key = 'CPU.MAX_LOAD' then Result := '52%'
-      else if Key = 'CPU.FREQ' then Result := '4650 MHz'
-      else if Key = 'CPU.TEMP' then Result := '58 °C'
-      else if Key = 'CPU.POWER' then Result := '65 W'
-      else if Key = 'RAM.USED' then Result := '12.4 GiB'
-      else if Key = 'RAM.USED_TOTAL' then Result := '12.4 / 32.0 GiB'
-      else if Key = 'RAM.SWAP_USED' then Result := '0.2 GiB'
-      else if Key = 'RAM.TEMP' then Result := '42 °C'
-      else Result := AChip.DisplayLabel;
-
-      if AChip.FormatStr <> '' then
-      begin
-        if Pos('GPU', AChip.FormatStr) > 0 then Result := 'GPU 68%'
-        else if Pos('CPU', AChip.FormatStr) > 0 then Result := 'CPU 34%'
-        else if Pos('VRAM', AChip.FormatStr) > 0 then Result := 'VRAM 5.2 GiB'
-        else if Pos('RAM', AChip.FormatStr) > 0 then Result := 'RAM 12.4 GiB'
-        else if Pos('MIN', AChip.FormatStr) > 0 then Result := 'MIN 5.8 ms'
-        else if Pos('MAX', AChip.FormatStr) > 0 then Result := 'MAX 9.2 ms';
-      end;
-    end;
-  end;
+  // Single shared mock mapping lives in the model (palette previews reuse it).
+  Result := MockSampleTextForChip(AChip);
 end;
 
 function CanvasTextForChip(AChip: TMhChip; AMode: TCanvasTextMode): string;

@@ -91,6 +91,7 @@ type
     procedure TestFinishDialogShortBgmodQuoting;
     procedure TestLaunchSplashPropagatesToAllGameConfigs;
     procedure TestBootSplashFullBrandingLogo;
+    procedure TestPaletteBadgeCountsDocumentChips;
     procedure TestDlssEnablerTagMatchingNoFalseUpdate;
     procedure TestDlssEnablerUpdateStatusDisplay;
     procedure TestDlssEnablerChannelUpdateSuppressesDowngrades;
@@ -4046,6 +4047,55 @@ begin
   finally
     goverlayform.HideBootSplash;
   end;
+end;
+
+procedure TGoverlayGuiTests.TestPaletteBadgeCountsDocumentChips;
+var
+  Baseline, i: Integer;
+
+  procedure PumpPalette;
+  var
+    j: Integer;
+  begin
+    // Badge refresh is queued async from the mutation commit.
+    for j := 1 to 40 do
+    begin
+      Application.ProcessMessages;
+      Sleep(25);
+    end;
+  end;
+
+begin
+  goverlayform.FMangoHudNextUi.SelectPreset(mnpDefault);
+  goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+  PumpPalette;
+
+  Baseline := goverlayform.FMangoHudNextUi.PaletteChipCount('gpu_temp');
+
+  goverlayform.FMangoHudNextUi.InsertPaletteChip('gpu_temp');
+  goverlayform.FMangoHudNextUi.InsertPaletteChip('gpu_temp');
+  PumpPalette;
+  AssertEquals('badge counts both inserts',
+    Baseline + 2, goverlayform.FMangoHudNextUi.PaletteChipCount('gpu_temp'));
+
+  // Delete removes the selected (just inserted) chip; Ctrl+Z restores it.
+  AssertTrue('Delete handled by canvas',
+    goverlayform.FMangoHudNextUi.CanvasCtrl.HandleKeyDown(46, []));
+  PumpPalette;
+  AssertEquals('badge drops after delete',
+    Baseline + 1, goverlayform.FMangoHudNextUi.PaletteChipCount('gpu_temp'));
+
+  AssertTrue('Ctrl+Z handled by canvas',
+    goverlayform.FMangoHudNextUi.CanvasCtrl.HandleKeyDown(Ord('Z'), [ssCtrl]));
+  PumpPalette;
+  AssertEquals('badge restored after undo',
+    Baseline + 2, goverlayform.FMangoHudNextUi.PaletteChipCount('gpu_temp'));
+
+  // Leave no stray chips behind for later tests.
+  for i := 1 to 2 do
+    goverlayform.FMangoHudNextUi.CanvasCtrl.HandleKeyDown(46, []);
+  goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+  PumpPalette;
 end;
 
 procedure TGoverlayGuiTests.TestDlssEnablerTagMatchingNoFalseUpdate;

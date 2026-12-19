@@ -141,7 +141,7 @@ GOverlay SHALL represent editable MangoHud Next HUD layouts as a 3-level hierarc
 - **THEN** GOverlay reloads `mangohud-next-layout.json` and restores the exact window positions, sections, rows, and chip properties
 
 ### Requirement: Searchable atomic chip palette and canvas composition
-The `Designer` tab SHALL provide a searchable, categorized palette of atomic chips covering Performance, GPU, CPU & RAM, System/Extras metrics, and layout widgets (`Frametime Graph`, `Progress Bar`, `Text`, `Icon`, `Horizontal Divider`, `Vertical Separator`, `Spacer`, `Custom Exec`), supporting drag-and-drop and double-click insertion into the active section. Chips SHALL appear in catalog order with each category header above its items and categories SHALL be collapsible; dragging a chip SHALL show a visible insertion indicator at the drop position.
+The `Designer` tab SHALL provide a searchable, categorized palette of atomic chips covering Performance, GPU, CPU & RAM, System/Extras metrics, and layout widgets (`Frametime Graph`, `Progress Bar`, `Text`, `Icon`, `Horizontal Divider`, `Vertical Separator`, `Spacer`, `Custom Exec`), supporting click and drag-and-drop insertion. Chips SHALL appear in catalog order with each category header above its items and categories SHALL be collapsible; dragging a chip SHALL show a visible insertion indicator at the drop position. Each palette item SHALL be a card showing the chip title, a short description, a sample rendered value, and a role-color accent derived from the chip's default color. When the same metric already appears in the Designer document, its card SHALL show how many times it is present, kept current as the document changes.
 
 #### Scenario: Dragging a chip into a row, between rows, or onto empty canvas
 - **WHEN** the user drags a chip from the palette and drops it beside an existing chip, between two rows, or on empty canvas space
@@ -158,6 +158,18 @@ The `Designer` tab SHALL provide a searchable, categorized palette of atomic chi
 #### Scenario: Palette search with no matches shows an empty state
 - **WHEN** the user types a palette search query that matches no chip
 - **THEN** the palette shows a "no results" message instead of a blank panel
+
+#### Scenario: Searching by description finds a chip
+- **WHEN** the user searches a word that appears only in a chip's description (e.g. "hotspot")
+- **THEN** that chip is shown in the filtered palette
+
+#### Scenario: Chip already in the document shows its count
+- **WHEN** the Designer document already contains a chip with the same metric and the user views the palette
+- **THEN** that chip's card shows the number of existing instances, and inserting another instance updates the count
+
+#### Scenario: Clearing the palette search
+- **WHEN** the user activates the search clear control or the empty-state action
+- **THEN** the search text is emptied and the full categorized palette is shown again
 
 ### Requirement: WYSIWYG canvas with resolution reference and quick anchors
 The `Designer` canvas SHALL render windows, sections, accent bars, and chips with mock telemetry scaled to a reference display resolution—auto-detected from the active display by default, with a selector to force standard or custom `W×H` resolutions—and SHALL provide 3×3 quick anchor controls (`↖ ↑ ↗ / ← · → / ↙ ↓ ↘`) to position any selected window. The canvas SHALL open on the currently active theme's layout (generally Stock) rather than a blank document, SHALL support Fit/100% zoom and panning, and SHALL highlight the selection at every hierarchy level including rows.

@@ -79,10 +79,18 @@ type
     FPaletteEntries: array of record
       Ctrl: TControl;
       Cat: string;
+      CatCount: Integer;
       IsHeader: Boolean;
       ExpTop: Integer;
     end;
+    FPaletteCounts: array of Integer;
+    FPaletteSearchRow: TPanel;
+    FPaletteSearchGlyph: TLabel;
+    FPaletteClearLbl: TLabel;
+    FPaletteCountLbl: TLabel;
+    FHoveredPaletteCard: TPanel;
     FPaletteAnimTimer: TTimer;
+    FPaletteRefreshTimer: TTimer;
     FPaletteAnimCat: string;
     FPaletteAnimExpand: Boolean;
     FPaletteAnimStep: Integer;
@@ -256,6 +264,16 @@ type
 
     // Events
     procedure PaletteSearchChange(Sender: TObject);
+    procedure PaletteCardPaint(Sender: TObject);
+    procedure SchedulePaletteRebuild;
+    procedure PaletteRefreshTimerTick(Sender: TObject);
+    procedure PaletteHeaderPaint(Sender: TObject);
+    procedure PaletteSearchRowPaint(Sender: TObject);
+    procedure PaletteCardMouseEnter(Sender: TObject);
+    procedure PaletteCardMouseLeave(Sender: TObject);
+    procedure PaletteClearSearchClick(Sender: TObject);
+    function PaletteHeaderCaption(const ACat: string; ACount: Integer; ACollapsed: Boolean): string;
+    function CountCatalogChipsInDoc(const AItem: TMhChipCatalogItem): Integer;
     procedure PaletteChipClick(Sender: TObject);
     procedure PaletteChipDblClick(Sender: TObject);
     procedure PaletteChipMouseDown(Sender: TObject; Button: TMouseButton;
@@ -359,6 +377,7 @@ type
     procedure EditThemeInYaml(const AThemeId: string);
     procedure SetCustomYamlMode(AEnabled: Boolean);
     procedure InsertPaletteChip(const ACatalogId: string);
+    function PaletteChipCount(const ACatalogId: string): Integer;
     function SaveAsUserPreset(const AName: string): Boolean;
     function OwnsTabSheet(ATab: TTabSheet): Boolean;
     function GetThemeCardId(AIndex: Integer): string;
@@ -506,7 +525,7 @@ begin
   FHoveredPresetCard := nil;
   FUpdating := False;
   FHasPendingSave := False;
-  FPaletteTargetW := 215;
+  FPaletteTargetW := 250;
   FInspectorTargetW := INSP_PANEL_W;
   FWinDirSel := 0;
   FSecAccentSel := 0;
@@ -525,6 +544,12 @@ begin
   FPaletteAnimTimer.Enabled := False;
   FPaletteAnimTimer.Interval := 16;
   FPaletteAnimTimer.OnTimer := @PaletteAnimTick;
+  // Deferred palette rebuilds (badges) ride a timer owned by this helper:
+  // unlike QueueAsyncCall it cannot fire into a freed helper on shutdown.
+  FPaletteRefreshTimer := TTimer.Create(nil);
+  FPaletteRefreshTimer.Enabled := False;
+  FPaletteRefreshTimer.Interval := 30;
+  FPaletteRefreshTimer.OnTimer := @PaletteRefreshTimerTick;
   FAdvAnimTimer := TTimer.Create(nil);
   FAdvAnimTimer.Enabled := False;
   FAdvAnimTimer.Interval := 16;
@@ -575,6 +600,8 @@ begin
   FPanelAnimTimer.Free;
   FPaletteAnimTimer.Enabled := False;
   FPaletteAnimTimer.Free;
+  FPaletteRefreshTimer.Enabled := False;
+  FPaletteRefreshTimer.Free;
   if Assigned(FCanvasMenu) then
     FCanvasMenu.Free;
   FAdvAnimTimer.Enabled := False;
@@ -1013,14 +1040,69 @@ begin
   FPalettePanel := TPanel.Create(FDesignerBody);
   FPalettePanel.Parent := FDesignerBody;
   FPalettePanel.Align := alLeft;
-  FPalettePanel.Width := 215;
+  FPalettePanel.Width := 250;
   FPalettePanel.BevelOuter := bvNone;
 
-  FPaletteSearchEdit := TEdit.Create(FPalettePanel);
-  FPaletteSearchEdit.Parent := FPalettePanel;
-  FPaletteSearchEdit.Align := alTop;
-  FPaletteSearchEdit.TextHint := 'Search chips (FPS, GPU...)';
+  // Search row: inset edit with magnifier glyph, clear affordance and
+  // shown/total counter inside the field (simulation P2), not flush
+  // full-bleed against the panel edges.
+  FPaletteSearchRow := TPanel.Create(FPalettePanel);
+  FPaletteSearchRow.Parent := FPalettePanel;
+  FPaletteSearchRow.Align := alTop;
+  FPaletteSearchRow.Height := 48;
+  FPaletteSearchRow.BevelOuter := bvNone;
+  FPaletteSearchRow.OnPaint := @PaletteSearchRowPaint;
+
+  FPaletteSearchGlyph := TLabel.Create(FPaletteSearchRow);
+  FPaletteSearchGlyph.Parent := FPaletteSearchRow;
+  FPaletteSearchGlyph.Caption := '⌕';
+  FPaletteSearchGlyph.Anchors := [akLeft, akTop];
+  FPaletteSearchGlyph.BorderSpacing.Left := 14;
+  FPaletteSearchGlyph.BorderSpacing.Top := 13;
+  FPaletteSearchGlyph.Font.Size := 13;
+  FPaletteSearchGlyph.Transparent := True;
+  FPaletteSearchGlyph.SetBounds(14, 10, 18, 20);
+
+  FPaletteSearchEdit := TEdit.Create(FPaletteSearchRow);
+  FPaletteSearchEdit.Parent := FPaletteSearchRow;
+  FPaletteSearchEdit.Anchors := [akLeft, akRight, akTop];
+  FPaletteSearchEdit.BorderSpacing.Left := 34;
+  FPaletteSearchEdit.BorderSpacing.Right := 78;
+  FPaletteSearchEdit.BorderSpacing.Top := 9;
+  FPaletteSearchEdit.Height := 30;
+  FPaletteSearchEdit.BorderStyle := bsSingle;
+  FPaletteSearchEdit.SetBounds(34, 9,
+    Max(60, FPaletteSearchRow.ClientWidth - 34 - 78), 30);
+  FPaletteSearchEdit.TextHint := 'Search chips…';
   FPaletteSearchEdit.OnChange := @PaletteSearchChange;
+
+  FPaletteCountLbl := TLabel.Create(FPaletteSearchRow);
+  FPaletteCountLbl.Parent := FPaletteSearchRow;
+  FPaletteCountLbl.Anchors := [akRight, akTop];
+  FPaletteCountLbl.BorderSpacing.Right := 10;
+  FPaletteCountLbl.BorderSpacing.Top := 16;
+  FPaletteCountLbl.Width := 46;
+  FPaletteCountLbl.Caption := '';
+  FPaletteCountLbl.Alignment := taRightJustify;
+  FPaletteCountLbl.Font.Size := 9;
+  FPaletteCountLbl.Transparent := True;
+  FPaletteCountLbl.SetBounds(FPaletteSearchRow.ClientWidth - 56, 16, 46, 16);
+
+  FPaletteClearLbl := TLabel.Create(FPaletteSearchRow);
+  FPaletteClearLbl.Parent := FPaletteSearchRow;
+  FPaletteClearLbl.Anchors := [akRight, akTop];
+  FPaletteClearLbl.BorderSpacing.Right := 60;
+  FPaletteClearLbl.BorderSpacing.Top := 14;
+  FPaletteClearLbl.Width := 18;
+  FPaletteClearLbl.Caption := '✕';
+  FPaletteClearLbl.Alignment := taCenter;
+  FPaletteClearLbl.Cursor := crHandPoint;
+  FPaletteClearLbl.Hint := 'Clear search';
+  FPaletteClearLbl.ShowHint := True;
+  FPaletteClearLbl.Visible := False;
+  FPaletteClearLbl.Transparent := True;
+  FPaletteClearLbl.OnClick := @PaletteClearSearchClick;
+  FPaletteClearLbl.SetBounds(FPaletteSearchRow.ClientWidth - 78, 14, 18, 18);
 
   FPaletteScroll := TScrollBox.Create(FPalettePanel);
   FPaletteScroll.Parent := FPalettePanel;
@@ -1882,115 +1964,172 @@ begin
 end;
 
 procedure TMangoHudNextUiHelper.RebuildPaletteList(const AFilter: string);
+const
+  CARD_H = 54;
+  CARD_STEP = 62;
 var
-  i, Y, W, MatchCount, YExp, HeaderTopCol: Integer;
+  i, Y, W, MatchCount, YExp, HeaderTopCol, CatTotal: Integer;
   Q, LastCat: string;
   Item: TMhChipCatalogItem;
   CatLbl: TLabel;
-  Btn: TBitBtn;
+  Card: TPanel;
+  HdrPanel: TPanel;
   IsLight, CatCollapsed: Boolean;
   Tok: TMhDesignerTokens;
+  CatCounts: TStringList;
 begin
   if Assigned(FPaletteAnimTimer) then
     FPaletteAnimTimer.Enabled := False;
+  // Rebuild frees every card; drop the hover reference first.
+  FHoveredPaletteCard := nil;
   while FPaletteListPanel.ControlCount > 0 do
     FPaletteListPanel.Controls[0].Free;
   SetLength(FPaletteEntries, 0);
 
+  // Presence badges: occurrences of each catalog metric in the document.
+  SetLength(FPaletteCounts, GetChipCatalogCount);
+  for i := 0 to GetChipCatalogCount - 1 do
+    FPaletteCounts[i] := CountCatalogChipsInDoc(GetChipCatalogItem(i));
+
   IsLight := CurrentTheme = tmLight;
   Tok := DesignerTokens(IsLight);
   Q := LowerCase(Trim(AFilter));
-  LastCat := '';
-  MatchCount := 0;
-  Y := 4;
-  YExp := 4;
-  HeaderTopCol := 4;
-  W := Max(180, FPaletteScroll.ClientWidth - 12);
-  FPaletteLastW := W;
-  CatCollapsed := False;
-
-  for i := 0 to GetChipCatalogCount - 1 do
-  begin
-    Item := GetChipCatalogItem(i);
-    if (Q <> '') and
-       (Pos(Q, LowerCase(Item.Title)) = 0) and
-       (Pos(Q, LowerCase(Item.Category)) = 0) and
-       (Pos(Q, LowerCase(Item.MetricKey)) = 0) then
-      Continue;
-
-    if Item.Category <> LastCat then
+  CatCounts := TStringList.Create;
+  try
+    for i := 0 to GetChipCatalogCount - 1 do
     begin
-      LastCat := Item.Category;
-      CatCollapsed := (Q = '') and Assigned(FPaletteCollapsed) and
-        (FPaletteCollapsed.IndexOf(LastCat) >= 0);
-      CatLbl := TLabel.Create(FPaletteListPanel);
-      CatLbl.Parent := FPaletteListPanel;
+      Item := GetChipCatalogItem(i);
+      if (Q <> '') and
+         (Pos(Q, LowerCase(Item.Title)) = 0) and
+         (Pos(Q, LowerCase(Item.Category)) = 0) and
+         (Pos(Q, LowerCase(Item.MetricKey)) = 0) and
+         (Pos(Q, LowerCase(Item.Description)) = 0) then
+        Continue;
+      CatCounts.Values[Item.Category] :=
+        IntToStr(StrToIntDef(CatCounts.Values[Item.Category], 0) + 1);
+    end;
+
+    LastCat := '';
+    MatchCount := 0;
+    Y := 4;
+    YExp := 4;
+    HeaderTopCol := 4;
+    W := Max(180, FPaletteScroll.ClientWidth - 12);
+    FPaletteLastW := W;
+    CatCollapsed := False;
+
+    for i := 0 to GetChipCatalogCount - 1 do
+    begin
+      Item := GetChipCatalogItem(i);
+      if (Q <> '') and
+         (Pos(Q, LowerCase(Item.Title)) = 0) and
+         (Pos(Q, LowerCase(Item.Category)) = 0) and
+         (Pos(Q, LowerCase(Item.MetricKey)) = 0) and
+         (Pos(Q, LowerCase(Item.Description)) = 0) then
+        Continue;
+
+      if Item.Category <> LastCat then
+      begin
+        LastCat := Item.Category;
+        CatCollapsed := (Q = '') and Assigned(FPaletteCollapsed) and
+          (FPaletteCollapsed.IndexOf(LastCat) >= 0);
+        CatTotal := StrToIntDef(CatCounts.Values[LastCat], 0);
+        HdrPanel := TPanel.Create(FPaletteListPanel);
+        HdrPanel.Parent := FPaletteListPanel;
+        HdrPanel.BevelOuter := bvNone;
+        HdrPanel.Hint := LastCat;
+        HdrPanel.Cursor := crHandPoint;
+        HdrPanel.OnClick := @PaletteCategoryClick;
+        HdrPanel.OnPaint := @PaletteHeaderPaint;
+        HdrPanel.OnMouseEnter := @PaletteCardMouseEnter;
+        HdrPanel.OnMouseLeave := @PaletteCardMouseLeave;
+        HdrPanel.SetBounds(4, Y, W, 30);
+        HeaderTopCol := Y;
+        SetLength(FPaletteEntries, Length(FPaletteEntries) + 1);
+        with FPaletteEntries[High(FPaletteEntries)] do
+        begin
+          Ctrl := HdrPanel;
+          Cat := LastCat;
+          CatCount := CatTotal;
+          IsHeader := True;
+          ExpTop := YExp;
+        end;
+        HdrPanel.Invalidate;
+        Inc(Y, 32);
+        Inc(YExp, 32);
+      end;
+
+      Inc(MatchCount);
+      Card := TPanel.Create(FPaletteListPanel);
+      Card.Parent := FPaletteListPanel;
+      Card.BevelOuter := bvNone;
+      Card.Hint := Item.Description + ' (click or drag to canvas)';
+      Card.ShowHint := True;
+      Card.Cursor := crHandPoint;
+      Card.Tag := i;
       if CatCollapsed then
-        CatLbl.Caption := '  ▸ ' + LastCat
+      begin
+        Card.SetBounds(4, HeaderTopCol, W, CARD_H);
+        Card.Visible := False;
+      end
       else
-        CatLbl.Caption := '  ▾ ' + LastCat;
-      CatLbl.Hint := LastCat;
-      CatLbl.Cursor := crHandPoint;
-      CatLbl.OnClick := @PaletteCategoryClick;
-      CatLbl.Font.Style := [fsBold];
-      CatLbl.Font.Size := 8;
-      CatLbl.AutoSize := False;
-      CatLbl.Layout := tlBottom;
-      if IsLight then CatLbl.Font.Color := RGBToColor(71, 85, 105)
-      else CatLbl.Font.Color := RGBToColor(170, 170, 170);
-      CatLbl.SetBounds(4, Y, W, 22);
-      HeaderTopCol := Y;
+        Card.SetBounds(4, Y, W, CARD_H);
       SetLength(FPaletteEntries, Length(FPaletteEntries) + 1);
       with FPaletteEntries[High(FPaletteEntries)] do
       begin
-        Ctrl := CatLbl;
+        Ctrl := Card;
         Cat := LastCat;
-        IsHeader := True;
+        CatCount := 0;
+        IsHeader := False;
         ExpTop := YExp;
       end;
+      Inc(YExp, CARD_STEP);
+      if not CatCollapsed then
+        Inc(Y, CARD_STEP);
+      Card.OnPaint := @PaletteCardPaint;
+      Card.OnClick := @PaletteChipClick;
+      Card.OnMouseDown := @PaletteChipMouseDown;
+      Card.OnMouseEnter := @PaletteCardMouseEnter;
+      Card.OnMouseLeave := @PaletteCardMouseLeave;
+    end;
+
+    if MatchCount = 0 then
+    begin
+      CatLbl := TLabel.Create(FPaletteListPanel);
+      CatLbl.Parent := FPaletteListPanel;
+      CatLbl.Caption := '  No chips match your search — click to clear.';
+      CatLbl.Hint := 'Clear search';
+      CatLbl.Cursor := crHandPoint;
+      CatLbl.OnClick := @PaletteClearSearchClick;
+      CatLbl.AutoSize := False;
+      CatLbl.SetBounds(4, Y, W, 22);
       Inc(Y, 24);
-      Inc(YExp, 24);
     end;
-
-    Inc(MatchCount);
-    Btn := TBitBtn.Create(FPaletteListPanel);
-    Btn.Parent := FPaletteListPanel;
-    Btn.Caption := '+ ' + Item.Title;
-    Btn.Hint := Item.Description + ' (click or drag to canvas)';
-    Btn.ShowHint := True;
-    Btn.Tag := i;
-    if CatCollapsed then
-    begin
-      Btn.SetBounds(4, HeaderTopCol, W, 26);
-      Btn.Visible := False;
-    end
-    else
-      Btn.SetBounds(4, Y, W, 26);
-    SetLength(FPaletteEntries, Length(FPaletteEntries) + 1);
-    with FPaletteEntries[High(FPaletteEntries)] do
-    begin
-      Ctrl := Btn;
-      Cat := LastCat;
-      IsHeader := False;
-      ExpTop := YExp;
-    end;
-    Inc(YExp, 28);
-    if not CatCollapsed then
-      Inc(Y, 28);
-    StyleBitBtnTheme(Btn, Tok.Text, Tok.Panel);
-    Btn.OnClick := @PaletteChipClick;
-    Btn.OnMouseDown := @PaletteChipMouseDown;
+  finally
+    CatCounts.Free;
   end;
 
-  if MatchCount = 0 then
+  if Assigned(FPaletteCountLbl) then
   begin
-    CatLbl := TLabel.Create(FPaletteListPanel);
-    CatLbl.Parent := FPaletteListPanel;
-    CatLbl.Caption := '  No chips match your search.';
-    CatLbl.AutoSize := False;
-    CatLbl.SetBounds(4, Y, W, 22);
-    Inc(Y, 24);
+    FPaletteCountLbl.Caption :=
+      IntToStr(MatchCount) + '/' + IntToStr(GetChipCatalogCount);
+    FPaletteCountLbl.Font.Color := Tok.Muted;
   end;
+  if Assigned(FPaletteClearLbl) then
+    FPaletteClearLbl.Font.Color := Tok.Muted;
+  if Assigned(FPaletteSearchGlyph) then
+    FPaletteSearchGlyph.Font.Color := Tok.Muted;
+  if Assigned(FPaletteSearchEdit) then
+  begin
+    if IsLight then
+      FPaletteSearchEdit.Color := RGBToColor(255, 255, 255)
+    else
+      FPaletteSearchEdit.Color := RGBToColor(17, 26, 45);
+  end;
+  if Assigned(FPaletteSearchRow) then
+    FPaletteSearchRow.Invalidate;
+  if Assigned(FPaletteClearLbl) then
+    FPaletteClearLbl.Visible := Q <> '';
 
   FPaletteListPanel.Height := Y + 4;
 end;
@@ -2001,8 +2140,8 @@ var
   Idx: Integer;
   WasCollapsed: Boolean;
 begin
-  if not (Sender is TLabel) then Exit;
-  Cat := TLabel(Sender).Hint;
+  if not (Sender is TControl) then Exit;
+  Cat := TControl(Sender).Hint;
   if Cat = '' then Exit;
   if not Assigned(FPaletteCollapsed) then
   begin
@@ -2028,6 +2167,19 @@ begin
   RebuildPaletteList(FPaletteSearchEdit.Text);
 end;
 
+procedure TMangoHudNextUiHelper.SchedulePaletteRebuild;
+begin
+  if Assigned(FPaletteRefreshTimer) then
+    FPaletteRefreshTimer.Enabled := True;
+end;
+
+procedure TMangoHudNextUiHelper.PaletteRefreshTimerTick(Sender: TObject);
+begin
+  FPaletteRefreshTimer.Enabled := False;
+  if Assigned(FPaletteSearchEdit) then
+    RebuildPaletteList(FPaletteSearchEdit.Text);
+end;
+
 procedure TMangoHudNextUiHelper.StartPaletteCategoryAnim(const ACat: string; AExpand: Boolean);
 var
   i, Y, HdrTop: Integer;
@@ -2051,14 +2203,14 @@ begin
       CurCat := FPaletteEntries[i].Cat;
       HdrTop := Y;
       FPaletteAnimTo[i] := Y;
-      Inc(Y, 24);
+      Inc(Y, 32);
     end
     else if FPaletteCollapsed.IndexOf(CurCat) >= 0 then
       FPaletteAnimTo[i] := HdrTop
     else
     begin
       FPaletteAnimTo[i] := Y;
-      Inc(Y, 28);
+      Inc(Y, 62);
     end;
   end;
   FPaletteAnimCat := ACat;
@@ -2069,10 +2221,7 @@ begin
   for i := 0 to High(FPaletteEntries) do
     if FPaletteEntries[i].IsHeader and (FPaletteEntries[i].Cat = ACat) then
     begin
-      if AExpand then
-        TLabel(FPaletteEntries[i].Ctrl).Caption := '  ▾ ' + ACat
-      else
-        TLabel(FPaletteEntries[i].Ctrl).Caption := '  ▸ ' + ACat;
+      FPaletteEntries[i].Ctrl.Invalidate;
     end
     else if AExpand and (FPaletteEntries[i].Cat = ACat) then
       FPaletteEntries[i].Ctrl.Visible := False;
@@ -2782,6 +2931,8 @@ begin
   FCanvasCtrl.Invalidate;
   SyncInspectorFromSelection;
   ScheduleAutosave;
+  // Deferred: palette cards may be mid-click/drag dispatch.
+  SchedulePaletteRebuild;
 end;
 
 procedure TMangoHudNextUiHelper.CommitDesignerMutationPushless;
@@ -3062,9 +3213,9 @@ begin
   end;
 
   if AContentW < 1100 then
-    FPaletteTargetW := 185
+    FPaletteTargetW := 215
   else
-    FPaletteTargetW := 215;
+    FPaletteTargetW := 250;
   // Inspector never shrinks below the grid floor; the canvas yields instead.
   FInspectorTargetW := INSP_PANEL_W;
   if not (Assigned(FPanelAnimTimer) and FPanelAnimTimer.Enabled) then
@@ -3127,6 +3278,7 @@ begin
   UpdatePresetCardStyles;
   SyncInspectorFromSelection;
   ScheduleAutosave;
+  SchedulePaletteRebuild;
 end;
 
 procedure TMangoHudNextUiHelper.SelectColorTheme(ATheme: TMangoHudNextColorTheme);
@@ -3176,6 +3328,7 @@ begin
   UpdatePresetCardStyles;
   SyncInspectorFromSelection;
   ScheduleAutosave;
+  SchedulePaletteRebuild;
 end;
 
 procedure TMangoHudNextUiHelper.ClearTheme;
@@ -3216,6 +3369,24 @@ end;
 procedure TMangoHudNextUiHelper.InsertPaletteChip(const ACatalogId: string);
 begin
   FCanvasCtrl.InsertChipFromCatalog(ACatalogId);
+end;
+
+function TMangoHudNextUiHelper.PaletteChipCount(const ACatalogId: string): Integer;
+var
+  Item: TMhChipCatalogItem;
+  i: Integer;
+begin
+  Result := 0;
+  for i := 0 to GetChipCatalogCount - 1 do
+  begin
+    Item := GetChipCatalogItem(i);
+    if SameText(Item.Id, ACatalogId) then
+    begin
+      if i <= High(FPaletteCounts) then
+        Result := FPaletteCounts[i];
+      Exit;
+    end;
+  end;
 end;
 
 function TMangoHudNextUiHelper.SaveAsUserPreset(const AName: string): Boolean;
@@ -3968,6 +4139,285 @@ begin
   RebuildPaletteList(FPaletteSearchEdit.Text);
 end;
 
+procedure TMangoHudNextUiHelper.PaletteClearSearchClick(Sender: TObject);
+begin
+  if Assigned(FPaletteSearchEdit) then
+    FPaletteSearchEdit.Text := ''; // OnChange rebuilds and hides the clear affordance
+end;
+
+function TMangoHudNextUiHelper.PaletteHeaderCaption(const ACat: string;
+  ACount: Integer; ACollapsed: Boolean): string;
+begin
+  if ACollapsed then
+    Result := '  ▸ ' + ACat + ' (' + IntToStr(ACount) + ')'
+  else
+    Result := '  ▾ ' + ACat + ' (' + IntToStr(ACount) + ')';
+end;
+
+function TMangoHudNextUiHelper.CountCatalogChipsInDoc(const AItem: TMhChipCatalogItem): Integer;
+var
+  Doc: TMhDesignerDoc;
+  wi, si, ri, ci: Integer;
+  Ch: TMhChip;
+  Match: Boolean;
+begin
+  Result := 0;
+  if not Assigned(FConfig) or not Assigned(FConfig.DesignerDoc) then Exit;
+  Doc := FConfig.DesignerDoc;
+  for wi := 0 to Doc.WindowCount - 1 do
+    for si := 0 to Doc.Windows[wi].SectionCount - 1 do
+      for ri := 0 to Doc.Windows[wi].Sections[si].RowCount - 1 do
+        for ci := 0 to Doc.Windows[wi].Sections[si].Rows[ri].ChipCount - 1 do
+        begin
+          Ch := Doc.Windows[wi].Sections[si].Rows[ri].Chips[ci];
+          if AItem.Kind = mckMetric then
+            Match := (Ch.Kind = mckMetric) and SameText(Ch.MetricKey, AItem.MetricKey)
+          else
+            Match := (Ch.Kind = AItem.Kind) and
+              ((AItem.MetricKey = '') or SameText(Ch.MetricKey, AItem.MetricKey));
+          if Match then Inc(Result);
+        end;
+end;
+
+procedure TMangoHudNextUiHelper.PaletteCardMouseEnter(Sender: TObject);
+var
+  NewHover: TPanel;
+begin
+  if not (Sender is TPanel) then Exit;
+  NewHover := TPanel(Sender);
+  if NewHover <> FHoveredPaletteCard then
+  begin
+    if Assigned(FHoveredPaletteCard) then
+      FHoveredPaletteCard.Invalidate;
+    FHoveredPaletteCard := NewHover;
+    FHoveredPaletteCard.Invalidate;
+  end;
+end;
+
+procedure TMangoHudNextUiHelper.PaletteCardMouseLeave(Sender: TObject);
+begin
+  if Assigned(FHoveredPaletteCard) and (Sender = FHoveredPaletteCard) then
+  begin
+    FHoveredPaletteCard := nil;
+    TPanel(Sender).Invalidate;
+  end;
+end;
+
+procedure TMangoHudNextUiHelper.PaletteCardPaint(Sender: TObject);
+var
+  Card: TPanel;
+  Item: TMhChipCatalogItem;
+  Tok: TMhDesignerTokens;
+  Idx, SampleW, BadgeW, BadgeX, TitleMaxW: Integer;
+  RoleColor, CardBg, HoverBg, BorderCol: TColor;
+  IsHovered: Boolean;
+  Sample, BadgeText, TitleText, DescText: string;
+
+  function RoleColorOf(const AHex: string; AFallback: TColor): TColor;
+  var
+    R, G, B: Integer;
+  begin
+    Result := AFallback;
+    if Length(Trim(AHex)) >= 6 then
+    begin
+      R := StrToIntDef('$' + Copy(Trim(AHex), 1, 2), -1);
+      G := StrToIntDef('$' + Copy(Trim(AHex), 3, 2), -1);
+      B := StrToIntDef('$' + Copy(Trim(AHex), 5, 2), -1);
+      if (R >= 0) and (G >= 0) and (B >= 0) then
+        Result := RGBToColor(R, G, B);
+    end;
+  end;
+
+  function TruncateTo(const S: string; AMaxWidth: Integer): string;
+  begin
+    Result := S;
+    while (Result <> '') and (Card.Canvas.TextWidth(Result) > AMaxWidth) do
+      Result := Copy(Result, 1, Length(Result) - 1);
+    if (Result <> S) and (Length(Result) > 1) then
+      Result := Copy(Result, 1, Length(Result) - 1) + '…';
+  end;
+
+begin
+  if not (Sender is TPanel) then Exit;
+  Card := TPanel(Sender);
+  Idx := Card.Tag;
+  if (Idx < 0) or (Idx >= GetChipCatalogCount) then Exit;
+  Item := GetChipCatalogItem(Idx);
+  Tok := DesignerTokens(CurrentTheme = tmLight);
+
+  // Own chrome: DrawCardChrome's idle fill is nearly identical to the
+  // palette panel background, which made cards indistinguishable.
+  // Lighter fill + visible border, like the approved simulation.
+  if CurrentTheme = tmLight then
+  begin
+    CardBg := RGBToColor(255, 255, 255);
+    HoverBg := RGBToColor(238, 244, 252);
+    BorderCol := RGBToColor(203, 213, 225);
+  end
+  else
+  begin
+    CardBg := RGBToColor(31, 42, 67);
+    HoverBg := RGBToColor(43, 57, 91);
+    BorderCol := RGBToColor(62, 79, 118);
+  end;
+  IsHovered := Card = FHoveredPaletteCard;
+  Card.Canvas.Brush.Color := Tok.Bg;
+  Card.Canvas.Brush.Style := bsSolid;
+  Card.Canvas.Pen.Color := Tok.Bg;
+  Card.Canvas.Pen.Width := 1;
+  Card.Canvas.FillRect(Card.ClientRect);
+  {$IFDEF LCLqt6}
+  if Card.Canvas.Handle <> 0 then
+    TQtDeviceContext(Card.Canvas.Handle).setRenderHint(QPainterAntialiasing, True);
+  {$ENDIF}
+  if IsHovered then
+    Card.Canvas.Brush.Color := HoverBg
+  else
+    Card.Canvas.Brush.Color := CardBg;
+  Card.Canvas.Pen.Color := BorderCol;
+  if IsHovered then
+    Card.Canvas.Pen.Color := Tok.Accent;
+  Card.Canvas.Pen.Width := 1;
+  Card.Canvas.RoundRect(1, 1, Card.Width - 1, Card.Height - 1, 16, 16);
+  // Text must paint clear: the fills above leave a solid brush behind.
+  Card.Canvas.Brush.Style := bsClear;
+
+  RoleColor := RoleColorOf(Item.DefaultColor, Tok.Muted);
+  Sample := MockSampleTextForCatalogItem(Item);
+  BadgeText := '';
+  if (Idx <= High(FPaletteCounts)) and (FPaletteCounts[Idx] > 0) then
+    BadgeText := '×' + IntToStr(FPaletteCounts[Idx]);
+
+  Card.Canvas.Font.Name := Card.Font.Name;
+  Card.Canvas.Font.Size := 10;
+  Card.Canvas.Font.Style := [fsBold];
+  Sample := TruncateTo(Sample, 108);
+  SampleW := 0;
+  if Sample <> '' then
+    SampleW := Card.Canvas.TextWidth(Sample);
+
+  BadgeW := 0;
+  BadgeX := Card.Width - 12;
+  if BadgeText <> '' then
+  begin
+    BadgeW := Card.Canvas.TextWidth(BadgeText) + 14;
+    BadgeX := Card.Width - 12 - SampleW - BadgeW;
+    if Sample <> '' then Dec(BadgeX, 8);
+    Card.Canvas.Brush.Style := bsSolid;
+    Card.Canvas.Brush.Color := Tok.Border;
+    Card.Canvas.Pen.Color := Tok.Border;
+    Card.Canvas.RoundRect(BadgeX, 8, BadgeX + BadgeW, 26, 14, 14);
+    Card.Canvas.Font.Size := 9;
+    Card.Canvas.Font.Color := Tok.Accent;
+    Card.Canvas.TextOut(BadgeX + (BadgeW - Card.Canvas.TextWidth(BadgeText)) div 2, 11, BadgeText);
+    Card.Canvas.Font.Size := 10;
+    Card.Canvas.Brush.Style := bsClear;
+  end;
+
+  if Sample <> '' then
+  begin
+    Card.Canvas.Font.Color := RoleColor;
+    Card.Canvas.TextOut(Card.Width - 12 - SampleW, 9, Sample);
+  end;
+
+  // Role dot, aligned with the title line.
+  Card.Canvas.Brush.Style := bsSolid;
+  Card.Canvas.Brush.Color := RoleColor;
+  Card.Canvas.Pen.Color := RoleColor;
+  Card.Canvas.Ellipse(11, 13, 22, 24);
+  // The dot re-solidifies the brush; title/description must paint clear.
+  Card.Canvas.Brush.Style := bsClear;
+
+  TitleMaxW := (BadgeX - 8) - 30;
+  if BadgeText = '' then
+    TitleMaxW := ((Card.Width - 12 - SampleW) - 8) - 30;
+  if TitleMaxW < 24 then TitleMaxW := 24;
+  TitleText := TruncateTo(Item.Title, TitleMaxW);
+  Card.Canvas.Font.Color := Tok.Text;
+  Card.Canvas.TextOut(30, 9, TitleText);
+
+  DescText := TruncateTo(Item.Description, Card.Width - 42);
+  Card.Canvas.Font.Style := [];
+  Card.Canvas.Font.Size := 8;
+  Card.Canvas.Font.Color := Tok.Muted;
+  Card.Canvas.TextOut(30, 32, DescText);
+end;
+
+procedure TMangoHudNextUiHelper.PaletteHeaderPaint(Sender: TObject);
+var
+  Pnl: TPanel;
+  Tok: TMhDesignerTokens;
+  Cat, CountText, ChevText: string;
+  Collapsed, Hovered: Boolean;
+  i, CatCount, ChevW, CountW: Integer;
+begin
+  if not (Sender is TPanel) then Exit;
+  Pnl := TPanel(Sender);
+  Cat := Pnl.Hint;
+  Tok := DesignerTokens(CurrentTheme = tmLight);
+  Hovered := Pnl = FHoveredPaletteCard;
+
+  Pnl.Canvas.Brush.Color := Tok.Bg;
+  Pnl.Canvas.Brush.Style := bsSolid;
+  Pnl.Canvas.Pen.Color := Tok.Bg;
+  Pnl.Canvas.Pen.Width := 1;
+  Pnl.Canvas.FillRect(Pnl.ClientRect);
+  if Hovered then
+  begin
+    {$IFDEF LCLqt6}
+    if Pnl.Canvas.Handle <> 0 then
+      TQtDeviceContext(Pnl.Canvas.Handle).setRenderHint(QPainterAntialiasing, True);
+    {$ENDIF}
+    Pnl.Canvas.Brush.Color := Tok.Panel;
+    Pnl.Canvas.Pen.Color := Tok.Panel;
+    Pnl.Canvas.RoundRect(2, 2, Pnl.Width - 2, Pnl.Height - 2, 14, 14);
+  end;
+
+  Collapsed := Assigned(FPaletteCollapsed) and (FPaletteCollapsed.IndexOf(Cat) >= 0)
+    and (Trim(FPaletteSearchEdit.Text) = '');
+  CatCount := 0;
+  for i := 0 to High(FPaletteEntries) do
+    if FPaletteEntries[i].IsHeader and (FPaletteEntries[i].Cat = Cat) then
+    begin
+      CatCount := FPaletteEntries[i].CatCount;
+      Break;
+    end;
+
+  Pnl.Canvas.Brush.Style := bsClear;
+  Pnl.Canvas.Font.Name := Pnl.Font.Name;
+  Pnl.Canvas.Font.Size := 10;
+  Pnl.Canvas.Font.Style := [fsBold];
+  Pnl.Canvas.Font.Color := Tok.Text;
+  Pnl.Canvas.TextOut(10, 8, Cat);
+
+  if Collapsed then ChevText := '▸' else ChevText := '▾';
+  CountText := '(' + IntToStr(CatCount) + ')';
+  Pnl.Canvas.Font.Size := 9;
+  ChevW := Pnl.Canvas.TextWidth(ChevText);
+  CountW := Pnl.Canvas.TextWidth(CountText);
+  Pnl.Canvas.Font.Color := Tok.Muted;
+  Pnl.Canvas.TextOut(Pnl.Width - 12 - ChevW - 6 - CountW, 9, CountText);
+  Pnl.Canvas.Font.Color := Tok.Accent;
+  Pnl.Canvas.TextOut(Pnl.Width - 12 - ChevW, 9, ChevText);
+end;
+
+procedure TMangoHudNextUiHelper.PaletteSearchRowPaint(Sender: TObject);
+var
+  Pnl: TPanel;
+  Tok: TMhDesignerTokens;
+begin
+  // Plain background only: the edit control draws its own frame, so a
+  // painted field rect behind it read as a second, empty search box.
+  if not (Sender is TPanel) then Exit;
+  Pnl := TPanel(Sender);
+  Tok := DesignerTokens(CurrentTheme = tmLight);
+  Pnl.Canvas.Brush.Color := Tok.Bg;
+  Pnl.Canvas.Brush.Style := bsSolid;
+  Pnl.Canvas.Pen.Color := Tok.Bg;
+  Pnl.Canvas.Pen.Width := 1;
+  Pnl.Canvas.FillRect(Pnl.ClientRect);
+end;
+
 procedure TMangoHudNextUiHelper.PaletteChipClick(Sender: TObject);
 var
   Item: TMhChipCatalogItem;
@@ -4496,6 +4946,7 @@ begin
     UpdateUndoRedoButtons;
     SyncInspectorFromSelection;
     ScheduleAutosave;
+    SchedulePaletteRebuild;
   end;
 end;
 
@@ -4508,6 +4959,7 @@ begin
     UpdateUndoRedoButtons;
     SyncInspectorFromSelection;
     ScheduleAutosave;
+    SchedulePaletteRebuild;
   end;
 end;
 
@@ -4607,8 +5059,11 @@ end;
 procedure TMangoHudNextUiHelper.LayoutPanelArrows;
 begin
   if not Assigned(FPaletteArrowBtn) then Exit;
-  FPaletteArrowBtn.SetBounds(0, 8, 20, 36);
-  FInspectorArrowBtn.SetBounds(Max(0, FCanvasPanel.ClientWidth - 20), 8, 20, 36);
+  // Centered on the panel seam (mid-height tab handles), not stranded
+  // in the top corner over the canvas/search row.
+  FPaletteArrowBtn.SetBounds(0, Max(0, (FCanvasPanel.ClientHeight - 44) div 2), 18, 44);
+  FInspectorArrowBtn.SetBounds(Max(0, FCanvasPanel.ClientWidth - 18),
+    Max(0, (FCanvasPanel.ClientHeight - 44) div 2), 18, 44);
 end;
 
 procedure TMangoHudNextUiHelper.TogglePanelAnimation(APanel: TPanel; AShow: Boolean);
