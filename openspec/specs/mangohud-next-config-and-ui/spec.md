@@ -183,7 +183,7 @@ The `Designer` canvas SHALL render windows, sections, accent bars, and chips wit
 - **THEN** GOverlay shows an empty-canvas message with an action to restore the active theme's layout
 
 ### Requirement: Contextual Inspector and Undo/Redo history
-The `Designer` tab SHALL provide a contextual Inspector displaying a 4-level selection breadcrumb (`Window › Section › Row › Chip`) whose segments select that hierarchy level, editable properties for the selected element only, reorder controls, and Undo/Redo history for layout edits. Every editable field SHALL have a visible label. The Inspector SHALL present a Basic group for the selected level (Window: anchor, direction, background; Section: color, padding, separator; Chip: text, color, font size) with the remaining existing controls under a collapsed Advanced disclosure.
+The `Designer` tab SHALL provide a contextual Inspector displaying a 4-level selection breadcrumb (`Window › Section › Row › Chip`) whose segments select that hierarchy level, editable properties for the selected element only, reorder controls, and Undo/Redo history for layout edits. Every editable field SHALL have a visible, concise label associated with its control. The Inspector SHALL present properties grouped by category — Appearance, Spacing, Text, and (where applicable) a collapsible Advanced category — with controls placed in their natural category (e.g. Section accent under Appearance, Window section gap under Spacing), and SHALL NOT hide primary appearance or spacing controls behind a generic Basic/Advanced split.
 
 #### Scenario: Undo and Redo revert and restore layout edits
 - **WHEN** the user moves or deletes a chip and triggers Undo followed by Redo
@@ -191,11 +191,15 @@ The `Designer` tab SHALL provide a contextual Inspector displaying a 4-level sel
 
 #### Scenario: Selecting a chip shows chip properties, prominently labeled
 - **WHEN** the user clicks a chip on the canvas
-- **THEN** the Inspector shows the Chip basic group (text, color, font size) with a visible label on every field, and section/window properties are not shown until that level is selected
+- **THEN** the Inspector shows the Chip categories (Text, Appearance, Spacing/Layout, Advanced) with a visible label on every field, and section/window properties are not shown until that level is selected
 
 #### Scenario: Typing in a field creates one undo step
 - **WHEN** the user types a multi-character value into an Inspector text field
 - **THEN** a single Undo restores the value from before the edit began, instead of one undo step per character
+
+#### Scenario: Section accent is visible without expanding Advanced
+- **WHEN** the user selects a section on the canvas
+- **THEN** the Inspector Appearance category shows the accent edge and accent color controls directly, with no disclosure activation required
 
 ### Requirement: Editable migration of built-in presets and bundled themes
 GOverlay SHALL provide editable Designer `layout.json` templates for all built-in presets (*Default*, *FPS Only*, *Minimal Horizontal*, *Detailed*, *Multi-Window*) and all bundled themes (`horizontal-clean`, `horizontal-compact-ribbon`, `horizontal-telemetry-deck`, `horizontal-trio-cards`, `vertical-minimal-stack`, `vertical-neon-rail`, `vertical-next-telemetry`) so selecting any of them populates the `Designer` canvas for direct customization.
@@ -278,22 +282,30 @@ The `Designer` canvas SHALL draw a dot grid (theme-aware) over the viewport, SHA
 - **THEN** the dot grid remains visible against the light viewport background
 
 ### Requirement: Hex color fields paired with swatches
-Every hex color field in the Inspector (Section background, Section accent color, Chip color, Chip background) SHALL be paired with a color swatch button that stays two-way synced: picking a color rewrites the hex text, and editing the hex text updates the swatch.
+Every hex color field in the Inspector (Section background, Section accent color, Chip color, Chip background, Row background) SHALL be paired with a color swatch button placed before the hex field, staying two-way synced: picking a color rewrites the hex text preserving the full RGBA value including alpha, and editing the hex text updates the swatch. Invalid hex input SHALL be rejected in the Inspector with visible feedback and SHALL NOT be written to the document model.
 
 #### Scenario: Picking a section background color updates the hex field
 - **WHEN** the user picks a color from the Section background swatch
-- **THEN** the adjacent hex field shows the picked color and the section repaints with it after autosave
+- **THEN** the adjacent hex field shows the picked color with its alpha channel, and the section repaints with it after autosave
 
 #### Scenario: Typing a hex value updates the swatch
 - **WHEN** the user types a valid hex color into a paired field
 - **THEN** the swatch beside it shows that color
 
+#### Scenario: Invalid hex is rejected without touching the model
+- **WHEN** the user types text that is not a valid 6- or 8-digit hex color into a paired field
+- **THEN** the field shows an invalid state, the document model keeps the previous color, and the canvas does not change to a fallback color
+
 ### Requirement: Advanced settings as collapsible sections
-Each Inspector level's advanced controls SHALL be grouped under a collapsible section header (chevron and label) instead of a standalone checkbox, preserving the existing collapsed-by-default behavior and persisted expanded state.
+Controls that are not part of the primary Appearance, Spacing, or Text categories SHALL be grouped under a collapsible Advanced category header (chevron and label) instead of a standalone checkbox. Collapse state SHALL be independent per Inspector level, collapsed by default. Primary category controls SHALL remain visible without activating Advanced.
 
 #### Scenario: Expanding Advanced reveals the former controls
-- **WHEN** the user activates the Advanced section header for the Chip level
-- **THEN** chip format/background/precision/columns/unit/alignment/separator/exec controls become visible under it, and collapsing the header hides them again with the choice persisted across restarts
+- **WHEN** the user activates the Advanced category header for the Chip level
+- **THEN** the chip exec control becomes visible under it, and collapsing the header hides it again
+
+#### Scenario: Advanced state is independent per level
+- **WHEN** the user expands Advanced on the Chip level, switches to the Section level, and restarts GOverlay
+- **THEN** the Section Advanced category remains collapsed while the Chip choice is preserved
 
 ### Requirement: Designer canvas Labels/Values text modes
 The `Designer` canvas SHALL render metric chips in one of two editor text modes: `Labels` (catalog title, e.g. `GPU Power`) as the default, or `Values` (mock telemetry example, e.g. `185 W`). A segmented toggle in the status footer SHALL switch modes, and the choice SHALL persist across restarts. Non-metric chips SHALL render as before in both modes.
@@ -417,3 +429,50 @@ The Designer canvas SHALL draw every chip as a visible rectangle in the editor, 
 #### Scenario: Preview export stays rectangle-free
 - **WHEN** the user saves a preset and its `preview.png` is rendered
 - **THEN** the exported image contains no chip rectangles, even though the editor shows them
+
+### Requirement: Inspector grid layout without overlap or truncation
+The Inspector SHALL lay out controls on a fixed grid with a single control height and uniform row rhythm, at most two numeric fields per row, and a minimum panel width that keeps labels and controls fully visible. Resizing the panel or the window SHALL reposition Inspector content to the new width; no control SHALL overlap another control and no label SHALL be truncated at the minimum supported window size.
+
+#### Scenario: Narrow window keeps the full grid legible
+- **WHEN** the user shrinks the main window to its minimum supported width with the Designer open
+- **THEN** every Inspector label and control remains fully visible, with no overlap and no clipped text
+
+#### Scenario: Tab order follows the visual order
+- **WHEN** the user tabs through the Section Inspector from the first field
+- **THEN** focus moves through fields in the same order they appear visually, and activating a field's label focuses that field
+
+### Requirement: Segmented controls for small option sets
+Inspector enum options with a small, visual option set SHALL be presented as segmented controls with the active option highlighted: Window layout direction, Section accent edge, Chip alignment, and Chip separator. Combo boxes SHALL be reserved only for option sets that do not fit segmented presentation.
+
+#### Scenario: Changing accent edge updates the section immediately
+- **WHEN** the user selects the left-bar segment for the Section accent edge
+- **THEN** the segmented control highlights that option and the canvas section shows a left accent bar with the configured accent color
+
+#### Scenario: Layout direction segment switches orientation
+- **WHEN** the user selects Horizontal on the Window layout segmented control
+- **THEN** the window lays out its sections horizontally on the canvas
+
+### Requirement: Editable Row properties in the Inspector
+The Row level of the Inspector SHALL expose the Row document fields — background color, padding, and column gap — where padding and column gap accept the inherit sentinel (`-1`) meaning "inherit from Section". The Row Inspector SHALL also provide working actions to move the row up/down, add a row below, and delete the row, without requiring canvas context-menu or keyboard interaction.
+
+#### Scenario: Row padding can be set to inherit
+- **WHEN** the user sets the Row padding field to `-1`
+- **THEN** the row uses the section padding and the Inspector shows the value as inherited rather than as a literal negative spacing
+
+#### Scenario: Row actions work from the Inspector
+- **WHEN** the user activates the move-down action in the Row Inspector
+- **THEN** the row moves below the next row on the canvas and the change is undoable
+
+### Requirement: Functional Chip custom unit
+Selecting `Custom` in the Chip unit control SHALL reveal a text field bound to the chip custom unit, and the entered unit SHALL be applied to the chip value rendering. Selecting `Auto` or `None` SHALL hide the custom unit field.
+
+#### Scenario: Custom unit text is editable and applied
+- **WHEN** the user selects Custom unit and types a unit suffix
+- **THEN** the field remains visible while Custom is active and chips with that unit render values with the typed suffix
+
+### Requirement: Inspector empty-selection state
+When nothing is selected on the Designer canvas, the Inspector SHALL show a single explicit no-selection message and SHALL NOT display editable-looking property groups carrying stale values from a previous selection.
+
+#### Scenario: Clearing selection shows the empty state
+- **WHEN** the user clicks empty canvas so no element is selected
+- **THEN** the Inspector shows the no-selection message and no property fields from the previous selection remain editable

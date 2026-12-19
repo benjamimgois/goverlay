@@ -157,13 +157,32 @@ type
     FWinPosXSpin, FWinPosYSpin, FWinGapSpin, FWinScaleSpin: TSpinEdit;
     FSecScaleSpin: TSpinEdit;
     FWinBgToggle: TToggleSwitch;
-    FWinDirCombo: TComboBox;
+    FWinDirBtns: array[0..1] of TBitBtn;
+    FWinDirSel: Integer;
+    FWinScaleBar: TTrackBar;
+    FSecScaleBar: TTrackBar;
+    FSecAccentBtns: array[0..4] of TBitBtn;
+    FSecAccentSel: Integer;
+    FChipAlignBtns: array[0..3] of TBitBtn;
+    FChipAlignSel: Integer;
+    FChipSepBtns: array[0..2] of TBitBtn;
+    FChipSepSel: Integer;
+    FRowBgEdit: TEdit;
+    FRowBgBtn: TColorButton;
+    FRowBgAlphaSpin, FSecBgAlphaSpin, FSecAccentAlphaSpin: TSpinEdit;
+    FChipColorAlphaSpin, FChipBgAlphaSpin: TSpinEdit;
+    FRowPadSpin, FRowColGapSpin: TSpinEdit;
+    FRowPadLbl, FRowColGapLbl: TLabel;
+    FChipCustomUnitEdit: TEdit;
+    FChipCustomUnitLbl: TLabel;
+    FEmptyLbl: TLabel;
+    FInspTabCounter: Integer;
+    FChipGroupCollapsedH, FChipAdvFullH: Integer;
 
     // Section inspector controls
     FSecGroup: TPanel;
     FSecBgEdit: TEdit;
     FSecPadSpin, FSecColGapSpin, FSecRowGapSpin: TSpinEdit;
-    FSecAccentCombo: TComboBox;
     FSecAccentColorEdit: TEdit;
     FSecSepToggle: TToggleSwitch;
 
@@ -172,7 +191,7 @@ type
     FChipTextEdit, FChipFormatEdit, FChipColorEdit, FChipBgEdit, FChipExecEdit: TEdit;
     FChipColorBtn: TColorButton;
     FChipFontSizeSpin, FChipPrecisionSpin, FChipColSpanSpin: TSpinEdit;
-    FChipUnitCombo, FChipAlignCombo, FChipSepRightCombo: TComboBox;
+    FChipUnitCombo: TComboBox;
 
     // Settings tab controls
     FSettingsScroll: TScrollBox;
@@ -295,6 +314,25 @@ type
     procedure SecBgBtnChanged(Sender: TObject);
     procedure SecAccentBtnChanged(Sender: TObject);
     procedure ChipBgBtnChanged(Sender: TObject);
+    procedure RowBgBtnChanged(Sender: TObject);
+    procedure ColorAlphaChanged(Sender: TObject);
+    procedure ScaleBarChanged(Sender: TObject);
+    procedure SegmentOptionClick(Sender: TObject);
+    procedure RefreshSegmentOptions;
+    procedure ApplyPickedColor(ABtn: TColorButton; AEdit: TEdit; AAlphaSpin: TSpinEdit);
+    procedure ApplyAlphaToEdit(AEdit: TEdit; ASpin: TSpinEdit);
+    procedure MarkHexEdit(AEdit: TEdit);
+    function InspMakeLabel(AParent: TWinControl; const ACap: string;
+      AX, AY, AW: Integer; ABold: Boolean = False): TLabel;
+    function InspMakeSpin(AParent: TWinControl; ALabel: TLabel;
+      AX, AY, AW, AMin, AMax: Integer; const AHInt: string): TSpinEdit;
+    function InspMakeEdit(AParent: TWinControl; ALabel: TLabel;
+      AX, AY, AW: Integer; const AHInt: string = ''): TEdit;
+    function InspMakeCard(AParent: TPanel; const ACap: string; AY: Integer): TPanel;
+    procedure InspMakeColorRow(AParent: TWinControl; const ACap, AHInt: string;
+      AY: Integer; out AEdit: TEdit; out ABtn: TColorButton;
+      out AAlphaSpin: TSpinEdit; AOnPick: TNotifyEvent);
+    procedure ApplyInspectorLabelTheme(AParent: TWinControl; ACol, AAccentCol: TColor);
 
     procedure SettingsControlChanged(Sender: TObject);
     procedure CustomYamlToggleChanged(Sender: TObject);
@@ -364,6 +402,20 @@ const
     '←', '·', '→',
     '↙', '↓', '↘'
   );
+  // Inspector grid metrics (single control height, uniform row rhythm).
+  INSP_PANEL_W   = 272;
+  INSP_GROUP_W   = 248;
+  INSP_CARD_W    = 236;
+  INSP_X1        = 8;    // first column, inside a card
+  INSP_X2        = 112;  // second column (112 + 100 = 212, inside the 236 card;
+                         // Qt may stretch spins a few px past the request)
+  INSP_COL_W     = 100;
+  INSP_LBL_H     = 18;
+  INSP_CTRL_H    = 28;
+  INSP_ROW_STEP  = 56;   // label(18) + gap(2) + control(28) + breathing(8)
+  INSP_CARD_GAP  = 10;
+  INSP_CARD_HDR  = 30;   // header label 18 + top/bottom padding
+  INSP_CAT_TAG   = 901;  // Tag marking category header labels
   PRESET_WRAPPER_W     = 829;
   PRESET_OUTER_PAD     = 20;
   PRESET_CARD_GAP      = 14;
@@ -401,6 +453,43 @@ begin
   Result := UpperCase(T[1]) + LowerCase(Copy(T, 2, Length(T) - 1));
 end;
 
+function IsHexDigitCh(C: Char): Boolean;
+begin
+  Result := ((C >= '0') and (C <= '9')) or ((C >= 'a') and (C <= 'f')) or
+    ((C >= 'A') and (C <= 'F'));
+end;
+
+function IsValidHexColorText(const S: string): Boolean;
+var
+  T: string;
+  i: Integer;
+begin
+  T := Trim(S);
+  Result := False;
+  if (Length(T) <> 6) and (Length(T) <> 8) then Exit;
+  for i := 1 to Length(T) do
+    if not IsHexDigitCh(T[i]) then Exit;
+  Result := True;
+end;
+
+function HexAlphaByte(const S: string): Byte;
+var
+  T: string;
+begin
+  T := Trim(S);
+  Result := 255;
+  if IsValidHexColorText(T) and (Length(T) = 8) then
+    Result := StrToIntDef('$' + Copy(T, 7, 2), 255);
+end;
+
+function FormatRGBA(C: TColor; A: Byte): string;
+var
+  R: Longint;
+begin
+  R := ColorToRGB(C);
+  Result := LowerCase(Format('%.2x%.2x%.2x%.2x', [Red(R), Green(R), Blue(R), A]));
+end;
+
 { TMangoHudNextUiHelper }
 
 constructor TMangoHudNextUiHelper.Create(AOwnerForm: TForm; APageControl: TPageControl);
@@ -418,7 +507,14 @@ begin
   FUpdating := False;
   FHasPendingSave := False;
   FPaletteTargetW := 215;
-  FInspectorTargetW := 255;
+  FInspectorTargetW := INSP_PANEL_W;
+  FWinDirSel := 0;
+  FSecAccentSel := 0;
+  FChipAlignSel := 0;
+  FChipSepSel := 0;
+  FInspTabCounter := 0;
+  FChipGroupCollapsedH := 0;
+  FChipAdvFullH := 60;
   FAnimPanel := nil;
   FAnimFromW := 0; FAnimToW := 0; FAnimStep := 0;
   FPanelAnimTimer := TTimer.Create(nil);
@@ -839,6 +935,8 @@ var
   i, Col, Row: Integer;
   Lbl: TLabel;
   SegPanel: TPanel;
+  Y, CY, CatY: Integer;
+  Cat: TPanel;
 begin
   FDesignerBg := TPanel.Create(FDesignerTab);
   FDesignerBg.Parent := FDesignerTab;
@@ -940,7 +1038,7 @@ begin
   FInspectorPanel := TPanel.Create(FDesignerBody);
   FInspectorPanel.Parent := FDesignerBody;
   FInspectorPanel.Align := alRight;
-  FInspectorPanel.Width := 255;
+  FInspectorPanel.Width := INSP_PANEL_W;
   FInspectorPanel.BevelOuter := bvNone;
 
   FBreadcrumbLbl := TLabel.Create(FInspectorPanel);
@@ -968,7 +1066,7 @@ begin
     FSegButtons[i] := TBitBtn.Create(SegPanel);
     FSegButtons[i].Parent := SegPanel;
     FSegButtons[i].Align := alLeft;
-    FSegButtons[i].Width := 60;
+    FSegButtons[i].Width := 66;
     FSegButtons[i].Tag := i;
     case i of
       0: FSegButtons[i].Caption := 'Window';
@@ -990,463 +1088,416 @@ begin
   FInspectorInner := TPanel.Create(FInspectorScroll);
   FInspectorInner.Parent := FInspectorScroll;
   FInspectorInner.Align := alTop;
-  FInspectorInner.Height := 520;
+  FInspectorInner.Height := 1100;
   FInspectorInner.BevelOuter := bvNone;
 
-  // Window properties (Basic: anchor/position/direction/background; Advanced: gap)
+  // Inspector groups: category cards on a fixed grid (see INSP_* constants).
+  // Controls are created top-to-bottom so tab order matches visual order.
+  FEmptyLbl := TLabel.Create(FInspectorInner);
+  FEmptyLbl.Parent := FInspectorInner;
+  FEmptyLbl.Caption := 'No selection — click an element on the canvas, or drag a chip onto it.';
+  FEmptyLbl.WordWrap := True;
+  FEmptyLbl.Alignment := taCenter;
+  FEmptyLbl.SetBounds(16, 80, 224, 90);
+  FEmptyLbl.Visible := False;
+
+  // ---- Window -------------------------------------------------------------
   FWinPropsGroup := TPanel.Create(FInspectorInner);
   FWinPropsGroup.Parent := FInspectorInner;
-  FWinPropsGroup.SetBounds(0, 4, 230, 238);
+  FWinPropsGroup.SetBounds(0, 4, INSP_GROUP_W, 300);
   FWinPropsGroup.BevelOuter := bvNone;
+  InspMakeLabel(FWinPropsGroup, 'Window', 8, 6, 224, True);
+  Y := 34;
 
-  Lbl := TLabel.Create(FWinPropsGroup);
-  Lbl.Parent := FWinPropsGroup;
-  Lbl.Caption := 'Window';
-  Lbl.Font.Style := [fsBold];
-  Lbl.SetBounds(6, 4, 230, 18);
-
-  Lbl := TLabel.Create(FWinPropsGroup);
-  Lbl.Parent := FWinPropsGroup;
-  Lbl.Caption := 'Anchor';
-  Lbl.SetBounds(6, 24, 80, 18);
-
+  CatY := Y;
+  Cat := InspMakeCard(FWinPropsGroup, '⌖ Position', CatY);
+  CY := INSP_CARD_HDR;
+  InspMakeLabel(Cat, 'Anchor', INSP_X1, CY, INSP_COL_W);
+  CY := CY + INSP_LBL_H + 4;
   for i := 0 to 8 do
   begin
     Col := i mod 3;
     Row := i div 3;
-    FAnchorBtns[i] := TBitBtn.Create(FWinPropsGroup);
-    FAnchorBtns[i].Parent := FWinPropsGroup;
+    FAnchorBtns[i] := TBitBtn.Create(Cat);
+    FAnchorBtns[i].Parent := Cat;
     FAnchorBtns[i].Caption := ANCHOR_GLYPHS[i];
-    FAnchorBtns[i].Hint := 'Anchor window ' + ANCHOR_GLYPHS[i];
+    case i of
+      0: FAnchorBtns[i].Hint := 'Anchor top-left';
+      1: FAnchorBtns[i].Hint := 'Anchor top-center';
+      2: FAnchorBtns[i].Hint := 'Anchor top-right';
+      3: FAnchorBtns[i].Hint := 'Anchor middle-left';
+      4: FAnchorBtns[i].Hint := 'Anchor center';
+      5: FAnchorBtns[i].Hint := 'Anchor middle-right';
+      6: FAnchorBtns[i].Hint := 'Anchor bottom-left';
+      7: FAnchorBtns[i].Hint := 'Anchor bottom-center';
+    else
+      FAnchorBtns[i].Hint := 'Anchor bottom-right';
+    end;
     FAnchorBtns[i].ShowHint := True;
     FAnchorBtns[i].Tag := i;
-    FAnchorBtns[i].SetBounds(6 + Col * 28, 44 + Row * 24, 26, 22);
+    FAnchorBtns[i].SetBounds(INSP_X1 + Col * 74, CY + Row * 32, 68, INSP_CTRL_H);
+    FAnchorBtns[i].TabOrder := FInspTabCounter; Inc(FInspTabCounter);
     FAnchorBtns[i].OnClick := @AnchorBtnClick;
   end;
+  CY := CY + 3 * 32 + 8;
+  Lbl := InspMakeLabel(Cat, 'X position', INSP_X1, CY, INSP_COL_W);
+  FWinPosXSpin := InspMakeSpin(Cat, Lbl, INSP_X1, CY, INSP_COL_W, 0, 7680,
+    'Window X position in pixels (0 = left edge)');
+  Lbl := InspMakeLabel(Cat, 'Y position', INSP_X2, CY, INSP_COL_W);
+  FWinPosYSpin := InspMakeSpin(Cat, Lbl, INSP_X2, CY, INSP_COL_W, 0, 4320,
+    'Window Y position in pixels (0 = top edge)');
+  CY := CY + INSP_ROW_STEP;
+  Cat.Height := CY + 8;
+  Y := CatY + Cat.Height + INSP_CARD_GAP;
 
-  Lbl := TLabel.Create(FWinPropsGroup);
-  Lbl.Parent := FWinPropsGroup;
-  Lbl.Caption := 'X position';
-  Lbl.SetBounds(98, 24, 68, 18);
-  FWinPosXSpin := TSpinEdit.Create(FWinPropsGroup);
-  FWinPosXSpin.Parent := FWinPropsGroup;
-  FWinPosXSpin.MinValue := 0; FWinPosXSpin.MaxValue := 7680;
-  FWinPosXSpin.SetBounds(98, 44, 68, 24);
-  FWinPosXSpin.Hint := 'Window X position in pixels (0 = left edge)';
-  FWinPosXSpin.ShowHint := True;
-  FWinPosXSpin.OnChange := @InspectorControlChanged;
-  FWinPosXSpin.OnExit := @InspectorControlExit;
-
-  Lbl := TLabel.Create(FWinPropsGroup);
-  Lbl.Parent := FWinPropsGroup;
-  Lbl.Caption := 'Y position';
-  Lbl.SetBounds(168, 24, 62, 18);
-  FWinPosYSpin := TSpinEdit.Create(FWinPropsGroup);
-  FWinPosYSpin.Parent := FWinPropsGroup;
-  FWinPosYSpin.MinValue := 0; FWinPosYSpin.MaxValue := 4320;
-  FWinPosYSpin.SetBounds(168, 44, 62, 24);
-  FWinPosYSpin.Hint := 'Window Y position in pixels (0 = top edge)';
-  FWinPosYSpin.ShowHint := True;
-  FWinPosYSpin.OnChange := @InspectorControlChanged;
-  FWinPosYSpin.OnExit := @InspectorControlExit;
-
-  Lbl := TLabel.Create(FWinPropsGroup);
-  Lbl.Parent := FWinPropsGroup;
-  Lbl.Caption := 'Layout';
-  Lbl.SetBounds(98, 72, 86, 18);
-  FWinDirCombo := TComboBox.Create(FWinPropsGroup);
-  FWinDirCombo.Parent := FWinPropsGroup;
-  FWinDirCombo.Style := csDropDownList;
-  FWinDirCombo.Items.Add('Vertical');
-  FWinDirCombo.Items.Add('Horizontal');
-  FWinDirCombo.SetBounds(98, 92, 86, 24);
-  FWinDirCombo.OnChange := @InspectorControlChanged;
-  FWinDirCombo.OnExit := @InspectorControlExit;
-
-  FWinBgToggle := TToggleSwitch.Create(FWinPropsGroup);
-  FWinBgToggle.Parent := FWinPropsGroup;
+  CatY := Y;
+  Cat := InspMakeCard(FWinPropsGroup, '◐ Appearance', CatY);
+  CY := INSP_CARD_HDR;
+  FWinBgToggle := TToggleSwitch.Create(Cat);
+  FWinBgToggle.Parent := Cat;
   FWinBgToggle.Caption := 'Window background';
-  FWinBgToggle.SetBounds(98, 120, 126, 22);
+  FWinBgToggle.SetBounds(INSP_X1, CY, 200, INSP_CTRL_H);
+  FWinBgToggle.TabOrder := FInspTabCounter; Inc(FInspTabCounter);
   FWinBgToggle.OnChange := @InspectorControlChanged;
+  CY := CY + INSP_CTRL_H + 8;
+  Cat.Height := CY + 8;
+  Y := CatY + Cat.Height + INSP_CARD_GAP;
 
-  Lbl := TLabel.Create(FWinPropsGroup);
-  Lbl.Parent := FWinPropsGroup;
-  Lbl.Caption := 'Scale %';
-  Lbl.SetBounds(6, 122, 86, 18);
-  FWinScaleSpin := TSpinEdit.Create(FWinPropsGroup);
-  FWinScaleSpin.Parent := FWinPropsGroup;
-  FWinScaleSpin.MinValue := 50; FWinScaleSpin.MaxValue := 300;
-  FWinScaleSpin.Value := 100;
-  FWinScaleSpin.SetBounds(6, 142, 80, 24);
-  FWinScaleSpin.Hint := 'Window scale (contents and fonts)';
-  FWinScaleSpin.ShowHint := True;
-  FWinScaleSpin.OnChange := @InspectorControlChanged;
-  FWinScaleSpin.OnExit := @InspectorControlExit;
+  CatY := Y;
+  Cat := InspMakeCard(FWinPropsGroup, '⧉ Spacing', CatY);
+  CY := INSP_CARD_HDR;
+  InspMakeLabel(Cat, 'Direction', INSP_X1, CY, INSP_COL_W * 2);
+  CY := CY + INSP_LBL_H + 2;
+  for i := 0 to 1 do
+  begin
+    FWinDirBtns[i] := TBitBtn.Create(Cat);
+    FWinDirBtns[i].Parent := Cat;
+    FWinDirBtns[i].Caption := IfThen(i = 0, '↓ Vertical', '→ Horizontal');
+    FWinDirBtns[i].Hint := 'Section direction: ' + FWinDirBtns[i].Caption;
+    FWinDirBtns[i].ShowHint := True;
+    FWinDirBtns[i].Tag := 100 + i;
+    FWinDirBtns[i].SetBounds(INSP_X1 + i * 110, CY, 106, INSP_CTRL_H);
+    FWinDirBtns[i].TabOrder := FInspTabCounter; Inc(FInspTabCounter);
+    FWinDirBtns[i].OnClick := @SegmentOptionClick;
+  end;
+  CY := CY + INSP_CTRL_H + 8;
+  Lbl := InspMakeLabel(Cat, 'Section gap', INSP_X1, CY, INSP_COL_W);
+  FWinGapSpin := InspMakeSpin(Cat, Lbl, INSP_X1, CY, INSP_COL_W, 0, 64,
+    'Gap between sections in pixels');
+  CY := CY + INSP_ROW_STEP;
+  Lbl := InspMakeLabel(Cat, '⤢ Scale %', INSP_X1, CY, INSP_COL_W * 2);
+  FWinScaleBar := TTrackBar.Create(Cat);
+  FWinScaleBar.Parent := Cat;
+  FWinScaleBar.Min := 50;
+  FWinScaleBar.Max := 300;
+  FWinScaleBar.Position := 100;
+  FWinScaleBar.Frequency := 25;
+  FWinScaleBar.Hint := 'Window scale (contents and fonts)';
+  FWinScaleBar.ShowHint := True;
+  FWinScaleBar.SetBounds(INSP_X1, CY + INSP_LBL_H + 2, 120, INSP_CTRL_H);
+  FWinScaleBar.TabOrder := FInspTabCounter; Inc(FInspTabCounter);
+  FWinScaleBar.OnChange := @ScaleBarChanged;
+  FWinScaleSpin := InspMakeSpin(Cat, Lbl, INSP_X1 + 128, CY, 68, 50, 300,
+    'Window scale (contents and fonts)');
+  CY := CY + INSP_ROW_STEP;
+  Cat.Height := CY + 8;
+  Y := CatY + Cat.Height + INSP_CARD_GAP;
+  FWinPropsGroup.Height := Y + 4;
 
-  FWinAdvToggle := TBitBtn.Create(FWinPropsGroup);
-  FWinAdvToggle.Parent := FWinPropsGroup;
-  FWinAdvToggle.Caption := '▸ Advanced';
-  FWinAdvToggle.SetBounds(6, 170, 150, 22);
-  FWinAdvToggle.OnClick := @AdvancedToggleChanged;
-
-  FWinAdvancedPanel := TPanel.Create(FWinPropsGroup);
-  FWinAdvancedPanel.Parent := FWinPropsGroup;
-  FWinAdvancedPanel.SetBounds(6, 196, 218, 40);
-  FWinAdvancedPanel.BevelOuter := bvNone;
-
-  Lbl := TLabel.Create(FWinAdvancedPanel);
-  Lbl.Parent := FWinAdvancedPanel;
-  Lbl.Caption := 'Section gap';
-  Lbl.SetBounds(0, 0, 110, 18);
-  FWinGapSpin := TSpinEdit.Create(FWinAdvancedPanel);
-  FWinGapSpin.Parent := FWinAdvancedPanel;
-  FWinGapSpin.MinValue := 0; FWinGapSpin.MaxValue := 64;
-  FWinGapSpin.SetBounds(0, 18, 80, 24);
-  FWinGapSpin.Hint := 'Gap between sections in pixels';
-  FWinGapSpin.ShowHint := True;
-  FWinGapSpin.OnChange := @InspectorControlChanged;
-  FWinGapSpin.OnExit := @InspectorControlExit;
-
-  // Section properties (Basic: color/padding/separator; Advanced: gaps/accent)
+  // ---- Section ------------------------------------------------------------
   FSecGroup := TPanel.Create(FInspectorInner);
   FSecGroup.Parent := FInspectorInner;
-  FSecGroup.SetBounds(0, 4, 230, 220);
+  FSecGroup.SetBounds(0, 4, INSP_GROUP_W, 380);
   FSecGroup.BevelOuter := bvNone;
+  InspMakeLabel(FSecGroup, 'Section', 8, 6, 224, True);
+  Y := 34;
 
-  Lbl := TLabel.Create(FSecGroup);
-  Lbl.Parent := FSecGroup;
-  Lbl.Caption := 'Section';
-  Lbl.Font.Style := [fsBold];
-  Lbl.SetBounds(6, 2, 230, 18);
-
-  Lbl := TLabel.Create(FSecGroup);
-  Lbl.Parent := FSecGroup;
-  Lbl.Caption := 'Background (hex RGBA)';
-  Lbl.SetBounds(6, 22, 150, 18);
-  FSecBgEdit := TEdit.Create(FSecGroup);
-  FSecBgEdit.Parent := FSecGroup;
-  FSecBgEdit.TextHint := '1a1d21e6';
-  FSecBgEdit.SetBounds(6, 42, 150, 24);
-  FSecBgEdit.OnChange := @InspectorControlChanged;
-  FSecBgEdit.OnExit := @InspectorControlExit;
-
-  FSecBgBtn := TColorButton.Create(FSecGroup);
-  FSecBgBtn.Parent := FSecGroup;
-  FSecBgBtn.Hint := 'Pick section background color';
-  FSecBgBtn.ShowHint := True;
-  FSecBgBtn.SetBounds(160, 42, 26, 24);
-  FSecBgBtn.OnColorChanged := @SecBgBtnChanged;
-
-  Lbl := TLabel.Create(FSecGroup);
-  Lbl.Parent := FSecGroup;
-  Lbl.Caption := 'Padding';
-  Lbl.SetBounds(6, 72, 110, 18);
-  FSecPadSpin := TSpinEdit.Create(FSecGroup);
-  FSecPadSpin.Parent := FSecGroup;
-  FSecPadSpin.MinValue := 0; FSecPadSpin.MaxValue := 32;
-  FSecPadSpin.Hint := 'Inner padding in pixels';
-  FSecPadSpin.ShowHint := True;
-  FSecPadSpin.SetBounds(6, 92, 68, 24);
-  FSecPadSpin.OnChange := @InspectorControlChanged;
-  FSecPadSpin.OnExit := @InspectorControlExit;
-
-  Lbl := TLabel.Create(FSecGroup);
-  Lbl.Parent := FSecGroup;
-  Lbl.Caption := 'Scale %';
-  Lbl.SetBounds(6, 116, 110, 18);
-  FSecScaleSpin := TSpinEdit.Create(FSecGroup);
-  FSecScaleSpin.Parent := FSecGroup;
-  FSecScaleSpin.MinValue := 50; FSecScaleSpin.MaxValue := 300;
-  FSecScaleSpin.Value := 100;
-  FSecScaleSpin.SetBounds(6, 136, 80, 24);
-  FSecScaleSpin.Hint := 'Section scale (contents and fonts)';
-  FSecScaleSpin.ShowHint := True;
-  FSecScaleSpin.OnChange := @InspectorControlChanged;
-  FSecScaleSpin.OnExit := @InspectorControlExit;
-
-  FSecSepToggle := TToggleSwitch.Create(FSecGroup);
-  FSecSepToggle.Parent := FSecGroup;
+  CatY := Y;
+  Cat := InspMakeCard(FSecGroup, '◐ Appearance', CatY);
+  CY := INSP_CARD_HDR;
+  InspMakeColorRow(Cat, 'Background', 'Pick section background color', CY,
+    FSecBgEdit, FSecBgBtn, FSecBgAlphaSpin, @SecBgBtnChanged);
+  FSecBgEdit.TextHint := 'rrggbbaa';
+  CY := CY + INSP_ROW_STEP;
+  InspMakeLabel(Cat, 'Accent edge', INSP_X1, CY, INSP_COL_W * 2);
+  CY := CY + INSP_LBL_H + 2;
+  for i := 0 to 4 do
+  begin
+    FSecAccentBtns[i] := TBitBtn.Create(Cat);
+    FSecAccentBtns[i].Parent := Cat;
+    case i of
+      0: begin FSecAccentBtns[i].Caption := '∅'; FSecAccentBtns[i].Hint := 'Accent: none'; end;
+      1: begin FSecAccentBtns[i].Caption := '▔'; FSecAccentBtns[i].Hint := 'Accent: top bar'; end;
+      2: begin FSecAccentBtns[i].Caption := '▏'; FSecAccentBtns[i].Hint := 'Accent: left bar'; end;
+      3: begin FSecAccentBtns[i].Caption := '▕'; FSecAccentBtns[i].Hint := 'Accent: right bar'; end;
+    else
+      begin FSecAccentBtns[i].Caption := '◫'; FSecAccentBtns[i].Hint := 'Accent: left + right bars'; end;
+    end;
+    FSecAccentBtns[i].ShowHint := True;
+    FSecAccentBtns[i].Tag := 200 + i;
+    FSecAccentBtns[i].SetBounds(INSP_X1 + i * 44, CY, 40, INSP_CTRL_H);
+    FSecAccentBtns[i].TabOrder := FInspTabCounter; Inc(FInspTabCounter);
+    FSecAccentBtns[i].OnClick := @SegmentOptionClick;
+  end;
+  CY := CY + INSP_CTRL_H + 8;
+  InspMakeColorRow(Cat, 'Accent color', 'Pick accent color', CY,
+    FSecAccentColorEdit, FSecAccentBtn, FSecAccentAlphaSpin, @SecAccentBtnChanged);
+  FSecAccentColorEdit.TextHint := 'rrggbbaa';
+  CY := CY + INSP_ROW_STEP;
+  FSecSepToggle := TToggleSwitch.Create(Cat);
+  FSecSepToggle.Parent := Cat;
   FSecSepToggle.Caption := 'Separator after section';
-  FSecSepToggle.SetBounds(6, 166, 220, 22);
+  FSecSepToggle.SetBounds(INSP_X1, CY, 216, INSP_CTRL_H);
+  FSecSepToggle.TabOrder := FInspTabCounter; Inc(FInspTabCounter);
   FSecSepToggle.OnChange := @InspectorControlChanged;
+  CY := CY + INSP_CTRL_H + 8;
+  Cat.Height := CY + 8;
+  Y := CatY + Cat.Height + INSP_CARD_GAP;
 
-  FSecAdvToggle := TBitBtn.Create(FSecGroup);
-  FSecAdvToggle.Parent := FSecGroup;
-  FSecAdvToggle.Caption := '▸ Advanced';
-  FSecAdvToggle.SetBounds(6, 192, 150, 22);
-  FSecAdvToggle.OnClick := @AdvancedToggleChanged;
+  CatY := Y;
+  Cat := InspMakeCard(FSecGroup, '⧉ Spacing', CatY);
+  CY := INSP_CARD_HDR;
+  Lbl := InspMakeLabel(Cat, 'Padding', INSP_X1, CY, INSP_COL_W);
+  FSecPadSpin := InspMakeSpin(Cat, Lbl, INSP_X1, CY, INSP_COL_W, 0, 32,
+    'Inner padding in pixels');
+  Lbl := InspMakeLabel(Cat, '↕ Row gap', INSP_X2, CY, INSP_COL_W);
+  FSecRowGapSpin := InspMakeSpin(Cat, Lbl, INSP_X2, CY, INSP_COL_W, -4, 32,
+    'Space between rows in pixels (negative pulls rows closer)');
+  CY := CY + INSP_ROW_STEP;
+  Lbl := InspMakeLabel(Cat, '↔ Column gap', INSP_X1, CY, INSP_COL_W);
+  FSecColGapSpin := InspMakeSpin(Cat, Lbl, INSP_X1, CY, INSP_COL_W, 0, 48,
+    'Space between columns in pixels');
+  CY := CY + INSP_ROW_STEP;
+  Lbl := InspMakeLabel(Cat, '⤢ Scale %', INSP_X1, CY, INSP_COL_W * 2);
+  FSecScaleBar := TTrackBar.Create(Cat);
+  FSecScaleBar.Parent := Cat;
+  FSecScaleBar.Min := 50;
+  FSecScaleBar.Max := 300;
+  FSecScaleBar.Position := 100;
+  FSecScaleBar.Frequency := 25;
+  FSecScaleBar.Hint := 'Section scale (contents and fonts)';
+  FSecScaleBar.ShowHint := True;
+  FSecScaleBar.SetBounds(INSP_X1, CY + INSP_LBL_H + 2, 120, INSP_CTRL_H);
+  FSecScaleBar.TabOrder := FInspTabCounter; Inc(FInspTabCounter);
+  FSecScaleBar.OnChange := @ScaleBarChanged;
+  FSecScaleSpin := InspMakeSpin(Cat, Lbl, INSP_X1 + 128, CY, 68, 50, 300,
+    'Section scale (contents and fonts)');
+  CY := CY + INSP_ROW_STEP;
+  Cat.Height := CY + 8;
+  Y := CatY + Cat.Height + INSP_CARD_GAP;
+  FSecGroup.Height := Y + 4;
 
-  FSecAdvancedPanel := TPanel.Create(FSecGroup);
-  FSecAdvancedPanel.Parent := FSecGroup;
-  FSecAdvancedPanel.SetBounds(6, 218, 218, 92);
-  FSecAdvancedPanel.BevelOuter := bvNone;
-
-  // Spacing controls live in the Basic group (next to Padding): users look
-  // for row/column spacing first, so they must not hide in Advanced.
-  Lbl := TLabel.Create(FSecGroup);
-  Lbl.Parent := FSecGroup;
-  Lbl.Caption := 'Row gap';
-  Lbl.SetBounds(82, 72, 72, 18);
-  FSecRowGapSpin := TSpinEdit.Create(FSecGroup);
-  FSecRowGapSpin.Parent := FSecGroup;
-  FSecRowGapSpin.MinValue := -4; FSecRowGapSpin.MaxValue := 32;
-  FSecRowGapSpin.Hint := 'Space between rows in pixels (negative pulls rows closer)';
-  FSecRowGapSpin.ShowHint := True;
-  FSecRowGapSpin.SetBounds(82, 92, 68, 24);
-  FSecRowGapSpin.OnChange := @InspectorControlChanged;
-  FSecRowGapSpin.OnExit := @InspectorControlExit;
-
-  Lbl := TLabel.Create(FSecGroup);
-  Lbl.Parent := FSecGroup;
-  Lbl.Caption := 'Column gap';
-  Lbl.SetBounds(158, 72, 72, 18);
-  FSecColGapSpin := TSpinEdit.Create(FSecGroup);
-  FSecColGapSpin.Parent := FSecGroup;
-  FSecColGapSpin.MinValue := 0; FSecColGapSpin.MaxValue := 48;
-  FSecColGapSpin.Hint := 'Space between columns in pixels';
-  FSecColGapSpin.ShowHint := True;
-  FSecColGapSpin.SetBounds(158, 92, 68, 24);
-  FSecColGapSpin.OnChange := @InspectorControlChanged;
-  FSecColGapSpin.OnExit := @InspectorControlExit;
-
-  Lbl := TLabel.Create(FSecAdvancedPanel);
-  Lbl.Parent := FSecAdvancedPanel;
-  Lbl.Caption := 'Accent edge';
-  Lbl.SetBounds(0, 0, 110, 18);
-  FSecAccentCombo := TComboBox.Create(FSecAdvancedPanel);
-  FSecAccentCombo.Parent := FSecAdvancedPanel;
-  FSecAccentCombo.Style := csDropDownList;
-  FSecAccentCombo.Items.Add('No Accent');
-  FSecAccentCombo.Items.Add('Top Bar');
-  FSecAccentCombo.Items.Add('Left Bar');
-  FSecAccentCombo.Items.Add('Right Bar');
-  FSecAccentCombo.Items.Add('Left+Right');
-  FSecAccentCombo.SetBounds(0, 20, 110, 24);
-  FSecAccentCombo.OnChange := @InspectorControlChanged;
-  FSecAccentCombo.OnExit := @InspectorControlExit;
-
-  Lbl := TLabel.Create(FSecAdvancedPanel);
-  Lbl.Parent := FSecAdvancedPanel;
-  Lbl.Caption := 'Accent color (hex)';
-  Lbl.SetBounds(0, 48, 150, 18);
-  FSecAccentColorEdit := TEdit.Create(FSecAdvancedPanel);
-  FSecAccentColorEdit.Parent := FSecAdvancedPanel;
-  FSecAccentColorEdit.TextHint := '22c55eff';
-  FSecAccentColorEdit.SetBounds(0, 68, 150, 24);
-  FSecAccentColorEdit.OnChange := @InspectorControlChanged;
-  FSecAccentColorEdit.OnExit := @InspectorControlExit;
-
-  FSecAccentBtn := TColorButton.Create(FSecAdvancedPanel);
-  FSecAccentBtn.Parent := FSecAdvancedPanel;
-  FSecAccentBtn.Hint := 'Pick accent color';
-  FSecAccentBtn.ShowHint := True;
-  FSecAccentBtn.SetBounds(154, 68, 26, 24);
-  FSecAccentBtn.OnColorChanged := @SecAccentBtnChanged;
-
-  // Chip properties (Basic: text/color/font size; Advanced: format/bg/precision/...)
+  // ---- Chip ---------------------------------------------------------------
   FChipGroup := TPanel.Create(FInspectorInner);
   FChipGroup.Parent := FInspectorInner;
-  FChipGroup.SetBounds(0, 4, 230, 176);
+  FChipGroup.SetBounds(0, 4, INSP_GROUP_W, 520);
   FChipGroup.BevelOuter := bvNone;
+  InspMakeLabel(FChipGroup, 'Chip', 8, 6, 224, True);
+  Y := 34;
 
-  Lbl := TLabel.Create(FChipGroup);
-  Lbl.Parent := FChipGroup;
-  Lbl.Caption := 'Chip';
-  Lbl.Font.Style := [fsBold];
-  Lbl.SetBounds(6, 2, 230, 18);
-
-  Lbl := TLabel.Create(FChipGroup);
-  Lbl.Parent := FChipGroup;
-  Lbl.Caption := 'Text / label';
-  Lbl.SetBounds(6, 22, 150, 18);
-  FChipTextEdit := TEdit.Create(FChipGroup);
-  FChipTextEdit.Parent := FChipGroup;
+  CatY := Y;
+  Cat := InspMakeCard(FChipGroup, 'T Text', CatY);
+  CY := INSP_CARD_HDR;
+  Lbl := InspMakeLabel(Cat, 'Text / label', INSP_X1, CY, INSP_COL_W * 2);
+  FChipTextEdit := InspMakeEdit(Cat, Lbl, INSP_X1, CY, INSP_CARD_W - 16, 'Chip text or label');
   FChipTextEdit.TextHint := 'FPS';
-  FChipTextEdit.SetBounds(6, 42, 224, 24);
-  FChipTextEdit.OnChange := @InspectorControlChanged;
-  FChipTextEdit.OnExit := @InspectorControlExit;
+  CY := CY + INSP_ROW_STEP;
+  Lbl := InspMakeLabel(Cat, 'Format string', INSP_X1, CY, INSP_COL_W * 2);
+  FChipFormatEdit := InspMakeEdit(Cat, Lbl, INSP_X1, CY, INSP_CARD_W - 16, 'printf-style format, e.g. GPU %d%%');
+  FChipFormatEdit.TextHint := 'GPU %d%%';
+  CY := CY + INSP_ROW_STEP;
+  Lbl := InspMakeLabel(Cat, 'Precision', INSP_X1, CY, INSP_COL_W);
+  FChipPrecisionSpin := InspMakeSpin(Cat, Lbl, INSP_X1, CY, INSP_COL_W, -1, 4,
+    'Decimal places (-1 = auto)');
+  Lbl := InspMakeLabel(Cat, 'Unit', INSP_X2, CY, INSP_COL_W);
+  FChipUnitCombo := TComboBox.Create(Cat);
+  FChipUnitCombo.Parent := Cat;
+  FChipUnitCombo.Style := csDropDownList;
+  FChipUnitCombo.Items.Add('Auto');
+  FChipUnitCombo.Items.Add('None');
+  FChipUnitCombo.Items.Add('Custom');
+  FChipUnitCombo.SetBounds(INSP_X2, CY + INSP_LBL_H + 2, INSP_COL_W, INSP_CTRL_H);
+  FChipUnitCombo.Constraints.MinWidth := INSP_COL_W;
+  FChipUnitCombo.Constraints.MaxWidth := INSP_COL_W;
+  FChipUnitCombo.Constraints.MinHeight := INSP_CTRL_H;
+  FChipUnitCombo.Constraints.MaxHeight := INSP_CTRL_H;
+  FChipUnitCombo.TabOrder := FInspTabCounter; Inc(FInspTabCounter);
+  FChipUnitCombo.OnChange := @InspectorControlChanged;
+  FChipUnitCombo.OnExit := @InspectorControlExit;
+  Lbl.FocusControl := FChipUnitCombo;
+  CY := CY + INSP_ROW_STEP;
+  FChipCustomUnitLbl := InspMakeLabel(Cat, 'Custom unit', INSP_X1, CY, INSP_COL_W * 2);
+  FChipCustomUnitEdit := InspMakeEdit(Cat, FChipCustomUnitLbl, INSP_X1, CY, 120,
+    'Unit suffix used when Unit is Custom');
+  FChipCustomUnitEdit.TextHint := 'ms';
+  CY := CY + INSP_ROW_STEP;
+  Cat.Height := CY + 8;
+  Y := CatY + Cat.Height + INSP_CARD_GAP;
 
-  Lbl := TLabel.Create(FChipGroup);
-  Lbl.Parent := FChipGroup;
-  Lbl.Caption := 'Color (hex)';
-  Lbl.SetBounds(6, 72, 150, 18);
-  FChipColorBtn := TColorButton.Create(FChipGroup);
-  FChipColorBtn.Parent := FChipGroup;
-  FChipColorBtn.Hint := 'Pick a color';
-  FChipColorBtn.ShowHint := True;
-  FChipColorBtn.SetBounds(6, 92, 26, 24);
-  FChipColorBtn.OnColorChanged := @ChipColorBtnChanged;
+  CatY := Y;
+  Cat := InspMakeCard(FChipGroup, '◐ Appearance', CatY);
+  CY := INSP_CARD_HDR;
+  InspMakeColorRow(Cat, 'Color', 'Pick chip text color', CY,
+    FChipColorEdit, FChipColorBtn, FChipColorAlphaSpin, @ChipColorBtnChanged);
+  FChipColorEdit.TextHint := 'rrggbbaa';
+  CY := CY + INSP_ROW_STEP;
+  Lbl := InspMakeLabel(Cat, 'Font size', INSP_X1, CY, INSP_COL_W);
+  FChipFontSizeSpin := InspMakeSpin(Cat, Lbl, INSP_X1, CY, INSP_COL_W, 0, 96,
+    'Font size (0 = inherit from section)');
+  CY := CY + INSP_ROW_STEP;
+  InspMakeColorRow(Cat, 'Background', 'Pick chip background color', CY,
+    FChipBgEdit, FChipBgBtn, FChipBgAlphaSpin, @ChipBgBtnChanged);
+  FChipBgEdit.TextHint := 'rrggbbaa';
+  CY := CY + INSP_ROW_STEP;
+  Cat.Height := CY + 8;
+  Y := CatY + Cat.Height + INSP_CARD_GAP;
 
-  FChipColorEdit := TEdit.Create(FChipGroup);
-  FChipColorEdit.Parent := FChipGroup;
-  FChipColorEdit.TextHint := '38bdf8';
-  FChipColorEdit.SetBounds(36, 92, 120, 24);
-  FChipColorEdit.OnChange := @InspectorControlChanged;
-  FChipColorEdit.OnExit := @InspectorControlExit;
-
-  Lbl := TLabel.Create(FChipGroup);
-  Lbl.Parent := FChipGroup;
-  Lbl.Caption := 'Font size';
-  Lbl.SetBounds(156, 72, 74, 18);
-  FChipFontSizeSpin := TSpinEdit.Create(FChipGroup);
-  FChipFontSizeSpin.Parent := FChipGroup;
-  FChipFontSizeSpin.MinValue := 0; FChipFontSizeSpin.MaxValue := 96;
-  FChipFontSizeSpin.Hint := 'Font size (0 = inherit from section)';
-  FChipFontSizeSpin.ShowHint := True;
-  FChipFontSizeSpin.SetBounds(156, 92, 74, 24);
-  FChipFontSizeSpin.OnChange := @InspectorControlChanged;
-  FChipFontSizeSpin.OnExit := @InspectorControlExit;
+  CatY := Y;
+  Cat := InspMakeCard(FChipGroup, '⧉ Layout', CatY);
+  CY := INSP_CARD_HDR;
+  InspMakeLabel(Cat, 'Alignment', INSP_X1, CY, INSP_COL_W * 2);
+  CY := CY + INSP_LBL_H + 2;
+  for i := 0 to 3 do
+  begin
+    FChipAlignBtns[i] := TBitBtn.Create(Cat);
+    FChipAlignBtns[i].Parent := Cat;
+    case i of
+      0: begin FChipAlignBtns[i].Caption := 'Default'; FChipAlignBtns[i].Hint := 'Alignment: default'; end;
+      1: begin FChipAlignBtns[i].Caption := '←'; FChipAlignBtns[i].Hint := 'Alignment: left'; end;
+      2: begin FChipAlignBtns[i].Caption := '≡'; FChipAlignBtns[i].Hint := 'Alignment: center'; end;
+    else
+      begin FChipAlignBtns[i].Caption := '→'; FChipAlignBtns[i].Hint := 'Alignment: right'; end;
+    end;
+    FChipAlignBtns[i].ShowHint := True;
+    FChipAlignBtns[i].Tag := 300 + i;
+    FChipAlignBtns[i].SetBounds(INSP_X1 + i * 55, CY, 51, INSP_CTRL_H);
+    FChipAlignBtns[i].TabOrder := FInspTabCounter; Inc(FInspTabCounter);
+    FChipAlignBtns[i].OnClick := @SegmentOptionClick;
+  end;
+  CY := CY + INSP_CTRL_H + 8;
+  Lbl := InspMakeLabel(Cat, 'Columns', INSP_X1, CY, INSP_COL_W);
+  FChipColSpanSpin := InspMakeSpin(Cat, Lbl, INSP_X1, CY, INSP_COL_W, 1, 12,
+    'How many columns this chip spans');
+  CY := CY + INSP_ROW_STEP;
+  InspMakeLabel(Cat, 'Separator (right)', INSP_X1, CY, INSP_COL_W * 2);
+  CY := CY + INSP_LBL_H + 2;
+  for i := 0 to 2 do
+  begin
+    FChipSepBtns[i] := TBitBtn.Create(Cat);
+    FChipSepBtns[i].Parent := Cat;
+    case i of
+      0: begin FChipSepBtns[i].Caption := '∅'; FChipSepBtns[i].Hint := 'Separator: none'; end;
+      1: begin FChipSepBtns[i].Caption := '|'; FChipSepBtns[i].Hint := 'Separator: character'; end;
+    else
+      begin FChipSepBtns[i].Caption := '─'; FChipSepBtns[i].Hint := 'Separator: line'; end;
+    end;
+    FChipSepBtns[i].ShowHint := True;
+    FChipSepBtns[i].Tag := 400 + i;
+    FChipSepBtns[i].SetBounds(INSP_X1 + i * 73, CY, 69, INSP_CTRL_H);
+    FChipSepBtns[i].TabOrder := FInspTabCounter; Inc(FInspTabCounter);
+    FChipSepBtns[i].OnClick := @SegmentOptionClick;
+  end;
+  CY := CY + INSP_CTRL_H + 8;
+  Cat.Height := CY + 8;
+  Y := CatY + Cat.Height + INSP_CARD_GAP;
 
   FChipAdvToggle := TBitBtn.Create(FChipGroup);
   FChipAdvToggle.Parent := FChipGroup;
   FChipAdvToggle.Caption := '▸ Advanced';
-  FChipAdvToggle.SetBounds(6, 122, 150, 22);
+  FChipAdvToggle.Hint := 'Exec command and other power-user options';
+  FChipAdvToggle.ShowHint := True;
+  FChipAdvToggle.SetBounds(6, Y, INSP_CARD_W, INSP_CTRL_H);
+  FChipAdvToggle.TabOrder := FInspTabCounter; Inc(FInspTabCounter);
   FChipAdvToggle.OnClick := @AdvancedToggleChanged;
-
+  FChipGroupCollapsedH := Y + INSP_CTRL_H + 10;
+  FChipAdvFullH := 62;
   FChipAdvancedPanel := TPanel.Create(FChipGroup);
   FChipAdvancedPanel.Parent := FChipGroup;
-  FChipAdvancedPanel.SetBounds(6, 146, 218, 168);
   FChipAdvancedPanel.BevelOuter := bvNone;
-
-  Lbl := TLabel.Create(FChipAdvancedPanel);
-  Lbl.Parent := FChipAdvancedPanel;
-  Lbl.Caption := 'Format string';
-  Lbl.SetBounds(0, 0, 150, 18);
-  FChipFormatEdit := TEdit.Create(FChipAdvancedPanel);
-  FChipFormatEdit.Parent := FChipAdvancedPanel;
-  FChipFormatEdit.TextHint := 'GPU %d%%';
-  FChipFormatEdit.SetBounds(0, 20, 218, 24);
-  FChipFormatEdit.OnChange := @InspectorControlChanged;
-  FChipFormatEdit.OnExit := @InspectorControlExit;
-
-  Lbl := TLabel.Create(FChipAdvancedPanel);
-  Lbl.Parent := FChipAdvancedPanel;
-  Lbl.Caption := 'Background (hex)';
-  Lbl.SetBounds(0, 48, 150, 18);
-  FChipBgEdit := TEdit.Create(FChipAdvancedPanel);
-  FChipBgEdit.Parent := FChipAdvancedPanel;
-  FChipBgEdit.TextHint := '1a1d21e6';
-  FChipBgEdit.SetBounds(0, 68, 184, 24);
-  FChipBgEdit.OnChange := @InspectorControlChanged;
-  FChipBgEdit.OnExit := @InspectorControlExit;
-
-  FChipBgBtn := TColorButton.Create(FChipAdvancedPanel);
-  FChipBgBtn.Parent := FChipAdvancedPanel;
-  FChipBgBtn.Hint := 'Pick chip background color';
-  FChipBgBtn.ShowHint := True;
-  FChipBgBtn.SetBounds(188, 68, 26, 24);
-  FChipBgBtn.OnColorChanged := @ChipBgBtnChanged;
-
-  Lbl := TLabel.Create(FChipAdvancedPanel);
-  Lbl.Parent := FChipAdvancedPanel;
-  Lbl.Caption := 'Precision';
-  Lbl.SetBounds(0, 96, 74, 18);
-  FChipPrecisionSpin := TSpinEdit.Create(FChipAdvancedPanel);
-  FChipPrecisionSpin.Parent := FChipAdvancedPanel;
-  FChipPrecisionSpin.MinValue := -1; FChipPrecisionSpin.MaxValue := 4;
-  FChipPrecisionSpin.Hint := 'Decimal places (-1 = auto)';
-  FChipPrecisionSpin.ShowHint := True;
-  FChipPrecisionSpin.SetBounds(0, 116, 74, 24);
-  FChipPrecisionSpin.OnChange := @InspectorControlChanged;
-  FChipPrecisionSpin.OnExit := @InspectorControlExit;
-
-  Lbl := TLabel.Create(FChipAdvancedPanel);
-  Lbl.Parent := FChipAdvancedPanel;
-  Lbl.Caption := 'Columns';
-  Lbl.SetBounds(80, 96, 74, 18);
-  FChipColSpanSpin := TSpinEdit.Create(FChipAdvancedPanel);
-  FChipColSpanSpin.Parent := FChipAdvancedPanel;
-  FChipColSpanSpin.MinValue := 1; FChipColSpanSpin.MaxValue := 12;
-  FChipColSpanSpin.Hint := 'How many columns this chip spans';
-  FChipColSpanSpin.ShowHint := True;
-  FChipColSpanSpin.SetBounds(80, 116, 74, 24);
-  FChipColSpanSpin.OnChange := @InspectorControlChanged;
-  FChipColSpanSpin.OnExit := @InspectorControlExit;
-
-  Lbl := TLabel.Create(FChipAdvancedPanel);
-  Lbl.Parent := FChipAdvancedPanel;
-  Lbl.Caption := 'Unit';
-  Lbl.SetBounds(0, 144, 150, 18);
-  FChipUnitCombo := TComboBox.Create(FChipAdvancedPanel);
-  FChipUnitCombo.Parent := FChipAdvancedPanel;
-  FChipUnitCombo.Style := csDropDownList;
-  FChipUnitCombo.Items.Add('Unit: Auto');
-  FChipUnitCombo.Items.Add('Unit: None');
-  FChipUnitCombo.Items.Add('Unit: Custom');
-  FChipUnitCombo.SetBounds(0, 164, 218, 24);
-  FChipUnitCombo.OnChange := @InspectorControlChanged;
-  FChipUnitCombo.OnExit := @InspectorControlExit;
-
-  Lbl := TLabel.Create(FChipAdvancedPanel);
-  Lbl.Parent := FChipAdvancedPanel;
-  Lbl.Caption := 'Alignment';
-  Lbl.SetBounds(0, 192, 114, 18);
-  FChipAlignCombo := TComboBox.Create(FChipAdvancedPanel);
-  FChipAlignCombo.Parent := FChipAdvancedPanel;
-  FChipAlignCombo.Style := csDropDownList;
-  FChipAlignCombo.Items.Add('Align: Default');
-  FChipAlignCombo.Items.Add('Align: Left');
-  FChipAlignCombo.Items.Add('Align: Center');
-  FChipAlignCombo.Items.Add('Align: Right');
-  FChipAlignCombo.SetBounds(0, 212, 114, 24);
-  FChipAlignCombo.OnChange := @InspectorControlChanged;
-  FChipAlignCombo.OnExit := @InspectorControlExit;
-
-  Lbl := TLabel.Create(FChipAdvancedPanel);
-  Lbl.Parent := FChipAdvancedPanel;
-  Lbl.Caption := 'Separator (right)';
-  Lbl.SetBounds(104, 192, 114, 18);
-  FChipSepRightCombo := TComboBox.Create(FChipAdvancedPanel);
-  FChipSepRightCombo.Parent := FChipAdvancedPanel;
-  FChipSepRightCombo.Style := csDropDownList;
-  FChipSepRightCombo.Items.Add('Sep: None');
-  FChipSepRightCombo.Items.Add('Sep: |');
-  FChipSepRightCombo.Items.Add('Sep: Line');
-  FChipSepRightCombo.SetBounds(104, 212, 114, 24);
-  FChipSepRightCombo.OnChange := @InspectorControlChanged;
-  FChipSepRightCombo.OnExit := @InspectorControlExit;
-
-  Lbl := TLabel.Create(FChipAdvancedPanel);
-  Lbl.Parent := FChipAdvancedPanel;
-  Lbl.Caption := 'Exec command (custom chips)';
-  Lbl.SetBounds(0, 240, 200, 18);
-  FChipExecEdit := TEdit.Create(FChipAdvancedPanel);
-  FChipExecEdit.Parent := FChipAdvancedPanel;
+  FChipAdvancedPanel.BorderStyle := bsNone;
+  FChipAdvancedPanel.Caption := '';
+  FChipAdvancedPanel.SetBounds(6, Y + INSP_CTRL_H + 8, INSP_CARD_W, FChipAdvFullH);
+  if FOwnerForm is Tgoverlayform then
+    FChipAdvancedPanel.OnPaint := @Tgoverlayform(FOwnerForm).SubCardPaint;
+  InspMakeLabel(FChipAdvancedPanel, '⚙ Exec command (custom chips)', 10, 6, 208);
+  FChipExecEdit := InspMakeEdit(FChipAdvancedPanel, nil, 10, 6, INSP_CARD_W - 20,
+    'Shell command for custom exec chips');
   FChipExecEdit.TextHint := 'e.g. cat /tmp/x';
-  FChipExecEdit.SetBounds(0, 260, 218, 24);
-  FChipExecEdit.OnChange := @InspectorControlChanged;
-  FChipExecEdit.OnExit := @InspectorControlExit;
-  FChipAdvancedPanel.Height := 292;
+  FChipAdvancedPanel.Visible := False;
+  FChipGroup.Height := FChipGroupCollapsedH;
 
-  // Row properties: rows have no fields of their own; the group explains the
-  // move buttons above and keeps the level visible in the segment bar.
+  // ---- Row ----------------------------------------------------------------
   FRowGroup := TPanel.Create(FInspectorInner);
   FRowGroup.Parent := FInspectorInner;
-  FRowGroup.SetBounds(0, 4, 230, 120);
+  FRowGroup.SetBounds(0, 4, INSP_GROUP_W, 380);
   FRowGroup.BevelOuter := bvNone;
+  InspMakeLabel(FRowGroup, 'Row', 8, 6, 224, True);
+  Y := 34;
 
-  Lbl := TLabel.Create(FRowGroup);
-  Lbl.Parent := FRowGroup;
-  Lbl.Caption := 'Row';
-  Lbl.Font.Style := [fsBold];
-  Lbl.SetBounds(6, 2, 230, 18);
+  CatY := Y;
+  Cat := InspMakeCard(FRowGroup, '◐ Appearance', CatY);
+  CY := INSP_CARD_HDR;
+  InspMakeColorRow(Cat, 'Background', 'Pick row background color', CY,
+    FRowBgEdit, FRowBgBtn, FRowBgAlphaSpin, @RowBgBtnChanged);
+  FRowBgEdit.TextHint := 'rrggbbaa';
+  CY := CY + INSP_ROW_STEP;
+  Cat.Height := CY + 8;
+  Y := CatY + Cat.Height + INSP_CARD_GAP;
 
-  Lbl := TLabel.Create(FRowGroup);
-  Lbl.Parent := FRowGroup;
-  Lbl.Caption := 'Rows hold chips side by side.';
-  Lbl.SetBounds(6, 24, 234, 18);
-  Lbl := TLabel.Create(FRowGroup);
-  Lbl.Parent := FRowGroup;
-  Lbl.Caption := 'Use the arrow buttons above (or arrow keys)';
-  Lbl.SetBounds(6, 44, 234, 18);
-  Lbl := TLabel.Create(FRowGroup);
-  Lbl.Parent := FRowGroup;
-  Lbl.Caption := 'to reorder this row, Delete to remove it,';
-  Lbl.SetBounds(6, 64, 234, 18);
-  Lbl := TLabel.Create(FRowGroup);
-  Lbl.Parent := FRowGroup;
-  Lbl.Caption := 'or + Row to add another row below.';
-  Lbl.SetBounds(6, 84, 234, 18);
+  CatY := Y;
+  Cat := InspMakeCard(FRowGroup, '⧉ Spacing', CatY);
+  CY := INSP_CARD_HDR;
+  FRowPadLbl := InspMakeLabel(Cat, 'Padding', INSP_X1, CY, INSP_COL_W);
+  FRowPadSpin := InspMakeSpin(Cat, FRowPadLbl, INSP_X1, CY, INSP_COL_W, -1, 32,
+    'Row inner padding in pixels (-1 = inherit from section)');
+  FRowColGapLbl := InspMakeLabel(Cat, 'Column gap', INSP_X2, CY, INSP_COL_W);
+  FRowColGapSpin := InspMakeSpin(Cat, FRowColGapLbl, INSP_X2, CY, INSP_COL_W, -1, 48,
+    'Space between columns in pixels (-1 = inherit from section)');
+  CY := CY + INSP_ROW_STEP;
+  Cat.Height := CY + 8;
+  Y := CatY + Cat.Height + INSP_CARD_GAP;
+
+  CatY := Y;
+  Cat := InspMakeCard(FRowGroup, 'Actions', CatY);
+  CY := INSP_CARD_HDR;
+  FMoveUpBtn := TBitBtn.Create(Cat);
+  FMoveUpBtn.Parent := Cat;
+  FMoveUpBtn.Caption := '↑ Up';
+  FMoveUpBtn.Hint := 'Move row up';
+  FMoveUpBtn.ShowHint := True;
+  FMoveUpBtn.Tag := 0;
+  FMoveUpBtn.SetBounds(INSP_X1, CY, 51, INSP_CTRL_H);
+  FMoveUpBtn.TabOrder := FInspTabCounter; Inc(FInspTabCounter);
+  FMoveUpBtn.OnClick := @MoveElemBtnClick;
+  FMoveDownBtn := TBitBtn.Create(Cat);
+  FMoveDownBtn.Parent := Cat;
+  FMoveDownBtn.Caption := '↓ Down';
+  FMoveDownBtn.Hint := 'Move row down';
+  FMoveDownBtn.ShowHint := True;
+  FMoveDownBtn.Tag := 1;
+  FMoveDownBtn.SetBounds(INSP_X1 + 55, CY, 51, INSP_CTRL_H);
+  FMoveDownBtn.TabOrder := FInspTabCounter; Inc(FInspTabCounter);
+  FMoveDownBtn.OnClick := @MoveElemBtnClick;
+  FAddRowBtn := TBitBtn.Create(Cat);
+  FAddRowBtn.Parent := Cat;
+  FAddRowBtn.Caption := '+ Row';
+  FAddRowBtn.Hint := 'Add a row below this one';
+  FAddRowBtn.ShowHint := True;
+  FAddRowBtn.SetBounds(INSP_X1 + 110, CY, 51, INSP_CTRL_H);
+  FAddRowBtn.TabOrder := FInspTabCounter; Inc(FInspTabCounter);
+  FAddRowBtn.OnClick := @AddRowBtnClick;
+  FDeleteElemBtn := TBitBtn.Create(Cat);
+  FDeleteElemBtn.Parent := Cat;
+  FDeleteElemBtn.Caption := 'Delete';
+  FDeleteElemBtn.Hint := 'Delete this row';
+  FDeleteElemBtn.ShowHint := True;
+  FDeleteElemBtn.SetBounds(INSP_X1 + 165, CY, 51, INSP_CTRL_H);
+  FDeleteElemBtn.TabOrder := FInspTabCounter; Inc(FInspTabCounter);
+  FDeleteElemBtn.OnClick := @DeleteElemBtnClick;
+  CY := CY + INSP_CTRL_H + 8;
+  Cat.Height := CY + 8;
+  Y := CatY + Cat.Height + INSP_CARD_GAP;
+  FRowGroup.Height := Y + 4;
 
   // Center: WYSIWYG Canvas
   FCanvasPanel := TPanel.Create(FDesignerBody);
@@ -2084,6 +2135,285 @@ begin
   FResCombo.ItemIndex := 0;
 end;
 
+function TMangoHudNextUiHelper.InspMakeLabel(AParent: TWinControl;
+  const ACap: string; AX, AY, AW: Integer; ABold: Boolean = False): TLabel;
+begin
+  Result := TLabel.Create(AParent);
+  Result.Parent := AParent;
+  Result.Caption := ACap;
+  Result.ShowAccelChar := False;
+  Result.Transparent := True;
+  if ABold then Result.Font.Style := [fsBold];
+  Result.SetBounds(AX, AY, AW, INSP_LBL_H);
+end;
+
+function TMangoHudNextUiHelper.InspMakeSpin(AParent: TWinControl;
+  ALabel: TLabel; AX, AY, AW, AMin, AMax: Integer; const AHInt: string): TSpinEdit;
+begin
+  Result := TSpinEdit.Create(AParent);
+  Result.Parent := AParent;
+  Result.MinValue := AMin;
+  Result.MaxValue := AMax;
+  if AHInt <> '' then begin Result.Hint := AHInt; Result.ShowHint := True; end;
+  Result.SetBounds(AX, AY + INSP_LBL_H + 2, AW, INSP_CTRL_H);
+  // Qt expands QSpinBox to its style minimum size hint; pin exact size.
+  Result.Constraints.MinWidth := AW;
+  Result.Constraints.MaxWidth := AW;
+  Result.Constraints.MinHeight := INSP_CTRL_H;
+  Result.Constraints.MaxHeight := INSP_CTRL_H;
+  Result.TabOrder := FInspTabCounter; Inc(FInspTabCounter);
+  Result.OnChange := @InspectorControlChanged;
+  Result.OnExit := @InspectorControlExit;
+  if Assigned(ALabel) then ALabel.FocusControl := Result;
+end;
+
+function TMangoHudNextUiHelper.InspMakeEdit(AParent: TWinControl;
+  ALabel: TLabel; AX, AY, AW: Integer; const AHInt: string = ''): TEdit;
+begin
+  Result := TEdit.Create(AParent);
+  Result.Parent := AParent;
+  if AHInt <> '' then begin Result.Hint := AHInt; Result.ShowHint := True; end;
+  Result.SetBounds(AX, AY + INSP_LBL_H + 2, AW, INSP_CTRL_H);
+  Result.Constraints.MinWidth := AW;
+  Result.Constraints.MaxWidth := AW;
+  Result.Constraints.MinHeight := INSP_CTRL_H;
+  Result.Constraints.MaxHeight := INSP_CTRL_H;
+  Result.TabOrder := FInspTabCounter; Inc(FInspTabCounter);
+  Result.OnChange := @InspectorControlChanged;
+  Result.OnExit := @InspectorControlExit;
+  if Assigned(ALabel) then ALabel.FocusControl := Result;
+end;
+
+function TMangoHudNextUiHelper.InspMakeCard(AParent: TPanel;
+  const ACap: string; AY: Integer): TPanel;
+var
+  Hdr: TLabel;
+begin
+  Result := TPanel.Create(AParent);
+  Result.Parent := AParent;
+  Result.BevelOuter := bvNone;
+  Result.BorderStyle := bsNone;
+  Result.Caption := '';
+  Result.SetBounds(6, AY, INSP_CARD_W, 60);
+  if FOwnerForm is Tgoverlayform then
+    Result.OnPaint := @Tgoverlayform(FOwnerForm).SubCardPaint;
+  Hdr := InspMakeLabel(Result, ACap, 10, 6, INSP_CARD_W - 20, True);
+  Hdr.Tag := INSP_CAT_TAG;
+end;
+
+procedure TMangoHudNextUiHelper.InspMakeColorRow(AParent: TWinControl;
+  const ACap, AHInt: string; AY: Integer; out AEdit: TEdit;
+  out ABtn: TColorButton; out AAlphaSpin: TSpinEdit; AOnPick: TNotifyEvent);
+var
+  Lbl: TLabel;
+begin
+  Lbl := InspMakeLabel(AParent, ACap, INSP_X1, AY, INSP_COL_W * 2);
+  ABtn := TColorButton.Create(AParent);
+  ABtn.Parent := AParent;
+  ABtn.Hint := AHInt;
+  ABtn.ShowHint := True;
+  ABtn.SetBounds(INSP_X1, AY + INSP_LBL_H + 2, INSP_CTRL_H, INSP_CTRL_H);
+  // TColorButton is a speed button: not a tab stop, no TabOrder.
+  ABtn.OnColorChanged := AOnPick;
+  AEdit := TEdit.Create(AParent);
+  AEdit.Parent := AParent;
+  AEdit.Font.Name := 'Monospace';
+  AEdit.SetBounds(INSP_X1 + 32, AY + INSP_LBL_H + 2, 100, INSP_CTRL_H);
+  AEdit.TabOrder := FInspTabCounter; Inc(FInspTabCounter);
+  AEdit.OnChange := @InspectorControlChanged;
+  AEdit.OnExit := @InspectorControlExit;
+  Lbl.FocusControl := AEdit;
+  AAlphaSpin := TSpinEdit.Create(AParent);
+  AAlphaSpin.Parent := AParent;
+  AAlphaSpin.MinValue := 0;
+  AAlphaSpin.MaxValue := 100;
+  AAlphaSpin.Value := 100;
+  AAlphaSpin.Hint := ACap + ' opacity (%) — alpha channel of the hex value';
+  AAlphaSpin.ShowHint := True;
+  AAlphaSpin.SetBounds(INSP_X1 + 136, AY + INSP_LBL_H + 2, 64, INSP_CTRL_H);
+  AAlphaSpin.Constraints.MinWidth := 64;
+  AAlphaSpin.Constraints.MaxWidth := 64;
+  AAlphaSpin.Constraints.MinHeight := INSP_CTRL_H;
+  AAlphaSpin.Constraints.MaxHeight := INSP_CTRL_H;
+  AAlphaSpin.TabOrder := FInspTabCounter; Inc(FInspTabCounter);
+  AAlphaSpin.OnChange := @ColorAlphaChanged;
+  AAlphaSpin.OnExit := @InspectorControlExit;
+end;
+
+procedure TMangoHudNextUiHelper.MarkHexEdit(AEdit: TEdit);
+var
+  SS: WideString;
+  Invalid: Boolean;
+begin
+  if not Assigned(AEdit) then Exit;
+  Invalid := not IsValidHexColorText(AEdit.Text);
+  if Invalid then
+    AEdit.Font.Color := RGBToColor(220, 38, 38)
+  else
+    AEdit.Font.Color := clDefault;
+  // Qt QSS wins over Font.Color, so paint the invalid state via stylesheet too.
+  if AEdit.HandleAllocated then
+  begin
+    if CurrentTheme = tmLight then
+    begin
+      if Invalid then
+        SS := WideString('QLineEdit { border: 1px solid rgb(220,38,38); color: rgb(185,28,28); border-radius: 4px; padding: 2px 6px; }')
+      else
+        SS := WideString('QLineEdit { border: 1px solid rgb(200,200,200); border-radius: 4px; padding: 2px 6px; }');
+    end
+    else
+    begin
+      if Invalid then
+        SS := WideString('QLineEdit { background-color: rgb(38,46,72); color: rgb(248,113,113); border: 1px solid rgb(220,38,38); border-radius: 4px; padding: 2px 6px; }')
+      else
+        SS := WideString('QLineEdit { background-color: rgb(38,46,72); color: rgb(255,255,255); border: 1px solid rgb(55,70,108); border-radius: 4px; padding: 2px 6px; }');
+    end;
+    QWidget_setStyleSheet(TQtWidget(AEdit.Handle).Widget, @SS);
+  end;
+end;
+
+procedure TMangoHudNextUiHelper.ApplyAlphaToEdit(AEdit: TEdit; ASpin: TSpinEdit);
+var
+  S: string;
+  A: Byte;
+begin
+  if FUpdating or not Assigned(AEdit) or not Assigned(ASpin) then Exit;
+  S := Trim(AEdit.Text);
+  if not IsValidHexColorText(S) then Exit;
+  A := Round(ASpin.Value * 255 / 100);
+  if Length(S) = 6 then
+    AEdit.Text := LowerCase(S) + Format('%.2x', [A])
+  else
+    AEdit.Text := LowerCase(Copy(S, 1, 6)) + Format('%.2x', [A]);
+end;
+
+procedure TMangoHudNextUiHelper.ColorAlphaChanged(Sender: TObject);
+begin
+  if Sender = FSecBgAlphaSpin then ApplyAlphaToEdit(FSecBgEdit, FSecBgAlphaSpin)
+  else if Sender = FSecAccentAlphaSpin then ApplyAlphaToEdit(FSecAccentColorEdit, FSecAccentAlphaSpin)
+  else if Sender = FChipColorAlphaSpin then ApplyAlphaToEdit(FChipColorEdit, FChipColorAlphaSpin)
+  else if Sender = FChipBgAlphaSpin then ApplyAlphaToEdit(FChipBgEdit, FChipBgAlphaSpin)
+  else if Sender = FRowBgAlphaSpin then ApplyAlphaToEdit(FRowBgEdit, FRowBgAlphaSpin);
+end;
+
+procedure TMangoHudNextUiHelper.ApplyPickedColor(ABtn: TColorButton;
+  AEdit: TEdit; AAlphaSpin: TSpinEdit);
+var
+  A: Byte;
+begin
+  if FUpdating then Exit;
+  A := HexAlphaByte(AEdit.Text);
+  AEdit.Text := FormatRGBA(ABtn.ButtonColor, A);
+  if Assigned(AAlphaSpin) then
+  begin
+    FUpdating := True;
+    try
+      AAlphaSpin.Value := Round(A * 100 / 255);
+    finally
+      FUpdating := False;
+    end;
+  end;
+end;
+
+procedure TMangoHudNextUiHelper.ScaleBarChanged(Sender: TObject);
+begin
+  if FUpdating then Exit;
+  if Sender = FWinScaleBar then
+    FWinScaleSpin.Value := FWinScaleBar.Position
+  else if Sender = FSecScaleBar then
+    FSecScaleSpin.Value := FSecScaleBar.Position;
+end;
+
+procedure TMangoHudNextUiHelper.SegmentOptionClick(Sender: TObject);
+var
+  T: Integer;
+begin
+  if FUpdating then Exit;
+  T := TComponent(Sender).Tag;
+  if (T >= 100) and (T < 200) then FWinDirSel := T - 100
+  else if (T >= 200) and (T < 300) then FSecAccentSel := T - 200
+  else if (T >= 300) and (T < 400) then FChipAlignSel := T - 300
+  else if (T >= 400) and (T < 500) then FChipSepSel := T - 400
+  else Exit;
+  RefreshSegmentOptions;
+  InspectorControlChanged(Sender);
+end;
+
+procedure TMangoHudNextUiHelper.RefreshSegmentOptions;
+
+  procedure StyleSegGroup(ABtns: array of TBitBtn; ASel, ACount: Integer);
+  var
+    Tok: TMhDesignerTokens;
+    i: Integer;
+    Bg, Fg, Rad, SS: string;
+
+    function RGBStr(C: TColor): string;
+    var
+      R: Longint;
+    begin
+      R := ColorToRGB(C);
+      Result := Format('rgb(%d,%d,%d)', [Red(R), Green(R), Blue(R)]);
+    end;
+
+  begin
+    if ACount <= 0 then Exit;
+    Tok := DesignerTokens(CurrentTheme = tmLight);
+    for i := 0 to ACount - 1 do
+    begin
+      if not Assigned(ABtns[i]) then Continue;
+      if i = ASel then
+      begin
+        Bg := RGBStr(Tok.Accent);
+        if CurrentTheme = tmLight then Fg := 'rgb(255,255,255)' else Fg := 'rgb(6,32,46)';
+        ABtns[i].Font.Style := [fsBold];
+      end
+      else
+      begin
+        Bg := RGBStr(Tok.Panel);
+        Fg := RGBStr(Tok.Text);
+        ABtns[i].Font.Style := [];
+      end;
+      if (ACount = 1) then Rad := '6px'
+      else if i = 0 then Rad := '6px 0px 0px 6px'
+      else if i = ACount - 1 then Rad := '0px 6px 6px 0px'
+      else Rad := '0px';
+      SS := WideString(Format(
+        'QPushButton { background-color: %s; color: %s; border: 1px solid %s; border-radius: %s; padding: 2px 2px; font-weight: %s; } ' +
+        'QPushButton:hover { border: 1px solid %s; }',
+        [Bg, Fg, RGBStr(Tok.Border), Rad, IfThen(i = ASel, '800', '500'), RGBStr(Tok.Accent)]));
+      if not ABtns[i].HandleAllocated then ABtns[i].HandleNeeded;
+      if ABtns[i].HandleAllocated then
+        QWidget_setStyleSheet(TQtWidget(ABtns[i].Handle).Widget, @SS);
+    end;
+  end;
+
+begin
+  StyleSegGroup(FWinDirBtns, FWinDirSel, 2);
+  StyleSegGroup(FSecAccentBtns, FSecAccentSel, 5);
+  StyleSegGroup(FChipAlignBtns, FChipAlignSel, 4);
+  StyleSegGroup(FChipSepBtns, FChipSepSel, 3);
+end;
+
+procedure TMangoHudNextUiHelper.ApplyInspectorLabelTheme(AParent: TWinControl;
+  ACol, AAccentCol: TColor);
+var
+  i: Integer;
+begin
+  if not Assigned(AParent) then Exit;
+  for i := 0 to AParent.ComponentCount - 1 do
+  begin
+    if AParent.Components[i] is TLabel then
+    begin
+      if TLabel(AParent.Components[i]).Tag = INSP_CAT_TAG then
+        TLabel(AParent.Components[i]).Font.Color := AAccentCol
+      else
+        TLabel(AParent.Components[i]).Font.Color := ACol;
+    end;
+    if AParent.Components[i] is TWinControl then
+      ApplyInspectorLabelTheme(TWinControl(AParent.Components[i]), ACol, AAccentCol);
+  end;
+end;
+
 procedure TMangoHudNextUiHelper.SyncInspectorFromSelection;
 var
   W: TMhWindow;
@@ -2120,9 +2450,15 @@ begin
     FSecGroup.Visible := ActiveSeg = 1;
     FRowGroup.Visible := ActiveSeg = 2;
     FChipGroup.Visible := ActiveSeg = 3;
+    FEmptyLbl.Visible := ActiveSeg < 0;
 
     if (wi < 0) or (wi >= FConfig.DesignerDoc.WindowCount) then
     begin
+      FWinPropsGroup.Visible := False;
+      FSecGroup.Visible := False;
+      FRowGroup.Visible := False;
+      FChipGroup.Visible := False;
+      FEmptyLbl.Visible := True;
       FBreadcrumbLbl.Caption := ' No selection — click an element or drag a chip onto the canvas';
       FUpdating := False;
       UpdateSegmentStates;
@@ -2157,8 +2493,9 @@ begin
     FWinPosYSpin.Value := W.PosY;
     FWinGapSpin.Value := W.SectionGap;
     FWinScaleSpin.Value := Round(IfThen(W.Scale > 0, W.Scale, 1.0) * 100);
+    FWinScaleBar.Position := FWinScaleSpin.Value;
     FWinBgToggle.Checked := W.Background;
-    if W.SectionDirection = msdHorizontal then FWinDirCombo.ItemIndex := 1 else FWinDirCombo.ItemIndex := 0;
+    if W.SectionDirection = msdHorizontal then FWinDirSel := 1 else FWinDirSel := 0;
 
     for i := 0 to 8 do
       if W.Anchor = ANCHOR_VALUES[i] then
@@ -2179,19 +2516,38 @@ begin
       FBreadcrumbLbl.Caption := FBreadcrumbLbl.Caption + ' › ' + IfThen(S.Title <> '', S.Title, 'Section');
       FSecBgEdit.Text := S.BgColor;
       FSecBgBtn.ButtonColor := ParseHexToTColor(S.BgColor, clWhite, Alpha);
+      FSecBgAlphaSpin.Value := Round(Alpha * 100 / 255);
+      MarkHexEdit(FSecBgEdit);
       FSecPadSpin.Value := S.Padding;
       FSecScaleSpin.Value := Round(IfThen(S.Scale > 0, S.Scale, 1.0) * 100);
+      FSecScaleBar.Position := FSecScaleSpin.Value;
       FSecColGapSpin.Value := S.ColGap;
       FSecRowGapSpin.Value := S.RowGap;
-      FSecAccentCombo.ItemIndex := Ord(S.AccentEdge);
+      FSecAccentSel := Ord(S.AccentEdge);
       FSecAccentColorEdit.Text := S.AccentColor;
       FSecAccentBtn.ButtonColor := ParseHexToTColor(S.AccentColor, clWhite, Alpha);
+      FSecAccentAlphaSpin.Value := Round(Alpha * 100 / 255);
+      MarkHexEdit(FSecAccentColorEdit);
       FSecSepToggle.Checked := S.SeparatorAfter;
     end;
 
     if Assigned(S) and (ri >= 0) and (ri < S.RowCount) then
     begin
       FBreadcrumbLbl.Caption := FBreadcrumbLbl.Caption + ' › Row ' + IntToStr(ri + 1);
+      FRowBgEdit.Text := S.Rows[ri].BgColor;
+      FRowBgBtn.ButtonColor := ParseHexToTColor(S.Rows[ri].BgColor, clWhite, Alpha);
+      FRowBgAlphaSpin.Value := Round(Alpha * 100 / 255);
+      MarkHexEdit(FRowBgEdit);
+      FRowPadSpin.Value := S.Rows[ri].Padding;
+      FRowColGapSpin.Value := S.Rows[ri].ColGap;
+      if S.Rows[ri].Padding < 0 then
+        FRowPadLbl.Caption := 'Padding (inherit)'
+      else
+        FRowPadLbl.Caption := 'Padding';
+      if S.Rows[ri].ColGap < 0 then
+        FRowColGapLbl.Caption := 'Column gap (inherit)'
+      else
+        FRowColGapLbl.Caption := 'Column gap';
     end;
 
     if Assigned(S) and (ri >= 0) and (ri < S.RowCount) and
@@ -2204,44 +2560,49 @@ begin
       FChipColorEdit.Text := C.Color;
       Col := ParseHexToTColor(C.Color, clWhite, Alpha);
       FChipColorBtn.ButtonColor := Col;
+      FChipColorAlphaSpin.Value := Round(Alpha * 100 / 255);
+      MarkHexEdit(FChipColorEdit);
       FChipBgEdit.Text := C.BgColor;
       FChipBgBtn.ButtonColor := ParseHexToTColor(C.BgColor, clWhite, Alpha);
+      FChipBgAlphaSpin.Value := Round(Alpha * 100 / 255);
+      MarkHexEdit(FChipBgEdit);
       FChipFontSizeSpin.Value := C.FontSize;
       FChipPrecisionSpin.Value := C.Precision;
       FChipColSpanSpin.Value := C.ColSpan;
       FChipUnitCombo.ItemIndex := Ord(C.UnitMode);
+      FChipCustomUnitEdit.Text := C.CustomUnit;
+      FChipCustomUnitEdit.Visible := C.UnitMode = mumCustom;
+      FChipCustomUnitLbl.Visible := C.UnitMode = mumCustom;
       case C.Align of
-        maLeft:   FChipAlignCombo.ItemIndex := 1;
-        maCenter: FChipAlignCombo.ItemIndex := 2;
-        maRight:  FChipAlignCombo.ItemIndex := 3;
+        maLeft:   FChipAlignSel := 1;
+        maCenter: FChipAlignSel := 2;
+        maRight:  FChipAlignSel := 3;
       else
-        FChipAlignCombo.ItemIndex := 0;
+        FChipAlignSel := 0;
       end;
-      FChipSepRightCombo.ItemIndex := Ord(C.SeparatorRight);
+      FChipSepSel := Ord(C.SeparatorRight);
       FChipExecEdit.Text := C.ExecCommand;
     end;
   finally
     FUpdating := False;
   end;
+  RefreshSegmentOptions;
   UpdateSegmentStates;
   UpdateStatusFooter;
 end;
 
 procedure TMangoHudNextUiHelper.ApplyAdvancedVisibility;
 begin
-  if not Assigned(FWinAdvancedPanel) then Exit;
-  FWinAdvancedPanel.Visible := FWinAdvExpanded;
-  if FWinAdvExpanded then FWinAdvancedPanel.Height := 40;
-  if FWinAdvExpanded then FWinAdvToggle.Caption := '▾ Advanced' else FWinAdvToggle.Caption := '▸ Advanced';
-  if FWinAdvExpanded then FWinPropsGroup.Height := 238 else FWinPropsGroup.Height := 194;
-  FSecAdvancedPanel.Visible := FSecAdvExpanded;
-  if FSecAdvExpanded then FSecAdvancedPanel.Height := 92;
-  if FSecAdvExpanded then FSecAdvToggle.Caption := '▾ Advanced' else FSecAdvToggle.Caption := '▸ Advanced';
-  if FSecAdvExpanded then FSecGroup.Height := 316 else FSecGroup.Height := 220;
+  // Only the Chip tab keeps a collapsible Advanced category (Exec command);
+  // Window/Section primary controls are always visible in their categories.
+  if not Assigned(FChipAdvancedPanel) then Exit;
   FChipAdvancedPanel.Visible := FChipAdvExpanded;
-  if FChipAdvExpanded then FChipAdvancedPanel.Height := 292;
-  if FChipAdvExpanded then FChipAdvToggle.Caption := '▾ Advanced' else FChipAdvToggle.Caption := '▸ Advanced';
-  if FChipAdvExpanded then FChipGroup.Height := 442 else FChipGroup.Height := 176;
+  if FChipAdvExpanded then FChipAdvancedPanel.Height := FChipAdvFullH;
+  if Assigned(FChipAdvToggle) then
+    FChipAdvToggle.Caption := IfThen(FChipAdvExpanded, '▾ Advanced', '▸ Advanced');
+  if FChipGroupCollapsedH > 0 then
+    FChipGroup.Height := FChipGroupCollapsedH +
+      IfThen(FChipAdvExpanded, FChipAdvFullH + 8, 0);
 end;
 
 procedure TMangoHudNextUiHelper.UpdateStatusFooter;
@@ -2474,8 +2835,9 @@ begin
     if not FPalettePanel.Visible then FPalettePanel.Width := 0;
     if not FInspectorPanel.Visible then FInspectorPanel.Width := 0;
     UpdatePanelArrows;
-    FWinAdvExpanded := FConfig.DesignerAdvancedVisible;
-    FSecAdvExpanded := FConfig.DesignerAdvancedVisible;
+    FWinAdvExpanded := False;
+    FSecAdvExpanded := False;
+    // Legacy global flag seeds the (now Chip-only) Advanced state once.
     FChipAdvExpanded := FConfig.DesignerAdvancedVisible;
     if FConfig.DesignerCanvasTextMode = 1 then
       FCanvasCtrl.SetCanvasTextMode(ctmValues)
@@ -2554,6 +2916,11 @@ begin
       FStatusSegLbls[i].Font.Color := Tok.Muted;
     FStatusLiveLbl.Font.Color := Tok.Muted;
   end;
+  if Assigned(FWinPropsGroup) then FWinPropsGroup.Color := CardCol;
+  if Assigned(FSecGroup) then FSecGroup.Color := CardCol;
+  if Assigned(FRowGroup) then FRowGroup.Color := CardCol;
+  if Assigned(FChipGroup) then FChipGroup.Color := CardCol;
+  ApplyInspectorLabelTheme(FInspectorInner, TxtCol, Tok.Accent);
   RebuildPaletteList(FPaletteSearchEdit.Text);
   StyleDesignerControls;
   if Assigned(FPresetsScrollBox) then
@@ -2695,15 +3062,11 @@ begin
   end;
 
   if AContentW < 1100 then
-  begin
-    FPaletteTargetW := 185;
-    FInspectorTargetW := 230;
-  end
+    FPaletteTargetW := 185
   else
-  begin
     FPaletteTargetW := 215;
-    FInspectorTargetW := 255;
-  end;
+  // Inspector never shrinks below the grid floor; the canvas yields instead.
+  FInspectorTargetW := INSP_PANEL_W;
   if not (Assigned(FPanelAnimTimer) and FPanelAnimTimer.Enabled) then
   begin
     if FPalettePanel.Visible then FPalettePanel.Width := FPaletteTargetW;
@@ -3869,7 +4232,7 @@ end;
 procedure TMangoHudNextUiHelper.StyleDesignerControls;
 var
   Tok: TMhDesignerTokens;
-  Inputs: array[0..27] of TControl;
+  Inputs: array[0..29] of TControl;
   Buttons: array[0..29] of TBitBtn;
   i: Integer;
 begin
@@ -3879,16 +4242,19 @@ begin
   Inputs[0] := FPaletteSearchEdit;
   Inputs[1] := FResCombo;
   Inputs[2] := FWinPosXSpin; Inputs[3] := FWinPosYSpin; Inputs[4] := FWinGapSpin;
-  Inputs[5] := FWinDirCombo;
-  Inputs[6] := FSecBgEdit; Inputs[7] := FSecPadSpin; Inputs[8] := FSecColGapSpin;
-  Inputs[9] := FSecRowGapSpin; Inputs[10] := FSecAccentCombo; Inputs[11] := FSecAccentColorEdit;
-  Inputs[12] := FChipTextEdit; Inputs[13] := FChipFormatEdit; Inputs[14] := FChipColorEdit;
-  Inputs[15] := FChipBgEdit; Inputs[16] := FChipFontSizeSpin; Inputs[17] := FChipPrecisionSpin;
-  Inputs[18] := FChipColSpanSpin; Inputs[19] := FChipUnitCombo; Inputs[20] := FChipAlignCombo;
-  Inputs[21] := FChipSepRightCombo; Inputs[22] := FChipExecEdit;
-  Inputs[23] := nil; Inputs[24] := nil; Inputs[25] := nil;
-  Inputs[26] := FWinScaleSpin; Inputs[27] := FSecScaleSpin;
-  for i := 0 to 27 do
+  Inputs[5] := FSecBgEdit; Inputs[6] := FSecPadSpin; Inputs[7] := FSecColGapSpin;
+  Inputs[8] := FSecRowGapSpin; Inputs[9] := FSecAccentColorEdit;
+  Inputs[10] := FChipTextEdit; Inputs[11] := FChipFormatEdit; Inputs[12] := FChipColorEdit;
+  Inputs[13] := FChipBgEdit; Inputs[14] := FChipFontSizeSpin; Inputs[15] := FChipPrecisionSpin;
+  Inputs[16] := FChipColSpanSpin; Inputs[17] := FChipUnitCombo;
+  Inputs[18] := FChipExecEdit;
+  Inputs[19] := FWinScaleSpin; Inputs[20] := FSecScaleSpin;
+  Inputs[21] := FRowBgEdit; Inputs[22] := FRowPadSpin; Inputs[23] := FRowColGapSpin;
+  Inputs[24] := FChipCustomUnitEdit;
+  Inputs[25] := FSecBgAlphaSpin; Inputs[26] := FSecAccentAlphaSpin;
+  Inputs[27] := FChipColorAlphaSpin; Inputs[28] := FChipBgAlphaSpin;
+  Inputs[29] := FRowBgAlphaSpin;
+  for i := 0 to 29 do
   begin
     if not Assigned(Inputs[i]) then Continue;
     // No HandleNeeded forcing here: allocating handles for every Designer
@@ -3900,11 +4266,11 @@ begin
   Buttons[3] := nil; Buttons[4] := nil;
   Buttons[5] := nil; Buttons[6] := nil;
   Buttons[7] := FAddWinBtn; Buttons[8] := FAddSecBtn; Buttons[9] := FAddRowBtn;
-  Buttons[10] := nil; // Delete lives in the canvas context menu + Delete key
+  Buttons[10] := FDeleteElemBtn;
   Buttons[11] := FMoveUpBtn; Buttons[12] := FMoveDownBtn;
   Buttons[13] := FMoveLeftBtn; Buttons[14] := FMoveRightBtn;
   Buttons[15] := FZoomFitBtn; Buttons[16] := FZoom100Btn;
-  Buttons[17] := FWinAdvToggle; Buttons[18] := FSecAdvToggle; Buttons[19] := FChipAdvToggle;
+  Buttons[17] := nil; Buttons[18] := nil; Buttons[19] := FChipAdvToggle;
   Buttons[20] := FRestoreThemeBtn;
   Buttons[21] := FSegButtons[0]; Buttons[22] := FSegButtons[1];
   Buttons[23] := FSegButtons[2]; Buttons[24] := FSegButtons[3];
@@ -3921,6 +4287,12 @@ begin
   StylePanelArrows;
   // Segmented pills override the generic button look (order matters in Qt QSS).
   UpdateSegmentStates;
+  RefreshSegmentOptions;
+  MarkHexEdit(FSecBgEdit);
+  MarkHexEdit(FSecAccentColorEdit);
+  MarkHexEdit(FChipColorEdit);
+  MarkHexEdit(FChipBgEdit);
+  MarkHexEdit(FRowBgEdit);
 end;
 
 procedure TMangoHudNextUiHelper.StylePanelArrows;
@@ -4530,21 +4902,46 @@ begin
         W.SectionGap := FWinGapSpin.Value;
         W.Scale := FWinScaleSpin.Value / 100.0;
         W.Background := FWinBgToggle.Checked;
-        if FWinDirCombo.ItemIndex = 1 then W.SectionDirection := msdHorizontal else W.SectionDirection := msdVertical;
+        if FWinDirSel = 1 then W.SectionDirection := msdHorizontal else W.SectionDirection := msdVertical;
       end;
     mslSection:
       if (si >= 0) and (si < W.SectionCount) then
       begin
         S := W.Sections[si];
-        S.BgColor := Trim(FSecBgEdit.Text);
+        MarkHexEdit(FSecBgEdit);
+        if IsValidHexColorText(FSecBgEdit.Text) then
+          S.BgColor := Trim(FSecBgEdit.Text);
         S.Padding := FSecPadSpin.Value;
         S.Scale := FSecScaleSpin.Value / 100.0;
         S.ColGap := FSecColGapSpin.Value;
         S.RowGap := FSecRowGapSpin.Value;
-        if FSecAccentCombo.ItemIndex >= 0 then
-          S.AccentEdge := TMhAccentEdge(FSecAccentCombo.ItemIndex);
-        S.AccentColor := Trim(FSecAccentColorEdit.Text);
+        if (FSecAccentSel >= 0) and (FSecAccentSel <= 4) then
+          S.AccentEdge := TMhAccentEdge(FSecAccentSel);
+        MarkHexEdit(FSecAccentColorEdit);
+        if IsValidHexColorText(FSecAccentColorEdit.Text) then
+          S.AccentColor := Trim(FSecAccentColorEdit.Text);
         S.SeparatorAfter := FSecSepToggle.Checked;
+      end;
+    mslRow:
+      if (si >= 0) and (si < W.SectionCount) then
+      begin
+        S := W.Sections[si];
+        if (ri >= 0) and (ri < S.RowCount) then
+        begin
+          MarkHexEdit(FRowBgEdit);
+          if IsValidHexColorText(FRowBgEdit.Text) then
+            S.Rows[ri].BgColor := Trim(FRowBgEdit.Text);
+          S.Rows[ri].Padding := FRowPadSpin.Value;
+          S.Rows[ri].ColGap := FRowColGapSpin.Value;
+          if FRowPadSpin.Value < 0 then
+            FRowPadLbl.Caption := 'Padding (inherit)'
+          else
+            FRowPadLbl.Caption := 'Padding';
+          if FRowColGapSpin.Value < 0 then
+            FRowColGapLbl.Caption := 'Column gap (inherit)'
+          else
+            FRowColGapLbl.Caption := 'Column gap';
+        end;
       end;
     mslChip:
       if (si >= 0) and (si < W.SectionCount) then
@@ -4555,20 +4952,28 @@ begin
           C := S.Rows[ri].Chips[ci];
           C.Text := FChipTextEdit.Text;
           C.FormatStr := FChipFormatEdit.Text;
-          C.Color := Trim(FChipColorEdit.Text);
-          C.BgColor := Trim(FChipBgEdit.Text);
+          MarkHexEdit(FChipColorEdit);
+          if IsValidHexColorText(FChipColorEdit.Text) then
+            C.Color := Trim(FChipColorEdit.Text);
+          MarkHexEdit(FChipBgEdit);
+          if IsValidHexColorText(FChipBgEdit.Text) then
+            C.BgColor := Trim(FChipBgEdit.Text);
           C.FontSize := FChipFontSizeSpin.Value;
           C.Precision := FChipPrecisionSpin.Value;
           C.ColSpan := FChipColSpanSpin.Value;
           if FChipUnitCombo.ItemIndex >= 0 then C.UnitMode := TMhUnitMode(FChipUnitCombo.ItemIndex);
-          case FChipAlignCombo.ItemIndex of
+          C.CustomUnit := FChipCustomUnitEdit.Text;
+          FChipCustomUnitEdit.Visible := C.UnitMode = mumCustom;
+          FChipCustomUnitLbl.Visible := C.UnitMode = mumCustom;
+          case FChipAlignSel of
             1: C.Align := maLeft;
             2: C.Align := maCenter;
             3: C.Align := maRight;
           else
             C.Align := maDefault;
           end;
-          if FChipSepRightCombo.ItemIndex >= 0 then C.SeparatorRight := TMhSepRight(FChipSepRightCombo.ItemIndex);
+          if (FChipSepSel >= 0) and (FChipSepSel <= 2) then
+            C.SeparatorRight := TMhSepRight(FChipSepSel);
           C.ExecCommand := FChipExecEdit.Text;
         end;
       end;
@@ -4590,36 +4995,16 @@ var
   CollapsedGH, ExpandedGH: Integer;
 begin
   if FUpdating then Exit;
-  if Sender = FWinAdvToggle then
-  begin
-    FWinAdvExpanded := not FWinAdvExpanded;
-    FAdvAnimPanel := FWinAdvancedPanel;
-    FAdvAnimGroup := FWinPropsGroup;
-    FAdvAnimFullH := 40;
-    CollapsedGH := 194; ExpandedGH := 238;
-    FAdvAnimExpand := FWinAdvExpanded;
-  end
-  else if Sender = FSecAdvToggle then
-  begin
-    FSecAdvExpanded := not FSecAdvExpanded;
-    FAdvAnimPanel := FSecAdvancedPanel;
-    FAdvAnimGroup := FSecGroup;
-    FAdvAnimFullH := 92;
-    CollapsedGH := 220; ExpandedGH := 316;
-    FAdvAnimExpand := FSecAdvExpanded;
-  end
-  else if Sender = FChipAdvToggle then
-  begin
-    FChipAdvExpanded := not FChipAdvExpanded;
-    FAdvAnimPanel := FChipAdvancedPanel;
-    FAdvAnimGroup := FChipGroup;
-    FAdvAnimFullH := 240;
-    CollapsedGH := 176; ExpandedGH := 390;
-    FAdvAnimExpand := FChipAdvExpanded;
-  end
-  else
-    Exit;
-  FConfig.DesignerAdvancedVisible := FWinAdvExpanded or FSecAdvExpanded or FChipAdvExpanded;
+  // Only the Chip tab still has a collapsible Advanced category.
+  if Sender <> FChipAdvToggle then Exit;
+  FChipAdvExpanded := not FChipAdvExpanded;
+  FAdvAnimPanel := FChipAdvancedPanel;
+  FAdvAnimGroup := FChipGroup;
+  FAdvAnimFullH := FChipAdvFullH;
+  CollapsedGH := FChipGroupCollapsedH;
+  ExpandedGH := FChipGroupCollapsedH + FChipAdvFullH + 8;
+  FAdvAnimExpand := FChipAdvExpanded;
+  FConfig.DesignerAdvancedVisible := FChipAdvExpanded;
   // Animated height toggle (same ease as side panels); instant state is
   // restored by ApplyAdvancedVisibility on LoadConfig.
   FAdvAnimFromH := FAdvAnimPanel.Height;
@@ -4669,39 +5054,28 @@ begin
 end;
 
 procedure TMangoHudNextUiHelper.ChipColorBtnChanged(Sender: TObject);
-var
-  C: TColor;
 begin
-  if FUpdating then Exit;
-  C := ColorToRGB(FChipColorBtn.ButtonColor);
-  FChipColorEdit.Text := LowerCase(Format('%.2x%.2x%.2x', [Red(C), Green(C), Blue(C)]));
+  ApplyPickedColor(FChipColorBtn, FChipColorEdit, FChipColorAlphaSpin);
 end;
 
 procedure TMangoHudNextUiHelper.SecBgBtnChanged(Sender: TObject);
-var
-  C: TColor;
 begin
-  if FUpdating then Exit;
-  C := ColorToRGB(FSecBgBtn.ButtonColor);
-  FSecBgEdit.Text := LowerCase(Format('%.2x%.2x%.2x', [Red(C), Green(C), Blue(C)]));
+  ApplyPickedColor(FSecBgBtn, FSecBgEdit, FSecBgAlphaSpin);
 end;
 
 procedure TMangoHudNextUiHelper.SecAccentBtnChanged(Sender: TObject);
-var
-  C: TColor;
 begin
-  if FUpdating then Exit;
-  C := ColorToRGB(FSecAccentBtn.ButtonColor);
-  FSecAccentColorEdit.Text := LowerCase(Format('%.2x%.2x%.2x', [Red(C), Green(C), Blue(C)]));
+  ApplyPickedColor(FSecAccentBtn, FSecAccentColorEdit, FSecAccentAlphaSpin);
 end;
 
 procedure TMangoHudNextUiHelper.ChipBgBtnChanged(Sender: TObject);
-var
-  C: TColor;
 begin
-  if FUpdating then Exit;
-  C := ColorToRGB(FChipBgBtn.ButtonColor);
-  FChipBgEdit.Text := LowerCase(Format('%.2x%.2x%.2x', [Red(C), Green(C), Blue(C)]));
+  ApplyPickedColor(FChipBgBtn, FChipBgEdit, FChipBgAlphaSpin);
+end;
+
+procedure TMangoHudNextUiHelper.RowBgBtnChanged(Sender: TObject);
+begin
+  ApplyPickedColor(FRowBgBtn, FRowBgEdit, FRowBgAlphaSpin);
 end;
 
 procedure TMangoHudNextUiHelper.SettingsControlChanged(Sender: TObject);
