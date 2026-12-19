@@ -671,7 +671,7 @@ begin
   FPresetsScrollBox.HorzScrollBar.Range := 0;
   FPresetsScrollBox.VertScrollBar.Tracking := True;
   FPresetsScrollBox.ParentColor := False;
-  FPresetsScrollBox.Color := RGBToColor(15, 23, 42);
+  FPresetsScrollBox.Color := DesignerTokens(CurrentTheme = tmLight).Bg;
   ApplyModernScrollBarStylesheet(FPresetsScrollBox);
   FPresetsScrollBox.OnResize := @PresetsScrollBoxResize;
 
@@ -1937,7 +1937,7 @@ begin
       CatLbl.AutoSize := False;
       CatLbl.Layout := tlBottom;
       if IsLight then CatLbl.Font.Color := RGBToColor(71, 85, 105)
-      else CatLbl.Font.Color := RGBToColor(148, 163, 184);
+      else CatLbl.Font.Color := RGBToColor(170, 170, 170);
       CatLbl.SetBounds(4, Y, W, 22);
       HeaderTopCol := Y;
       SetLength(FPaletteEntries, Length(FPaletteEntries) + 1);
@@ -2501,7 +2501,7 @@ begin
       if W.Anchor = ANCHOR_VALUES[i] then
       begin
         FAnchorBtns[i].Font.Style := [fsBold];
-        FAnchorBtns[i].Font.Color := RGBToColor(34, 211, 238);
+        FAnchorBtns[i].Font.Color := RGBToColor(48, 190, 240);
       end
       else
       begin
@@ -2902,8 +2902,8 @@ begin
   end
   else
   begin
-    FYamlThemeBanner.Color := RGBToColor(30, 58, 138);
-    FYamlThemeBannerLbl.Font.Color := RGBToColor(219, 234, 254);
+    FYamlThemeBanner.Color := RGBToColor(38, 46, 72);
+    FYamlThemeBannerLbl.Font.Color := RGBToColor(48, 190, 240);
   end;
 
   FCanvasCtrl.SetTheme(IsLight);
@@ -3333,9 +3333,9 @@ var
 begin
   P := TPanel(Sender);
   if CurrentTheme = tmLight then
-    P.Canvas.Brush.Color := RGBToColor(241, 245, 249)
+    P.Canvas.Brush.Color := RGBToColor(245, 245, 245)
   else
-    P.Canvas.Brush.Color := RGBToColor(15, 23, 42);
+    P.Canvas.Brush.Color := DesignerTokens(False).Bg;
   P.Canvas.FillRect(Rect(0, 0, P.Width, P.Height));
 end;
 
@@ -3349,7 +3349,7 @@ var
 begin
   if CurrentTheme = tmLight then
   begin
-    BgClear := RGBToColor(241, 245, 249);
+    BgClear := RGBToColor(245, 245, 245);
     if AIsSelected and AIsHovered then
     begin BgColor := RGBToColor(214, 236, 252); BorderColor := RGBToColor(2, 132, 199); PenW := 2; end
     else if AIsSelected then
@@ -3363,17 +3363,18 @@ begin
   end
   else
   begin
-    BgClear := RGBToColor(15, 23, 42);
+    // Classic dark tones (themeunit): card bg/border, input bg/border, accent.
+    BgClear := DesignerTokens(False).Bg;
     if AIsSelected and AIsHovered then
-    begin BgColor := RGBToColor(28, 56, 80); BorderColor := RGBToColor(96, 205, 255); PenW := 2; end
+    begin BgColor := RGBToColor(55, 70, 108); BorderColor := RGBToColor(125, 211, 252); PenW := 2; end
     else if AIsSelected then
-    begin BgColor := RGBToColor(24, 48, 68); BorderColor := RGBToColor(56, 189, 248); PenW := 2; end
+    begin BgColor := RGBToColor(38, 46, 72); BorderColor := RGBToColor(48, 190, 240); PenW := 2; end
     else if AIsHovered then
-    begin BgColor := RGBToColor(40, 48, 72); BorderColor := RGBToColor(88, 114, 160); PenW := 1; end
+    begin BgColor := RGBToColor(38, 46, 72); BorderColor := RGBToColor(55, 70, 108); PenW := 1; end
     else if ADimmed then
-    begin BgColor := RGBToColor(25, 30, 46); BorderColor := RGBToColor(40, 48, 68); PenW := 1; end
+    begin BgColor := RGBToColor(22, 26, 40); BorderColor := RGBToColor(40, 48, 68); PenW := 1; end
     else
-    begin BgColor := RGBToColor(30, 36, 54); BorderColor := RGBToColor(48, 58, 84); PenW := 1; end;
+    begin BgColor := RGBToColor(26, 30, 46); BorderColor := RGBToColor(32, 38, 52); PenW := 1; end;
   end;
 
   ACard.Canvas.Brush.Color := BgClear;
@@ -3420,13 +3421,13 @@ begin
     PanelBg := RGBToColor(226, 232, 240);
     PanelBdr := RGBToColor(148, 163, 184);
     TrackBg := RGBToColor(203, 213, 225);
-    ColText := RGBToColor(15, 23, 42);
+    ColText := RGBToColor(30, 41, 59);
   end
   else
   begin
-    PanelBg := RGBToColor(15, 20, 34);
-    PanelBdr := RGBToColor(58, 72, 108);
-    TrackBg := RGBToColor(36, 45, 70);
+    PanelBg := RGBToColor(22, 26, 40);
+    PanelBdr := RGBToColor(55, 70, 108);
+    TrackBg := RGBToColor(38, 46, 72);
     ColText := RGBToColor(226, 236, 255);
   end;
 
@@ -3434,7 +3435,7 @@ begin
   ColCpu  := HexToTColor(FConfig.CpuColor, RGBToColor(46, 151, 203));
   ColVram := HexToTColor(FConfig.VramColor, RGBToColor(173, 100, 193));
   ColEng  := HexToTColor(FConfig.EngineColor, RGBToColor(235, 91, 91));
-  ColCyan := RGBToColor(56, 189, 248);
+  ColCyan := RGBToColor(48, 190, 240);
 
   X0 := 25;
   Y0 := 16;
@@ -3881,8 +3882,8 @@ begin
   else
   begin
     TitleCol := DarkTextColor;
-    DimTitleCol := RGBToColor(148, 163, 184);
-    SubCol := RGBToColor(148, 163, 184);
+    DimTitleCol := RGBToColor(170, 170, 170);
+    SubCol := RGBToColor(170, 170, 204);
   end;
 
   IsOverridden := (FConfig.ActiveTheme <> '') or FConfig.CustomYaml;
@@ -3926,10 +3927,10 @@ begin
   end
   else
   begin
-    PrimarySS := 'QPushButton { background-color: rgb(24,52,78); color: rgb(125,211,252); border: 1px solid rgb(56,189,248); border-radius: 6px; padding: 2px 10px; font-weight: 600; } ' +
-                 'QPushButton:hover { background-color: rgb(32,70,104); color: rgb(224,242,254); border: 1px solid rgb(125,211,252); } ' +
-                 'QPushButton:pressed { background-color: rgb(20,42,64); }';
-    GhostSS   := 'QPushButton { background-color: rgb(30,36,54); color: rgb(148,163,184); border: 1px solid rgb(58,70,98); border-radius: 6px; padding: 2px 8px; font-weight: 500; } ' +
+    PrimarySS := 'QPushButton { background-color: rgb(38,46,72); color: rgb(48,190,240); border: 1px solid rgb(48,190,240); border-radius: 6px; padding: 2px 10px; font-weight: 600; } ' +
+                 'QPushButton:hover { background-color: rgb(55,70,108); color: rgb(224,242,254); border: 1px solid rgb(125,211,252); } ' +
+                 'QPushButton:pressed { background-color: rgb(28,34,54); }';
+    GhostSS   := 'QPushButton { background-color: rgb(38,46,72); color: rgb(170,170,170); border: 1px solid rgb(55,70,108); border-radius: 6px; padding: 2px 8px; font-weight: 500; } ' +
                  'QPushButton:hover { background-color: rgb(56,34,42); color: rgb(252,165,165); border: 1px solid rgb(248,113,113); } ' +
                  'QPushButton:pressed { background-color: rgb(44,26,32); }';
   end;
@@ -3937,7 +3938,7 @@ begin
   if Assigned(FPresetBrowseThemesBtn) then
   begin
     if IsLight then FPresetBrowseThemesBtn.Font.Color := RGBToColor(2, 132, 199)
-    else FPresetBrowseThemesBtn.Font.Color := RGBToColor(125, 211, 252);
+    else FPresetBrowseThemesBtn.Font.Color := RGBToColor(48, 190, 240);
     {$IFDEF LCLqt6}
     if FPresetBrowseThemesBtn.HandleAllocated then
       QWidget_setStyleSheet(TQtWidget(FPresetBrowseThemesBtn.Handle).Widget, @PrimarySS);
@@ -3947,7 +3948,7 @@ begin
   if Assigned(FClearThemeBtn) then
   begin
     if IsLight then FClearThemeBtn.Font.Color := RGBToColor(71, 85, 105)
-    else FClearThemeBtn.Font.Color := RGBToColor(148, 163, 184);
+    else FClearThemeBtn.Font.Color := RGBToColor(170, 170, 170);
     {$IFDEF LCLqt6}
     if FClearThemeBtn.HandleAllocated then
       QWidget_setStyleSheet(TQtWidget(FClearThemeBtn.Handle).Widget, @GhostSS);

@@ -31,12 +31,14 @@ function DesignerTokens(AIsLight: Boolean): TMhDesignerTokens;
 begin
   if AIsLight then
   begin
-    Result.Bg := RGBToColor(241, 245, 249);
+    // Mirrors the Classic palette in themeunit (LighterBackgroundColor,
+    // LightBorderColor); Accent is themeunit CLR_TEXT_ACCENT in both modes.
+    Result.Bg := RGBToColor(245, 245, 245);
     Result.Panel := RGBToColor(255, 255, 255);
     Result.Border := RGBToColor(200, 200, 200);
     Result.Text := RGBToColor(30, 41, 59);
     Result.Muted := RGBToColor(100, 116, 139);
-    Result.Accent := RGBToColor(14, 165, 233);
+    Result.Accent := RGBToColor(48, 190, 240);
     Result.GridDot := RGBToColor(203, 213, 225);
     Result.ViewportBg := RGBToColor(248, 250, 252);
     Result.ViewportBorder := RGBToColor(203, 213, 225);
@@ -46,15 +48,17 @@ begin
   end
   else
   begin
-    Result.Bg := RGBToColor(15, 23, 42);
-    Result.Panel := RGBToColor(24, 34, 56);
+    // Mirrors the Classic palette in themeunit: DARK_TAB_BG / DARK_CARD_BG /
+    // DARK_INPUT_BORDER / CLR_TEXT_MUTED / CLR_TEXT_ACCENT / DARK_CARD_BORDER.
+    Result.Bg := RGBToColor(22, 26, 40);
+    Result.Panel := RGBToColor(26, 30, 46);
     Result.Border := RGBToColor(55, 70, 108);
     Result.Text := RGBToColor(255, 255, 255);
-    Result.Muted := RGBToColor(148, 163, 184);
+    Result.Muted := RGBToColor(170, 170, 170);
     Result.Accent := RGBToColor(48, 190, 240);
-    Result.GridDot := RGBToColor(38, 55, 84);
+    Result.GridDot := RGBToColor(38, 46, 72);
     Result.ViewportBg := RGBToColor(18, 22, 32);
-    Result.ViewportBorder := RGBToColor(55, 70, 108);
+    Result.ViewportBorder := RGBToColor(32, 38, 52);
     Result.SelWindow := RGBToColor(167, 139, 250);
     Result.SelRow := RGBToColor(74, 222, 128);
     Result.SelChip := RGBToColor(251, 191, 36);

@@ -105,14 +105,14 @@ begin
   if AIsLight then
   begin
     BgCol := RGBToColor(20, 26, 40);
-    BdrCol := RGBToColor(148, 163, 184);
+    BdrCol := RGBToColor(170, 170, 204);
     TxtCol := RGBToColor(203, 213, 225);
   end
   else
   begin
-    BgCol := RGBToColor(15, 20, 34);
-    BdrCol := RGBToColor(48, 58, 84);
-    TxtCol := RGBToColor(148, 163, 184);
+    BgCol := RGBToColor(22, 26, 40);
+    BdrCol := RGBToColor(55, 70, 108);
+    TxtCol := RGBToColor(170, 170, 204);
   end;
 
   {$IFDEF LCLqt6}
@@ -335,7 +335,7 @@ begin
   IsLight := (CurrentTheme = tmLight);
   if IsLight then
   begin
-    BgCol := RGBToColor(245, 246, 248);
+    BgCol := RGBToColor(245, 245, 245);
     PaneCol := RGBToColor(238, 241, 246);
     TitleCol := LightTextColor;
     SubCol := RGBToColor(71, 85, 105);
@@ -347,9 +347,9 @@ begin
   else
   begin
     BgCol := RGBToColor(22, 26, 40);
-    PaneCol := RGBToColor(26, 31, 48);
+    PaneCol := RGBToColor(26, 30, 46);
     TitleCol := DarkTextColor;
-    SubCol := RGBToColor(148, 163, 184);
+    SubCol := RGBToColor(170, 170, 204);
     InputBg := RGBToColor(38, 46, 72);
     InputFg := clWhite;
     SS := 'QLineEdit { background-color: rgb(38,46,72); color: rgb(255,255,255); border: 1px solid rgb(55,70,108); border-radius: 6px; padding: 2px 8px; }' +
@@ -376,13 +376,13 @@ begin
 
   for i := 0 to 4 do
     if CAT_KEYS[i] = FCategoryFilter then
-      StyleBitBtnTheme(FCatButtons[i], RGBToColor(56, 189, 248), PaneCol)
+      StyleBitBtnTheme(FCatButtons[i], RGBToColor(48, 190, 240), PaneCol)
     else
       StyleBitBtnTheme(FCatButtons[i], TitleCol, PaneCol);
 
   StyleBitBtnTheme(FOpenUserDirBtn, TitleCol, PaneCol);
   StyleBitBtnTheme(FEditYamlBtn, TitleCol, PaneCol);
-  StyleBitBtnTheme(FApplyBtn, RGBToColor(56, 189, 248), PaneCol);
+  StyleBitBtnTheme(FApplyBtn, RGBToColor(48, 190, 240), PaneCol);
   StyleBitBtnTheme(FCloseBtn, TitleCol, PaneCol);
 end;
 
@@ -521,12 +521,12 @@ begin
   end
   else
   begin
-    if IsSel then begin BgCol := RGBToColor(24, 48, 68); BdrCol := RGBToColor(56, 189, 248); end
-    else begin BgCol := RGBToColor(30, 36, 54); BdrCol := RGBToColor(48, 58, 84); end;
+    if IsSel then begin BgCol := RGBToColor(38, 46, 72); BdrCol := RGBToColor(48, 190, 240); end
+    else begin BgCol := RGBToColor(26, 30, 46); BdrCol := RGBToColor(32, 38, 52); end;
     NameCol := DarkTextColor;
-    SubCol := RGBToColor(148, 163, 184);
+    SubCol := RGBToColor(170, 170, 204);
   end;
-  BadgeCol := RGBToColor(56, 189, 248);
+  BadgeCol := RGBToColor(48, 190, 240);
 
   {$IFDEF LCLqt6}
   if Row.Canvas.Handle <> 0 then
