@@ -45,6 +45,13 @@ type
     procedure TestIsSafeSandboxDirAcceptsDottedNames;
   end;
 
+  TSubprocessCaptureTests = class(TTestCase)
+  published
+    procedure TestCaptureExceedsPipeCapacity;
+    procedure TestCaptureEmptyAndFailure;
+    procedure TestCaptureLargeReleaseJsonParses;
+  end;
+
   TVkSumiLogicTests = class(TTestCase)
   published
     procedure TestIsVkSumiAtDefaults;
@@ -11548,7 +11555,62 @@ begin
   end;
 end;
 
+procedure TSubprocessCaptureTests.TestCaptureExceedsPipeCapacity;
+var
+  Output, ErrorOutput: string;
+  Script: string;
+begin
+  // Regression for #522: read-after-exit capture deadlocks once the child
+  // writes past the pipe buffer. Emit far more than any pipe (stdout and
+  // stderr interleaved) and require the complete capture back.
+  Script :=
+    'i=0; while [ $i -lt 40 ]; do ' +
+    'head -c 5000 /dev/zero | tr ''\0'' ''x''; ' +
+    'head -c 4000 /dev/zero | tr ''\0'' ''e'' >&2; ' +
+    'i=$((i+1)); done';
+  AssertTrue('capture succeeds',
+    CaptureCommandOutput('/bin/sh', ['-c', Script], Output, ErrorOutput));
+  AssertEquals('full stdout captured', 200000, Length(Output));
+  AssertEquals('full stderr captured', 160000, Length(ErrorOutput));
+end;
+
+procedure TSubprocessCaptureTests.TestCaptureLargeReleaseJsonParses;
+var
+  Output, ErrorOutput: string;
+  Script: string;
+  T0: QWord;
+begin
+  // Same capture the Is*UpdateAvailable checks use, against a release
+  // body far beyond pipe capacity with the tag buried up front. The
+  // leading sleep models a slow network: on the startup worker thread
+  // this wait is what used to freeze the main window (#522).
+  Script :=
+    'sleep 2; printf ''{"tag_name":"v9.9.9","pad":"''; ' +
+    'head -c 200000 /dev/zero | tr ''\0'' ''x''; printf ''"}''';
+  T0 := GetTickCount64;
+  AssertTrue('capture succeeds',
+    CaptureCommandOutput('/bin/sh', ['-c', Script], Output, ErrorOutput));
+  AssertTrue('slow child waited out', GetTickCount64 - T0 >= 1900);
+  AssertTrue('body beyond pipe capacity', Length(Output) > 100000);
+  AssertEquals('tag parsed from oversized body', 'v9.9.9',
+    ParseVkSumiReleaseTag(Output));
+end;
+
+procedure TSubprocessCaptureTests.TestCaptureEmptyAndFailure;
+var
+  Output, ErrorOutput: string;
+begin
+  AssertFalse('missing executable fails',
+    CaptureCommandOutput('/nonexistent/goverlay-no-such-cmd', [], Output, ErrorOutput));
+  AssertFalse('non-zero exit fails',
+    CaptureCommandOutput('/bin/sh', ['-c', 'exit 3'], Output, ErrorOutput));
+  AssertTrue('empty success captured',
+    CaptureCommandOutput('/bin/sh', ['-c', 'true'], Output, ErrorOutput));
+  AssertEquals('empty output', '', Output);
+end;
+
 initialization
+  RegisterTest(TSubprocessCaptureTests);
   RegisterTest(TDriverPreferenceTests);
   RegisterTest(TOptiScalerIniTests);
   RegisterTest(TSandboxIsolationTests);

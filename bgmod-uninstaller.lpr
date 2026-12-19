@@ -113,27 +113,17 @@ begin
 end;
 
 function GetCommandOutput(const Cmd: string): string;
-var
-  Proc: TProcess;
-  List: TStringList;
 begin
   Result := '';
-  Proc := TProcess.Create(nil);
-  List := TStringList.Create;
   try
-    Proc.Executable := '/bin/sh';
-    Proc.Parameters.Add('-c');
-    Proc.Parameters.Add(Cmd);
-    Proc.Options := [poUsePipes, poWaitOnExit];
-    Proc.Execute;
-    List.LoadFromStream(Proc.Output);
-    Result := Trim(List.Text);
+    // RunCommand drains stdout/stderr while waiting; poWaitOnExit with
+    // read-after-exit deadlocked once output exceeded the pipe buffer.
+    RunCommand('/bin/sh', ['-c', Cmd], Result);
+    Result := Trim(Result);
   except
     on E: Exception do
       Log('Error running shell command: ' + E.Message);
   end;
-  List.Free;
-  Proc.Free;
 end;
 
 function IsElfBinary(const AFilePath: string): Boolean;

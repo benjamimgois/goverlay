@@ -196,6 +196,16 @@ procedure CheckPromptUserNickname;
 function IsLibraryAvailable(const LibName: string): Boolean;
 
 /// <summary>
+/// Runs a command capturing its complete stdout and stderr while it runs.
+/// Draining both streams as the child executes means output larger than
+/// the pipe buffer cannot deadlock the child in write() (the failure mode
+/// of poWaitOnExit + poUsePipes with read-after-exit). Returns True only
+/// when the command ran and exited with status 0.
+/// </summary>
+function CaptureCommandOutput(const Executable: string; const Parameters: array of string;
+  out Output: string; out ErrorOutput: string): Boolean;
+
+/// <summary>
 /// Checks if a Nerd Font is installed in the system using fc-list
 /// </summary>
 /// <returns>True if at least one Nerd Font is found</returns>
@@ -232,33 +242,42 @@ function GetPasCubeCommand: string;
 implementation
 
 
-function RunCommand(const Executable: string; const Parameters: array of string; out Output: string): Boolean;
+function CaptureCommandOutput(const Executable: string; const Parameters: array of string;
+  out Output: string; out ErrorOutput: string): Boolean;
 var
   AProcess: TProcess;
   i: Integer;
-  SL: TStringList;
+  ExitStatus: Integer;
 begin
   Result := False;
   Output := '';
+  ErrorOutput := '';
+  if Executable = '' then Exit;
   AProcess := TProcess.Create(nil);
-  SL := TStringList.Create;
   try
     try
       AProcess.Executable := Executable;
       for i := Low(Parameters) to High(Parameters) do
         AProcess.Parameters.Add(Parameters[i]);
-      AProcess.Options := [poWaitOnExit, poUsePipes];
-      AProcess.Execute;
-      SL.LoadFromStream(AProcess.Output);
-      Output := Trim(SL.Text);
-      Result := AProcess.ExitStatus = 0;
+      // RunCommandLoop drains stdout and stderr while waiting, unlike
+      // poWaitOnExit + poUsePipes with read-after-exit, which deadlocks
+      // once the child fills the pipe buffer.
+      Result := (AProcess.RunCommandLoop(Output, ErrorOutput, ExitStatus) = 0)
+        and (ExitStatus = 0);
     except
       Result := False;
     end;
   finally
-    SL.Free;
     AProcess.Free;
   end;
+end;
+
+function RunCommand(const Executable: string; const Parameters: array of string; out Output: string): Boolean;
+var
+  ErrorOutput: string;
+begin
+  Result := CaptureCommandOutput(Executable, Parameters, Output, ErrorOutput);
+  Output := Trim(Output);
 end;
 
 function IsRunningInFlatpak: Boolean;

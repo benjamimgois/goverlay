@@ -79,6 +79,7 @@ type
     FPercent:     Integer;
     FStatus:      string;
     FFailedFiles: TStringList;
+    FNeedsDownload: Boolean;
     procedure DoUpdateSplash;
     procedure OnDownloadProgress(APercent: Integer; const AStatus: string);
   protected
@@ -87,6 +88,7 @@ type
     constructor Create(AOwner: TObject);
     destructor Destroy; override;
     property FailedFiles: TStringList read FFailedFiles;
+    property NeedsDownload: Boolean read FNeedsDownload;
   end;
 
   { THelixSRCompileThread - runs HelixSR neural shader compilation in background
@@ -3888,7 +3890,7 @@ end;
 
 procedure Tgoverlayform.StartupDownloadsAsync(Data: PtrInt);
 var
-  NeedsDownload: Boolean;
+  ThreadNeedsDownload: Boolean;
   DownloadThread: TStartupDownloadThread;
   FailedNotice: string;
   i: Integer;
@@ -3903,22 +3905,12 @@ begin
   if GetEnvironmentVariable('GOVERLAY_TEST') <> '1' then
     StartDlssNrDerivedNetworks;
 
-  NeedsDownload := HasMissingMandatoryLibraries or
-    (TConfigManager.IsModuleEnabled(MODULE_UPSCALERS) and IsOptiPatcherUpdateAvailable) or
-    (TConfigManager.IsModuleEnabled(MODULE_POSTPROCESSING) and IsVkSumiUpdateAvailable);
-
-  if not NeedsDownload then
-  begin
-    Application.QueueAsyncCall(@ShowChangelogAsync, 0);
-    Exit;
-  end;
-
-  // Hide main window and show compact splash
-  Self.Hide;
-  ShowBootSplash('Downloading files...');
-
-  // Run downloads on a background thread so the main thread stays free to
-  // repaint the splash window via Application.ProcessMessages
+  // The worker evaluates the needs-download gate (missing libraries and
+  // network update checks) itself and shows the splash lazily at the
+  // first download progress, so the main window stays responsive while
+  // checks are in flight (#522). This loop only pumps messages until the
+  // worker finishes.
+  ThreadNeedsDownload := False;
   DownloadThread := TStartupDownloadThread.Create(Self);
   try
     DownloadThread.Start;
@@ -3927,6 +3919,8 @@ begin
       Application.ProcessMessages;
       Sleep(16); // ~60 fps paint budget
     end;
+
+    ThreadNeedsDownload := DownloadThread.NeedsDownload;
 
     // Collect failed downloads before freeing the thread
     FailedNotice := '';
@@ -3947,6 +3941,15 @@ begin
     end;
   finally
     DownloadThread.Free;
+  end;
+
+  if not ThreadNeedsDownload then
+  begin
+    // Nothing was missing and no update was available (or every check
+    // failed silently): the splash was never shown, go straight to the
+    // changelog as before.
+    Application.QueueAsyncCall(@ShowChangelogAsync, 0);
+    Exit;
   end;
 
   HideBootSplash;
@@ -12584,6 +12587,7 @@ constructor TStartupDownloadThread.Create(AOwner: TObject);
 begin
   inherited Create(True);   // suspended
   FOwner := AOwner;
+  FNeedsDownload := False;
   FreeOnTerminate := False; // caller waits for finish, then frees
   FFailedFiles := TStringList.Create;
   FFailedFiles.Duplicates := dupIgnore;
@@ -12596,8 +12600,19 @@ begin
 end;
 
 procedure TStartupDownloadThread.DoUpdateSplash;
+var
+  Form: Tgoverlayform;
 begin
-  Tgoverlayform(FOwner).UpdateBootSplash(FPercent, FStatus);
+  Form := Tgoverlayform(FOwner);
+  // Lazy splash: the main window stays visible (and responsive) while the
+  // worker only evaluates whether anything needs downloading; hide it and
+  // show the splash at the first real download progress.
+  if not Assigned(Form.SplashForm) then
+  begin
+    Form.Hide;
+    Form.ShowBootSplash(FStatus);
+  end;
+  Form.UpdateBootSplash(FPercent, FStatus);
 end;
 
 procedure TStartupDownloadThread.OnDownloadProgress(APercent: Integer; const AStatus: string);
@@ -12641,6 +12656,16 @@ procedure TStartupDownloadThread.Execute;
 begin
   try
     SanitizeImplicitVulkanLayers;
+
+    // Gate first, on this worker thread: these checks talk to the network
+    // and used to run on the main thread before the splash existed,
+    // freezing the window for seconds at startup (forever, past the pipe
+    // buffer, in #522). The splash appears lazily via OnDownloadProgress
+    // once the gate decides downloads are actually needed.
+    FNeedsDownload := HasMissingMandatoryLibraries or
+      (TConfigManager.IsModuleEnabled(MODULE_UPSCALERS) and IsOptiPatcherUpdateAvailable) or
+      (TConfigManager.IsModuleEnabled(MODULE_POSTPROCESSING) and IsVkSumiUpdateAvailable);
+    if not FNeedsDownload then Exit;
 
     if TConfigManager.IsModuleEnabled(MODULE_OPTISCALER) then
     begin
