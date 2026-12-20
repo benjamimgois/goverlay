@@ -92,6 +92,8 @@ type
     procedure TestLaunchSplashPropagatesToAllGameConfigs;
     procedure TestBootSplashFullBrandingLogo;
     procedure TestPaletteBadgeCountsDocumentChips;
+    procedure TestDiscoveredMetricPopupAndSeenLifecycle;
+    procedure TestPaletteCanonicalGroupOrderAndDots;
     procedure TestDlssEnablerTagMatchingNoFalseUpdate;
     procedure TestDlssEnablerUpdateStatusDisplay;
     procedure TestDlssEnablerChannelUpdateSuppressesDowngrades;
@@ -235,7 +237,7 @@ type
 implementation
 
 uses
-  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, mangohud_next_themes, mangohud_next_themes_dialog, mangohud_next_designer_canvas, mangohud_next_designer_model, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys, profile_pill;
+  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, mangohud_next_themes, mangohud_next_themes_dialog, mangohud_next_designer_canvas, mangohud_next_designer_model, mangohud_next_discovery, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys, profile_pill;
 
 const
   // State the MangoHud toggle buttons already carry: the click handlers switch
@@ -4096,6 +4098,182 @@ begin
     goverlayform.FMangoHudNextUi.CanvasCtrl.HandleKeyDown(46, []);
   goverlayform.FMangoHudNextUi.FlushPendingAutosave;
   PumpPalette;
+end;
+
+procedure TGoverlayGuiTests.TestDiscoveredMetricPopupAndSeenLifecycle;
+var
+  St: TMhDiscoveryState;
+  M: TMhDiscoveredMetric;
+  Ui: TMangoHudNextUiHelper;
+  Baseline: Integer;
+  OverridePath: string;
+  Popup: TForm;
+  LB: TListBox;
+
+  procedure PumpPalette;
+  var
+    j: Integer;
+  begin
+    for j := 1 to 40 do
+    begin
+      Application.ProcessMessages;
+      Sleep(25);
+    end;
+  end;
+
+begin
+  Ui := goverlayform.FMangoHudNextUi;
+  Ui.SelectPreset(mnpDefault);
+  Ui.FlushPendingAutosave;
+  PumpPalette;
+
+  // Inject a fake discovered metric as pending-new.
+  St := Ui.DiscoveryState;
+  M.Id := 'disc:bare:media_album';
+  M.BareKey := 'MEDIA_ALBUM';
+  M.Section := mdsBare;
+  M.SectionName := 'BARE';
+  M.Category := 'System & Extras';
+  M.Title := 'Media Album';
+  M.MetricKey := 'MEDIA_ALBUM';
+  M.Color := 'ffffff';
+  M.Role := 'text';
+  SetLength(St.Items, 1);
+  St.Items[0] := M;
+  St.PendingIds.Add(M.Id);
+  Inc(St.PendingGen);
+  St.Loaded := True;
+  ApplyDiscoveredItemsToCatalog(St.Items, St.PendingIds);
+  SaveDiscoveryState(St);
+  Ui.LoadConfig;
+  PumpPalette;
+
+  // Pending discoveries are born in their inferred category (flagged);
+  // Uncategorized only appears when inference yields no category.
+  AssertEquals('no Uncategorized header for categorized pending item',
+    0, Ui.PaletteCategoryHeaderCount('Uncategorized'));
+  AssertEquals('single GPU header with discovered tail present',
+    1, Ui.PaletteCategoryHeaderCount('GPU'));
+  AssertEquals('single System & Extras header with discovered item',
+    1, Ui.PaletteCategoryHeaderCount('System & Extras'));
+  AssertEquals('discovered chip searchable by id in catalog count baseline',
+    0, Ui.PaletteChipCount(M.Id));
+  AssertTrue('pending discovered chip keeps family dot (slate for bare media)',
+    Ui.PaletteDotColorForCatalogId(M.Id) = RGBToColor($94, $A3, $B8));
+
+  // The popup lists every pending item; closing it must not clear pending.
+  Popup := Ui.CreateDiscoveryPopup;
+  try
+    LB := Popup.FindComponent('DiscoveryList') as TListBox;
+    AssertTrue('popup list exists', Assigned(LB));
+    AssertEquals('popup lists the pending item', 1, LB.Items.Count);
+    AssertTrue('popup lists its title', Pos('Media Album', LB.Items[0]) > 0);
+  finally
+    Popup.Free;
+  end;
+  AssertTrue('pending survives popup close', St.IsPending(M.Id));
+
+  Baseline := Ui.PaletteChipCount(M.Id);
+  Ui.InsertPaletteChip(M.Id);
+  PumpPalette;
+  AssertEquals('inserted discovered chip counted', Baseline + 1, Ui.PaletteChipCount(M.Id));
+  AssertFalse('insertion clears pending', St.IsPending(M.Id));
+  AssertTrue('insertion marks seen', St.IsSeen(M.Id));
+  AssertEquals('still no Uncategorized group after insertion',
+    0, Ui.PaletteCategoryHeaderCount('Uncategorized'));
+
+  // Cleanup: remove the inserted chip and the injected discovery state.
+  Ui.CanvasCtrl.HandleKeyDown(46, []);
+  Ui.FlushPendingAutosave;
+  PumpPalette;
+
+  // File-load path: a persisted pending state must land in its inferred
+  // category (single headers everywhere) after a plain LoadConfig.
+  OverridePath := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay-disc-gui-state.json';
+  SetLength(St.Items, 1);
+  St.Items[0] := M;
+  if not St.IsPending(M.Id) then St.PendingIds.Add(M.Id);
+  Inc(St.PendingGen);
+  AssertTrue('prepared state saves to override path',
+    SaveDiscoveryStateToFile(St, OverridePath));
+  DiscoveryStatePathOverride := OverridePath;
+  try
+    Ui.LoadConfig;
+    PumpPalette;
+    AssertEquals('no Uncategorized header after LoadConfig from file',
+      0, Ui.PaletteCategoryHeaderCount('Uncategorized'));
+    AssertEquals('single System & Extras header after LoadConfig',
+      1, Ui.PaletteCategoryHeaderCount('System & Extras'));
+    AssertEquals('single GPU header after LoadConfig',
+      1, Ui.PaletteCategoryHeaderCount('GPU'));
+  finally
+    DiscoveryStatePathOverride := '';
+    DeleteFile(OverridePath);
+  end;
+
+  SetLength(St.Items, 0);
+  St.PendingIds.Clear;
+  ClearDiscoveredChipCatalogItems;
+  SaveDiscoveryState(St);
+  PumpPalette;
+end;
+
+procedure TGoverlayGuiTests.TestPaletteCanonicalGroupOrderAndDots;
+var
+  Ui: TMangoHudNextUiHelper;
+  Cats: TStringList;
+
+  procedure PumpPalette;
+  var
+    j: Integer;
+  begin
+    for j := 1 to 40 do
+    begin
+      Application.ProcessMessages;
+      Sleep(25);
+    end;
+  end;
+
+begin
+  Ui := goverlayform.FMangoHudNextUi;
+  Ui.SelectPreset(mnpDefault);
+  Ui.FlushPendingAutosave;
+  PumpPalette;
+
+  // No pending discoveries in this test: canonical builtin order.
+  Cats := Ui.PaletteCategoryOrder;
+  try
+    AssertEquals('six builtin groups', 6, Cats.Count);
+    AssertEquals('group 0', 'Performance', Cats[0]);
+    AssertEquals('group 1', 'GPU', Cats[1]);
+    AssertEquals('group 2', 'CPU & RAM', Cats[2]);
+    AssertEquals('group 3', 'Engine & Display', Cats[3]);
+    AssertEquals('group 4', 'System & Extras', Cats[4]);
+    AssertEquals('group 5', 'Widgets & Layout', Cats[5]);
+  finally
+    Cats.Free;
+  end;
+  AssertEquals('single Engine & Display header',
+    1, Ui.PaletteCategoryHeaderCount('Engine & Display'));
+
+  AssertTrue('fps dot is performance red',
+    Ui.PaletteDotColorForCatalogId('fps') = RGBToColor($EB, $5B, $5B));
+  AssertTrue('engine dot is amber',
+    Ui.PaletteDotColorForCatalogId('engine_name') = RGBToColor($D9, $77, $06));
+  AssertTrue('gpu load dot is green',
+    Ui.PaletteDotColorForCatalogId('gpu_load') = RGBToColor($2E, $97, $62));
+  AssertTrue('vram used dot is memory purple',
+    Ui.PaletteDotColorForCatalogId('vram_used') = RGBToColor($AD, $64, $C1));
+  AssertTrue('cpu load dot is blue',
+    Ui.PaletteDotColorForCatalogId('cpu_load') = RGBToColor($2E, $97, $CB));
+  AssertTrue('cpu model dot is blue in CPU & RAM',
+    Ui.PaletteDotColorForCatalogId('cpu_name') = RGBToColor($2E, $97, $CB));
+  AssertTrue('ram used dot is pink',
+    Ui.PaletteDotColorForCatalogId('ram_used') = RGBToColor($C2, $66, $93));
+  AssertTrue('os dot is slate',
+    Ui.PaletteDotColorForCatalogId('os_name') = RGBToColor($94, $A3, $B8));
+  AssertTrue('graph dot is data-widget cyan',
+    Ui.PaletteDotColorForCatalogId('graph') = RGBToColor($22, $D3, $EE));
 end;
 
 procedure TGoverlayGuiTests.TestDlssEnablerTagMatchingNoFalseUpdate;

@@ -243,6 +243,10 @@ type
 
 function GetChipCatalogCount: Integer;
 function GetChipCatalogItem(AIndex: Integer): TMhChipCatalogItem;
+function GetBuiltInChipCatalogCount: Integer;
+function GetBuiltInChipCatalogItem(AIndex: Integer): TMhChipCatalogItem;
+procedure SetDiscoveredChipCatalogItems(const AItems: array of TMhChipCatalogItem);
+procedure ClearDiscoveredChipCatalogItems;
 function FindChipCatalogItem(const AId: string; out AItem: TMhChipCatalogItem): Boolean;
 function CreateChipFromCatalog(const AId: string): TMhChip;
 function MockSampleTextForChip(AChip: TMhChip): string;
@@ -293,15 +297,15 @@ const
       Kind: mckMetric; MetricKey: 'FRAMETIME_MAX'; DefaultText: ''; DefaultFormat: 'MAX %.1f';
       DefaultColor: '94a3b8'; DefaultRole: 'text'; DefaultPrecision: 1;
       DefaultUnitMode: mumCustom; DefaultCustomUnit: 'ms'; ProgressMaxKey: ''),
-    (Id: 'engine_name'; Title: 'Engine'; Category: 'Performance'; Description: 'Graphics API / Engine';
+    (Id: 'engine_name'; Title: 'Engine'; Category: 'Engine & Display'; Description: 'Graphics API / Engine';
       Kind: mckMetric; MetricKey: 'ENGINE_NAME'; DefaultText: ''; DefaultFormat: '';
       DefaultColor: 'eb5b5b'; DefaultRole: 'engine'; DefaultPrecision: -1;
       DefaultUnitMode: mumAuto; DefaultCustomUnit: ''; ProgressMaxKey: ''),
-    (Id: 'vulkan_driver'; Title: 'Vulkan Driver'; Category: 'Performance'; Description: 'Active Vulkan driver';
+    (Id: 'vulkan_driver'; Title: 'Vulkan Driver'; Category: 'Engine & Display'; Description: 'Active Vulkan driver';
       Kind: mckMetric; MetricKey: 'VULKAN_DRIVER'; DefaultText: ''; DefaultFormat: '';
       DefaultColor: 'ffffff'; DefaultRole: 'text'; DefaultPrecision: -1;
       DefaultUnitMode: mumAuto; DefaultCustomUnit: ''; ProgressMaxKey: ''),
-    (Id: 'refresh_fps'; Title: 'Refresh FPS'; Category: 'Performance'; Description: 'Display refresh rate';
+    (Id: 'refresh_fps'; Title: 'Refresh FPS'; Category: 'Engine & Display'; Description: 'Display refresh rate';
       Kind: mckMetric; MetricKey: 'REFRESH_FPS'; DefaultText: ''; DefaultFormat: '';
       DefaultColor: 'ffffff'; DefaultRole: 'text'; DefaultPrecision: -1;
       DefaultUnitMode: mumAuto; DefaultCustomUnit: ''; ProgressMaxKey: ''),
@@ -317,15 +321,15 @@ const
       Kind: mckMetric; MetricKey: 'FRAME_COUNT'; DefaultText: ''; DefaultFormat: '';
       DefaultColor: 'ffffff'; DefaultRole: 'text'; DefaultPrecision: -1;
       DefaultUnitMode: mumAuto; DefaultCustomUnit: ''; ProgressMaxKey: ''),
-    (Id: 'hdr'; Title: 'HDR'; Category: 'Performance'; Description: 'HDR status';
+    (Id: 'hdr'; Title: 'HDR'; Category: 'Engine & Display'; Description: 'HDR status';
       Kind: mckMetric; MetricKey: 'HDR'; DefaultText: ''; DefaultFormat: '';
       DefaultColor: 'ffffff'; DefaultRole: 'text'; DefaultPrecision: -1;
       DefaultUnitMode: mumAuto; DefaultCustomUnit: ''; ProgressMaxKey: ''),
-    (Id: 'anti_lag'; Title: 'Anti-Lag'; Category: 'Performance'; Description: 'AMD Anti-Lag status';
+    (Id: 'anti_lag'; Title: 'Anti-Lag'; Category: 'Engine & Display'; Description: 'AMD Anti-Lag status';
       Kind: mckMetric; MetricKey: 'ANTI_LAG'; DefaultText: ''; DefaultFormat: '';
       DefaultColor: 'ffffff'; DefaultRole: 'text'; DefaultPrecision: -1;
       DefaultUnitMode: mumAuto; DefaultCustomUnit: ''; ProgressMaxKey: ''),
-    (Id: 'resolution'; Title: 'Resolution'; Category: 'Performance'; Description: 'Viewport resolution';
+    (Id: 'resolution'; Title: 'Resolution'; Category: 'Engine & Display'; Description: 'Viewport resolution';
       Kind: mckMetric; MetricKey: 'RESOLUTION'; DefaultText: ''; DefaultFormat: '';
       DefaultColor: '94a3b8'; DefaultRole: 'text'; DefaultPrecision: -1;
       DefaultUnitMode: mumAuto; DefaultCustomUnit: ''; ProgressMaxKey: ''),
@@ -463,11 +467,11 @@ const
       Kind: mckMetric; MetricKey: 'CLIENT_EXE'; DefaultText: ''; DefaultFormat: '';
       DefaultColor: 'ffffff'; DefaultRole: 'text'; DefaultPrecision: -1;
       DefaultUnitMode: mumAuto; DefaultCustomUnit: ''; ProgressMaxKey: ''),
-    (Id: 'cpu_name'; Title: 'CPU Model'; Category: 'System & Extras'; Description: 'CPU marketing name';
+    (Id: 'cpu_name'; Title: 'CPU Model'; Category: 'CPU & RAM'; Description: 'CPU marketing name';
       Kind: mckMetric; MetricKey: 'CPU_NAME'; DefaultText: ''; DefaultFormat: '';
       DefaultColor: '2e97cb'; DefaultRole: 'cpu'; DefaultPrecision: -1;
       DefaultUnitMode: mumAuto; DefaultCustomUnit: ''; ProgressMaxKey: ''),
-    (Id: 'cpu_governor'; Title: 'Governor'; Category: 'System & Extras'; Description: 'CPU scaling governor';
+    (Id: 'cpu_governor'; Title: 'Governor'; Category: 'CPU & RAM'; Description: 'CPU scaling governor';
       Kind: mckMetric; MetricKey: 'CPU_GOVERNOR'; DefaultText: ''; DefaultFormat: '';
       DefaultColor: 'ffffff'; DefaultRole: 'text'; DefaultPrecision: -1;
       DefaultUnitMode: mumAuto; DefaultCustomUnit: ''; ProgressMaxKey: ''),
@@ -751,12 +755,17 @@ begin
     Result := AMetricKey;
 end;
 
-function GetChipCatalogCount: Integer;
+var
+  // Runtime-discovered catalog tail (mangohud-next-metric-discovery).
+  // Appended after the built-in catalog; empty unless discovery ran.
+  GDiscoveredCatalog: array of TMhChipCatalogItem = nil;
+
+function GetBuiltInChipCatalogCount: Integer;
 begin
   Result := Length(CHIP_CATALOG) + Length(EXTRA_WIDGETS);
 end;
 
-function GetChipCatalogItem(AIndex: Integer): TMhChipCatalogItem;
+function GetBuiltInChipCatalogItem(AIndex: Integer): TMhChipCatalogItem;
 begin
   if (AIndex >= 0) and (AIndex < Length(CHIP_CATALOG)) then
     Result := CHIP_CATALOG[AIndex]
@@ -764,6 +773,36 @@ begin
     Result := EXTRA_WIDGETS[AIndex - Length(CHIP_CATALOG)]
   else
     Result := CHIP_CATALOG[0];
+end;
+
+procedure SetDiscoveredChipCatalogItems(const AItems: array of TMhChipCatalogItem);
+var
+  i: Integer;
+begin
+  SetLength(GDiscoveredCatalog, Length(AItems));
+  for i := 0 to High(AItems) do
+    GDiscoveredCatalog[i] := AItems[i];
+end;
+
+procedure ClearDiscoveredChipCatalogItems;
+begin
+  SetLength(GDiscoveredCatalog, 0);
+end;
+
+function GetChipCatalogCount: Integer;
+begin
+  Result := GetBuiltInChipCatalogCount + Length(GDiscoveredCatalog);
+end;
+
+function GetChipCatalogItem(AIndex: Integer): TMhChipCatalogItem;
+var
+  BuiltInCount: Integer;
+begin
+  BuiltInCount := GetBuiltInChipCatalogCount;
+  if (AIndex >= BuiltInCount) and (AIndex < BuiltInCount + Length(GDiscoveredCatalog)) then
+    Result := GDiscoveredCatalog[AIndex - BuiltInCount]
+  else
+    Result := GetBuiltInChipCatalogItem(AIndex);
 end;
 
 function FindChipCatalogItem(const AId: string; out AItem: TMhChipCatalogItem): Boolean;

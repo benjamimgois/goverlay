@@ -373,12 +373,29 @@ type
     procedure TestConfigLayoutPersistenceAndLegacyMigration;
     procedure TestCanvasAnchorsResolutionAndPngExport;
     procedure TestChipAlignDefaultVsLeft;
+    procedure TestCatalogGroupTaxonomy;
+  end;
+
+  TMangoHudNextDiscoveryTests = class(TTestCase)
+  published
+    procedure TestServerBinaryResolutionInTempDirs;
+    procedure TestFingerprintStableAndSensitive;
+    procedure TestPrintableTokenExtractionFixture;
+    procedure TestAnchoredScanSyntheticTokens;
+    procedure TestAnchoredScanRealServerBinary;
+    procedure TestCategoryInferenceAndTitle;
+    procedure TestScanSilentFailure;
+    procedure TestDiscoveryStateRoundTrip;
+    procedure TestDiscoverySeedingAndGating;
+    procedure TestCatalogDiscoveredTail;
+    procedure TestDowngradeReconciliation;
+    procedure TestDiscoveredCategoryAssignment;
   end;
 
 implementation
 
 uses
-  themeunit, configfile, configkeys, test_isolation, overlay_config, overlay_utils, configmanager, IniFiles, optiscaler_update, apputils, bgmod_resources, Process, BaseUnix, systemdetector, mangohud_ui, mangohud_next_config, mangohud_next_themes, lossless_scaling_tab, Graphics, FileUtil, constants, game_discovery, tzguard, gamepad_input;
+  themeunit, configfile, configkeys, test_isolation, overlay_config, overlay_utils, configmanager, IniFiles, optiscaler_update, apputils, bgmod_resources, Process, BaseUnix, systemdetector, mangohud_ui, mangohud_next_config, mangohud_next_themes, mangohud_next_discovery, lossless_scaling_tab, Graphics, FileUtil, constants, game_discovery, tzguard, gamepad_input;
 
 procedure TDriverPreferenceTests.TestRoundTrip;
 begin
@@ -11564,6 +11581,37 @@ begin
   end;
 end;
 
+procedure TMangoHudNextDesignerModelTests.TestCatalogGroupTaxonomy;
+var
+  Item: TMhChipCatalogItem;
+
+  procedure CheckCat(const AId, AExpected: string);
+  begin
+    AssertTrue('catalog has ' + AId, FindChipCatalogItem(AId, Item));
+    AssertEquals(AId + ' category', AExpected, Item.Category);
+  end;
+
+begin
+  CheckCat('engine_name', 'Engine & Display');
+  CheckCat('vulkan_driver', 'Engine & Display');
+  CheckCat('refresh_fps', 'Engine & Display');
+  CheckCat('hdr', 'Engine & Display');
+  CheckCat('anti_lag', 'Engine & Display');
+  CheckCat('resolution', 'Engine & Display');
+  CheckCat('cpu_name', 'CPU & RAM');
+  CheckCat('cpu_governor', 'CPU & RAM');
+  CheckCat('fps', 'Performance');
+  CheckCat('frametime', 'Performance');
+  CheckCat('app_fps', 'Performance');
+  CheckCat('hud_fps', 'Performance');
+  CheckCat('frame_count', 'Performance');
+  CheckCat('gpu_name', 'GPU');
+  CheckCat('gpu_load', 'GPU');
+  CheckCat('media', 'System & Extras');
+  CheckCat('power_profile', 'System & Extras');
+  CheckCat('graph', 'Widgets & Layout');
+end;
+
 procedure TMangoHudNextDesignerModelTests.TestChipAlignDefaultVsLeft;
 var
   Doc, Doc2: TMhDesignerDoc;
@@ -11672,6 +11720,533 @@ begin
   AssertEquals('empty output', '', Output);
 end;
 
+procedure TMangoHudNextDiscoveryTests.TestServerBinaryResolutionInTempDirs;
+var
+  Dir, FakeBin: string;
+  SL: TStringList;
+begin
+  Dir := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay-disc-resolve-test';
+  ForceDirectories(Dir);
+  try
+    FakeBin := Dir + 'mangohud-server';
+    SL := TStringList.Create;
+    try
+      SL.Text := 'fake server';
+      SL.SaveToFile(FakeBin);
+    finally
+      SL.Free;
+    end;
+    AssertEquals('first existing candidate wins', FakeBin,
+      ResolveMangoHudNextServerBinaryIn([Dir + 'nope/mangohud-server', FakeBin]));
+    AssertEquals('all missing resolves empty', '',
+      ResolveMangoHudNextServerBinaryIn([Dir + 'nope/a', Dir + 'nope/b']));
+    AssertEquals('empty input resolves empty', '',
+      ResolveMangoHudNextServerBinaryIn([]));
+  finally
+    DeleteFile(FakeBin);
+    RemoveDir(Dir);
+  end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestFingerprintStableAndSensitive;
+var
+  Dir, P: string;
+  FS: TFileStream;
+  B: Byte;
+  FP1, FP2, Content: string;
+begin
+  Dir := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay-disc-fp-test';
+  ForceDirectories(Dir);
+  P := Dir + 'fake-server.bin';
+  try
+    FS := TFileStream.Create(P, fmCreate);
+    try
+      Content := 'hello mangohud-server world';
+      FS.WriteBuffer(Content[1], Length(Content));
+    finally
+      FS.Free;
+    end;
+    FP1 := FingerprintFile(P);
+    FP2 := FingerprintFile(P);
+    AssertTrue('fingerprint non-empty', FP1 <> '');
+    AssertEquals('same file same fingerprint', FP1, FP2);
+    FS := TFileStream.Create(P, fmOpenReadWrite);
+    try
+      FS.Seek(3, soFromBeginning);
+      B := Byte('X');
+      FS.WriteBuffer(B, 1);
+    finally
+      FS.Free;
+    end;
+    AssertTrue('flipped byte changes fingerprint', FingerprintFile(P) <> FP1);
+    AssertEquals('missing file fingerprint empty', '', FingerprintFile(P + '.absent'));
+  finally
+    DeleteFile(P);
+    RemoveDir(Dir);
+  end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestPrintableTokenExtractionFixture;
+var
+  Dir, P: string;
+  FS: TFileStream;
+  Toks: TStringList;
+  procedure W(const S: string);
+  begin
+    FS.WriteBuffer(S[1], Length(S));
+  end;
+  procedure W0;
+  var
+    Z: Byte;
+  begin
+    Z := 0;
+    FS.WriteBuffer(Z, 1);
+  end;
+begin
+  Dir := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay-disc-tokens-test';
+  ForceDirectories(Dir);
+  P := Dir + 'fixture.bin';
+  Toks := TStringList.Create;
+  try
+    FS := TFileStream.Create(P, fmCreate);
+    try
+      W0; W('VRAM_USED'); W0; W('MEDIA_ALBUM'); W0; W('hello world'); W0;
+    finally
+      FS.Free;
+    end;
+    AssertTrue('extraction succeeds', ExtractPrintableTokens(P, Toks));
+    // Only standalone identifier runs count; the 'hello world' sentence
+    // run must not leak tokens.
+    AssertEquals('planted token count', 2, Toks.Count);
+    AssertEquals('token 0', 'VRAM_USED', Toks[0]);
+    AssertEquals('token 1', 'MEDIA_ALBUM', Toks[1]);
+  finally
+    Toks.Free;
+    DeleteFile(P);
+    RemoveDir(Dir);
+  end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestAnchoredScanSyntheticTokens;
+var
+  Toks: TStringList;
+  Found: array of TMhDiscoveredMetric;
+  i: Integer;
+  HasGPU, HasMedia, HasDeny: Boolean;
+begin
+  Toks := TStringList.Create;
+  try
+    Toks.Add('VRAM_USED');
+    Toks.Add('NEW_GPU_METRIC_X');
+    Toks.Add('DXVK');
+    Toks.Add('MEDIA_TITLE');
+    Toks.Add('MEDIA_ALBUM');
+    Toks.Add('something');
+    Found := ScanTokensForMetrics(Toks);
+    HasGPU := False; HasMedia := False; HasDeny := False;
+    for i := 0 to High(Found) do
+    begin
+      if Found[i].BareKey = 'NEW_GPU_METRIC_X' then HasGPU := True;
+      if Found[i].BareKey = 'MEDIA_ALBUM' then HasMedia := True;
+      if Found[i].BareKey = 'DXVK' then HasDeny := True;
+    end;
+    AssertTrue('GPU neighbour candidate found', HasGPU);
+    AssertTrue('MEDIA_ALBUM found', HasMedia);
+    AssertFalse('denylisted DXVK not reported', HasDeny);
+  finally
+    Toks.Free;
+  end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestAnchoredScanRealServerBinary;
+var
+  Found: array of TMhDiscoveredMetric;
+  i: Integer;
+  HasAlbum, HasArtist, HasFTMin, HasDeny: Boolean;
+begin
+  if not FileExists('/usr/bin/mangohud-server') then
+    Exit; // corpus only on installs shipping the real server binary
+  Found := ScanBinaryFileForMetrics('/usr/bin/mangohud-server');
+  HasAlbum := False; HasArtist := False; HasFTMin := False; HasDeny := False;
+  for i := 0 to High(Found) do
+  begin
+    if Found[i].BareKey = 'MEDIA_ALBUM' then HasAlbum := True;
+    if Found[i].BareKey = 'MEDIA_ARTIST' then HasArtist := True;
+    if Found[i].BareKey = 'REFRESH_FRAMETIME_MIN' then HasFTMin := True;
+    if Found[i].BareKey = 'DXVK' then HasDeny := True;
+  end;
+  AssertTrue('MEDIA_ALBUM discovered in real binary', HasAlbum);
+  AssertTrue('MEDIA_ARTIST discovered in real binary', HasArtist);
+  AssertTrue('REFRESH_FRAMETIME_MIN discovered in real binary', HasFTMin);
+  AssertFalse('DXVK not a discovered metric', HasDeny);
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestCategoryInferenceAndTitle;
+var
+  Toks: TStringList;
+  Found: array of TMhDiscoveredMetric;
+  i: Integer;
+  M: TMhDiscoveredMetric;
+  SeenGPU, SeenMedia: Boolean;
+begin
+  Toks := TStringList.Create;
+  try
+    Toks.Add('VRAM_USED');
+    Toks.Add('NEW_GPU_METRIC_X');
+    Toks.Add('MEDIA_TITLE');
+    Toks.Add('MEDIA_ALBUM');
+    Found := ScanTokensForMetrics(Toks);
+    SeenGPU := False; SeenMedia := False;
+    for i := 0 to High(Found) do
+    begin
+      M := Found[i];
+      if M.BareKey = 'NEW_GPU_METRIC_X' then
+      begin
+        SeenGPU := True;
+        AssertEquals('GPU reference form', 'GPU.NEW_GPU_METRIC_X', M.MetricKey);
+        AssertEquals('GPU category', 'GPU', M.Category);
+      end;
+      if M.BareKey = 'MEDIA_ALBUM' then
+      begin
+        SeenMedia := True;
+        AssertEquals('bare reference form', 'MEDIA_ALBUM', M.MetricKey);
+        AssertEquals('human title', 'Media Album', M.Title);
+      end;
+    end;
+    AssertTrue('GPU candidate present', SeenGPU);
+    AssertTrue('MEDIA candidate present', SeenMedia);
+    AssertEquals('humanize frametime min', 'Refresh Frametime Min',
+      HumanizeMetricToken('REFRESH_FRAMETIME_MIN'));
+  finally
+    Toks.Free;
+  end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestScanSilentFailure;
+var
+  Found: array of TMhDiscoveredMetric;
+  St: TMhDiscoveryState;
+  Dir, P: string;
+  FS: TFileStream;
+  i: Integer;
+  B: Byte;
+begin
+  AssertEquals('empty path scans empty', 0, Length(ScanBinaryFileForMetrics('')));
+  AssertEquals('missing file scans empty', 0,
+    Length(ScanBinaryFileForMetrics('/nonexistent/mangohud-server')));
+  Dir := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay-disc-garbage-test';
+  ForceDirectories(Dir);
+  P := Dir + 'garbage.bin';
+  try
+    FS := TFileStream.Create(P, fmCreate);
+    try
+      for i := 0 to 4095 do
+      begin
+        B := Byte((i * 37 + 11) mod 251);
+        FS.WriteBuffer(B, 1);
+      end;
+    finally
+      FS.Free;
+    end;
+    Found := ScanBinaryFileForMetrics(P);
+    AssertEquals('garbage without anchors scans empty', 0, Length(Found));
+    St := TMhDiscoveryState.Create;
+    try
+      St.Fingerprint := 'keep-me';
+      St.Loaded := True;
+      AssertFalse('scan of missing binary is a no-op',
+        RunDiscoveryScan(St, '/nonexistent/mangohud-server'));
+      AssertEquals('fingerprint untouched on failure', 'keep-me', St.Fingerprint);
+    finally
+      St.Free;
+    end;
+  finally
+    DeleteFile(P);
+    RemoveDir(Dir);
+  end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestDiscoveryStateRoundTrip;
+var
+  Dir, P: string;
+  A, B: TMhDiscoveryState;
+  M: TMhDiscoveredMetric;
+  SL: TStringList;
+begin
+  Dir := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay-disc-state-test';
+  ForceDirectories(Dir);
+  P := Dir + 'state.json';
+  A := TMhDiscoveryState.Create;
+  B := TMhDiscoveryState.Create;
+  try
+    A.Fingerprint := '123:456:abcdef';
+    A.PendingGen := 3;
+    A.BannerDismissedGen := 1;
+    A.SeenIds.Add('fps');
+    A.PendingIds.Add('disc:bare:media_album');
+    SetLength(A.Items, 1);
+    M.Id := 'disc:bare:media_album';
+    M.BareKey := 'MEDIA_ALBUM';
+    M.Section := mdsBare;
+    M.SectionName := 'BARE';
+    M.Category := 'System & Extras';
+    M.Title := 'Media Album';
+    M.MetricKey := 'MEDIA_ALBUM';
+    M.Color := 'ffffff';
+    M.Role := 'text';
+    A.Items[0] := M;
+    A.Loaded := True;
+    AssertTrue('state saves', SaveDiscoveryStateToFile(A, P));
+    LoadDiscoveryStateFromFile(B, P);
+    AssertTrue('state loads as loaded', B.Loaded);
+    AssertEquals('fingerprint round-trips', '123:456:abcdef', B.Fingerprint);
+    AssertEquals('pendingGen round-trips', 3, B.PendingGen);
+    AssertEquals('seen contains fps', 0, B.SeenIds.IndexOf('fps'));
+    AssertTrue('pending round-trips', B.IsPending('disc:bare:media_album'));
+    AssertEquals('one item round-trips', 1, Length(B.Items));
+    if Length(B.Items) = 1 then
+      AssertEquals('item bare key round-trips', 'MEDIA_ALBUM', B.Items[0].BareKey);
+    // Corrupt file loads as first-run defaults.
+    SL := TStringList.Create;
+    try
+      SL.Text := '{not json!!';
+      SL.SaveToFile(P);
+    finally
+      SL.Free;
+    end;
+    B.Clear;
+    LoadDiscoveryStateFromFile(B, P);
+    AssertFalse('corrupt state not loaded', B.Loaded);
+    AssertEquals('corrupt state fingerprint empty', '', B.Fingerprint);
+    LoadDiscoveryStateFromFile(B, P + '.absent');
+    AssertFalse('absent state not loaded', B.Loaded);
+  finally
+    A.Free;
+    B.Free;
+    DeleteFile(P);
+    RemoveDir(Dir);
+  end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestDiscoverySeedingAndGating;
+var
+  Dir, Bin, StatePath: string;
+  FS: TFileStream;
+  St: TMhDiscoveryState;
+  Chip: TMhChip;
+  procedure W(const S: string);
+  begin
+    FS.WriteBuffer(S[1], Length(S));
+  end;
+  procedure W0;
+  var
+    Z: Byte;
+  begin
+    Z := 0;
+    FS.WriteBuffer(Z, 1);
+  end;
+begin
+  Dir := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay-disc-gate-test';
+  ForceDirectories(Dir);
+  Bin := Dir + 'mangohud-server';
+  StatePath := Dir + 'discovery-state.json';
+  DiscoveryStatePathOverride := StatePath;
+  St := TMhDiscoveryState.Create;
+  try
+    FS := TFileStream.Create(Bin, fmCreate);
+    try
+      W0; W('VRAM_USED'); W0; W('NEW_GPU_METRIC_X'); W0; W('MEDIA_TITLE'); W0; W('MEDIA_ALBUM'); W0;
+    finally
+      FS.Free;
+    end;
+    // First run: seeds built-ins, finds new candidates as pending.
+    AssertTrue('first scan runs', RunDiscoveryScan(St, Bin));
+    AssertTrue('built-in fps seeded seen', St.IsSeen('fps'));
+    AssertTrue('gpu candidate pending', St.IsPending('disc:gpu:new_gpu_metric_x'));
+    AssertTrue('media candidate pending', St.IsPending('disc:bare:media_album'));
+    AssertTrue('gate fingerprint recorded', St.Fingerprint <> '');
+    // Second run, unchanged binary: gated, no-op.
+    AssertFalse('unchanged fingerprint skips scan', RunDiscoveryScan(St, Bin));
+    AssertEquals('pending unchanged after gated run', 2, St.PendingCount);
+    // Discovered item compiles to a working chip via the catalog builder.
+    AssertEquals('two items recorded', 2, Length(St.Items));
+    if Length(St.Items) > 0 then
+    begin
+      ApplyDiscoveredItemsToCatalog(St.Items);
+      try
+        Chip := CreateChipFromCatalog('disc:bare:media_album');
+        try
+          AssertTrue('chip created', Assigned(Chip));
+          AssertEquals('chip kind metric', Ord(mckMetric), Ord(Chip.Kind));
+          AssertEquals('chip metric key', 'MEDIA_ALBUM', Chip.MetricKey);
+        finally
+          Chip.Free;
+        end;
+      finally
+        ClearDiscoveredChipCatalogItems;
+      end;
+    end;
+  finally
+    DiscoveryStatePathOverride := '';
+    St.Free;
+    DeleteFile(Bin);
+    DeleteFile(StatePath);
+    RemoveDir(Dir);
+  end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestCatalogDiscoveredTail;
+var
+  Before, i: Integer;
+  Cat: array[0..0] of TMhChipCatalogItem;
+  Found: TMhChipCatalogItem;
+  Chip: TMhChip;
+begin
+  Before := GetBuiltInChipCatalogCount;
+  AssertEquals('no tail initially', Before, GetChipCatalogCount);
+  FillChar(Cat[0], SizeOf(Cat[0]), 0);
+  Cat[0].Id := 'disc:gpu:power_sparkle';
+  Cat[0].Title := 'Power Sparkle';
+  Cat[0].Category := 'GPU';
+  Cat[0].Description := 'test';
+  Cat[0].Kind := mckMetric;
+  Cat[0].MetricKey := 'GPU.POWER_SPARKLE';
+  Cat[0].DefaultColor := '2e9762';
+  Cat[0].DefaultRole := 'gpu';
+  Cat[0].DefaultPrecision := -1;
+  Cat[0].DefaultUnitMode := mumAuto;
+  SetDiscoveredChipCatalogItems(Cat);
+  try
+    AssertEquals('tail extends count', Before + 1, GetChipCatalogCount);
+    AssertEquals('built-in head unchanged', 'fps', GetChipCatalogItem(0).Id);
+    AssertEquals('tail item resolves', 'disc:gpu:power_sparkle', GetChipCatalogItem(Before).Id);
+    AssertTrue('tail item findable', FindChipCatalogItem('disc:gpu:power_sparkle', Found));
+    AssertEquals('found metric key', 'GPU.POWER_SPARKLE', Found.MetricKey);
+    Chip := CreateChipFromCatalog('disc:gpu:power_sparkle');
+    try
+      AssertEquals('chip metric key', 'GPU.POWER_SPARKLE', Chip.MetricKey);
+      AssertEquals('chip kind metric', Ord(mckMetric), Ord(Chip.Kind));
+    finally
+      Chip.Free;
+    end;
+    i := Before; // keep index referenced for clarity
+    AssertEquals('tail index sane', Before, i);
+  finally
+    ClearDiscoveredChipCatalogItems;
+  end;
+  AssertEquals('tail cleared', Before, GetChipCatalogCount);
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestDowngradeReconciliation;
+var
+  Dir, Bin, StatePath: string;
+  FS: TFileStream;
+  St: TMhDiscoveryState;
+  Chip: TMhChip;
+  M: TMhDiscoveredMetric;
+  procedure W(const S: string);
+  begin
+    FS.WriteBuffer(S[1], Length(S));
+  end;
+  procedure W0;
+  var
+    Z: Byte;
+  begin
+    Z := 0;
+    FS.WriteBuffer(Z, 1);
+  end;
+begin
+  Dir := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay-disc-downgrade-test';
+  ForceDirectories(Dir);
+  Bin := Dir + 'mangohud-server';
+  StatePath := Dir + 'discovery-state.json';
+  DiscoveryStatePathOverride := StatePath;
+  St := TMhDiscoveryState.Create;
+  Chip := nil;
+  try
+    // A chip already placed in a user layout, built from the old catalog.
+    M.Id := 'disc:gpu:removed_metric_x';
+    M.BareKey := 'REMOVED_METRIC_X';
+    M.Section := mdsGPU;
+    M.SectionName := 'GPU';
+    M.Category := 'GPU';
+    M.Title := 'Removed Metric X';
+    M.MetricKey := 'GPU.REMOVED_METRIC_X';
+    M.Color := '2e9762';
+    M.Role := 'gpu';
+    SetLength(St.Items, 1);
+    St.Items[0] := M;
+    St.PendingIds.Add(M.Id);
+    St.Fingerprint := 'old-fingerprint';
+    St.Loaded := True;
+    Chip := TMhChip.Create;
+    Chip.Kind := mckMetric;
+    Chip.MetricKey := M.MetricKey;
+    // Downgraded server binary: known anchors only, candidate gone.
+    FS := TFileStream.Create(Bin, fmCreate);
+    try
+      W0; W('VRAM_USED'); W0; W('MEDIA_TITLE'); W0;
+    finally
+      FS.Free;
+    end;
+    RunDiscoveryScan(St, Bin);
+    AssertEquals('items reconciled away', 0, Length(St.Items));
+    AssertEquals('pending pruned', 0, St.PendingCount);
+    AssertEquals('placed chip metric key untouched', 'GPU.REMOVED_METRIC_X', Chip.MetricKey);
+  finally
+    Chip.Free;
+    DiscoveryStatePathOverride := '';
+    St.Free;
+    DeleteFile(Bin);
+    DeleteFile(StatePath);
+    RemoveDir(Dir);
+  end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestDiscoveredCategoryAssignment;
+var
+  Arr: TMhDiscoveredMetricArray;
+  Pending: TStringList;
+  Idx: Integer;
+begin
+  SetLength(Arr, 2);
+  Arr[0].Id := 'disc:gpu:vram_total';
+  Arr[0].BareKey := 'VRAM_TOTAL';
+  Arr[0].Section := mdsGPU;
+  Arr[0].SectionName := 'GPU';
+  Arr[0].Category := 'GPU';
+  Arr[0].Title := 'VRAM Total';
+  Arr[0].MetricKey := 'GPU.VRAM_TOTAL';
+  Arr[0].Color := 'ad64c1';
+  Arr[0].Role := 'text';
+  Arr[1].Id := 'disc:bare: mystery_metric';
+  Arr[1].BareKey := 'MYSTERY_METRIC';
+  Arr[1].Section := mdsBare;
+  Arr[1].SectionName := 'BARE';
+  Arr[1].Category := '';
+  Arr[1].Title := 'Mystery Metric';
+  Arr[1].MetricKey := 'MYSTERY_METRIC';
+  Arr[1].Color := 'ffffff';
+  Arr[1].Role := 'text';
+  Pending := TStringList.Create;
+  try
+    Pending.Add(Arr[0].Id);
+    Pending.Add(Arr[1].Id);
+    ApplyDiscoveredItemsToCatalog(Arr, Pending);
+    try
+      Idx := GetChipCatalogCount - 2;
+      AssertEquals('pending item born in inferred category', 'GPU',
+        GetChipCatalogItem(Idx).Category);
+      AssertEquals('uncategorized item lands in Uncategorized', 'Uncategorized',
+        GetChipCatalogItem(Idx + 1).Category);
+    finally
+      ClearDiscoveredChipCatalogItems;
+    end;
+  finally
+    Pending.Free;
+  end;
+end;
+
 initialization
   RegisterTest(TSubprocessCaptureTests);
   RegisterTest(TDriverPreferenceTests);
@@ -11704,5 +12279,6 @@ initialization
   RegisterTest(TGamepadInputTests);
   RegisterTest(TMangoHudNextLogicTests);
   RegisterTest(TMangoHudNextDesignerModelTests);
+  RegisterTest(TMangoHudNextDiscoveryTests);
 
 end.

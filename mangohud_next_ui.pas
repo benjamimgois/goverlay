@@ -10,7 +10,7 @@ uses
   themeunit, constants, configmanager, toggle_switch,
   mangohud_next_config, mangohud_next_themes, mangohud_next_themes_dialog,
   mangohud_next_designer_model, mangohud_next_designer_canvas,
-  mangohud_next_designer_tokens;
+  mangohud_next_designer_tokens, mangohud_next_discovery;
 
 type
   { TMangoHudNextUiHelper }
@@ -114,6 +114,11 @@ type
     FYamlThemeBanner: TPanel;
     FYamlThemeBannerLbl: TLabel;
     FYamlThemeClearBtn: TBitBtn;
+
+    // Runtime metric discovery (see mangohud_next_discovery)
+    FDiscoveryState: TMhDiscoveryState;
+    FDiscoveryThread: TMhDiscoveryThread;
+    FDiscoveryPopupShown: Boolean;
 
     FDesignerBody: TPanel;
     FPalettePanel: TPanel;
@@ -247,6 +252,11 @@ type
     procedure SyncSettingsFromConfig;
     procedure SyncConfigFromSettings;
     procedure UpdateYamlBanner;
+    function IsDiscoveryPending(const ACatalogId: string): Boolean;
+    procedure MarkCatalogChipUsed(const ACatalogId: string);
+    procedure MaybeShowDiscoveryPopup;
+    procedure DiscoveryScanDone(Sender: TObject);
+    function BuildPaletteCategoryOrder: TStringList;
     procedure UpdateUndoRedoButtons;
     procedure UpdateYamlEditorState;
     procedure ScheduleAutosave;
@@ -416,6 +426,11 @@ type
     property YamlMemo: TMemo read FYamlMemo;
     property CustomYamlToggle: TToggleSwitch read FCustomYamlToggle;
     property OnConfigSaved: TNotifyEvent read FOnConfigSaved write FOnConfigSaved;
+    property DiscoveryState: TMhDiscoveryState read FDiscoveryState;
+    function PaletteCategoryHeaderCount(const ACategory: string): Integer;
+    function PaletteCategoryOrder: TStringList;
+    function PaletteDotColorForCatalogId(const ACatalogId: string): TColor;
+    function CreateDiscoveryPopup: TForm;
   end;
 
 implementation
@@ -537,6 +552,9 @@ begin
   FOwnerForm := AOwnerForm;
   FPageControl := APageControl;
   FConfig := TMangoHudNextConfig.Create;
+  FDiscoveryState := TMhDiscoveryState.Create;
+  FDiscoveryThread := nil;
+  FDiscoveryPopupShown := False;
   FThemeRegistry := TMangoHudNextThemeRegistry.Create;
   FUndoStack := TMhUndoStack.Create(50);
   FActiveThemePreview := TPicture.Create;
@@ -581,8 +599,10 @@ begin
   // palette opens uncluttered (both list and grid modes share this state).
   FPaletteCollapsed.Add('CPU & RAM');
   FPaletteCollapsed.Add('GPU');
+  FPaletteCollapsed.Add('Engine & Display');
   FPaletteCollapsed.Add('System & Extras');
   FPaletteCollapsed.Add('Widgets & Layout');
+  FPaletteCollapsed.Add('Uncategorized');
   FCoalesceCtrl := nil;
   FInspectorLevel := -1;
   FPrevAppKeyDown := nil;
@@ -616,6 +636,10 @@ end;
 
 destructor TMangoHudNextUiHelper.Destroy;
 begin
+  if Assigned(FDiscoveryThread) then
+    FDiscoveryThread.CancelCallback;
+  FDiscoveryState.Free;
+  ClearDiscoveredChipCatalogItems;
   FAutosaveTimer.Enabled := False;
   FAutosaveTimer.Free;
   if FAppKeyHookInstalled and Assigned(FOwnerForm) then
@@ -2067,6 +2091,9 @@ var
   IsLight, CatCollapsed: Boolean;
   Tok: TMhDesignerTokens;
   CatCounts: TStringList;
+  OrdIdx: array of Integer;
+  OrdI, OrdN, OrdC: Integer;
+  OrdCats: TStringList;
 begin
   // Search-row layout with the row's real width: controls were positioned
   // at creation time (panel still at its design width), so re-place them
@@ -2098,6 +2125,10 @@ begin
   SetLength(FPaletteCounts, GetChipCatalogCount);
   for i := 0 to GetChipCatalogCount - 1 do
     FPaletteCounts[i] := CountCatalogChipsInDoc(GetChipCatalogItem(i));
+
+  // NOTE: pending-new is cleared only by explicit palette insertion
+  // (click or drag), never by mere presence in the document: a chip that
+  // predates discovery must not consume the new flag.
 
   IsLight := CurrentTheme = tmLight;
   Tok := DesignerTokens(IsLight);
@@ -2131,8 +2162,28 @@ begin
     FPaletteLastW := W;
     CatCollapsed := False;
 
-    for i := 0 to GetChipCatalogCount - 1 do
+    // Iterate grouped by category in canonical order: the builtin
+    // catalog is contiguous, but runtime-discovered items are appended
+    // as a tail and must join their category group instead of
+    // re-opening it.
+    OrdCats := BuildPaletteCategoryOrder;
+    try
+      SetLength(OrdIdx, GetChipCatalogCount);
+      OrdN := 0;
+      for OrdC := 0 to OrdCats.Count - 1 do
+        for i := 0 to GetChipCatalogCount - 1 do
+          if GetChipCatalogItem(i).Category = OrdCats[OrdC] then
+          begin
+            OrdIdx[OrdN] := i;
+            Inc(OrdN);
+          end;
+    finally
+      OrdCats.Free;
+    end;
+
+    for OrdI := 0 to High(OrdIdx) do
     begin
+      i := OrdIdx[OrdI];
       Item := GetChipCatalogItem(i);
       if (Q <> '') and
          (Pos(Q, LowerCase(Item.Title)) = 0) and
@@ -3010,6 +3061,169 @@ begin
   FYamlThemeBanner.Visible := IsYamlOnly;
 end;
 
+function TMangoHudNextUiHelper.IsDiscoveryPending(const ACatalogId: string): Boolean;
+begin
+  Result := Assigned(FDiscoveryState) and FDiscoveryState.IsPending(ACatalogId);
+end;
+
+procedure TMangoHudNextUiHelper.MarkCatalogChipUsed(const ACatalogId: string);
+begin
+  if (not Assigned(FDiscoveryState)) or (not FDiscoveryState.IsPending(ACatalogId)) then Exit;
+  FDiscoveryState.MarkSeen(ACatalogId);
+  SaveDiscoveryState(FDiscoveryState);
+  // Re-apply tail so palette flags/groups reflect the seen transition.
+  ApplyDiscoveredItemsToCatalog(FDiscoveryState.Items, FDiscoveryState.PendingIds);
+  SchedulePaletteRebuild;
+end;
+
+function TMangoHudNextUiHelper.BuildPaletteCategoryOrder: TStringList;
+const
+  PREFERRED: array[0..6] of string = (
+    'Performance', 'GPU', 'CPU & RAM', 'Engine & Display',
+    'System & Extras', 'Widgets & Layout', 'Uncategorized');
+var
+  i, p: Integer;
+  Cat: string;
+begin
+  Result := TStringList.Create;
+  // Canonical order first (only groups actually present in the catalog),
+  // then any unknown categories in first-appearance order.
+  for p := 0 to High(PREFERRED) do
+    for i := 0 to GetChipCatalogCount - 1 do
+      if SameText(GetChipCatalogItem(i).Category, PREFERRED[p]) then
+      begin
+        Result.Add(PREFERRED[p]);
+        Break;
+      end;
+  for i := 0 to GetChipCatalogCount - 1 do
+  begin
+    Cat := GetChipCatalogItem(i).Category;
+    if Result.IndexOf(Cat) < 0 then
+      Result.Add(Cat);
+  end;
+end;
+
+function TMangoHudNextUiHelper.CreateDiscoveryPopup: TForm;
+var
+  Lbl: TLabel;
+  ListBox: TListBox;
+  BtnPanel: TPanel;
+  ViewBtn, CloseBtn: TBitBtn;
+  i: Integer;
+  M: TMhDiscoveredMetric;
+begin
+  Result := TForm.Create(FOwnerForm);
+  Result.Caption := 'New in mangohud-next';
+  Result.Width := 460;
+  Result.Height := 340;
+  Result.Position := poScreenCenter;
+  Result.BorderStyle := bsDialog;
+
+  Lbl := TLabel.Create(Result);
+  Lbl.Parent := Result;
+  Lbl.Align := alTop;
+  Lbl.Height := 44;
+  Lbl.Layout := tlBottom;
+  Lbl.Caption := '  The installed mangohud-next server adds these new metrics:';
+
+  ListBox := TListBox.Create(Result);
+  ListBox.Name := 'DiscoveryList';
+  ListBox.Parent := Result;
+  ListBox.Align := alClient;
+  if Assigned(FDiscoveryState) then
+    for i := 0 to High(FDiscoveryState.Items) do
+    begin
+      M := FDiscoveryState.Items[i];
+      if FDiscoveryState.IsPending(M.Id) then
+        ListBox.Items.Add('✦ ' + M.Title + '  (' + M.Category + ')');
+    end;
+
+  BtnPanel := TPanel.Create(Result);
+  BtnPanel.Parent := Result;
+  BtnPanel.Align := alBottom;
+  BtnPanel.Height := 48;
+  BtnPanel.BevelOuter := bvNone;
+
+  CloseBtn := TBitBtn.Create(BtnPanel);
+  CloseBtn.Parent := BtnPanel;
+  CloseBtn.Caption := 'Close';
+  CloseBtn.ModalResult := mrCancel;
+  CloseBtn.SetBounds(Result.Width - 216, 8, 96, 32);
+
+  ViewBtn := TBitBtn.Create(BtnPanel);
+  ViewBtn.Parent := BtnPanel;
+  ViewBtn.Caption := 'Show in palette';
+  ViewBtn.ModalResult := mrOk;
+  ViewBtn.SetBounds(Result.Width - 112, 8, 96, 32);
+end;
+
+procedure TMangoHudNextUiHelper.MaybeShowDiscoveryPopup;
+var
+  Popup: TForm;
+  Res: TModalResult;
+begin
+  if FDiscoveryPopupShown then Exit;
+  if (not Assigned(FDiscoveryState)) or (FDiscoveryState.PendingCount = 0) then Exit;
+  if GetEnvironmentVariable('GOVERLAY_TEST') = '1' then Exit;
+  if not Assigned(FOwnerForm) then Exit;
+  if not FOwnerForm.Visible then Exit; // LoadConfig at startup: defer to tab enter
+  FDiscoveryPopupShown := True;
+  Popup := CreateDiscoveryPopup;
+  try
+    Res := Popup.ShowModal;
+  finally
+    Popup.Free;
+  end;
+  if Res = mrOk then
+  begin
+    if Assigned(FPalettePanel) then
+    begin
+      FPalettePanel.Visible := True;
+      FConfig.DesignerPaletteVisible := True;
+      UpdatePanelArrows;
+    end;
+    SchedulePaletteRebuild;
+  end;
+end;
+
+function TMangoHudNextUiHelper.PaletteCategoryHeaderCount(const ACategory: string): Integer;
+var
+  i: Integer;
+begin
+  Result := 0;
+  for i := 0 to High(FPaletteEntries) do
+    if FPaletteEntries[i].IsHeader and SameText(FPaletteEntries[i].Cat, ACategory) then
+      Inc(Result);
+end;
+
+function TMangoHudNextUiHelper.PaletteCategoryOrder: TStringList;
+begin
+  Result := BuildPaletteCategoryOrder;
+end;
+
+function TMangoHudNextUiHelper.PaletteDotColorForCatalogId(const ACatalogId: string): TColor;
+var
+  Item: TMhChipCatalogItem;
+  i: Integer;
+begin
+  Result := RGBToColor(148, 163, 184);
+  for i := 0 to GetChipCatalogCount - 1 do
+  begin
+    Item := GetChipCatalogItem(i);
+    if SameText(Item.Id, ACatalogId) then
+      Exit(PaletteDotColorOf(Item, Result));
+  end;
+end;
+
+procedure TMangoHudNextUiHelper.DiscoveryScanDone(Sender: TObject);
+begin
+  FDiscoveryThread := nil; // worker frees itself (FreeOnTerminate)
+  LoadDiscoveryState(FDiscoveryState);
+  ApplyDiscoveredItemsToCatalog(FDiscoveryState.Items, FDiscoveryState.PendingIds);
+  SchedulePaletteRebuild;
+  MaybeShowDiscoveryPopup;
+end;
+
 procedure TMangoHudNextUiHelper.UpdateUndoRedoButtons;
 begin
   FUndoBtn.Enabled := FUndoStack.CanUndo;
@@ -3096,7 +3310,7 @@ end;
 
 procedure TMangoHudNextUiHelper.LoadConfig;
 var
-  StateFile, YamlFile: string;
+  StateFile, YamlFile, BinPath, FP: string;
   i: Integer;
 begin
   StateFile := TConfigManager.GetMangoHudNextStatePath;
@@ -3107,6 +3321,13 @@ begin
   FConfig.ValidateActiveTheme;
   FPaletteGridMode := FConfig.PaletteGridMode;
   UpdatePaletteModeUI;
+  // Runtime-discovered metrics: load persisted state + catalog tail before
+  // the palette rebuild so discovered chips are offered immediately. The
+  // (rare) rescan itself runs on a worker thread below.
+  LoadDiscoveryState(FDiscoveryState);
+  if not FDiscoveryState.Loaded then
+    SeedDiscoveryState(FDiscoveryState);
+  ApplyDiscoveredItemsToCatalog(FDiscoveryState.Items, FDiscoveryState.PendingIds);
   // Rebuild now: flipping the flag alone leaves the previous mode's
   // controls on screen until some incidental resize triggers a rebuild.
   if Assigned(FPaletteSearchEdit) then
@@ -3149,6 +3370,19 @@ begin
   SyncInspectorFromSelection;
   UpdateUndoRedoButtons;
   UpdateYamlBanner;
+  // Fingerprint-gated background rescan: a hash of the server binary is
+  // cheap; the full anchored scan only runs (off-thread) when it changed.
+  if (GetEnvironmentVariable('GOVERLAY_TEST') <> '1') and (not Assigned(FDiscoveryThread)) then
+  begin
+    BinPath := ResolveMangoHudNextServerBinary;
+    if BinPath <> '' then
+    begin
+      FP := FingerprintFile(BinPath);
+      if (not FDiscoveryState.Loaded) or (not SameText(FDiscoveryState.Fingerprint, FP)) then
+        FDiscoveryThread := TMhDiscoveryThread.Create(BinPath, @DiscoveryScanDone);
+    end;
+  end;
+  MaybeShowDiscoveryPopup;
   RefreshThemeStrip;
   UpdatePresetCardStyles;
 end;
@@ -3514,6 +3748,7 @@ end;
 
 procedure TMangoHudNextUiHelper.InsertPaletteChip(const ACatalogId: string);
 begin
+  MarkCatalogChipUsed(ACatalogId);
   FCanvasCtrl.InsertChipFromCatalog(ACatalogId);
 end;
 
@@ -4369,16 +4604,34 @@ function TMangoHudNextUiHelper.PaletteDotColorOf(const AItem: TMhChipCatalogItem
 var
   Key: string;
 begin
-  // Hybrid colour-coding: the dot carries the chip's hardware role in
-  // FIXED colours (frozen Stock palette), stable across colour-theme
-  // switches so categories stay scannable; the sample keeps the chip's
-  // own default colour, faithful to what gets inserted.
+  // Group-coded dots in FIXED Stock colours, stable across colour-theme
+  // switches; the sample keeps the chip's own default colour, faithful
+  // to what gets inserted. Resolution order: memory subfamily by key,
+  // widget-kind families, then category, then metric-key prefix
+  // fallback (Uncategorized items have no meaningful category).
   Key := UpperCase(AItem.MetricKey);
-  if AItem.Kind in [mckDivider, mckSpacer, mckGraph] then
-    Result := PaletteHexColor(AItem.DefaultColor, AFallback)
-  else if (Pos('GPU.VRAM', Key) = 1) or (Key = 'GPU.GTT_USED')
+  if (Pos('GPU.VRAM', Key) = 1) or (Key = 'GPU.GTT_USED')
     or (Key = 'GPU.PROCESS_VRAM_USED') then
     Result := PaletteHexColor('ad64c1', AFallback)
+  else if AItem.Kind in [mckGraph, mckProgress, mckExec] then
+    Result := PaletteHexColor('22d3ee', AFallback)
+  else if AItem.Kind in [mckText, mckIcon, mckDivider, mckSpacer] then
+    Result := PaletteHexColor('94a3b8', AFallback)
+  else if SameText(AItem.Category, 'Performance') then
+    Result := PaletteHexColor('eb5b5b', AFallback)
+  else if SameText(AItem.Category, 'Engine & Display') then
+    Result := PaletteHexColor('d97706', AFallback)
+  else if SameText(AItem.Category, 'GPU') then
+    Result := PaletteHexColor('2e9762', AFallback)
+  else if SameText(AItem.Category, 'CPU & RAM') then
+  begin
+    if Pos('RAM.', Key) = 1 then
+      Result := PaletteHexColor('c26693', AFallback)
+    else
+      Result := PaletteHexColor('2e97cb', AFallback);
+  end
+  else if SameText(AItem.Category, 'System & Extras') then
+    Result := PaletteHexColor('94a3b8', AFallback)
   else if (Pos('GPU.', Key) = 1) or SameText(AItem.DefaultRole, 'gpu') then
     Result := PaletteHexColor('2e9762', AFallback)
   else if (Pos('CPU.', Key) = 1) or (Pos('CPU_', Key) = 1) then
@@ -4460,6 +4713,8 @@ begin
   IsUsed := (Idx <= High(FPaletteCounts)) and (FPaletteCounts[Idx] > 0);
   IsHovered := Card = FHoveredPaletteCard;
   PaletteCardFillColors(IsUsed, IsHovered, FillColor, BorderCol);
+  if IsDiscoveryPending(Item.Id) then
+    BorderCol := Tok.Accent;
   Card.Canvas.Brush.Color := Tok.Bg;
   Card.Canvas.Brush.Style := bsSolid;
   Card.Canvas.Pen.Color := Tok.Bg;
@@ -4527,7 +4782,10 @@ begin
   if BadgeText = '' then
     TitleMaxW := ((Card.Width - 12 - SampleW) - 8) - 30;
   if TitleMaxW < 24 then TitleMaxW := 24;
-  TitleText := TruncateTo(Item.Title, TitleMaxW);
+  if IsDiscoveryPending(Item.Id) then
+    TitleText := TruncateTo('✦ ' + Item.Title, TitleMaxW)
+  else
+    TitleText := TruncateTo(Item.Title, TitleMaxW);
   Card.Canvas.Font.Color := Tok.Text;
   Card.Canvas.TextOut(30, 9, TitleText);
 
@@ -4646,6 +4904,8 @@ begin
   PaletteCardFillColors(IsUsed, IsHovered or IsFocused, FillColor, BorderCol);
   if IsFocused then
     BorderCol := Tok.Accent;
+  if IsDiscoveryPending(Item.Id) then
+    BorderCol := Tok.Accent;
 
   Card.Canvas.Brush.Color := Tok.Bg;
   Card.Canvas.Brush.Style := bsSolid;
@@ -4688,7 +4948,10 @@ begin
   end;
 
   Card.Canvas.Font.Size := 9;
-  TitleText := TruncateTo(Item.Title, Card.Width - 38 - BadgeW - 6);
+  if IsDiscoveryPending(Item.Id) then
+    TitleText := TruncateTo('✦ ' + Item.Title, Card.Width - 38 - BadgeW - 6)
+  else
+    TitleText := TruncateTo(Item.Title, Card.Width - 38 - BadgeW - 6);
   Card.Canvas.Font.Color := Tok.Text;
   Card.Canvas.TextOut(26, 9, TitleText);
 
@@ -4812,6 +5075,9 @@ var
   CatCounts: TStringList;
   CatTotal: Integer;
   CatLbl: TLabel;
+  OrdIdx: array of Integer;
+  OrdI, OrdN, OrdC: Integer;
+  OrdCats: TStringList;
 begin
   Result := 0;
   UpdatePaletteModeUI;
@@ -4846,8 +5112,26 @@ begin
     HeaderTop := 4;
     TotalMatched := 0;
 
-    for i := 0 to GetChipCatalogCount - 1 do
+    // Same grouped-by-category iteration as the list mode: discovered
+    // tail items join their existing category group (see RebuildPaletteList).
+    OrdCats := BuildPaletteCategoryOrder;
+    try
+      SetLength(OrdIdx, GetChipCatalogCount);
+      OrdN := 0;
+      for OrdC := 0 to OrdCats.Count - 1 do
+        for i := 0 to GetChipCatalogCount - 1 do
+          if GetChipCatalogItem(i).Category = OrdCats[OrdC] then
+          begin
+            OrdIdx[OrdN] := i;
+            Inc(OrdN);
+          end;
+    finally
+      OrdCats.Free;
+    end;
+
+    for OrdI := 0 to High(OrdIdx) do
     begin
+      i := OrdIdx[OrdI];
       Item := GetChipCatalogItem(i);
       if (AQ <> '') and
          (Pos(AQ, LowerCase(Item.Title)) = 0) and
@@ -5013,6 +5297,7 @@ var
 begin
   if not (Sender is TComponent) then Exit;
   Item := GetChipCatalogItem(TComponent(Sender).Tag);
+  MarkCatalogChipUsed(Item.Id);
   FCanvasCtrl.InsertChipFromCatalog(Item.Id);
 end;
 
@@ -5029,6 +5314,7 @@ begin
   if (Button = mbLeft) and (Sender is TControl) then
   begin
     Item := GetChipCatalogItem(TControl(Sender).Tag);
+    MarkCatalogChipUsed(Item.Id);
     FCanvasCtrl.BeginExternalDrag(Item.Id);
     TControl(Sender).BeginDrag(False, 6);
   end;
