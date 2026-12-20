@@ -66,8 +66,12 @@ type
     FUndoBtn: TBitBtn;
     FRedoBtn: TBitBtn;
     FResCombo: TComboBox;
+    FCanvasResLbl: TLabel;
+    FSaveStateLbl: TLabel;
+    FZoomOutBtn: TBitBtn;
     FZoomFitBtn: TBitBtn;
-    FZoom100Btn: TBitBtn;
+    FZoomPctBtn: TBitBtn;
+    FZoomInBtn: TBitBtn;
     FPaletteArrowBtn: TBitBtn;
     FInspectorArrowBtn: TBitBtn;
     FPanelAnimTimer: TTimer;
@@ -90,7 +94,8 @@ type
     FPaletteCountLbl: TLabel;
     FHoveredPaletteCard: TPanel;
     FPaletteGridMode: Boolean;
-    FPaletteModeBtn: TBitBtn;
+    FPaletteListBtn: TBitBtn;
+    FPaletteGridBtn: TBitBtn;
     FPaletteVisible: array of Integer;
     FPaletteFocusIdx: Integer;
     FPaletteFocusCard: TPanel;
@@ -141,7 +146,6 @@ type
     FStatusPanel: TPanel;
     FStatusSegLbls: array[0..3] of TLabel;
     FStatusLiveLbl: TLabel;
-    FZoomLbl: TLabel;
     FModeLabelsBtn: TBitBtn;
     FModeValuesBtn: TBitBtn;
     FRestoreThemeBtn: TBitBtn;
@@ -310,7 +314,10 @@ type
     procedure CanvasMoveRequest(Sender: TObject; ADir: Integer);
     procedure BrowseThemesBtnClick(Sender: TObject);
     procedure ZoomFitBtnClick(Sender: TObject);
-    procedure Zoom100BtnClick(Sender: TObject);
+    procedure ZoomPctBtnClick(Sender: TObject);
+    procedure ZoomStepBtnClick(Sender: TObject);
+    procedure ToolbarPaint(Sender: TObject);
+    procedure ShowSaveState(const ACaption: string; ASaved: Boolean);
     procedure SegmentBtnClick(Sender: TObject);
     procedure StatusSegClick(Sender: TObject);
     procedure RestoreThemeBtnClick(Sender: TObject);
@@ -997,8 +1004,13 @@ begin
   FToolbarPanel.Height := 42;
   FToolbarPanel.BevelOuter := bvNone;
 
-  // Slim toolbar: document/history/viewport/live only. Preset and color-theme
-  // selection lives on the Presets tab (no duplication here).
+  // Slim toolbar: document/history (left), canvas reference + zoom
+  // (centered over the canvas by LayoutDesignerToolbar), autosave status
+  // (right). Preset and color-theme selection lives on the Presets tab
+  // (no duplication here). Palette view mode lives in the palette search
+  // row (contextual split), not here.
+  FToolbarPanel.OnPaint := @ToolbarPaint;
+
   FSavePresetBtn := TBitBtn.Create(FToolbarPanel);
   FSavePresetBtn.Parent := FToolbarPanel;
   FSavePresetBtn.Caption := 'Save Preset';
@@ -1012,7 +1024,7 @@ begin
   FUndoBtn.Caption := '↶';
   FUndoBtn.Hint := 'Undo (Ctrl+Z)';
   FUndoBtn.ShowHint := True;
-  FUndoBtn.SetBounds(106, 8, 30, 26);
+  FUndoBtn.SetBounds(106, 8, 34, 26);
   FUndoBtn.OnClick := @UndoBtnClick;
 
   FRedoBtn := TBitBtn.Create(FToolbarPanel);
@@ -1020,17 +1032,34 @@ begin
   FRedoBtn.Caption := '↷';
   FRedoBtn.Hint := 'Redo (Ctrl+Y)';
   FRedoBtn.ShowHint := True;
-  FRedoBtn.SetBounds(142, 8, 30, 26);
+  FRedoBtn.SetBounds(146, 8, 34, 26);
   FRedoBtn.OnClick := @RedoBtnClick;
+
+  FCanvasResLbl := TLabel.Create(FToolbarPanel);
+  FCanvasResLbl.Parent := FToolbarPanel;
+  FCanvasResLbl.Caption := 'Canvas:';
+  FCanvasResLbl.AutoSize := False;
+  FCanvasResLbl.Layout := tlCenter;
+  FCanvasResLbl.Transparent := True;
+  FCanvasResLbl.SetBounds(186, 8, 44, 26);
 
   FResCombo := TComboBox.Create(FToolbarPanel);
   FResCombo.Parent := FToolbarPanel;
   FResCombo.Style := csDropDownList;
   FResCombo.Hint := 'Canvas reference resolution';
   FResCombo.ShowHint := True;
-  FResCombo.SetBounds(178, 8, 138, 26);
+  FResCombo.SetBounds(236, 8, 138, 26);
   PopulateResCombo;
   FResCombo.OnChange := @ResComboChange;
+
+  FZoomOutBtn := TBitBtn.Create(FToolbarPanel);
+  FZoomOutBtn.Parent := FToolbarPanel;
+  FZoomOutBtn.Caption := '−';
+  FZoomOutBtn.Tag := -1;
+  FZoomOutBtn.Hint := 'Zoom out';
+  FZoomOutBtn.ShowHint := True;
+  FZoomOutBtn.SetBounds(380, 8, 26, 26);
+  FZoomOutBtn.OnClick := @ZoomStepBtnClick;
 
   FZoomFitBtn := TBitBtn.Create(FToolbarPanel);
   FZoomFitBtn.Parent := FToolbarPanel;
@@ -1038,24 +1067,37 @@ begin
   FZoomFitBtn.Font.Style := [fsBold];
   FZoomFitBtn.Hint := 'Fit whole canvas to screen';
   FZoomFitBtn.ShowHint := True;
-  FZoomFitBtn.SetBounds(322, 8, 44, 26);
+  FZoomFitBtn.SetBounds(412, 8, 44, 26);
   FZoomFitBtn.OnClick := @ZoomFitBtnClick;
 
-  FZoom100Btn := TBitBtn.Create(FToolbarPanel);
-  FZoom100Btn.Parent := FToolbarPanel;
-  FZoom100Btn.Caption := '100%';
-  FZoom100Btn.Hint := 'Actual pixels (mouse wheel zooms, drag empty canvas to pan)';
-  FZoom100Btn.ShowHint := True;
-  FZoom100Btn.SetBounds(372, 8, 48, 26);
-  FZoom100Btn.OnClick := @Zoom100BtnClick;
+  // Single percent segment: shows the real zoom; clicking it jumps to
+  // actual pixels (100%). No separate 100% segment (two % values read as
+  // duplicate readouts).
+  FZoomPctBtn := TBitBtn.Create(FToolbarPanel);
+  FZoomPctBtn.Parent := FToolbarPanel;
+  FZoomPctBtn.Caption := '100%';
+  FZoomPctBtn.Hint := 'Actual pixels — 100% (mouse wheel zooms, drag empty canvas to pan)';
+  FZoomPctBtn.ShowHint := True;
+  FZoomPctBtn.SetBounds(456, 8, 52, 26);
+  FZoomPctBtn.OnClick := @ZoomPctBtnClick;
 
-  FPaletteModeBtn := TBitBtn.Create(FToolbarPanel);
-  FPaletteModeBtn.Parent := FToolbarPanel;
-  FPaletteModeBtn.Caption := '⊞';
-  FPaletteModeBtn.Hint := 'Switch chip palette to grid view';
-  FPaletteModeBtn.ShowHint := True;
-  FPaletteModeBtn.SetBounds(426, 8, 34, 26);
-  FPaletteModeBtn.OnClick := @PaletteModeBtnClick;
+  FZoomInBtn := TBitBtn.Create(FToolbarPanel);
+  FZoomInBtn.Parent := FToolbarPanel;
+  FZoomInBtn.Caption := '+';
+  FZoomInBtn.Tag := 1;
+  FZoomInBtn.Hint := 'Zoom in';
+  FZoomInBtn.ShowHint := True;
+  FZoomInBtn.SetBounds(562, 8, 26, 26);
+  FZoomInBtn.OnClick := @ZoomStepBtnClick;
+
+  FSaveStateLbl := TLabel.Create(FToolbarPanel);
+  FSaveStateLbl.Parent := FToolbarPanel;
+  FSaveStateLbl.Caption := '';
+  FSaveStateLbl.AutoSize := False;
+  FSaveStateLbl.Alignment := taRightJustify;
+  FSaveStateLbl.Layout := tlCenter;
+  FSaveStateLbl.Transparent := True;
+  FSaveStateLbl.SetBounds(0, 11, 150, 20);
 
 
   // Main 3-Pane Body
@@ -1095,12 +1137,13 @@ begin
   FPaletteSearchEdit.Parent := FPaletteSearchRow;
   FPaletteSearchEdit.Anchors := [akLeft, akRight, akTop];
   FPaletteSearchEdit.BorderSpacing.Left := 34;
-  FPaletteSearchEdit.BorderSpacing.Right := 78;
+  // Right reservation leaves room for count + clear + view-mode segment.
+  FPaletteSearchEdit.BorderSpacing.Right := 140;
   FPaletteSearchEdit.BorderSpacing.Top := 9;
   FPaletteSearchEdit.Height := 30;
   FPaletteSearchEdit.BorderStyle := bsSingle;
   FPaletteSearchEdit.SetBounds(34, 9,
-    Max(60, FPaletteSearchRow.ClientWidth - 34 - 78), 30);
+    Max(60, FPaletteSearchRow.ClientWidth - 34 - 140), 30);
   FPaletteSearchEdit.TextHint := 'Search chips…';
   FPaletteSearchEdit.OnChange := @PaletteSearchChange;
   FPaletteSearchEdit.OnKeyDown := @PaletteSearchKeyDown;
@@ -1108,21 +1151,21 @@ begin
   FPaletteCountLbl := TLabel.Create(FPaletteSearchRow);
   FPaletteCountLbl.Parent := FPaletteSearchRow;
   FPaletteCountLbl.Anchors := [akRight, akTop];
-  FPaletteCountLbl.BorderSpacing.Right := 10;
+  FPaletteCountLbl.BorderSpacing.Right := 70;
   FPaletteCountLbl.BorderSpacing.Top := 16;
-  FPaletteCountLbl.Width := 46;
+  FPaletteCountLbl.Width := 40;
   FPaletteCountLbl.Caption := '';
   FPaletteCountLbl.Alignment := taRightJustify;
   FPaletteCountLbl.Font.Size := 9;
   FPaletteCountLbl.Transparent := True;
-  FPaletteCountLbl.SetBounds(FPaletteSearchRow.ClientWidth - 56, 16, 46, 16);
+  FPaletteCountLbl.SetBounds(FPaletteSearchRow.ClientWidth - 110, 16, 40, 16);
 
   FPaletteClearLbl := TLabel.Create(FPaletteSearchRow);
   FPaletteClearLbl.Parent := FPaletteSearchRow;
   FPaletteClearLbl.Anchors := [akRight, akTop];
-  FPaletteClearLbl.BorderSpacing.Right := 60;
+  FPaletteClearLbl.BorderSpacing.Right := 116;
   FPaletteClearLbl.BorderSpacing.Top := 14;
-  FPaletteClearLbl.Width := 18;
+  FPaletteClearLbl.Width := 16;
   FPaletteClearLbl.Caption := '✕';
   FPaletteClearLbl.Alignment := taCenter;
   FPaletteClearLbl.Cursor := crHandPoint;
@@ -1131,7 +1174,33 @@ begin
   FPaletteClearLbl.Visible := False;
   FPaletteClearLbl.Transparent := True;
   FPaletteClearLbl.OnClick := @PaletteClearSearchClick;
-  FPaletteClearLbl.SetBounds(FPaletteSearchRow.ClientWidth - 78, 14, 18, 18);
+  FPaletteClearLbl.SetBounds(FPaletteSearchRow.ClientWidth - 132, 14, 16, 18);
+
+  // Palette view mode: segmented pair living with the palette it controls.
+  // Grid button is flush right; list button sits 4px left of it.
+  FPaletteGridBtn := TBitBtn.Create(FPaletteSearchRow);
+  FPaletteGridBtn.Parent := FPaletteSearchRow;
+  FPaletteGridBtn.Caption := '⊞';
+  FPaletteGridBtn.Tag := 1;
+  FPaletteGridBtn.Hint := 'Grid view (P3)';
+  FPaletteGridBtn.ShowHint := True;
+  FPaletteGridBtn.Anchors := [akRight, akTop];
+  FPaletteGridBtn.BorderSpacing.Right := 8;
+  FPaletteGridBtn.BorderSpacing.Top := 11;
+  FPaletteGridBtn.SetBounds(FPaletteSearchRow.ClientWidth - 34, 11, 26, 26);
+  FPaletteGridBtn.OnClick := @PaletteModeBtnClick;
+
+  FPaletteListBtn := TBitBtn.Create(FPaletteSearchRow);
+  FPaletteListBtn.Parent := FPaletteSearchRow;
+  FPaletteListBtn.Caption := '☰';
+  FPaletteListBtn.Tag := 0;
+  FPaletteListBtn.Hint := 'List view (P2)';
+  FPaletteListBtn.ShowHint := True;
+  FPaletteListBtn.Anchors := [akRight, akTop];
+  FPaletteListBtn.BorderSpacing.Right := 36;
+  FPaletteListBtn.BorderSpacing.Top := 11;
+  FPaletteListBtn.SetBounds(FPaletteSearchRow.ClientWidth - 62, 11, 26, 26);
+  FPaletteListBtn.OnClick := @PaletteModeBtnClick;
 
   FPaletteScroll := TScrollBox.Create(FPalettePanel);
   FPaletteScroll.Parent := FPalettePanel;
@@ -1673,14 +1742,6 @@ begin
   FModeValuesBtn.SetBounds(536, 3, 58, 22);
   FModeValuesBtn.OnClick := @TextModeBtnClick;
 
-  FZoomLbl := TLabel.Create(FStatusPanel);
-  FZoomLbl.Parent := FStatusPanel;
-  FZoomLbl.AutoSize := False;
-  FZoomLbl.Layout := tlCenter;
-  FZoomLbl.Font.Style := [fsBold];
-  FZoomLbl.SetBounds(600, 4, 70, 20);
-  FZoomLbl.Caption := 'Fit';
-
   FStatusLiveLbl := TLabel.Create(FStatusPanel);
   FStatusLiveLbl.Parent := FStatusPanel;
   FStatusLiveLbl.AutoSize := False;
@@ -2007,6 +2068,23 @@ var
   Tok: TMhDesignerTokens;
   CatCounts: TStringList;
 begin
+  // Search-row layout with the row's real width: controls were positioned
+  // at creation time (panel still at its design width), so re-place them
+  // here on every rebuild (rebuilds ride every palette resize).
+  if Assigned(FPaletteSearchRow) and (FPaletteSearchRow.ClientWidth > 0) then
+  begin
+    if Assigned(FPaletteSearchEdit) then
+      FPaletteSearchEdit.SetBounds(34, 9,
+        Max(50, FPaletteSearchRow.ClientWidth - 34 - 140), 30);
+    if Assigned(FPaletteCountLbl) then
+      FPaletteCountLbl.SetBounds(FPaletteSearchRow.ClientWidth - 110, 16, 40, 16);
+    if Assigned(FPaletteClearLbl) then
+      FPaletteClearLbl.SetBounds(FPaletteSearchRow.ClientWidth - 132, 14, 16, 18);
+    if Assigned(FPaletteListBtn) then
+      FPaletteListBtn.SetBounds(FPaletteSearchRow.ClientWidth - 62, 11, 26, 26);
+    if Assigned(FPaletteGridBtn) then
+      FPaletteGridBtn.SetBounds(FPaletteSearchRow.ClientWidth - 34, 11, 26, 26);
+  end;
   if Assigned(FPaletteAnimTimer) then
     FPaletteAnimTimer.Enabled := False;
   // Rebuild frees every card; drop the hover reference first.
@@ -2834,11 +2912,6 @@ begin
   else
     FStatusLiveLbl.Caption := '● Changes apply live (autosave) · Right-click canvas for actions';
 
-  if FCanvasCtrl.ZoomFit then
-    FZoomLbl.Caption := 'Fit'
-  else
-    FZoomLbl.Caption := IntToStr(Round(FCanvasCtrl.ZoomScale * 100)) + '%';
-
   FRestoreThemeBtn.Visible := Assigned(FConfig.DesignerDoc) and
     (FConfig.DesignerDoc.WindowCount = 0);
 
@@ -2957,6 +3030,7 @@ end;
 procedure TMangoHudNextUiHelper.ScheduleAutosave;
 begin
   FHasPendingSave := True;
+  ShowSaveState('Salvando…', False);
   FAutosaveTimer.Enabled := False;
   FAutosaveTimer.Enabled := True;
 end;
@@ -2968,6 +3042,7 @@ begin
   begin
     FHasPendingSave := False;
     SaveConfig;
+    ShowSaveState('● salvo ' + FormatDateTime('hh:nn', Now), True);
   end;
 end;
 
@@ -2978,6 +3053,7 @@ begin
     FAutosaveTimer.Enabled := False;
     FHasPendingSave := False;
     SaveConfig;
+    ShowSaveState('● salvo ' + FormatDateTime('hh:nn', Now), True);
   end;
 end;
 
@@ -3128,8 +3204,8 @@ begin
   end;
 
   FCanvasCtrl.SetTheme(IsLight);
-  if Assigned(FZoomLbl) then
-    FZoomLbl.Font.Color := Tok.Accent;
+  if Assigned(FCanvasResLbl) then
+    FCanvasResLbl.Font.Color := Tok.Muted;
   if Assigned(FStatusPanel) then
   begin
     FStatusPanel.Color := CardCol;
@@ -4642,24 +4718,25 @@ end;
 
 procedure TMangoHudNextUiHelper.UpdatePaletteModeUI;
 begin
-  if Assigned(FPaletteModeBtn) then
-  begin
-    if FPaletteGridMode then
-    begin
-      FPaletteModeBtn.Caption := '☰';
-      FPaletteModeBtn.Hint := 'Switch chip palette to list view';
-    end
-    else
-    begin
-      FPaletteModeBtn.Caption := '⊞';
-      FPaletteModeBtn.Hint := 'Switch chip palette to grid view';
-    end;
-  end;
+  // Segment highlight (state, not action) is painted by UpdateSegmentStates;
+  // it needs the canvas, which does not exist yet during early construction.
+  if not Assigned(FPaletteListBtn) then Exit;
+  if Assigned(FPaletteListBtn) then
+    FPaletteListBtn.Hint := 'List view (P2)';
+  if Assigned(FPaletteGridBtn) then
+    FPaletteGridBtn.Hint := 'Grid view (P3)';
+  if Assigned(FCanvasCtrl) then
+    UpdateSegmentStates;
 end;
 
 procedure TMangoHudNextUiHelper.PaletteModeBtnClick(Sender: TObject);
+var
+  NewMode: Boolean;
 begin
-  FPaletteGridMode := not FPaletteGridMode;
+  if not (Sender is TComponent) then Exit;
+  NewMode := TComponent(Sender).Tag = 1;
+  if NewMode = FPaletteGridMode then Exit;
+  FPaletteGridMode := NewMode;
   FConfig.PaletteGridMode := FPaletteGridMode;
   UpdatePaletteModeUI;
   ScheduleAutosave;
@@ -5156,6 +5233,22 @@ var
       QWidget_setStyleSheet(TQtWidget(ABtn.Handle).Widget, @SS);
   end;
 
+  // Standalone toolbar buttons: designer tokens, 6px radius (not a segment).
+  procedure StyleToolbarBtn(ABtn: TBitBtn);
+  var
+    SS: WideString;
+  begin
+    if not Assigned(ABtn) then Exit;
+    SS := WideString(Format(
+      'QPushButton { background-color: %s; color: %s; border: 1px solid %s; border-radius: 6px; padding: 2px 4px; font-weight: 500; } ' +
+      'QPushButton:hover { border: 1px solid %s; } ' +
+      'QPushButton:disabled { color: %s; }',
+      [RGBStr(Tok.Panel), RGBStr(Tok.Text), RGBStr(Tok.Border), RGBStr(Tok.Accent), RGBStr(Tok.Muted)]));
+    if not ABtn.HandleAllocated then ABtn.HandleNeeded;
+    if ABtn.HandleAllocated then
+      QWidget_setStyleSheet(TQtWidget(ABtn.Handle).Widget, @SS);
+  end;
+
 begin
   if not Assigned(FSegButtons[0]) then Exit;
   IsLight := CurrentTheme = tmLight;
@@ -5187,7 +5280,23 @@ begin
   end;
 
   StylePill(FZoomFitBtn, FCanvasCtrl.ZoomFit, 0, Tok.Accent);
-  StylePill(FZoom100Btn, not FCanvasCtrl.ZoomFit, 2, Tok.Accent);
+  if Assigned(FZoomPctBtn) then
+  begin
+    // One percent segment: caption is the real zoom in percent mode, and
+    // '100%' as the jump-to action while in Fit. Active in percent mode.
+    if FCanvasCtrl.ZoomFit then
+      FZoomPctBtn.Caption := '100%'
+    else
+      FZoomPctBtn.Caption := IntToStr(Round(FCanvasCtrl.ZoomScale * 100)) + '%';
+    StylePill(FZoomPctBtn, not FCanvasCtrl.ZoomFit, 2, Tok.Accent);
+  end;
+  StyleToolbarBtn(FSavePresetBtn);
+  StyleToolbarBtn(FUndoBtn);
+  StyleToolbarBtn(FRedoBtn);
+  StyleToolbarBtn(FZoomOutBtn);
+  StyleToolbarBtn(FZoomInBtn);
+  StylePill(FPaletteListBtn, not FPaletteGridMode, 0, Tok.Accent);
+  StylePill(FPaletteGridBtn, FPaletteGridMode, 2, Tok.Accent);
   StylePill(FModeLabelsBtn, FCanvasCtrl.CanvasTextMode = ctmLabels, 0, Tok.Accent);
   StylePill(FModeValuesBtn, FCanvasCtrl.CanvasTextMode = ctmValues, 2, Tok.Accent);
 end;
@@ -5232,7 +5341,7 @@ begin
   Buttons[10] := FDeleteElemBtn;
   Buttons[11] := FMoveUpBtn; Buttons[12] := FMoveDownBtn;
   Buttons[13] := FMoveLeftBtn; Buttons[14] := FMoveRightBtn;
-  Buttons[15] := FZoomFitBtn; Buttons[16] := FZoom100Btn;
+  Buttons[15] := FZoomFitBtn; Buttons[16] := FZoomPctBtn;
   Buttons[17] := nil; Buttons[18] := nil; Buttons[19] := FChipAdvToggle;
   Buttons[20] := FRestoreThemeBtn;
   Buttons[21] := FSegButtons[0]; Buttons[22] := FSegButtons[1];
@@ -5332,13 +5441,52 @@ end;
 
 procedure TMangoHudNextUiHelper.ZoomFitBtnClick(Sender: TObject);
 begin
-  // OnZoomChanged -> CanvasZoomChanged updates pills + zoom label
+  // OnZoomChanged -> CanvasZoomChanged updates the zoom segment
   FCanvasCtrl.SetFitZoom;
 end;
 
-procedure TMangoHudNextUiHelper.Zoom100BtnClick(Sender: TObject);
+procedure TMangoHudNextUiHelper.ZoomPctBtnClick(Sender: TObject);
 begin
-  FCanvasCtrl.SetPercentZoom;
+  // Jump to actual pixels; at 100% the segment caption is already '100%'.
+  FCanvasCtrl.SetZoomPercent(1.0);
+end;
+
+procedure TMangoHudNextUiHelper.ZoomStepBtnClick(Sender: TObject);
+begin
+  if not Assigned(FCanvasCtrl) then Exit;
+  if not (Sender is TComponent) then Exit;
+  FCanvasCtrl.ZoomStep(TComponent(Sender).Tag);
+end;
+
+procedure TMangoHudNextUiHelper.ToolbarPaint(Sender: TObject);
+var
+  Pnl: TPanel;
+  Tok: TMhDesignerTokens;
+begin
+  if not (Sender is TPanel) then Exit;
+  Pnl := TPanel(Sender);
+  Tok := DesignerTokens(CurrentTheme = tmLight);
+  Pnl.Canvas.Brush.Color := Tok.Panel;
+  Pnl.Canvas.Brush.Style := bsSolid;
+  Pnl.Canvas.Pen.Color := Tok.Panel;
+  Pnl.Canvas.Pen.Width := 1;
+  Pnl.Canvas.FillRect(Pnl.ClientRect);
+  Pnl.Canvas.Pen.Color := Tok.Border;
+  Pnl.Canvas.MoveTo(0, Pnl.ClientHeight - 1);
+  Pnl.Canvas.LineTo(Pnl.ClientWidth, Pnl.ClientHeight - 1);
+end;
+
+procedure TMangoHudNextUiHelper.ShowSaveState(const ACaption: string; ASaved: Boolean);
+var
+  Tok: TMhDesignerTokens;
+begin
+  if not Assigned(FSaveStateLbl) then Exit;
+  Tok := DesignerTokens(CurrentTheme = tmLight);
+  FSaveStateLbl.Caption := ACaption;
+  if ASaved then
+    FSaveStateLbl.Font.Color := Tok.Accent
+  else
+    FSaveStateLbl.Font.Color := Tok.Muted;
 end;
 
 procedure TMangoHudNextUiHelper.SegmentBtnClick(Sender: TObject);
@@ -5388,35 +5536,82 @@ end;
 
 procedure TMangoHudNextUiHelper.LayoutDesignerToolbar;
 var
-  X: Integer;
-  Ctl: TControl;
-  List: array[0..9] of TControl;
+  CW, X, LeftEnd, CenterW, CenterX, PalW, InspW, CanvasW: Integer;
+  Center: array[0..5] of TControl;
   i: Integer;
+
+  function GapBefore(AIdx: Integer): Integer;
+  begin
+    // Segment-internal join (Fit|Pct) has no gap; groups use 6px.
+    if AIdx = 4 then
+      Result := 0
+    else
+      Result := 6;
+  end;
+
 begin
   if not Assigned(FToolbarPanel) then Exit;
-  List[0] := FSavePresetBtn;
-  List[1] := FUndoBtn;
-  List[2] := FRedoBtn;
-  List[3] := FResCombo;
-  List[4] := FZoomFitBtn;
-  List[5] := FZoom100Btn;
-  List[6] := FPaletteModeBtn;
-  List[7] := nil;
-  List[8] := nil;
-  List[9] := nil;
-  // Hide lower-priority controls before the row would clip at narrow widths
-  if FToolbarPanel.ClientWidth > 0 then
+  CW := FToolbarPanel.ClientWidth;
+
+  // Responsive priorities: steppers first, then the Canvas: label, then the
+  // autosave status. Primary controls (Save, undo/redo, combo, zoom
+  // segment) never hide.
+  if CW > 0 then
   begin
-    FResCombo.Visible := FToolbarPanel.ClientWidth >= 760;
+    if Assigned(FZoomOutBtn) then FZoomOutBtn.Visible := CW >= 760;
+    if Assigned(FZoomInBtn) then FZoomInBtn.Visible := CW >= 760;
+    if Assigned(FCanvasResLbl) then FCanvasResLbl.Visible := CW >= 640;
+    if Assigned(FSaveStateLbl) then FSaveStateLbl.Visible := CW >= 560;
   end;
+
+  // Left zone: document + history.
   X := 8;
-  for i := 0 to 9 do
-  begin
-    Ctl := List[i];
-    if not Assigned(Ctl) or (not Ctl.Visible) then Continue;
-    Ctl.SetBounds(X, 8, Ctl.Width, 26);
-    Inc(X, Ctl.Width + 6);
-  end;
+  if Assigned(FSavePresetBtn) then begin FSavePresetBtn.SetBounds(X, 8, FSavePresetBtn.Width, 26); Inc(X, FSavePresetBtn.Width + 6); end;
+  if Assigned(FUndoBtn) then begin FUndoBtn.SetBounds(X, 8, FUndoBtn.Width, 26); Inc(X, FUndoBtn.Width + 6); end;
+  if Assigned(FRedoBtn) then begin FRedoBtn.SetBounds(X, 8, FRedoBtn.Width, 26); Inc(X, FRedoBtn.Width + 6); end;
+  LeftEnd := X - 6;
+
+  // Center zone: canvas reference + zoom, centered over the canvas area
+  // (between palette and inspector; either may be hidden/animating).
+  Center[0] := FCanvasResLbl;
+  Center[1] := FResCombo;
+  Center[2] := FZoomOutBtn;
+  Center[3] := FZoomFitBtn;
+  Center[4] := FZoomPctBtn;
+  Center[5] := FZoomInBtn;
+  CenterW := 0;
+  for i := 0 to 5 do
+    if Assigned(Center[i]) and Center[i].Visible then
+    begin
+      if CenterW > 0 then Inc(CenterW, GapBefore(i));
+      Inc(CenterW, Center[i].Width);
+    end;
+
+  PalW := 0;
+  if Assigned(FPalettePanel) and FPalettePanel.Visible then
+    PalW := FPalettePanel.Width;
+  InspW := 0;
+  if Assigned(FInspectorPanel) and FInspectorPanel.Visible then
+    InspW := FInspectorPanel.Width;
+  CanvasW := CW - PalW - InspW;
+  if CanvasW < 0 then CanvasW := 0;
+  CenterX := PalW + Max(0, (CanvasW - CenterW) div 2);
+  if CenterX < LeftEnd + 12 then CenterX := LeftEnd + 12;
+  if (CW > 0) and (CenterX + CenterW > CW - 10) then
+    CenterX := Max(LeftEnd + 12, CW - 10 - CenterW);
+
+  X := CenterX;
+  for i := 0 to 5 do
+    if Assigned(Center[i]) and Center[i].Visible then
+    begin
+      if X > CenterX then Inc(X, GapBefore(i));
+      Center[i].SetBounds(X, 8, Center[i].Width, 26);
+      Inc(X, Center[i].Width);
+    end;
+
+  // Right zone: autosave status, pinned to the bar's right edge.
+  if Assigned(FSaveStateLbl) and FSaveStateLbl.Visible and (CW > 0) then
+    FSaveStateLbl.SetBounds(CW - 10 - FSaveStateLbl.Width, 11, FSaveStateLbl.Width, 20);
 end;
 
 
@@ -5632,6 +5827,7 @@ begin
     FPanelAnimTimer.Enabled := False;
     if FAnimPanel = FPalettePanel then
       RebuildPaletteList(FPaletteSearchEdit.Text);
+    LayoutDesignerToolbar;
     LayoutPanelArrows;
     UpdatePanelArrows;
     FCanvasCtrl.Invalidate;
@@ -5641,6 +5837,7 @@ begin
   Ease := 1 - (1 - T) * (1 - T);
   W := FAnimFromW + Round((FAnimToW - FAnimFromW) * Ease);
   FAnimPanel.Width := W;
+  LayoutDesignerToolbar;
   LayoutPanelArrows;
   FCanvasCtrl.Invalidate;
 end;

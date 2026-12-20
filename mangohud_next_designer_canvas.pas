@@ -156,6 +156,8 @@ type
     procedure SetTheme(AIsLight: Boolean);
     procedure SetFitZoom;
     procedure SetPercentZoom;
+    procedure SetZoomPercent(AValue: Double);
+    procedure ZoomStep(ADirection: Integer);
     procedure SetCanvasTextMode(AMode: TCanvasTextMode);
     function HoverAt(X, Y: Integer): Boolean;
     function TakeContextDoc(out ADocX, ADocY: Integer): Boolean;
@@ -679,6 +681,14 @@ begin
   if Assigned(FOnZoomChanged) then FOnZoomChanged(Self);
 end;
 
+procedure TMhDesignerCanvas.SetZoomPercent(AValue: Double);
+begin
+  FZoomScale := Min(4.0, Max(0.1, AValue));
+  FZoomFit := False;
+  Invalidate;
+  if Assigned(FOnZoomChanged) then FOnZoomChanged(Self);
+end;
+
 procedure TMhDesignerCanvas.SetCanvasTextMode(AMode: TCanvasTextMode);
 begin
   if FTextMode = AMode then Exit;
@@ -762,18 +772,28 @@ begin
   end;
 end;
 
-procedure TMhDesignerCanvas.PaintBoxMouseWheel(Sender: TObject; Shift: TShiftState;
-  WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+procedure TMhDesignerCanvas.ZoomStep(ADirection: Integer);
 begin
-  if WheelDelta > 0 then
+  if ADirection > 0 then
     FZoomScale := Min(4.0, FZoomScale * 1.1)
-  else if WheelDelta < 0 then
+  else if ADirection < 0 then
     FZoomScale := Max(0.1, FZoomScale / 1.1)
   else
     Exit;
   FZoomFit := False;
   Invalidate;
   if Assigned(FOnZoomChanged) then FOnZoomChanged(Self);
+end;
+
+procedure TMhDesignerCanvas.PaintBoxMouseWheel(Sender: TObject; Shift: TShiftState;
+  WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+begin
+  if WheelDelta > 0 then
+    ZoomStep(1)
+  else if WheelDelta < 0 then
+    ZoomStep(-1)
+  else
+    Exit;
   Handled := True;
 end;
 
