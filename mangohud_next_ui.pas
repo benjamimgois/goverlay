@@ -539,6 +539,7 @@ begin
   FUpdating := False;
   FHasPendingSave := False;
   FPaletteTargetW := 280;
+  FPaletteGridMode := True; // P3 grid is the default palette view
   FInspectorTargetW := INSP_PANEL_W;
   FWinDirSel := 0;
   FSecAccentSel := 0;
@@ -2236,6 +2237,13 @@ begin
     FPaletteAnimFrom[i] := FPaletteEntries[i].Ctrl.Top;
     if FPaletteEntries[i].IsHeader then
     begin
+      // Half-finished grid row of previous category: skip past it so the
+      // header does not land on its last tile (ColInRow is 0 in list mode).
+      if ColInRow <> 0 then
+      begin
+        Inc(Y, 84);
+        ColInRow := 0;
+      end;
       CurCat := FPaletteEntries[i].Cat;
       HdrTop := Y;
       FPaletteAnimTo[i] := Y;
@@ -3023,6 +3031,12 @@ begin
   FConfig.ValidateActiveTheme;
   FPaletteGridMode := FConfig.PaletteGridMode;
   UpdatePaletteModeUI;
+  // Rebuild now: flipping the flag alone leaves the previous mode's
+  // controls on screen until some incidental resize triggers a rebuild.
+  if Assigned(FPaletteSearchEdit) then
+    RebuildPaletteList(FPaletteSearchEdit.Text)
+  else
+    RebuildPaletteList('');
   if not FConfig.UseDesignerLayout then
   begin
     FConfig.SyncDesignerFromLegacy;
@@ -4713,7 +4727,7 @@ const
   STEP_Y = 84;
   GAP = 8;
 var
-  i, n, Col, TileW, TileX, TileY, MaxY, LW, HeaderTop, TotalMatched: Integer;
+  i, n, Col, HypCol, TileW, TileX, TileY, MaxY, LW, HeaderTop, TotalMatched: Integer;
   Item: TMhChipCatalogItem;
   Tile, HdrPanel: TPanel;
   LastCat: string;
@@ -4727,6 +4741,7 @@ begin
   SetLength(FPaletteVisible, 0);
   FPaletteFocusCard := nil;
   LW := Max(180, FPaletteScroll.ClientWidth - 12);
+  FPaletteLastW := LW;
   TileW := (LW - GAP) div 2;
 
   CatCounts := TStringList.Create;
@@ -4748,6 +4763,7 @@ begin
     CatCollapsed := False;
     n := 0;
     Col := 0;
+    HypCol := 0;
     TileY := 4;
     MaxY := 4;
     HeaderTop := 4;
@@ -4766,6 +4782,14 @@ begin
 
       if Item.Category <> LastCat then
       begin
+        // Half-finished row of previous category: advance past it so the
+        // header does not overlap its last tile.
+        if Col <> 0 then
+        begin
+          Inc(TileY, STEP_Y);
+          Col := 0;
+        end;
+        HypCol := 0;
         LastCat := Item.Category;
         CatCollapsed := (AQ = '') and Assigned(FPaletteCollapsed) and
           (FPaletteCollapsed.IndexOf(LastCat) >= 0);
@@ -4797,7 +4821,13 @@ begin
         Col := 0;
       end;
 
-      TileX := 4 + Col * (TileW + GAP);
+      // Collapsed tiles pile invisibly at the header, but keep their
+      // expanded column in Left: expand/collapse animation only moves
+      // Top, so column 0 for all would stack them in one column.
+      if CatCollapsed then
+        TileX := 4 + HypCol * (TileW + GAP)
+      else
+        TileX := 4 + Col * (TileW + GAP);
       Tile := TPanel.Create(FPaletteListPanel);
       Tile.Parent := FPaletteListPanel;
       Tile.BevelOuter := bvNone;
@@ -4809,6 +4839,9 @@ begin
       begin
         Tile.SetBounds(TileX, HeaderTop, TileW, TILE_H);
         Tile.Visible := False;
+        Inc(HypCol);
+        if HypCol = 2 then
+          HypCol := 0;
       end
       else
         Tile.SetBounds(TileX, TileY, TileW, TILE_H);
