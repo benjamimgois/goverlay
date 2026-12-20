@@ -38,6 +38,7 @@ type
     UseDesignerLayout: Boolean;
     CanvasResMode: string; // 'auto', '1280x800', '1920x1080', etc.
     DesignerPaletteVisible: Boolean;
+    PaletteGridMode: Boolean;
     DesignerInspectorVisible: Boolean;
     DesignerAdvancedVisible: Boolean;
     DesignerCanvasTextMode: Integer; // 0 = Labels, 1 = Values
@@ -300,6 +301,7 @@ begin
   UseDesignerLayout := False;
   CanvasResMode := 'auto';
   DesignerPaletteVisible := True;
+  PaletteGridMode := True;  // grid (P3) is the default palette view
   DesignerInspectorVisible := True;
   DesignerAdvancedVisible := False;
   DesignerCanvasTextMode := 0;
@@ -766,6 +768,7 @@ begin
   UseDesignerLayout := ASource.UseDesignerLayout;
   CanvasResMode := ASource.CanvasResMode;
   DesignerPaletteVisible := ASource.DesignerPaletteVisible;
+  PaletteGridMode := ASource.PaletteGridMode;
   DesignerInspectorVisible := ASource.DesignerInspectorVisible;
   DesignerAdvancedVisible := ASource.DesignerAdvancedVisible;
   DesignerCanvasTextMode := ASource.DesignerCanvasTextMode;
@@ -803,6 +806,7 @@ begin
     CanvasResMode := Trim(Ini.ReadString('Visual', 'CanvasResMode', 'auto'));
     if CanvasResMode = '' then CanvasResMode := 'auto';
     DesignerPaletteVisible := Ini.ReadBool('Visual', 'DesignerPaletteVisible', True);
+    PaletteGridMode := Ini.ReadBool('Visual', 'PaletteGridMode', True);
     DesignerInspectorVisible := Ini.ReadBool('Visual', 'DesignerInspectorVisible', True);
     DesignerAdvancedVisible := Ini.ReadBool('Visual', 'DesignerAdvancedVisible', False);
     DesignerCanvasTextMode := Ini.ReadInteger('Visual', 'DesignerCanvasTextMode', 0);
@@ -932,6 +936,7 @@ begin
     Ini.WriteBool('Meta', 'CustomYaml', CustomYaml);
     Ini.WriteString('Visual', 'CanvasResMode', CanvasResMode);
     Ini.WriteBool('Visual', 'DesignerPaletteVisible', DesignerPaletteVisible);
+    Ini.WriteBool('Visual', 'PaletteGridMode', PaletteGridMode);
     Ini.WriteBool('Visual', 'DesignerInspectorVisible', DesignerInspectorVisible);
     Ini.WriteBool('Visual', 'DesignerAdvancedVisible', DesignerAdvancedVisible);
     Ini.WriteInteger('Visual', 'DesignerCanvasTextMode', DesignerCanvasTextMode);
