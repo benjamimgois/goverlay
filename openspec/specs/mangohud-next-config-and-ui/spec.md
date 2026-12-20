@@ -488,3 +488,26 @@ When nothing is selected on the Designer canvas, the Inspector SHALL show a sing
 #### Scenario: Clearing selection shows the empty state
 - **WHEN** the user clicks empty canvas so no element is selected
 - **THEN** the Inspector shows the no-selection message and no property fields from the previous selection remain editable
+
+### Requirement: Palette role-colour dot
+Each chip card in the Designer palette SHALL show a dot coloured by the chip's hardware role with fixed colours that do not change with the active colour theme: VRAM/GTT metrics use the fixed VRAM colour, other GPU metrics the fixed GPU colour, CPU metrics the fixed CPU colour, RAM metrics the fixed RAM colour, and the engine metric the fixed engine colour. All other chips use a fixed muted grey. The sample value on the card SHALL keep the chip's own default colour, so the preview stays faithful to the chip that will be inserted.
+
+#### Scenario: GPU chip dot follows GPU role colour
+- **WHEN** the user views the palette with a colour theme active and looks at a GPU metric card (e.g. GPU Temp)
+- **THEN** its dot uses the fixed GPU role colour, while its sample value keeps the chip's default (white) colour
+
+#### Scenario: VRAM chip dot differs from GPU dot
+- **WHEN** the user views a VRAM metric card (e.g. VRAM Used/Total)
+- **THEN** its dot uses the fixed VRAM role colour, distinct from the GPU colour on neighbouring GPU cards
+
+#### Scenario: Dot recolours on theme switch
+- **WHEN** the user switches the active colour theme in Presets
+- **THEN** palette dots keep their fixed role colours unchanged across the switch
+
+#### Scenario: Performance chips stay neutral
+- **WHEN** the user views a Performance card (e.g. FPS, Frametime)
+- **THEN** its dot uses the fixed muted grey, matching its white sample value
+
+#### Scenario: Text-role dot visible on light cards
+- **WHEN** the user views the palette under the light app theme
+- **THEN** text-role dots remain visible against the light card background

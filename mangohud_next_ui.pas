@@ -525,7 +525,7 @@ begin
   FHoveredPresetCard := nil;
   FUpdating := False;
   FHasPendingSave := False;
-  FPaletteTargetW := 250;
+  FPaletteTargetW := 280;
   FInspectorTargetW := INSP_PANEL_W;
   FWinDirSel := 0;
   FSecAccentSel := 0;
@@ -1040,7 +1040,7 @@ begin
   FPalettePanel := TPanel.Create(FDesignerBody);
   FPalettePanel.Parent := FDesignerBody;
   FPalettePanel.Align := alLeft;
-  FPalettePanel.Width := 250;
+  FPalettePanel.Width := 280;
   FPalettePanel.BevelOuter := bvNone;
 
   // Search row: inset edit with magnifier glyph, clear affordance and
@@ -3213,9 +3213,9 @@ begin
   end;
 
   if AContentW < 1100 then
-    FPaletteTargetW := 215
+    FPaletteTargetW := 240
   else
-    FPaletteTargetW := 250;
+    FPaletteTargetW := 280;
   // Inspector never shrinks below the grid floor; the canvas yields instead.
   FInspectorTargetW := INSP_PANEL_W;
   if not (Assigned(FPanelAnimTimer) and FPanelAnimTimer.Enabled) then
@@ -4209,8 +4209,8 @@ var
   Item: TMhChipCatalogItem;
   Tok: TMhDesignerTokens;
   Idx, SampleW, BadgeW, BadgeX, TitleMaxW: Integer;
-  RoleColor, CardBg, HoverBg, BorderCol: TColor;
-  IsHovered: Boolean;
+  DotColor, SampleColor, CardBg, HoverBg, UsedBg, HoverUsedBg, BorderCol: TColor;
+  IsHovered, IsUsed: Boolean;
   Sample, BadgeText, TitleText, DescText: string;
 
   function RoleColorOf(const AHex: string; AFallback: TColor): TColor;
@@ -4226,6 +4226,32 @@ var
       if (R >= 0) and (G >= 0) and (B >= 0) then
         Result := RGBToColor(R, G, B);
     end;
+  end;
+
+  function DotColorOf: TColor;
+  var
+    Key: string;
+  begin
+    // Hybrid colour-coding: the dot carries the chip's hardware role in
+    // FIXED colours (frozen Stock palette), stable across colour-theme
+    // switches so categories stay scannable; the sample keeps the chip's
+    // own default colour, faithful to what gets inserted.
+    Key := UpperCase(Item.MetricKey);
+    if Item.Kind in [mckDivider, mckSpacer, mckGraph] then
+      Result := RoleColorOf(Item.DefaultColor, Tok.Muted)
+    else if (Pos('GPU.VRAM', Key) = 1) or (Key = 'GPU.GTT_USED')
+      or (Key = 'GPU.PROCESS_VRAM_USED') then
+      Result := RoleColorOf('ad64c1', Tok.Muted)
+    else if (Pos('GPU.', Key) = 1) or SameText(Item.DefaultRole, 'gpu') then
+      Result := RoleColorOf('2e9762', Tok.Muted)
+    else if (Pos('CPU.', Key) = 1) or (Pos('CPU_', Key) = 1) then
+      Result := RoleColorOf('2e97cb', Tok.Muted)
+    else if Pos('RAM.', Key) = 1 then
+      Result := RoleColorOf('c26693', Tok.Muted)
+    else if Key = 'ENGINE_NAME' then
+      Result := RoleColorOf('eb5b5b', Tok.Muted)
+    else
+      Result := RoleColorOf('94a3b8', Tok.Muted);
   end;
 
   function TruncateTo(const S: string; AMaxWidth: Integer): string;
@@ -4252,14 +4278,21 @@ begin
   begin
     CardBg := RGBToColor(255, 255, 255);
     HoverBg := RGBToColor(238, 244, 252);
+    UsedBg := RGBToColor(214, 236, 252);
+    HoverUsedBg := RGBToColor(191, 224, 250);
     BorderCol := RGBToColor(203, 213, 225);
   end
   else
   begin
     CardBg := RGBToColor(31, 42, 67);
     HoverBg := RGBToColor(43, 57, 91);
+    UsedBg := RGBToColor(49, 68, 107);
+    HoverUsedBg := RGBToColor(68, 86, 130);
     BorderCol := RGBToColor(62, 79, 118);
   end;
+  // Already-in-document cards get a tinted fill (scannable at a glance);
+  // the ×N badge is kept only for duplicates (>= 2) where it warns.
+  IsUsed := (Idx <= High(FPaletteCounts)) and (FPaletteCounts[Idx] > 0);
   IsHovered := Card = FHoveredPaletteCard;
   Card.Canvas.Brush.Color := Tok.Bg;
   Card.Canvas.Brush.Style := bsSolid;
@@ -4270,8 +4303,12 @@ begin
   if Card.Canvas.Handle <> 0 then
     TQtDeviceContext(Card.Canvas.Handle).setRenderHint(QPainterAntialiasing, True);
   {$ENDIF}
-  if IsHovered then
+  if IsHovered and IsUsed then
+    Card.Canvas.Brush.Color := HoverUsedBg
+  else if IsHovered then
     Card.Canvas.Brush.Color := HoverBg
+  else if IsUsed then
+    Card.Canvas.Brush.Color := UsedBg
   else
     Card.Canvas.Brush.Color := CardBg;
   Card.Canvas.Pen.Color := BorderCol;
@@ -4282,10 +4319,11 @@ begin
   // Text must paint clear: the fills above leave a solid brush behind.
   Card.Canvas.Brush.Style := bsClear;
 
-  RoleColor := RoleColorOf(Item.DefaultColor, Tok.Muted);
+  DotColor := DotColorOf;
+  SampleColor := RoleColorOf(Item.DefaultColor, Tok.Muted);
   Sample := MockSampleTextForCatalogItem(Item);
   BadgeText := '';
-  if (Idx <= High(FPaletteCounts)) and (FPaletteCounts[Idx] > 0) then
+  if (Idx <= High(FPaletteCounts)) and (FPaletteCounts[Idx] > 1) then
     BadgeText := '×' + IntToStr(FPaletteCounts[Idx]);
 
   Card.Canvas.Font.Name := Card.Font.Name;
@@ -4316,14 +4354,14 @@ begin
 
   if Sample <> '' then
   begin
-    Card.Canvas.Font.Color := RoleColor;
+    Card.Canvas.Font.Color := SampleColor;
     Card.Canvas.TextOut(Card.Width - 12 - SampleW, 9, Sample);
   end;
 
   // Role dot, aligned with the title line.
   Card.Canvas.Brush.Style := bsSolid;
-  Card.Canvas.Brush.Color := RoleColor;
-  Card.Canvas.Pen.Color := RoleColor;
+  Card.Canvas.Brush.Color := DotColor;
+  Card.Canvas.Pen.Color := DotColor;
   Card.Canvas.Ellipse(11, 13, 22, 24);
   // The dot re-solidifies the brush; title/description must paint clear.
   Card.Canvas.Brush.Style := bsClear;
