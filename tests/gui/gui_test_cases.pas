@@ -94,6 +94,7 @@ type
     procedure TestPaletteBadgeCountsDocumentChips;
     procedure TestDiscoveredMetricPopupAndSeenLifecycle;
     procedure TestPaletteCanonicalGroupOrderAndDots;
+    procedure TestDesignerStatusFooterState;
     procedure TestDlssEnablerTagMatchingNoFalseUpdate;
     procedure TestDlssEnablerUpdateStatusDisplay;
     procedure TestDlssEnablerChannelUpdateSuppressesDowngrades;
@@ -4274,6 +4275,102 @@ begin
     Ui.PaletteDotColorForCatalogId('os_name') = RGBToColor($94, $A3, $B8));
   AssertTrue('graph dot is data-widget cyan',
     Ui.PaletteDotColorForCatalogId('graph') = RGBToColor($22, $D3, $EE));
+end;
+
+procedure TGoverlayGuiTests.TestDesignerStatusFooterState;
+var
+  Ui: TMangoHudNextUiHelper;
+  CountsBefore, CountsAfter, LiveBefore: string;
+  ChipsBefore, ChipsAfter, ModeBefore: Integer;
+  K: Word;
+
+  procedure PumpUi;
+  var
+    j: Integer;
+  begin
+    for j := 1 to 40 do
+    begin
+      Application.ProcessMessages;
+      Sleep(25);
+    end;
+  end;
+
+  function ChipsOf(const S: string): Integer;
+  var
+    Parts: TStringList;
+    i: Integer;
+  begin
+    Result := -1;
+    Parts := TStringList.Create;
+    try
+      Parts.Delimiter := ' ';
+      Parts.StrictDelimiter := False;
+      Parts.DelimitedText := S;
+      for i := 1 to Parts.Count - 1 do
+        if Parts[i] = 'chips' then
+          Exit(StrToIntDef(Trim(Parts[i - 1]), -1));
+    finally
+      Parts.Free;
+    end;
+  end;
+
+begin
+  Ui := goverlayform.FMangoHudNextUi;
+  Ui.SelectPreset(mnpDefault);
+  Ui.FlushPendingAutosave;
+  PumpUi;
+
+  CountsBefore := Ui.StatusCountsText;
+  ChipsBefore := ChipsOf(CountsBefore);
+  AssertTrue('counts show chips total', ChipsBefore >= 0);
+
+  Ui.InsertPaletteChip('fps');
+  PumpUi;
+  CountsAfter := Ui.StatusCountsText;
+  ChipsAfter := ChipsOf(CountsAfter);
+  AssertEquals('counts increase by inserted chip', ChipsBefore + 1, ChipsAfter);
+
+  // Delete the inserted chip (it is the current selection).
+  Ui.CanvasCtrl.HandleKeyDown(46, []);
+  Ui.FlushPendingAutosave;
+  PumpUi;
+  AssertEquals('counts drop after delete', ChipsBefore, ChipsOf(Ui.StatusCountsText));
+
+  LiveBefore := Ui.StatusLiveText;
+  AssertTrue('footer live label shows saved state after autosave',
+    Pos('salvo', LiveBefore) > 0);
+
+  // Breadcrumb visibility follows selection depth.
+  Ui.CanvasCtrl.Select(0, -1, -1, -1);
+  PumpUi;
+  AssertEquals('window-only selection shows one segment',
+    1, Ui.StatusBreadcrumbVisibleCount);
+  Ui.CanvasCtrl.Select(0, 0, 0, 0);
+  PumpUi;
+  AssertEquals('chip selection shows four segments',
+    4, Ui.StatusBreadcrumbVisibleCount);
+
+  // Ctrl+T toggles Labels/Values through the form key hook.
+  Ui.DesignerTabSheet.PageControl.ActivePage := Ui.DesignerTabSheet;
+  ModeBefore := Ord(Ui.CanvasCtrl.CanvasTextMode);
+  K := Ord('T');
+  goverlayform.OnKeyDown(goverlayform, K, [ssCtrl]);
+  PumpUi;
+  AssertEquals('Ctrl+T toggles canvas text mode',
+    1 - ModeBefore, Ord(Ui.CanvasCtrl.CanvasTextMode));
+  K := Ord('T');
+  goverlayform.OnKeyDown(goverlayform, K, [ssCtrl]);
+  PumpUi;
+  AssertEquals('Ctrl+T toggles back', ModeBefore, Ord(Ui.CanvasCtrl.CanvasTextMode));
+
+  // Custom YAML warning replaces the save-state claim.
+  Ui.SetCustomYamlMode(True);
+  PumpUi;
+  AssertTrue('custom YAML warning in footer',
+    Pos('Custom YAML', Ui.StatusLiveText) > 0);
+  Ui.SetCustomYamlMode(False);
+  Ui.FlushPendingAutosave;
+  PumpUi;
 end;
 
 procedure TGoverlayGuiTests.TestDlssEnablerTagMatchingNoFalseUpdate;

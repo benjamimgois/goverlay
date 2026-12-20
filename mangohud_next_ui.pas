@@ -151,6 +151,10 @@ type
     FStatusPanel: TPanel;
     FStatusSegLbls: array[0..3] of TLabel;
     FStatusLiveLbl: TLabel;
+    FStatusCountsLbl: TLabel;
+    FStatusModeLbl: TLabel;
+    FSaveStateText: string;
+    FSaveStateSaved: Boolean;
     FModeLabelsBtn: TBitBtn;
     FModeValuesBtn: TBitBtn;
     FRestoreThemeBtn: TBitBtn;
@@ -252,6 +256,9 @@ type
     procedure SyncSettingsFromConfig;
     procedure SyncConfigFromSettings;
     procedure UpdateYamlBanner;
+    procedure LayoutStatusBar;
+    procedure UpdateStatusLiveLabel;
+    procedure StatusPanelPaint(Sender: TObject);
     function IsDiscoveryPending(const ACatalogId: string): Boolean;
     procedure MarkCatalogChipUsed(const ACatalogId: string);
     procedure MaybeShowDiscoveryPopup;
@@ -430,6 +437,9 @@ type
     function PaletteCategoryHeaderCount(const ACategory: string): Integer;
     function PaletteCategoryOrder: TStringList;
     function PaletteDotColorForCatalogId(const ACatalogId: string): TColor;
+    function StatusLiveText: string;
+    function StatusCountsText: string;
+    function StatusBreadcrumbVisibleCount: Integer;
     function CreateDiscoveryPopup: TForm;
   end;
 
@@ -555,6 +565,8 @@ begin
   FDiscoveryState := TMhDiscoveryState.Create;
   FDiscoveryThread := nil;
   FDiscoveryPopupShown := False;
+  FSaveStateText := '● Autosave';
+  FSaveStateSaved := False;
   FThemeRegistry := TMangoHudNextThemeRegistry.Create;
   FUndoStack := TMhUndoStack.Create(50);
   FActiveThemePreview := TPicture.Create;
@@ -1122,6 +1134,7 @@ begin
   FSaveStateLbl.Layout := tlCenter;
   FSaveStateLbl.Transparent := True;
   FSaveStateLbl.SetBounds(0, 11, 150, 20);
+  FSaveStateLbl.Visible := False; // superseded by the status footer indicator
 
 
   // Main 3-Pane Body
@@ -1735,6 +1748,7 @@ begin
   FStatusPanel.Align := alBottom;
   FStatusPanel.Height := 28;
   FStatusPanel.BevelOuter := bvNone;
+  FStatusPanel.OnPaint := @StatusPanelPaint;
 
   for i := 0 to 3 do
   begin
@@ -1770,7 +1784,23 @@ begin
   FStatusLiveLbl.Parent := FStatusPanel;
   FStatusLiveLbl.AutoSize := False;
   FStatusLiveLbl.Layout := tlCenter;
+  FStatusLiveLbl.ShowHint := True;
   FStatusLiveLbl.SetBounds(676, 4, 300, 20);
+
+  FStatusModeLbl := TLabel.Create(FStatusPanel);
+  FStatusModeLbl.Parent := FStatusPanel;
+  FStatusModeLbl.AutoSize := False;
+  FStatusModeLbl.Layout := tlCenter;
+  FStatusModeLbl.Caption := 'Canvas text:';
+  FStatusModeLbl.SetBounds(404, 4, 68, 20);
+
+  FStatusCountsLbl := TLabel.Create(FStatusPanel);
+  FStatusCountsLbl.Parent := FStatusPanel;
+  FStatusCountsLbl.AutoSize := False;
+  FStatusCountsLbl.Alignment := taRightJustify;
+  FStatusCountsLbl.Layout := tlCenter;
+  FStatusCountsLbl.ShowHint := True;
+  FStatusCountsLbl.SetBounds(990, 4, 176, 20);
 
   FRestoreThemeBtn := TBitBtn.Create(FStatusPanel);
   FRestoreThemeBtn.Parent := FStatusPanel;
@@ -2945,62 +2975,186 @@ begin
       IfThen(FChipAdvExpanded, FChipAdvFullH + 8, 0);
 end;
 
+procedure TMangoHudNextUiHelper.LayoutStatusBar;
+var
+  PW, X, SegW, SegAvail, VisibleSegs, LiveW, RestoreW, i: Integer;
+const
+  MODE_GROUP_W = 182; // Canvas text label (68) + Labels (56) + Values (58) + gaps
+  COUNTS_W = 184;
+begin
+  if not Assigned(FStatusPanel) then Exit;
+  PW := FStatusPanel.ClientWidth;
+  if PW <= 0 then Exit;
+
+  RestoreW := 0;
+  if Assigned(FRestoreThemeBtn) and FRestoreThemeBtn.Visible then
+    RestoreW := 178;
+
+  if Assigned(FStatusCountsLbl) then
+    FStatusCountsLbl.Visible := PW >= 700;
+
+  LiveW := PW div 5;
+  if LiveW < 110 then LiveW := 110;
+  if LiveW > 230 then LiveW := 230;
+
+  VisibleSegs := 0;
+  for i := 0 to 3 do
+    if Assigned(FStatusSegLbls[i]) and FStatusSegLbls[i].Visible then
+      Inc(VisibleSegs);
+
+  SegAvail := PW - 8 - MODE_GROUP_W - LiveW - RestoreW - 30;
+  if Assigned(FStatusCountsLbl) and FStatusCountsLbl.Visible then
+    Dec(SegAvail, COUNTS_W);
+  SegW := 0;
+  if VisibleSegs > 0 then
+  begin
+    SegW := SegAvail div VisibleSegs;
+    if SegW < 56 then SegW := 56;
+    if SegW > 150 then SegW := 150;
+  end;
+
+  X := 8;
+  for i := 0 to 3 do
+    if Assigned(FStatusSegLbls[i]) and FStatusSegLbls[i].Visible then
+    begin
+      FStatusSegLbls[i].SetBounds(X, 4, SegW, 20);
+      Inc(X, SegW + 2);
+    end;
+  Inc(X, 4);
+
+  if Assigned(FStatusModeLbl) then
+  begin
+    FStatusModeLbl.SetBounds(X, 4, 66, 20);
+    Inc(X, 68);
+  end;
+  if Assigned(FModeLabelsBtn) then
+  begin
+    FModeLabelsBtn.SetBounds(X, 3, 56, 22);
+    Inc(X, 58);
+  end;
+  if Assigned(FModeValuesBtn) then
+    FModeValuesBtn.SetBounds(X, 3, 58, 22);
+  Inc(X, 66);
+
+  if Assigned(FStatusLiveLbl) then
+    FStatusLiveLbl.SetBounds(X, 4, LiveW, 20);
+
+  if Assigned(FStatusCountsLbl) and FStatusCountsLbl.Visible then
+    FStatusCountsLbl.SetBounds(PW - RestoreW - COUNTS_W, 4, COUNTS_W - 8, 20);
+end;
+
+procedure TMangoHudNextUiHelper.StatusPanelPaint(Sender: TObject);
+var
+  Tok: TMhDesignerTokens;
+begin
+  if not (Sender is TPanel) then Exit;
+  Tok := DesignerTokens(CurrentTheme = tmLight);
+  TPanel(Sender).Canvas.Pen.Color := Tok.Border;
+  TPanel(Sender).Canvas.Pen.Width := 1;
+  TPanel(Sender).Canvas.MoveTo(0, 0);
+  TPanel(Sender).Canvas.LineTo(TPanel(Sender).ClientWidth, 0);
+end;
+
 procedure TMangoHudNextUiHelper.UpdateStatusFooter;
 var
-  wi, si, ri, ci: Integer;
+  wi, si, ri, ci, i, Wins, Secs, Rows, Chips: Integer;
   W: TMhWindow;
   S: TMhSection;
   C: TMhChip;
+  Tok: TMhDesignerTokens;
+  Lvl: TMhSelectionLevel;
+
+  procedure SetSeg(AIdx: Integer; const AText: string; AActive: Boolean);
+  begin
+    FStatusSegLbls[AIdx].Caption := AText;
+    FStatusSegLbls[AIdx].Hint := AText;
+    FStatusSegLbls[AIdx].ShowHint := True;
+    FStatusSegLbls[AIdx].Visible := True;
+    if AActive then
+    begin
+      FStatusSegLbls[AIdx].Font.Style := [fsBold];
+      FStatusSegLbls[AIdx].Font.Color := Tok.Accent;
+    end
+    else
+    begin
+      FStatusSegLbls[AIdx].Font.Style := [];
+      FStatusSegLbls[AIdx].Font.Color := Tok.Muted;
+    end;
+  end;
+
 begin
   if not Assigned(FStatusPanel) then Exit;
+  Tok := DesignerTokens(CurrentTheme = tmLight);
+
+  UpdateStatusLiveLabel;
+
+  if Assigned(FRestoreThemeBtn) then
+    FRestoreThemeBtn.Visible := Assigned(FConfig) and Assigned(FConfig.DesignerDoc) and
+      (FConfig.DesignerDoc.WindowCount = 0);
+
+  // Document counts (read-only overview).
+  Wins := 0; Secs := 0; Rows := 0; Chips := 0;
+  if Assigned(FConfig) and Assigned(FConfig.DesignerDoc) then
+  begin
+    Wins := FConfig.DesignerDoc.WindowCount;
+    for wi := 0 to Wins - 1 do
+    begin
+      W := FConfig.DesignerDoc.Windows[wi];
+      Inc(Secs, W.SectionCount);
+      for si := 0 to W.SectionCount - 1 do
+      begin
+        Inc(Rows, W.Sections[si].RowCount);
+        for ri := 0 to W.Sections[si].RowCount - 1 do
+          Inc(Chips, W.Sections[si].Rows[ri].ChipCount);
+      end;
+    end;
+  end;
+  if Assigned(FStatusCountsLbl) then
+  begin
+    FStatusCountsLbl.Caption :=
+      Format('%d win · %d sec · %d rows · %d chips', [Wins, Secs, Rows, Chips]);
+    FStatusCountsLbl.Hint := FStatusCountsLbl.Caption;
+  end;
+
+  for i := 0 to 3 do
+  begin
+    FStatusSegLbls[i].Caption := '';
+    FStatusSegLbls[i].Hint := '';
+    FStatusSegLbls[i].Visible := False;
+  end;
+  if (not Assigned(FConfig)) or (not Assigned(FConfig.DesignerDoc)) or
+     (not Assigned(FCanvasCtrl)) then
+  begin
+    LayoutStatusBar;
+    Exit;
+  end;
+
   wi := FCanvasCtrl.SelWin;
   si := FCanvasCtrl.SelSec;
   ri := FCanvasCtrl.SelRow;
   ci := FCanvasCtrl.SelChip;
+  Lvl := FCanvasCtrl.SelectionLevel;
 
-  if FConfig.CustomYaml then
-    FStatusLiveLbl.Caption := 'Custom YAML active — Designer edits do not overwrite it'
-  else
-    FStatusLiveLbl.Caption := '● Changes apply live (autosave) · Right-click canvas for actions';
-
-  FRestoreThemeBtn.Visible := Assigned(FConfig.DesignerDoc) and
-    (FConfig.DesignerDoc.WindowCount = 0);
-
-  FStatusSegLbls[0].Caption := '';
-  FStatusSegLbls[1].Caption := '';
-  FStatusSegLbls[2].Caption := '';
-  FStatusSegLbls[3].Caption := '';
-  if (wi < 0) or (wi >= FConfig.DesignerDoc.WindowCount) then Exit;
-
-  W := FConfig.DesignerDoc.Windows[wi];
-  FStatusSegLbls[0].Caption := W.Title;
-  if FCanvasCtrl.SelectionLevel = mslWindow then
-    FStatusSegLbls[0].Font.Style := [fsBold]
-  else
-    FStatusSegLbls[0].Font.Style := [];
-
-  if (si < 0) or (si >= W.SectionCount) then Exit;
-  S := W.Sections[si];
-  FStatusSegLbls[1].Caption := '› ' + IfThen(S.Title <> '', S.Title, 'Section');
-  if FCanvasCtrl.SelectionLevel = mslSection then
-    FStatusSegLbls[1].Font.Style := [fsBold]
-  else
-    FStatusSegLbls[1].Font.Style := [];
-
-  if (ri < 0) or (ri >= S.RowCount) then Exit;
-  FStatusSegLbls[2].Caption := '› Row ' + IntToStr(ri + 1);
-  if FCanvasCtrl.SelectionLevel = mslRow then
-    FStatusSegLbls[2].Font.Style := [fsBold]
-  else
-    FStatusSegLbls[2].Font.Style := [];
-
-  if (ci < 0) or (ci >= S.Rows[ri].ChipCount) then Exit;
-  C := S.Rows[ri].Chips[ci];
-  FStatusSegLbls[3].Caption := '› ' + C.DisplayLabel;
-  if FCanvasCtrl.SelectionLevel = mslChip then
-    FStatusSegLbls[3].Font.Style := [fsBold]
-  else
-    FStatusSegLbls[3].Font.Style := [];
+  if (wi >= 0) and (wi < FConfig.DesignerDoc.WindowCount) then
+  begin
+    W := FConfig.DesignerDoc.Windows[wi];
+    SetSeg(0, IfThen(W.Title <> '', W.Title, 'Window'), Lvl = mslWindow);
+    if (si >= 0) and (si < W.SectionCount) then
+    begin
+      S := W.Sections[si];
+      SetSeg(1, '› ' + IfThen(S.Title <> '', S.Title, 'Section'), Lvl = mslSection);
+      if (ri >= 0) and (ri < S.RowCount) then
+      begin
+        SetSeg(2, '› Row ' + IntToStr(ri + 1), Lvl = mslRow);
+        if (ci >= 0) and (ci < S.Rows[ri].ChipCount) then
+        begin
+          C := S.Rows[ri].Chips[ci];
+          SetSeg(3, '› ' + C.DisplayLabel, Lvl = mslChip);
+        end;
+      end;
+    end;
+  end;
+  LayoutStatusBar;
 end;
 
 procedure TMangoHudNextUiHelper.SyncSettingsFromConfig;
@@ -3201,6 +3355,30 @@ begin
   Result := BuildPaletteCategoryOrder;
 end;
 
+function TMangoHudNextUiHelper.StatusLiveText: string;
+begin
+  Result := '';
+  if Assigned(FStatusLiveLbl) then
+    Result := FStatusLiveLbl.Caption;
+end;
+
+function TMangoHudNextUiHelper.StatusCountsText: string;
+begin
+  Result := '';
+  if Assigned(FStatusCountsLbl) then
+    Result := FStatusCountsLbl.Caption;
+end;
+
+function TMangoHudNextUiHelper.StatusBreadcrumbVisibleCount: Integer;
+var
+  i: Integer;
+begin
+  Result := 0;
+  for i := 0 to 3 do
+    if Assigned(FStatusSegLbls[i]) and FStatusSegLbls[i].Visible then
+      Inc(Result);
+end;
+
 function TMangoHudNextUiHelper.PaletteDotColorForCatalogId(const ACatalogId: string): TColor;
 var
   Item: TMhChipCatalogItem;
@@ -3235,7 +3413,7 @@ begin
   FYamlMemo.ReadOnly := not FConfig.CustomYaml;
   FApplyYamlBtn.Enabled := FConfig.CustomYaml;
   if FConfig.CustomYaml then
-    FYamlStatusLabel.Caption := 'Custom YAML active — Designer autosave paused'
+    FYamlStatusLabel.Caption := '⚠ Custom YAML — edits not saved to HUD'
   else
     FYamlStatusLabel.Caption := 'Auto-compiled from Designer & Settings';
   RefreshYamlPreview;
@@ -3447,6 +3625,7 @@ begin
       FStatusSegLbls[i].Font.Color := Tok.Muted;
     FStatusLiveLbl.Font.Color := Tok.Muted;
   end;
+  UpdateStatusFooter;
   if Assigned(FWinPropsGroup) then FWinPropsGroup.Color := CardCol;
   if Assigned(FSecGroup) then FSecGroup.Color := CardCol;
   if Assigned(FRowGroup) then FRowGroup.Color := CardCol;
@@ -3744,6 +3923,7 @@ begin
   RefreshThemeStrip;
   UpdatePresetCardStyles;
   SaveConfig;
+  UpdateStatusLiveLabel;
 end;
 
 procedure TMangoHudNextUiHelper.InsertPaletteChip(const ACatalogId: string);
@@ -5763,16 +5943,39 @@ begin
 end;
 
 procedure TMangoHudNextUiHelper.ShowSaveState(const ACaption: string; ASaved: Boolean);
+begin
+  FSaveStateText := ACaption;
+  FSaveStateSaved := ASaved;
+  UpdateStatusLiveLabel;
+end;
+
+procedure TMangoHudNextUiHelper.UpdateStatusLiveLabel;
 var
   Tok: TMhDesignerTokens;
 begin
-  if not Assigned(FSaveStateLbl) then Exit;
+  if not Assigned(FStatusLiveLbl) then Exit;
   Tok := DesignerTokens(CurrentTheme = tmLight);
-  FSaveStateLbl.Caption := ACaption;
-  if ASaved then
-    FSaveStateLbl.Font.Color := Tok.Accent
+  if Assigned(FConfig) and FConfig.CustomYaml then
+  begin
+    FStatusLiveLbl.Caption := '⚠ Custom YAML — edits not saved to HUD';
+    FStatusLiveLbl.Hint :=
+      'Custom YAML active — Designer edits are not saved to the HUD. ' +
+      'Right-click canvas for actions.';
+    FStatusLiveLbl.Font.Color := RGBToColor($D9, $77, $06);
+  end
   else
-    FSaveStateLbl.Font.Color := Tok.Muted;
+  begin
+    if FSaveStateText <> '' then
+      FStatusLiveLbl.Caption := FSaveStateText
+    else
+      FStatusLiveLbl.Caption := '● Autosave';
+    FStatusLiveLbl.Hint :=
+      'Changes apply live (autosave) · Right-click canvas for actions';
+    if FSaveStateSaved then
+      FStatusLiveLbl.Font.Color := Tok.Accent
+    else
+      FStatusLiveLbl.Font.Color := Tok.Muted;
+  end;
 end;
 
 procedure TMangoHudNextUiHelper.SegmentBtnClick(Sender: TObject);
@@ -5781,8 +5984,13 @@ begin
 end;
 
 procedure TMangoHudNextUiHelper.StatusSegClick(Sender: TObject);
+var
+  Idx: Integer;
 begin
-  SelectInspectorLevel(TComponent(Sender).Tag);
+  Idx := TComponent(Sender).Tag;
+  if (Idx < 0) or (Idx > 3) then Exit;
+  if FStatusSegLbls[Idx].Caption = '' then Exit;
+  SelectInspectorLevel(Idx);
 end;
 
 procedure TMangoHudNextUiHelper.RestoreThemeBtnClick(Sender: TObject);
@@ -5816,6 +6024,15 @@ begin
   AC := Screen.ActiveControl;
   if Assigned(AC) and ((AC is TEdit) or (AC is TSpinEdit) or (AC is TComboBox) or (AC is TMemo)) then
     Exit;
+  if (Key = Ord('T')) and (ssCtrl in Shift) then
+  begin
+    if Assigned(FConfig) and (FConfig.DesignerCanvasTextMode = 1) then
+      TextModeBtnClick(FModeLabelsBtn)
+    else
+      TextModeBtnClick(FModeValuesBtn);
+    Key := 0;
+    Exit;
+  end;
   if FCanvasCtrl.HandleKeyDown(Key, Shift) then
     Key := 0;
 end;
@@ -5847,7 +6064,7 @@ begin
     if Assigned(FZoomOutBtn) then FZoomOutBtn.Visible := CW >= 760;
     if Assigned(FZoomInBtn) then FZoomInBtn.Visible := CW >= 760;
     if Assigned(FCanvasResLbl) then FCanvasResLbl.Visible := CW >= 640;
-    if Assigned(FSaveStateLbl) then FSaveStateLbl.Visible := CW >= 560;
+    // Autosave status lives in the status footer now (single source).
   end;
 
   // Left zone: document + history.
@@ -5895,9 +6112,7 @@ begin
       Inc(X, Center[i].Width);
     end;
 
-  // Right zone: autosave status, pinned to the bar's right edge.
-  if Assigned(FSaveStateLbl) and FSaveStateLbl.Visible and (CW > 0) then
-    FSaveStateLbl.SetBounds(CW - 10 - FSaveStateLbl.Width, 11, FSaveStateLbl.Width, 20);
+  LayoutStatusBar;
 end;
 
 
