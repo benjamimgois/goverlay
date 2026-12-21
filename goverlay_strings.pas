@@ -92,6 +92,23 @@ resourcestring
   rsErrorTitle = 'Error';
   rsMangoHudGlobalFailed = 'Failed to toggle MangoHud global enable: %s';
 
+  // MangoHud Next: Themes mural (first subtab)
+  rsMhNextThemesTab = 'Themes';
+  rsMhThemesSearchHint = 'Search themes…';
+  rsMhThemesCatAll = 'All';
+  rsMhThemesCatHorizontal = 'Horizontal';
+  rsMhThemesCatVertical = 'Vertical';
+  rsMhThemesCatMinimal = 'Minimal';
+  rsMhThemesCatUser = 'User';
+  rsMhThemesOpenUserFolder = 'User Themes Folder';
+  rsMhThemesEditYaml = 'Edit YAML';
+  rsMhThemesNoResults = 'No themes match your search.';
+  rsMhThemesMeta = '%s · %s · %s';
+  rsMhThemesActive = 'Active';
+  rsMhThemesBuiltin = 'Built-in';
+  rsMhThemesStarterLayout = 'Starter layout';
+  rsMhThemesApplyPalette = 'Apply palette';
+
   // GameMode
   rsGameModeTitle = 'GameMode Warning';
   rsGameModeFlatpakPrompt = 'You are running Goverlay in Flatpak. GameMode must be '

@@ -8,7 +8,7 @@ uses
   Classes, SysUtils, StrUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, Menus,
   Buttons, ComCtrls, Spin, Math, LCLIntf, LCLType, Process,
   themeunit, constants, configmanager, toggle_switch,
-  mangohud_next_config, mangohud_next_themes, mangohud_next_themes_dialog,
+  mangohud_next_config, mangohud_next_themes, goverlay_strings,
   mangohud_next_designer_model, mangohud_next_designer_canvas,
   mangohud_next_designer_tokens, mangohud_next_discovery;
 
@@ -51,6 +51,35 @@ type
     FActiveThemeCardId: string;
     FVisibleThemeCardCount: Integer;
     FHoveredPresetCard: TPanel;
+
+    // Themes mural (first subtab; replaces the old Presets gallery strip)
+    FMuralToolbar: TPanel;
+    FMuralSearchEdit: TEdit;
+    FMuralChips: array[0..4] of TBitBtn;
+    FMuralFilter: string;
+    FMuralStockPanel: TPanel;
+    FMuralStockImg: TImage;
+    FMuralStockTitleLbl: TLabel;
+    FMuralStockMetaLbl: TLabel;
+    FMuralStockYamlBtn: TBitBtn;
+    FMuralEmptyLbl: TLabel;
+    FMuralVisibleCount: Integer;
+    FMuralStockVisible: Boolean;
+    FMuralCards: array of record
+      Theme: TMangoHudNextTheme;
+      Section: string;
+      Panel: TPanel;
+      Img: TImage;
+      NameLbl: TLabel;
+      MetaLbl: TLabel;
+      YamlBtn: TBitBtn;
+    end;
+    FMuralHeaders: array of record
+      Section: string;
+      Lbl: TLabel;
+    end;
+    FStarterLayoutCombo: TComboBox;
+    FPaletteApplyCombo: TComboBox;
 
     // Debounced autosave
     FAutosaveTimer: TTimer;
@@ -291,6 +320,21 @@ type
     procedure UpdatePresetCardStyles;
     procedure StyleActiveThemeButtons;
     procedure ClearThemeBtnClick(Sender: TObject);
+    // Themes mural (first subtab)
+    procedure RebuildMural;
+    procedure LayoutMural(AGridW, ATopPad: Integer);
+    procedure ClearMuralCards;
+    procedure MuralCardPaint(Sender: TObject);
+    procedure MuralStockPaint(Sender: TObject);
+    procedure MuralSearchChange(Sender: TObject);
+    procedure MuralChipClick(Sender: TObject);
+    procedure MuralEditYamlClick(Sender: TObject);
+    procedure MuralOpenFolderClick(Sender: TObject);
+    procedure UpdateMuralChips;
+    procedure StarterLayoutChange(Sender: TObject);
+    procedure PaletteApplyChange(Sender: TObject);
+    function MuralSectionOf(ATheme: TMangoHudNextTheme): string;
+    function MuralIsActive(ATheme: TMangoHudNextTheme): Boolean;
 
     // Events
     procedure PaletteSearchChange(Sender: TObject);
@@ -333,7 +377,7 @@ type
     procedure CanvasRedoRequest(Sender: TObject);
     procedure CanvasDeleteRequest(Sender: TObject);
     procedure CanvasMoveRequest(Sender: TObject; ADir: Integer);
-    procedure BrowseThemesBtnClick(Sender: TObject);
+    procedure MuralCardClick(Sender: TObject);
     procedure ZoomFitBtnClick(Sender: TObject);
     procedure ZoomPctBtnClick(Sender: TObject);
     procedure ZoomStepBtnClick(Sender: TObject);
@@ -431,6 +475,17 @@ type
     property CanvasCtrl: TMhDesignerCanvas read FCanvasCtrl;
     property UndoStack: TMhUndoStack read FUndoStack;
     property PresetBrowseThemesBtn: TBitBtn read FPresetBrowseThemesBtn;
+    property MuralSearchEdit: TEdit read FMuralSearchEdit;
+    property MuralVisibleCardCount: Integer read FMuralVisibleCount;
+    property MuralCardPanelCount: Integer read FMuralVisibleCount;
+    property MuralStockPanel: TPanel read FMuralStockPanel;
+    property MuralFilter: string read FMuralFilter;
+    property StarterLayoutCombo: TComboBox read FStarterLayoutCombo;
+    property PaletteApplyCombo: TComboBox read FPaletteApplyCombo;
+    function GetMuralCardThemeId(AIndex: Integer): string;
+    function MuralCardIndexOfTheme(const AThemeId: string): Integer;
+    procedure SetMuralFilter(const AKey: string);
+    procedure MuralClickThemeCard(const AThemeId: string);
     property ClearThemeBtn: TBitBtn read FClearThemeBtn;
     property ActiveThemeCard: TPanel read FActiveThemeCard;
     property VisibleThemeCardCount: Integer read FVisibleThemeCardCount;
@@ -577,6 +632,8 @@ begin
   FActiveThemeCardId := '';
   FVisibleThemeCardCount := 0;
   FHoveredPresetCard := nil;
+  FMuralFilter := 'all';
+  FMuralVisibleCount := 0;
   FUpdating := False;
   FHasPendingSave := False;
   FPaletteTargetW := 280;
@@ -629,7 +686,7 @@ begin
   FAutosaveTimer.Interval := 280;
   FAutosaveTimer.OnTimer := @AutosaveTimerTick;
 
-  FPresetTab := CreateTab('Presets', 0);
+  FPresetTab := CreateTab(rsMhNextThemesTab, 0);
   FDesignerTab := CreateTab('Designer', 1);
   FSettingsTab := CreateTab('Settings', 2);
 
@@ -718,44 +775,62 @@ begin
 end;
 
 procedure TMangoHudNextUiHelper.BuildPresetsTab;
-const
-  LAYOUT_NAMES: array[0..4] of string = (
-    'Basic',
-    'Detailed',
-    'Basic Horizontal',
-    'FPS Only',
-    'Multi-Window'
-  );
-  LAYOUT_ICON_FILES: array[0..4] of string = (
-    'preset-default.png',
-    'preset-detailed.png',
-    'preset-horizontal.png',
-    'preset-fps.png',
-    'preset-multiwindow.png'
-  );
-  LAYOUT_HINTS: array[0..4] of string = (
-    'Matches upstream MangoHud Next default layout (GPU, CPU, VRAM, RAM, FPS & graph)',
-    'Full telemetry: GPU sensors, VRAM, CPU, RAM/Swap, HDR, Anti-Lag, Wine & GameMode',
-    'Single horizontal bar across the top with GPU, CPU and FPS separated cleanly',
-    'Compact overlay showing Engine, FPS and Frametime only',
-    'Two independent HUD windows: performance/graph at top and hardware stats below'
-  );
-  COLOR_NAMES: array[0..3] of string = (
-    'Next Stock',
-    'Goverlay',
-    'Simple White',
-    'Old Afterburner'
-  );
-  COLOR_IMGS: array[0..3] of Integer = (5, 8, 6, 7);
 var
   i: Integer;
-  Card: TPanel;
+  ChipCaps: array[0..4] of string;
+  ChipKeys: array[0..4] of string;
   Lbl: TLabel;
-  Img: TImage;
-  Bmp: TBitmap;
-  IconPath: string;
-  MainForm: Tgoverlayform;
 begin
+  ChipCaps[0] := rsMhThemesCatAll;
+  ChipCaps[1] := rsMhThemesCatHorizontal;
+  ChipCaps[2] := rsMhThemesCatVertical;
+  ChipCaps[3] := rsMhThemesCatMinimal;
+  ChipCaps[4] := rsMhThemesCatUser;
+  ChipKeys[0] := 'all';
+  ChipKeys[1] := 'horizontal';
+  ChipKeys[2] := 'vertical';
+  ChipKeys[3] := 'minimal';
+  ChipKeys[4] := 'user';
+
+  // Fixed toolbar: search + category chips + user-themes folder.
+  FMuralToolbar := TPanel.Create(FPresetTab);
+  FMuralToolbar.Parent := FPresetTab;
+  FMuralToolbar.Align := alTop;
+  FMuralToolbar.Height := 46;
+  FMuralToolbar.BevelOuter := bvNone;
+  FMuralToolbar.BorderStyle := bsNone;
+  FMuralToolbar.Caption := '';
+
+  FMuralSearchEdit := TEdit.Create(FMuralToolbar);
+  FMuralSearchEdit.Parent := FMuralToolbar;
+  FMuralSearchEdit.TextHint := rsMhThemesSearchHint;
+  FMuralSearchEdit.SetBounds(12, 9, 250, 28);
+  FMuralSearchEdit.OnChange := @MuralSearchChange;
+
+  for i := 0 to 4 do
+  begin
+    FMuralChips[i] := TBitBtn.Create(FMuralToolbar);
+    FMuralChips[i].Parent := FMuralToolbar;
+    FMuralChips[i].Caption := ChipCaps[i];
+    FMuralChips[i].Tag := i;
+    FMuralChips[i].Cursor := crHandPoint;
+    FMuralChips[i].SetBounds(270 + i * 84, 9, 78, 28);
+    FMuralChips[i].OnClick := @MuralChipClick;
+  end;
+
+  with TBitBtn.Create(FMuralToolbar) do
+  begin
+    Parent := FMuralToolbar;
+    Caption := rsMhThemesOpenUserFolder;
+    Cursor := crHandPoint;
+    Anchors := [akRight, akTop];
+    BorderSpacing.Right := 12;
+    BorderSpacing.Top := 9;
+    Width := 176;
+    Height := 28;
+    OnClick := @MuralOpenFolderClick;
+  end;
+
   FPresetsScrollBox := TScrollBox.Create(FPresetTab);
   FPresetsScrollBox.Parent := FPresetTab;
   FPresetsScrollBox.Align := alClient;
@@ -778,250 +853,74 @@ begin
   FPresetsWrapper.OnPaint := @PresetsWrapperPaint;
   FPresetsWrapper.SetBounds(0, 0, PRESET_WRAPPER_W, Max(560, FPresetTab.ClientHeight));
 
-  FLayoutsHeaderLbl := TLabel.Create(FPresetsWrapper);
-  FLayoutsHeaderLbl.Parent := FPresetsWrapper;
-  FLayoutsHeaderLbl.Caption := 'Layouts';
-  FLayoutsHeaderLbl.ShowAccelChar := False;
-  FLayoutsHeaderLbl.Font.Size := 10;
-  FLayoutsHeaderLbl.Font.Style := [fsBold];
-  FLayoutsHeaderLbl.Transparent := True;
-  FLayoutsHeaderLbl.AutoSize := True;
+  // Pinned Stock card (Builder Mode), rebuilt/filled by RebuildMural.
+  FMuralStockPanel := TPanel.Create(FPresetsWrapper);
+  FMuralStockPanel.Parent := FPresetsWrapper;
+  FMuralStockPanel.BevelOuter := bvNone;
+  FMuralStockPanel.BorderStyle := bsNone;
+  FMuralStockPanel.Caption := '';
+  FMuralStockPanel.Tag := 5999;
+  FMuralStockPanel.Cursor := crHandPoint;
+  FMuralStockPanel.ShowHint := True;
+  FMuralStockPanel.OnPaint := @MuralStockPaint;
+  FMuralStockPanel.OnClick := @MuralCardClick;
+  FMuralStockPanel.OnMouseEnter := @PresetCardMouseEnter;
+  FMuralStockPanel.OnMouseLeave := @PresetCardMouseLeave;
 
-  FLayoutsOverrideLbl := TLabel.Create(FPresetsWrapper);
-  FLayoutsOverrideLbl.Parent := FPresetsWrapper;
-  FLayoutsOverrideLbl.Caption := '';
-  FLayoutsOverrideLbl.ShowAccelChar := False;
-  FLayoutsOverrideLbl.Font.Size := 8;
-  FLayoutsOverrideLbl.Transparent := True;
-  FLayoutsOverrideLbl.AutoSize := True;
-  FLayoutsOverrideLbl.Visible := False;
+  FMuralStockImg := TImage.Create(FMuralStockPanel);
+  FMuralStockImg.Parent := FMuralStockPanel;
+  FMuralStockImg.Stretch := True;
+  FMuralStockImg.Proportional := True;
+  FMuralStockImg.Center := True;
+  FMuralStockImg.Tag := 5999;
+  FMuralStockImg.OnClick := @MuralCardClick;
+  FMuralStockImg.OnMouseEnter := @PresetCardMouseEnter;
+  FMuralStockImg.OnMouseLeave := @PresetCardMouseLeave;
 
-  MainForm := nil;
-  if FOwnerForm is Tgoverlayform then
-    MainForm := Tgoverlayform(FOwnerForm);
+  FMuralStockTitleLbl := TLabel.Create(FMuralStockPanel);
+  FMuralStockTitleLbl.Parent := FMuralStockPanel;
+  FMuralStockTitleLbl.Caption := 'Stock';
+  FMuralStockTitleLbl.ShowAccelChar := False;
+  FMuralStockTitleLbl.AutoSize := False;
+  FMuralStockTitleLbl.Font.Size := 11;
+  FMuralStockTitleLbl.Font.Style := [fsBold];
+  FMuralStockTitleLbl.Transparent := True;
+  FMuralStockTitleLbl.Tag := 5999;
+  FMuralStockTitleLbl.OnClick := @MuralCardClick;
+  FMuralStockTitleLbl.OnMouseEnter := @PresetCardMouseEnter;
+  FMuralStockTitleLbl.OnMouseLeave := @PresetCardMouseLeave;
 
-  for i := 0 to 4 do
-  begin
-    FPresetHasIcon[i] := False;
-    Card := TPanel.Create(FPresetsWrapper);
-    Card.Parent := FPresetsWrapper;
-    Card.BevelOuter := bvNone;
-    Card.BorderStyle := bsNone;
-    Card.Caption := '';
-    Card.Tag := 100 + i;
-    Card.Cursor := crHandPoint;
-    Card.ShowHint := True;
-    Card.Hint := LAYOUT_HINTS[i];
-    Card.SetBounds(0, 0, PRESET_CARD_W, PRESET_CARD_H);
-    Card.OnPaint := @LayoutCardPaint;
-    Card.OnClick := @PresetCardClick;
-    Card.OnMouseEnter := @PresetCardMouseEnter;
-    Card.OnMouseLeave := @PresetCardMouseLeave;
+  FMuralStockMetaLbl := TLabel.Create(FMuralStockPanel);
+  FMuralStockMetaLbl.Parent := FMuralStockPanel;
+  FMuralStockMetaLbl.ShowAccelChar := False;
+  FMuralStockMetaLbl.AutoSize := False;
+  FMuralStockMetaLbl.WordWrap := True;
+  FMuralStockMetaLbl.Font.Size := 8;
+  FMuralStockMetaLbl.Transparent := True;
+  FMuralStockMetaLbl.Tag := 5999;
+  FMuralStockMetaLbl.OnClick := @MuralCardClick;
+  FMuralStockMetaLbl.OnMouseEnter := @PresetCardMouseEnter;
+  FMuralStockMetaLbl.OnMouseLeave := @PresetCardMouseLeave;
 
-    IconPath := '';
-    if Assigned(MainForm) then
-      IconPath := MainForm.GetAppBaseDir + 'data/icons/mangohud-next/' + LAYOUT_ICON_FILES[i];
-    if (IconPath = '') or (not FileExists(IconPath)) then
-      IconPath := IncludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0))) +
-        'data/icons/mangohud-next/' + LAYOUT_ICON_FILES[i];
+  FMuralStockYamlBtn := TBitBtn.Create(FMuralStockPanel);
+  FMuralStockYamlBtn.Parent := FMuralStockPanel;
+  FMuralStockYamlBtn.Caption := rsMhThemesEditYaml;
+  FMuralStockYamlBtn.Tag := 6999;
+  FMuralStockYamlBtn.Cursor := crHandPoint;
+  FMuralStockYamlBtn.OnClick := @MuralEditYamlClick;
 
-    if FileExists(IconPath) then
-    begin
-      Img := TImage.Create(Card);
-      Img.Parent := Card;
-      Img.Stretch := True;
-      Img.Proportional := True;
-      Img.Center := True;
-      Img.Transparent := True;
-      Img.SetBounds((PRESET_CARD_W - 70) div 2, 16, 70, 70);
-      Img.Tag := 100 + i;
-      Img.ShowHint := True;
-      Img.Hint := LAYOUT_HINTS[i];
-      Img.OnClick := @PresetCardClick;
-      Img.OnMouseEnter := @PresetCardMouseEnter;
-      Img.OnMouseLeave := @PresetCardMouseLeave;
-      try
-        Img.Picture.LoadFromFile(IconPath);
-        FPresetHasIcon[i] := True;
-      except
-        FPresetHasIcon[i] := False;
-      end;
-      FPresetImages[i] := Img;
-    end;
+  Lbl := FMuralEmptyLbl;
+  FMuralEmptyLbl := TLabel.Create(FPresetsWrapper);
+  FMuralEmptyLbl.Parent := FPresetsWrapper;
+  FMuralEmptyLbl.Caption := rsMhThemesNoResults;
+  FMuralEmptyLbl.ShowAccelChar := False;
+  FMuralEmptyLbl.AutoSize := False;
+  FMuralEmptyLbl.Font.Size := 11;
+  FMuralEmptyLbl.Transparent := True;
+  FMuralEmptyLbl.Visible := False;
+  FreeAndNil(Lbl);
 
-    Lbl := TLabel.Create(Card);
-    Lbl.Parent := Card;
-    Lbl.Caption := LAYOUT_NAMES[i];
-    Lbl.ShowAccelChar := False;
-    Lbl.AutoSize := False;
-    Lbl.Alignment := taCenter;
-    Lbl.Transparent := True;
-    Lbl.Font.Size := 8;
-    Lbl.SetBounds(4, 102, PRESET_CARD_W - 8, 20);
-    Lbl.Tag := 100 + i;
-    Lbl.ShowHint := True;
-    Lbl.Hint := LAYOUT_HINTS[i];
-    Lbl.OnClick := @PresetCardClick;
-    Lbl.OnMouseEnter := @PresetCardMouseEnter;
-    Lbl.OnMouseLeave := @PresetCardMouseLeave;
-
-    FPresetCards[i] := Card;
-    FPresetTitles[i] := Lbl;
-  end;
-
-  FColorHeaderLbl := TLabel.Create(FPresetsWrapper);
-  FColorHeaderLbl.Parent := FPresetsWrapper;
-  FColorHeaderLbl.Caption := 'Color Theme';
-  FColorHeaderLbl.ShowAccelChar := False;
-  FColorHeaderLbl.Font.Size := 10;
-  FColorHeaderLbl.Font.Style := [fsBold];
-  FColorHeaderLbl.Transparent := True;
-  FColorHeaderLbl.AutoSize := True;
-
-  for i := 0 to 3 do
-  begin
-    Card := TPanel.Create(FPresetsWrapper);
-    Card.Parent := FPresetsWrapper;
-    Card.BevelOuter := bvNone;
-    Card.BorderStyle := bsNone;
-    Card.Caption := '';
-    Card.Tag := 200 + i;
-    Card.Cursor := crHandPoint;
-    Card.ShowHint := True;
-    Card.Hint := 'Apply ' + COLOR_NAMES[i] + ' palette to MangoHud Next';
-    Card.SetBounds(0, 0, PRESET_CARD_W, PRESET_CARD_H);
-    Card.OnPaint := @ColorCardPaint;
-    Card.OnClick := @PresetCardClick;
-    Card.OnMouseEnter := @PresetCardMouseEnter;
-    Card.OnMouseLeave := @PresetCardMouseLeave;
-
-    if Assigned(MainForm) and Assigned(MainForm.layoutImageList) then
-    begin
-      Img := TImage.Create(Card);
-      Img.Parent := Card;
-      Img.Stretch := True;
-      Img.Proportional := True;
-      Img.Center := True;
-      Img.Transparent := True;
-      Img.SetBounds((PRESET_CARD_W - 70) div 2, 16, 70, 70);
-      Img.Tag := 200 + i;
-      Img.ShowHint := True;
-      Img.Hint := Card.Hint;
-      Img.OnClick := @PresetCardClick;
-      Img.OnMouseEnter := @PresetCardMouseEnter;
-      Img.OnMouseLeave := @PresetCardMouseLeave;
-      Bmp := TBitmap.Create;
-      try
-        MainForm.layoutImageList.GetBitmap(COLOR_IMGS[i], Bmp);
-        Img.Picture.Assign(Bmp);
-      finally
-        Bmp.Free;
-      end;
-      FColorImages[i] := Img;
-    end;
-
-    Lbl := TLabel.Create(Card);
-    Lbl.Parent := Card;
-    Lbl.Caption := COLOR_NAMES[i];
-    Lbl.ShowAccelChar := False;
-    Lbl.AutoSize := False;
-    Lbl.Alignment := taCenter;
-    Lbl.Transparent := True;
-    Lbl.Font.Size := 8;
-    Lbl.SetBounds(4, 96, PRESET_CARD_W - 8, 20);
-    Lbl.Tag := 200 + i;
-    Lbl.ShowHint := True;
-    Lbl.Hint := Card.Hint;
-    Lbl.OnClick := @PresetCardClick;
-    Lbl.OnMouseEnter := @PresetCardMouseEnter;
-    Lbl.OnMouseLeave := @PresetCardMouseLeave;
-
-    FColorCards[i] := Card;
-    FColorTitles[i] := Lbl;
-  end;
-
-  FThemesHeaderLbl := TLabel.Create(FPresetsWrapper);
-  FThemesHeaderLbl.Parent := FPresetsWrapper;
-  FThemesHeaderLbl.Caption := 'Themes';
-  FThemesHeaderLbl.ShowAccelChar := False;
-  FThemesHeaderLbl.Font.Size := 10;
-  FThemesHeaderLbl.Font.Style := [fsBold];
-  FThemesHeaderLbl.Transparent := True;
-  FThemesHeaderLbl.AutoSize := True;
-
-  FActiveThemeCard := TPanel.Create(FPresetsWrapper);
-  FActiveThemeCard.Parent := FPresetsWrapper;
-  FActiveThemeCard.BevelOuter := bvNone;
-  FActiveThemeCard.BorderStyle := bsNone;
-  FActiveThemeCard.Caption := '';
-  FActiveThemeCard.Tag := 300;
-  FActiveThemeCard.Cursor := crHandPoint;
-  FActiveThemeCard.ShowHint := True;
-  FActiveThemeCard.SetBounds(0, 0, PRESET_WRAPPER_W, ACTIVE_THEME_CARD_H);
-  FActiveThemeCard.OnPaint := @ActiveThemeCardPaint;
-  FActiveThemeCard.OnClick := @BrowseThemesBtnClick;
-  FActiveThemeCard.OnMouseEnter := @PresetCardMouseEnter;
-  FActiveThemeCard.OnMouseLeave := @PresetCardMouseLeave;
-
-  FActiveThemeTitleLbl := TLabel.Create(FActiveThemeCard);
-  FActiveThemeTitleLbl.Parent := FActiveThemeCard;
-  FActiveThemeTitleLbl.Caption := 'No YAML theme active';
-  FActiveThemeTitleLbl.ShowAccelChar := False;
-  FActiveThemeTitleLbl.AutoSize := False;
-  FActiveThemeTitleLbl.Alignment := taLeftJustify;
-  FActiveThemeTitleLbl.Transparent := True;
-  FActiveThemeTitleLbl.Font.Size := 10;
-  FActiveThemeTitleLbl.Font.Style := [fsBold];
-  FActiveThemeTitleLbl.Tag := 300;
-  FActiveThemeTitleLbl.Cursor := crHandPoint;
-  FActiveThemeTitleLbl.OnClick := @BrowseThemesBtnClick;
-  FActiveThemeTitleLbl.OnMouseEnter := @PresetCardMouseEnter;
-  FActiveThemeTitleLbl.OnMouseLeave := @PresetCardMouseLeave;
-
-  FActiveThemeMetaLbl := TLabel.Create(FActiveThemeCard);
-  FActiveThemeMetaLbl.Parent := FActiveThemeCard;
-  FActiveThemeMetaLbl.Caption := '';
-  FActiveThemeMetaLbl.ShowAccelChar := False;
-  FActiveThemeMetaLbl.AutoSize := False;
-  FActiveThemeMetaLbl.Alignment := taLeftJustify;
-  FActiveThemeMetaLbl.Transparent := True;
-  FActiveThemeMetaLbl.Font.Size := 8;
-  FActiveThemeMetaLbl.Tag := 300;
-  FActiveThemeMetaLbl.Cursor := crHandPoint;
-  FActiveThemeMetaLbl.OnClick := @BrowseThemesBtnClick;
-  FActiveThemeMetaLbl.OnMouseEnter := @PresetCardMouseEnter;
-  FActiveThemeMetaLbl.OnMouseLeave := @PresetCardMouseLeave;
-
-  FActiveThemeDescLbl := TLabel.Create(FActiveThemeCard);
-  FActiveThemeDescLbl.Parent := FActiveThemeCard;
-  FActiveThemeDescLbl.Caption := '';
-  FActiveThemeDescLbl.ShowAccelChar := False;
-  FActiveThemeDescLbl.AutoSize := False;
-  FActiveThemeDescLbl.WordWrap := True;
-  FActiveThemeDescLbl.Alignment := taLeftJustify;
-  FActiveThemeDescLbl.Transparent := True;
-  FActiveThemeDescLbl.ShowHint := True;
-  FActiveThemeDescLbl.Font.Size := 8;
-  FActiveThemeDescLbl.Tag := 300;
-  FActiveThemeDescLbl.Cursor := crHandPoint;
-  FActiveThemeDescLbl.OnClick := @BrowseThemesBtnClick;
-  FActiveThemeDescLbl.OnMouseEnter := @PresetCardMouseEnter;
-  FActiveThemeDescLbl.OnMouseLeave := @PresetCardMouseLeave;
-
-  FClearThemeBtn := TBitBtn.Create(FActiveThemeCard);
-  FClearThemeBtn.Parent := FActiveThemeCard;
-  FClearThemeBtn.Caption := 'Clear';
-  FClearThemeBtn.Cursor := crHandPoint;
-  FClearThemeBtn.Visible := False;
-  FClearThemeBtn.Hint := 'Disable active YAML theme and return to Layouts & Color Theme';
-  FClearThemeBtn.ShowHint := True;
-  FClearThemeBtn.OnClick := @ClearThemeBtnClick;
-
-  FPresetBrowseThemesBtn := TBitBtn.Create(FActiveThemeCard);
-  FPresetBrowseThemesBtn.Parent := FActiveThemeCard;
-  FPresetBrowseThemesBtn.Caption := 'Browse All (0) →';
-  FPresetBrowseThemesBtn.Cursor := crHandPoint;
-  FPresetBrowseThemesBtn.OnClick := @BrowseThemesBtnClick;
+  UpdateMuralChips;
 end;
 
 procedure TMangoHudNextUiHelper.BuildDesignerTab;
@@ -1029,6 +928,7 @@ var
   i, Col, Row: Integer;
   Lbl: TLabel;
   SegPanel: TPanel;
+  StarterRow: TPanel;
   Y, CY, CatY: Integer;
   Cat: TPanel;
 begin
@@ -1242,6 +1142,54 @@ begin
   FPaletteListBtn.BorderSpacing.Top := 11;
   FPaletteListBtn.SetBounds(FPaletteSearchRow.ClientWidth - 62, 11, 26, 26);
   FPaletteListBtn.OnClick := @PaletteModeBtnClick;
+
+  // Starter actions: document operations (start from a layout template /
+  // apply a curated palette to the current document), not theme selection.
+  StarterRow := TPanel.Create(FPalettePanel);
+  StarterRow.Parent := FPalettePanel;
+  StarterRow.Align := alTop;
+  StarterRow.Height := 104;
+  StarterRow.BevelOuter := bvNone;
+  StarterRow.Caption := '';
+  with TLabel.Create(StarterRow) do
+  begin
+    Parent := StarterRow;
+    Caption := rsMhThemesStarterLayout;
+    ShowAccelChar := False;
+    Transparent := True;
+    SetBounds(10, 6, 180, 16);
+  end;
+  FStarterLayoutCombo := TComboBox.Create(StarterRow);
+  FStarterLayoutCombo.Parent := StarterRow;
+  FStarterLayoutCombo.Style := csDropDownList;
+  FStarterLayoutCombo.Items.Add('Basic');
+  FStarterLayoutCombo.Items.Add('Detailed');
+  FStarterLayoutCombo.Items.Add('Basic Horizontal');
+  FStarterLayoutCombo.Items.Add('FPS Only');
+  FStarterLayoutCombo.Items.Add('Multi-Window');
+  FStarterLayoutCombo.ItemIndex := -1;
+  FStarterLayoutCombo.Anchors := [akLeft, akRight, akTop];
+  FStarterLayoutCombo.SetBounds(10, 24, 220, 26);
+  FStarterLayoutCombo.OnChange := @StarterLayoutChange;
+  with TLabel.Create(StarterRow) do
+  begin
+    Parent := StarterRow;
+    Caption := rsMhThemesApplyPalette;
+    ShowAccelChar := False;
+    Transparent := True;
+    SetBounds(10, 56, 180, 16);
+  end;
+  FPaletteApplyCombo := TComboBox.Create(StarterRow);
+  FPaletteApplyCombo.Parent := StarterRow;
+  FPaletteApplyCombo.Style := csDropDownList;
+  FPaletteApplyCombo.Items.Add('Next Stock');
+  FPaletteApplyCombo.Items.Add('Goverlay');
+  FPaletteApplyCombo.Items.Add('Simple White');
+  FPaletteApplyCombo.Items.Add('Old Afterburner');
+  FPaletteApplyCombo.ItemIndex := -1;
+  FPaletteApplyCombo.Anchors := [akLeft, akRight, akTop];
+  FPaletteApplyCombo.SetBounds(10, 74, 220, 26);
+  FPaletteApplyCombo.OnChange := @PaletteApplyChange;
 
   FPaletteScroll := TScrollBox.Create(FPalettePanel);
   FPaletteScroll.Parent := FPalettePanel;
@@ -3756,76 +3704,16 @@ begin
          MainForm.FMangoHudNextMissingBanner.Visible and
          (MainForm.FMangoHudNextMissingBanner.Parent = FPresetTab) then
       begin
-        MainForm.FMangoHudNextMissingBanner.SetBounds(16, 12, Max(200, FPresetTab.ClientWidth - 32), 72);
+        MainForm.FMangoHudNextMissingBanner.SetBounds(16,
+          IfThen(Assigned(FMuralToolbar), FMuralToolbar.Height + 12, 12),
+          Max(200, FPresetTab.ClientWidth - 32), 72);
         MainForm.FMangoHudNextMissingBanner.BringToFront;
         TopPad := Max(MainForm.FMangoHudNextMissingBanner.Top +
           MainForm.FMangoHudNextMissingBanner.Height + 16, TopPad);
       end;
     end;
 
-    if Assigned(FLayoutsHeaderLbl) then
-    begin
-      FLayoutsHeaderLbl.Left := 0;
-      FLayoutsHeaderLbl.Top := TopPad;
-    end;
-    if Assigned(FLayoutsOverrideLbl) and Assigned(FLayoutsHeaderLbl) then
-    begin
-      FLayoutsOverrideLbl.Left := FLayoutsHeaderLbl.Left + FLayoutsHeaderLbl.Width + 10;
-      FLayoutsOverrideLbl.Top := TopPad + 2;
-    end;
-
-    LayoutTop := TopPad + HDR_TO_CARD;
-    CardW5 := (GridW - 4 * PRESET_CARD_GAP) div 5;
-    for i := 0 to 4 do
-      if Assigned(FPresetCards[i]) then
-      begin
-        X := i * (CardW5 + PRESET_CARD_GAP);
-        if i = 4 then CW := GridW - X else CW := CardW5;
-        FPresetCards[i].SetBounds(X, LayoutTop, CW, PRESET_CARD_H);
-        if Assigned(FPresetImages[i]) then
-          FPresetImages[i].SetBounds((CW - 70) div 2, 16, 70, 70);
-        if Assigned(FPresetTitles[i]) then
-          FPresetTitles[i].SetBounds(4, 96, CW - 8, 20);
-      end;
-
-    ColorHdrTop := LayoutTop + PRESET_CARD_H + SEC_GAP;
-    if Assigned(FColorHeaderLbl) then
-    begin
-      FColorHeaderLbl.Left := 0;
-      FColorHeaderLbl.Top := ColorHdrTop;
-    end;
-    ColorTop := ColorHdrTop + HDR_TO_CARD;
-    CardW4 := (GridW - 3 * PRESET_CARD_GAP) div 4;
-    for i := 0 to 3 do
-      if Assigned(FColorCards[i]) then
-      begin
-        X := i * (CardW4 + PRESET_CARD_GAP);
-        if i = 3 then CW := GridW - X else CW := CardW4;
-        FColorCards[i].SetBounds(X, ColorTop, CW, PRESET_CARD_H);
-        if Assigned(FColorImages[i]) then
-          FColorImages[i].SetBounds((CW - 70) div 2, 16, 70, 70);
-        if Assigned(FColorTitles[i]) then
-          FColorTitles[i].SetBounds(4, 96, CW - 8, 20);
-      end;
-
-    ThemeHdrTop := ColorTop + PRESET_CARD_H + SEC_GAP;
-    if Assigned(FThemesHeaderLbl) then
-    begin
-      FThemesHeaderLbl.Left := 0;
-      FThemesHeaderLbl.Top := ThemeHdrTop;
-    end;
-
-    ThemeTop := ThemeHdrTop + HDR_TO_CARD;
-    if Assigned(FActiveThemeCard) then
-    begin
-      FActiveThemeCard.SetBounds(0, ThemeTop, GridW, ACTIVE_THEME_CARD_H);
-      LayoutActiveThemeCard;
-    end;
-
-    TotalH := Max(ViewH, ThemeTop + ACTIVE_THEME_CARD_H + 84);
-    FPresetsWrapper.SetBounds(PRESET_OUTER_PAD, 0, GridW, TotalH);
-
-    UpdatePresetCardStyles;
+    LayoutMural(GridW, TopPad);
   end;
 
   if AContentW < 1100 then
@@ -4049,6 +3937,11 @@ var
 begin
   if not (Sender is TControl) then Exit;
   SenderTag := TControl(Sender).Tag;
+  if (SenderTag >= 5000) or (SenderTag = 5999) then
+  begin
+    MuralCardClick(Sender);
+    Exit;
+  end;
   if (SenderTag >= 100) and (SenderTag <= 104) then
   begin
     Idx := SenderTag - 100;
@@ -4069,21 +3962,15 @@ begin
   if not (Sender is TControl) then Exit;
   SenderTag := TControl(Sender).Tag;
   NewHover := nil;
-  for i := 0 to 4 do
-    if Assigned(FPresetCards[i]) and (FPresetCards[i].Tag = SenderTag) then
+  for i := 0 to High(FMuralCards) do
+    if Assigned(FMuralCards[i].Panel) and (FMuralCards[i].Panel.Tag = SenderTag) then
     begin
-      NewHover := FPresetCards[i];
+      NewHover := FMuralCards[i].Panel;
       Break;
     end;
-  if not Assigned(NewHover) then
-    for i := 0 to 3 do
-      if Assigned(FColorCards[i]) and (FColorCards[i].Tag = SenderTag) then
-      begin
-        NewHover := FColorCards[i];
-        Break;
-      end;
-  if (not Assigned(NewHover)) and Assigned(FActiveThemeCard) and (FActiveThemeCard.Tag = SenderTag) then
-    NewHover := FActiveThemeCard;
+  if (not Assigned(NewHover)) and Assigned(FMuralStockPanel) and
+     (FMuralStockPanel.Tag = SenderTag) then
+    NewHover := FMuralStockPanel;
 
   if NewHover <> FHoveredPresetCard then
   begin
@@ -4421,73 +4308,16 @@ begin
 end;
 
 procedure TMangoHudNextUiHelper.ActiveThemeCardPaint(Sender: TObject);
-const
-  BADGE_TEXT = 'Active';
 var
   Card: TPanel;
   IsSelected, IsHovered: Boolean;
-  TitleX, TitleW, BadgeW, BadgeX, BadgeY, MaxRight: Integer;
-  BadgeBg, BadgeBdr, BadgeFg: TColor;
 begin
+  // Dormant: the active-theme strip was replaced by the Themes mural.
+  if not (Sender is TPanel) then Exit;
   Card := TPanel(Sender);
   IsSelected := (FActiveThemeCardId <> '') and (not FConfig.CustomYaml);
   IsHovered := (Card = FHoveredPresetCard);
   DrawCardChrome(Card, IsSelected, IsHovered, False, False);
-  if IsSelected then
-  begin
-    DrawThemePreviewViewport(Card.Canvas, Rect(10, 10, 10 + ACTIVE_THEME_THUMB_W, Card.Height - 10),
-      FActiveThemePreview, 'No preview', CurrentTheme = tmLight, True);
-
-    if Assigned(FActiveThemeTitleLbl) then
-    begin
-      TitleX := FActiveThemeTitleLbl.Left;
-      Card.Canvas.Font.Assign(FActiveThemeTitleLbl.Font);
-      TitleW := Card.Canvas.TextWidth(FActiveThemeTitleLbl.Caption);
-
-      Card.Canvas.Font.Size := 8;
-      Card.Canvas.Font.Style := [fsBold];
-      BadgeW := Card.Canvas.TextWidth(BADGE_TEXT) + 22;
-      BadgeX := TitleX + TitleW + 10;
-      BadgeY := FActiveThemeTitleLbl.Top + 1;
-
-      if Assigned(FClearThemeBtn) and FClearThemeBtn.Visible then
-        MaxRight := FClearThemeBtn.Left - 12
-      else if Assigned(FPresetBrowseThemesBtn) then
-        MaxRight := FPresetBrowseThemesBtn.Left - 12
-      else
-        MaxRight := Card.Width - 16;
-
-      if BadgeX + BadgeW <= MaxRight then
-      begin
-        if CurrentTheme = tmLight then
-        begin
-          BadgeBg := RGBToColor(209, 250, 229);
-          BadgeBdr := RGBToColor(16, 185, 129);
-          BadgeFg := RGBToColor(6, 95, 70);
-        end
-        else
-        begin
-          BadgeBg := RGBToColor(16, 62, 54);
-          BadgeBdr := RGBToColor(52, 211, 153);
-          BadgeFg := RGBToColor(110, 231, 183);
-        end;
-
-        Card.Canvas.Brush.Style := bsSolid;
-        Card.Canvas.Brush.Color := BadgeBg;
-        Card.Canvas.Pen.Color := BadgeBdr;
-        Card.Canvas.Pen.Width := 1;
-        Card.Canvas.RoundRect(BadgeX, BadgeY, BadgeX + BadgeW, BadgeY + 18, 18, 18);
-
-        Card.Canvas.Brush.Color := BadgeBdr;
-        Card.Canvas.Ellipse(BadgeX + 7, BadgeY + 6, BadgeX + 13, BadgeY + 12);
-
-        Card.Canvas.Brush.Style := bsClear;
-        Card.Canvas.Font.Color := BadgeFg;
-        Card.Canvas.TextOut(BadgeX + 16, BadgeY + 2, BADGE_TEXT);
-        Card.Canvas.Brush.Style := bsSolid;
-      end;
-    end;
-  end;
 end;
 
 procedure TMangoHudNextUiHelper.LayoutActiveThemeCard;
@@ -4535,168 +4365,66 @@ end;
 procedure TMangoHudNextUiHelper.RefreshThemeStrip;
 var
   Theme: TMangoHudNextTheme;
-  AuthPart, SrcPart, Meta: string;
 begin
   if not Assigned(FThemeRegistry) then Exit;
   if Assigned(FPresetBrowseThemesBtn) then
     FPresetBrowseThemesBtn.Caption := Format('Browse All (%d) →', [FThemeRegistry.Count]);
 
-  FActiveThemePreview.Clear;
-  Theme := nil;
+  // Legacy slot-0 semantics kept for callers/tests: the resolved active
+  // theme (Stock in Builder Mode), 0 while Custom YAML is active.
+  FActiveThemeCardId := '';
+  FVisibleThemeCardCount := 0;
   if not FConfig.CustomYaml then
   begin
+    Theme := nil;
     if Trim(FConfig.ActiveTheme) <> '' then
       Theme := FThemeRegistry.FindById(FConfig.ActiveTheme);
     if not Assigned(Theme) then
       Theme := FThemeRegistry.FindById(STOCK_THEME_ID);
+    if Assigned(Theme) then
+    begin
+      FActiveThemeCardId := Theme.Id;
+      FVisibleThemeCardCount := 1;
+    end;
   end;
 
-  if Assigned(Theme) then
-  begin
-    FVisibleThemeCardCount := 1;
-    FActiveThemeCardId := Theme.Id;
-    if Assigned(FThemesHeaderLbl) then
-      FThemesHeaderLbl.Caption := 'Active Theme';
-    if Assigned(FActiveThemeTitleLbl) then
-      FActiveThemeTitleLbl.Caption := Theme.Name;
-
-    if Theme.Author <> '' then AuthPart := 'by ' + Theme.Author else AuthPart := 'Community / Local';
-    if Theme.IsUserTheme then SrcPart := 'User' else SrcPart := 'Built-in';
-    Meta := AuthPart + '  ·  ' + CapitalizeWord(Theme.Category) + '  ·  ' + SrcPart;
-    if Assigned(FActiveThemeMetaLbl) then
-      FActiveThemeMetaLbl.Caption := Meta;
-
-    if Assigned(FActiveThemeDescLbl) then
-    begin
-      FActiveThemeDescLbl.Caption := Trim(Theme.Description);
-      FActiveThemeDescLbl.Hint := Trim(Theme.Description);
-      FActiveThemeDescLbl.Visible := Trim(Theme.Description) <> '';
-    end;
-
-    if (Theme.PreviewPath <> '') and FileExists(Theme.PreviewPath) then
-      try
-        FActiveThemePreview.LoadFromFile(Theme.PreviewPath);
-      except
-        FActiveThemePreview.Clear;
-      end;
-
-    if Assigned(FClearThemeBtn) then
-      FClearThemeBtn.Visible := not Theme.IsStock;
-    if Assigned(FActiveThemeCard) then
-    begin
-      FActiveThemeCard.Hint := Theme.Description;
-      if FActiveThemeCard.Hint = '' then FActiveThemeCard.Hint := Theme.Name;
-    end;
-    if Assigned(FLayoutsOverrideLbl) then
-    begin
-      if Theme.IsStock then
-      begin
-        FLayoutsOverrideLbl.Caption := '';
-        FLayoutsOverrideLbl.Visible := False;
-      end
-      else
-      begin
-        FLayoutsOverrideLbl.Caption := '·  Overridden by ' + Theme.Name + ' (click a layout to switch back)';
-        FLayoutsOverrideLbl.Visible := True;
-      end;
-    end;
-  end
-  else if FConfig.CustomYaml then
-  begin
-    FVisibleThemeCardCount := 0;
-    FActiveThemeCardId := '';
-    if Assigned(FThemesHeaderLbl) then
-      FThemesHeaderLbl.Caption := 'Themes';
-    if Assigned(FActiveThemeTitleLbl) then
-      FActiveThemeTitleLbl.Caption := 'Custom YAML override active';
-    if Assigned(FActiveThemeMetaLbl) then
-      FActiveThemeMetaLbl.Caption := 'Layouts, Color Theme, and YAML Themes are paused while Custom YAML is enabled.';
-    if Assigned(FActiveThemeDescLbl) then
-    begin
-      FActiveThemeDescLbl.Caption := '';
-      FActiveThemeDescLbl.Hint := '';
-      FActiveThemeDescLbl.Visible := False;
-    end;
-    if Assigned(FClearThemeBtn) then
-      FClearThemeBtn.Visible := False;
-    if Assigned(FActiveThemeCard) then
-      FActiveThemeCard.Hint := 'Browse available MangoHud Next YAML themes';
-    if Assigned(FLayoutsOverrideLbl) then
-    begin
-      FLayoutsOverrideLbl.Caption := '·  Paused while Custom YAML is active';
-      FLayoutsOverrideLbl.Visible := True;
-    end;
-  end
-  else
-  begin
-    FVisibleThemeCardCount := 0;
-    FActiveThemeCardId := '';
-    if Assigned(FThemesHeaderLbl) then
-      FThemesHeaderLbl.Caption := 'Themes';
-    if Assigned(FActiveThemeTitleLbl) then
-      FActiveThemeTitleLbl.Caption := 'No YAML theme active';
-    if Assigned(FActiveThemeMetaLbl) then
-      FActiveThemeMetaLbl.Caption := Format('Using Layouts & Color Theme above. Explore %d built-in and user themes.', [FThemeRegistry.Count]);
-    if Assigned(FActiveThemeDescLbl) then
-    begin
-      FActiveThemeDescLbl.Caption := '';
-      FActiveThemeDescLbl.Hint := '';
-      FActiveThemeDescLbl.Visible := False;
-    end;
-    if Assigned(FClearThemeBtn) then
-      FClearThemeBtn.Visible := False;
-    if Assigned(FActiveThemeCard) then
-      FActiveThemeCard.Hint := 'Browse available MangoHud Next YAML themes';
-    if Assigned(FLayoutsOverrideLbl) then
-      FLayoutsOverrideLbl.Visible := False;
-  end;
-
-  LayoutActiveThemeCard;
-  if Assigned(FActiveThemeCard) then
-    FActiveThemeCard.Invalidate;
+  RebuildMural;
 end;
 
 procedure TMangoHudNextUiHelper.UpdatePresetCardStyles;
 var
   i: Integer;
-  TitleCol, DimTitleCol, SubCol: TColor;
-  IsOverridden: Boolean;
+  TitleCol, SubCol: TColor;
 begin
   if CurrentTheme = tmLight then
   begin
     TitleCol := LightTextColor;
-    DimTitleCol := RGBToColor(100, 116, 139);
     SubCol := RGBToColor(71, 85, 105);
   end
   else
   begin
     TitleCol := DarkTextColor;
-    DimTitleCol := RGBToColor(170, 170, 170);
     SubCol := RGBToColor(170, 170, 204);
   end;
 
-  IsOverridden := (FConfig.ActiveTheme <> '') or FConfig.CustomYaml;
-  if Assigned(FLayoutsHeaderLbl) then FLayoutsHeaderLbl.Font.Color := TitleCol;
-  if Assigned(FLayoutsOverrideLbl) then FLayoutsOverrideLbl.Font.Color := SubCol;
-  if Assigned(FColorHeaderLbl) then FColorHeaderLbl.Font.Color := TitleCol;
-  if Assigned(FThemesHeaderLbl) then FThemesHeaderLbl.Font.Color := TitleCol;
-
-  for i := 0 to 4 do
+  if Assigned(FMuralStockTitleLbl) then
+    FMuralStockTitleLbl.Font.Color := TitleCol;
+  if Assigned(FMuralStockMetaLbl) then
+    FMuralStockMetaLbl.Font.Color := SubCol;
+  if Assigned(FMuralEmptyLbl) then
+    FMuralEmptyLbl.Font.Color := SubCol;
+  for i := 0 to High(FMuralHeaders) do
+    if Assigned(FMuralHeaders[i].Lbl) then
+      FMuralHeaders[i].Lbl.Font.Color := TitleCol;
+  for i := 0 to High(FMuralCards) do
   begin
-    if Assigned(FPresetCards[i]) then FPresetCards[i].Invalidate;
-    if Assigned(FPresetTitles[i]) then
-      FPresetTitles[i].Font.Color := IfThen(IsOverridden, DimTitleCol, TitleCol);
+    if Assigned(FMuralCards[i].Panel) then FMuralCards[i].Panel.Invalidate;
+    if Assigned(FMuralCards[i].NameLbl) then
+      FMuralCards[i].NameLbl.Font.Color := TitleCol;
+    if Assigned(FMuralCards[i].MetaLbl) then
+      FMuralCards[i].MetaLbl.Font.Color := SubCol;
   end;
-  for i := 0 to 3 do
-  begin
-    if Assigned(FColorCards[i]) then FColorCards[i].Invalidate;
-    if Assigned(FColorTitles[i]) then
-      FColorTitles[i].Font.Color := IfThen(IsOverridden, DimTitleCol, TitleCol);
-  end;
-  if Assigned(FActiveThemeCard) then FActiveThemeCard.Invalidate;
-  if Assigned(FActiveThemeTitleLbl) then FActiveThemeTitleLbl.Font.Color := TitleCol;
-  if Assigned(FActiveThemeMetaLbl) then FActiveThemeMetaLbl.Font.Color := SubCol;
-  if Assigned(FActiveThemeDescLbl) then FActiveThemeDescLbl.Font.Color := SubCol;
+  if Assigned(FMuralStockPanel) then FMuralStockPanel.Invalidate;
 end;
 
 procedure TMangoHudNextUiHelper.StyleActiveThemeButtons;
@@ -6176,23 +5904,497 @@ begin
 end;
 
 
-procedure TMangoHudNextUiHelper.BrowseThemesBtnClick(Sender: TObject);
-var
-  Dlg: TMangoHudNextThemesDialog;
+function TMangoHudNextUiHelper.MuralSectionOf(ATheme: TMangoHudNextTheme): string;
 begin
-  Dlg := TMangoHudNextThemesDialog.CreateWithRegistry(
-    FOwnerForm, FThemeRegistry, GetBuiltInThemesDir,
-    TConfigManager.GetMangoHudNextUserThemesDir, FConfig.ActiveTheme
-  );
-  try
-    Dlg.ShowModal;
-    if Dlg.ActionResult = tdaApply then
-      SelectTheme(Dlg.SelectedThemeId)
-    else if Dlg.ActionResult = tdaEditYaml then
-      EditThemeInYaml(Dlg.SelectedThemeId);
-  finally
-    Dlg.Free;
+  if not Assigned(ATheme) then Exit('minimal');
+  if ATheme.IsUserTheme then Exit('user');
+  if LowerCase(Trim(ATheme.Category)) = 'horizontal' then Exit('horizontal');
+  if LowerCase(Trim(ATheme.Category)) = 'vertical' then Exit('vertical');
+  Result := 'minimal';
+end;
+
+function TMangoHudNextUiHelper.MuralIsActive(ATheme: TMangoHudNextTheme): Boolean;
+begin
+  Result := False;
+  if not Assigned(ATheme) then Exit;
+  if ATheme.IsStock then
+    Result := Trim(FConfig.ActiveTheme) = ''
+  else
+    Result := SameText(Trim(FConfig.ActiveTheme), ATheme.Id);
+end;
+
+procedure TMangoHudNextUiHelper.ClearMuralCards;
+var
+  i: Integer;
+begin
+  for i := 0 to High(FMuralCards) do
+    if Assigned(FMuralCards[i].Panel) then FMuralCards[i].Panel.Free;
+  SetLength(FMuralCards, 0);
+  for i := 0 to High(FMuralHeaders) do
+    if Assigned(FMuralHeaders[i].Lbl) then FMuralHeaders[i].Lbl.Free;
+  SetLength(FMuralHeaders, 0);
+  FMuralVisibleCount := 0;
+end;
+
+procedure TMangoHudNextUiHelper.RebuildMural;
+var
+  i, Idx: Integer;
+  Theme, StockTheme: TMangoHudNextTheme;
+  Q, Meta, SrcPart: string;
+  Card: TPanel;
+  Img: TImage;
+  NameLbl, MetaLbl: TLabel;
+  YamlBtn: TBitBtn;
+  SecLbl: TLabel;
+  Sections: array[0..3] of string;
+  SecCaps: array[0..3] of string;
+  s: Integer;
+  HasSection: Boolean;
+begin
+  if not Assigned(FPresetsWrapper) or not Assigned(FThemeRegistry) then Exit;
+  ClearMuralCards;
+
+  Q := '';
+  if Assigned(FMuralSearchEdit) then Q := FMuralSearchEdit.Text;
+
+  // Pinned Stock card.
+  StockTheme := FThemeRegistry.FindById(STOCK_THEME_ID);
+  FMuralStockVisible := Assigned(StockTheme) and
+    StockTheme.MatchesQuery(Q, FMuralFilter);
+  if Assigned(FMuralStockPanel) then
+    FMuralStockPanel.Visible := FMuralStockVisible;
+  if FMuralStockVisible then
+  begin
+    if Assigned(FMuralStockTitleLbl) then
+    begin
+      FMuralStockTitleLbl.Caption := StockTheme.Name;
+      if MuralIsActive(StockTheme) then
+        FMuralStockTitleLbl.Caption := FMuralStockTitleLbl.Caption +
+          '  ● ' + rsMhThemesActive;
+    end;
+    if Assigned(FMuralStockMetaLbl) then
+    begin
+      FMuralStockMetaLbl.Caption := Trim(StockTheme.Author) + '  ·  ' +
+        StockTheme.Description;
+      FMuralStockMetaLbl.Hint := FMuralStockMetaLbl.Caption;
+    end;
+    if Assigned(FMuralStockImg) then
+    begin
+      FMuralStockImg.Picture.Clear;
+      if (StockTheme.PreviewPath <> '') and FileExists(StockTheme.PreviewPath) then
+        try
+          FMuralStockImg.Picture.LoadFromFile(StockTheme.PreviewPath);
+        except
+          FMuralStockImg.Picture.Clear;
+        end;
+    end;
   end;
+
+  // Grouped theme cards.
+  Sections[0] := 'horizontal';
+  Sections[1] := 'vertical';
+  Sections[2] := 'minimal';
+  Sections[3] := 'user';
+  SecCaps[0] := rsMhThemesCatHorizontal;
+  SecCaps[1] := rsMhThemesCatVertical;
+  SecCaps[2] := rsMhThemesCatMinimal;
+  SecCaps[3] := rsMhThemesCatUser;
+
+  Idx := 0;
+  for i := 0 to FThemeRegistry.Count - 1 do
+  begin
+    Theme := FThemeRegistry.GetTheme(i);
+    if (not Assigned(Theme)) or Theme.IsStock then Continue;
+    if not Theme.MatchesQuery(Q, FMuralFilter) then Continue;
+
+    SetLength(FMuralCards, Idx + 1);
+    FMuralCards[Idx].Theme := Theme;
+    FMuralCards[Idx].Section := MuralSectionOf(Theme);
+
+    Card := TPanel.Create(FPresetsWrapper);
+    Card.Parent := FPresetsWrapper;
+    Card.BevelOuter := bvNone;
+    Card.BorderStyle := bsNone;
+    Card.Caption := '';
+    Card.Tag := 5000 + Idx;
+    Card.Cursor := crHandPoint;
+    Card.ShowHint := True;
+    Card.Hint := Trim(Theme.Description);
+    if Card.Hint = '' then Card.Hint := Theme.Name;
+    Card.OnPaint := @MuralCardPaint;
+    Card.OnClick := @MuralCardClick;
+    Card.OnMouseEnter := @PresetCardMouseEnter;
+    Card.OnMouseLeave := @PresetCardMouseLeave;
+    FMuralCards[Idx].Panel := Card;
+
+    Img := TImage.Create(Card);
+    Img.Parent := Card;
+    Img.Stretch := True;
+    Img.Proportional := True;
+    Img.Center := True;
+    Img.Tag := 5000 + Idx;
+    Img.OnClick := @MuralCardClick;
+    Img.OnMouseEnter := @PresetCardMouseEnter;
+    Img.OnMouseLeave := @PresetCardMouseLeave;
+    if (Theme.PreviewPath <> '') and FileExists(Theme.PreviewPath) then
+      try
+        Img.Picture.LoadFromFile(Theme.PreviewPath);
+      except
+        Img.Picture.Clear;
+      end;
+    FMuralCards[Idx].Img := Img;
+
+    NameLbl := TLabel.Create(Card);
+    NameLbl.Parent := Card;
+    NameLbl.Caption := Theme.Name;
+    if MuralIsActive(Theme) then
+      NameLbl.Caption := NameLbl.Caption + '  ● ' + rsMhThemesActive;
+    NameLbl.ShowAccelChar := False;
+    NameLbl.AutoSize := False;
+    NameLbl.Font.Size := 10;
+    NameLbl.Font.Style := [fsBold];
+    NameLbl.Transparent := True;
+    NameLbl.Tag := 5000 + Idx;
+    NameLbl.OnClick := @MuralCardClick;
+    NameLbl.OnMouseEnter := @PresetCardMouseEnter;
+    NameLbl.OnMouseLeave := @PresetCardMouseLeave;
+    FMuralCards[Idx].NameLbl := NameLbl;
+
+    MetaLbl := TLabel.Create(Card);
+    MetaLbl.Parent := Card;
+    if Trim(Theme.Author) <> '' then Meta := 'by ' + Theme.Author
+    else Meta := Theme.Name;
+    if Theme.IsUserTheme then SrcPart := rsMhThemesCatUser
+    else SrcPart := rsMhThemesBuiltin;
+    Meta := Format(rsMhThemesMeta, [Meta,
+      CapitalizeWord(Theme.Category), SrcPart]);
+    MetaLbl.Caption := Meta;
+    MetaLbl.ShowAccelChar := False;
+    MetaLbl.AutoSize := False;
+    MetaLbl.Font.Size := 8;
+    MetaLbl.Transparent := True;
+    MetaLbl.Tag := 5000 + Idx;
+    MetaLbl.OnClick := @MuralCardClick;
+    MetaLbl.OnMouseEnter := @PresetCardMouseEnter;
+    MetaLbl.OnMouseLeave := @PresetCardMouseLeave;
+    FMuralCards[Idx].MetaLbl := MetaLbl;
+
+    YamlBtn := TBitBtn.Create(Card);
+    YamlBtn.Parent := Card;
+    YamlBtn.Caption := rsMhThemesEditYaml;
+    YamlBtn.Tag := 6000 + Idx;
+    YamlBtn.Cursor := crHandPoint;
+    YamlBtn.OnClick := @MuralEditYamlClick;
+    FMuralCards[Idx].YamlBtn := YamlBtn;
+
+    Inc(Idx);
+  end;
+  FMuralVisibleCount := Idx;
+
+  // Section headers (only for sections with visible cards).
+  for s := 0 to 3 do
+  begin
+    HasSection := False;
+    for i := 0 to High(FMuralCards) do
+      if FMuralCards[i].Section = Sections[s] then
+      begin
+        HasSection := True;
+        Break;
+      end;
+    if not HasSection then Continue;
+    SecLbl := TLabel.Create(FPresetsWrapper);
+    SecLbl.Parent := FPresetsWrapper;
+    SecLbl.Caption := SecCaps[s];
+    SecLbl.ShowAccelChar := False;
+    SecLbl.AutoSize := False;
+    SecLbl.Font.Size := 10;
+    SecLbl.Font.Style := [fsBold];
+    SecLbl.Transparent := True;
+    SetLength(FMuralHeaders, Length(FMuralHeaders) + 1);
+    FMuralHeaders[High(FMuralHeaders)].Section := Sections[s];
+    FMuralHeaders[High(FMuralHeaders)].Lbl := SecLbl;
+  end;
+
+  if Assigned(FMuralEmptyLbl) then
+    FMuralEmptyLbl.Visible := (Idx = 0) and (not FMuralStockVisible);
+
+  LayoutMural(0, 16);
+  UpdatePresetCardStyles;
+end;
+
+procedure TMangoHudNextUiHelper.LayoutMural(AGridW, ATopPad: Integer);
+const
+  MURAL_GAP = 14;
+  MURAL_HDR_H = 24;
+  MURAL_SEC_GAP = 18;
+  MURAL_STOCK_H = 104;
+var
+  i, s, ViewW, GridW, Y, Cols, CardW, PrevH, CardH, X, CW: Integer;
+  Sections: array[0..3] of string;
+  Col: Integer;
+  HasSection: Boolean;
+  HdrLbl: TLabel;
+begin
+  if not Assigned(FPresetsWrapper) then Exit;
+  if Assigned(FPresetsScrollBox) and (FPresetsScrollBox.ClientWidth > 100) then
+    ViewW := FPresetsScrollBox.ClientWidth
+  else
+    ViewW := PRESET_WRAPPER_W + 2 * PRESET_OUTER_PAD;
+  if AGridW > 0 then
+    GridW := AGridW
+  else
+    GridW := Max(680, ViewW - 2 * PRESET_OUTER_PAD);
+
+  Sections[0] := 'horizontal';
+  Sections[1] := 'vertical';
+  Sections[2] := 'minimal';
+  Sections[3] := 'user';
+
+  Y := ATopPad;
+  if Assigned(FMuralStockPanel) and FMuralStockVisible then
+  begin
+    FMuralStockPanel.SetBounds(0, Y, GridW, MURAL_STOCK_H);
+    if Assigned(FMuralStockImg) then
+      FMuralStockImg.SetBounds(8, 8, 190, MURAL_STOCK_H - 16);
+    if Assigned(FMuralStockTitleLbl) then
+      FMuralStockTitleLbl.SetBounds(212, 12, Max(100, GridW - 330), 20);
+    if Assigned(FMuralStockMetaLbl) then
+      FMuralStockMetaLbl.SetBounds(212, 36, Max(100, GridW - 330), 52);
+    if Assigned(FMuralStockYamlBtn) then
+      FMuralStockYamlBtn.SetBounds(GridW - 104, MURAL_STOCK_H - 40, 92, 28);
+    Y := Y + MURAL_STOCK_H + MURAL_SEC_GAP;
+  end;
+
+  Cols := Max(1, Min(4, (GridW + MURAL_GAP) div (290 + MURAL_GAP)));
+  CardW := (GridW - (Cols - 1) * MURAL_GAP) div Cols;
+  PrevH := Max(96, Min(168, (CardW * 9) div 16));
+  CardH := PrevH + 62;
+
+  for s := 0 to 3 do
+  begin
+    HasSection := False;
+    HdrLbl := nil;
+    for i := 0 to High(FMuralHeaders) do
+      if FMuralHeaders[i].Section = Sections[s] then
+      begin
+        HasSection := True;
+        HdrLbl := FMuralHeaders[i].Lbl;
+        Break;
+      end;
+    if not HasSection then Continue;
+    if Assigned(HdrLbl) then HdrLbl.SetBounds(0, Y, GridW, 20);
+    Y := Y + MURAL_HDR_H;
+    Col := 0;
+    X := 0;
+    for i := 0 to High(FMuralCards) do
+    begin
+      if FMuralCards[i].Section <> Sections[s] then Continue;
+      if Col = Cols - 1 then CW := GridW - X else CW := CardW;
+      if Assigned(FMuralCards[i].Panel) then
+        FMuralCards[i].Panel.SetBounds(X, Y, CW, CardH);
+      if Assigned(FMuralCards[i].Img) then
+        FMuralCards[i].Img.SetBounds(6, 6, Max(10, CW - 12), PrevH);
+      if Assigned(FMuralCards[i].NameLbl) then
+        FMuralCards[i].NameLbl.SetBounds(10, PrevH + 9, Max(10, CW - 104), 18);
+      if Assigned(FMuralCards[i].MetaLbl) then
+        FMuralCards[i].MetaLbl.SetBounds(10, PrevH + 29, Max(10, CW - 104), 16);
+      if Assigned(FMuralCards[i].YamlBtn) then
+        FMuralCards[i].YamlBtn.SetBounds(Max(10, CW - 94), PrevH + 10, 84, 24);
+      Inc(Col);
+      X := X + CW + MURAL_GAP;
+      if Col >= Cols then
+      begin
+        Col := 0;
+        X := 0;
+        Y := Y + CardH + MURAL_GAP;
+      end;
+    end;
+    if Col > 0 then Y := Y + CardH + MURAL_GAP;
+    Y := Y + MURAL_SEC_GAP;
+  end;
+
+  if Assigned(FMuralEmptyLbl) and FMuralEmptyLbl.Visible then
+  begin
+    FMuralEmptyLbl.SetBounds(0, Y, GridW, 24);
+    Y := Y + 24;
+  end;
+
+  FPresetsWrapper.SetBounds(PRESET_OUTER_PAD, 0, GridW,
+    Max(Y + 16, FPresetTab.ClientHeight));
+end;
+
+procedure TMangoHudNextUiHelper.MuralCardPaint(Sender: TObject);
+var
+  Idx: Integer;
+  Theme: TMangoHudNextTheme;
+  P: TPanel;
+begin
+  if not (Sender is TPanel) then Exit;
+  P := TPanel(Sender);
+  Idx := P.Tag - 5000;
+  Theme := nil;
+  if (Idx >= 0) and (Idx <= High(FMuralCards)) then
+    Theme := FMuralCards[Idx].Theme;
+  DrawCardChrome(P, MuralIsActive(Theme), FHoveredPresetCard = P, True, False);
+end;
+
+procedure TMangoHudNextUiHelper.MuralStockPaint(Sender: TObject);
+var
+  P: TPanel;
+  StockTheme: TMangoHudNextTheme;
+begin
+  if not (Sender is TPanel) then Exit;
+  P := TPanel(Sender);
+  StockTheme := nil;
+  if Assigned(FThemeRegistry) then
+    StockTheme := FThemeRegistry.FindById(STOCK_THEME_ID);
+  DrawCardChrome(P, MuralIsActive(StockTheme), FHoveredPresetCard = P, True, False);
+end;
+
+procedure TMangoHudNextUiHelper.MuralCardClick(Sender: TObject);
+var
+  SenderTag, Idx: Integer;
+begin
+  if not (Sender is TControl) then Exit;
+  SenderTag := TControl(Sender).Tag;
+  if (SenderTag = 5999) then
+    SelectTheme(STOCK_THEME_ID)
+  else if (SenderTag >= 5000) and (SenderTag < 6000) then
+  begin
+    Idx := SenderTag - 5000;
+    if (Idx >= 0) and (Idx <= High(FMuralCards)) and
+       Assigned(FMuralCards[Idx].Theme) then
+      SelectTheme(FMuralCards[Idx].Theme.Id);
+  end;
+end;
+
+procedure TMangoHudNextUiHelper.MuralSearchChange(Sender: TObject);
+begin
+  RebuildMural;
+end;
+
+procedure TMangoHudNextUiHelper.UpdateMuralChips;
+const
+  CHIP_KEYS: array[0..4] of string =
+    ('all', 'horizontal', 'vertical', 'minimal', 'user');
+var
+  i: Integer;
+begin
+  for i := 0 to 4 do
+    if Assigned(FMuralChips[i]) then
+    begin
+      if SameText(CHIP_KEYS[i], FMuralFilter) then
+        FMuralChips[i].Font.Style := [fsBold]
+      else
+        FMuralChips[i].Font.Style := [];
+      FMuralChips[i].Invalidate;
+    end;
+end;
+
+procedure TMangoHudNextUiHelper.MuralChipClick(Sender: TObject);
+const
+  CHIP_KEYS: array[0..4] of string =
+    ('all', 'horizontal', 'vertical', 'minimal', 'user');
+var
+  Idx: Integer;
+begin
+  if not (Sender is TControl) then Exit;
+  Idx := TControl(Sender).Tag;
+  if (Idx < 0) or (Idx > 4) then Exit;
+  FMuralFilter := CHIP_KEYS[Idx];
+  UpdateMuralChips;
+  RebuildMural;
+end;
+
+procedure TMangoHudNextUiHelper.MuralEditYamlClick(Sender: TObject);
+var
+  SenderTag, Idx: Integer;
+begin
+  if not (Sender is TControl) then Exit;
+  SenderTag := TControl(Sender).Tag;
+  if SenderTag = 6999 then
+    EditThemeInYaml(STOCK_THEME_ID)
+  else if (SenderTag >= 6000) and (SenderTag < 6999) then
+  begin
+    Idx := SenderTag - 6000;
+    if (Idx >= 0) and (Idx <= High(FMuralCards)) and
+       Assigned(FMuralCards[Idx].Theme) then
+      EditThemeInYaml(FMuralCards[Idx].Theme.Id);
+  end;
+end;
+
+procedure TMangoHudNextUiHelper.MuralOpenFolderClick(Sender: TObject);
+var
+  UserDir: string;
+begin
+  UserDir := TConfigManager.GetMangoHudNextUserThemesDir;
+  if UserDir = '' then Exit;
+  if not DirectoryExists(UserDir) then ForceDirectories(UserDir);
+  OpenDocument(UserDir);
+  ReloadThemes;
+end;
+
+function TMangoHudNextUiHelper.GetMuralCardThemeId(AIndex: Integer): string;
+begin
+  Result := '';
+  if (AIndex >= 0) and (AIndex <= High(FMuralCards)) and
+     Assigned(FMuralCards[AIndex].Theme) then
+    Result := FMuralCards[AIndex].Theme.Id;
+end;
+
+function TMangoHudNextUiHelper.MuralCardIndexOfTheme(const AThemeId: string): Integer;
+var
+  i: Integer;
+begin
+  Result := -1;
+  for i := 0 to High(FMuralCards) do
+    if Assigned(FMuralCards[i].Theme) and
+       SameText(FMuralCards[i].Theme.Id, AThemeId) then
+    begin
+      Result := i;
+      Break;
+    end;
+end;
+
+procedure TMangoHudNextUiHelper.SetMuralFilter(const AKey: string);
+begin
+  FMuralFilter := LowerCase(Trim(AKey));
+  if FMuralFilter = '' then FMuralFilter := 'all';
+  UpdateMuralChips;
+  RebuildMural;
+end;
+
+procedure TMangoHudNextUiHelper.MuralClickThemeCard(const AThemeId: string);
+var
+  Idx: Integer;
+begin
+  if SameText(Trim(AThemeId), STOCK_THEME_ID) then
+  begin
+    SelectTheme(STOCK_THEME_ID);
+    Exit;
+  end;
+  Idx := MuralCardIndexOfTheme(AThemeId);
+  if Idx >= 0 then MuralCardClick(FMuralCards[Idx].Panel);
+end;
+
+procedure TMangoHudNextUiHelper.StarterLayoutChange(Sender: TObject);
+var
+  Idx: Integer;
+begin
+  if FUpdating or not Assigned(FStarterLayoutCombo) then Exit;
+  Idx := FStarterLayoutCombo.ItemIndex;
+  FStarterLayoutCombo.ItemIndex := -1;
+  if (Idx >= 0) and (Idx <= 4) then SelectPreset(LAYOUT_PRESETS[Idx]);
+end;
+
+procedure TMangoHudNextUiHelper.PaletteApplyChange(Sender: TObject);
+var
+  Idx: Integer;
+begin
+  if FUpdating or not Assigned(FPaletteApplyCombo) then Exit;
+  Idx := FPaletteApplyCombo.ItemIndex;
+  FPaletteApplyCombo.ItemIndex := -1;
+  if (Idx >= 0) and (Idx <= 3) then SelectColorTheme(COLOR_THEMES[Idx]);
 end;
 
 procedure TMangoHudNextUiHelper.SavePresetBtnClick(Sender: TObject);

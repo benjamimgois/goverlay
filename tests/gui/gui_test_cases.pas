@@ -231,14 +231,14 @@ type
     procedure TestMangoHudEnginePillPositionThemeAndTabSwitching;
     procedure TestMangoHudNextPresetsYamlAndCustomMode;
     procedure TestMangoHudNextMissingDependencyBanner;
-    procedure TestMangoHudNextThemesStripBannersAndGallery;
+    procedure TestMangoHudNextThemesWallAndCustomMode;
     procedure TestFloatingDockVisibilityAcrossMangoHudNextAndSidebar;
   end;
 
 implementation
 
 uses
-  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, mangohud_next_themes, mangohud_next_themes_dialog, mangohud_next_designer_canvas, mangohud_next_designer_model, mangohud_next_discovery, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys, profile_pill;
+  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, mangohud_next_themes, mangohud_next_designer_canvas, mangohud_next_designer_model, mangohud_next_discovery, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys, profile_pill;
 
 const
   // State the MangoHud toggle buttons already carry: the click handlers switch
@@ -12937,13 +12937,12 @@ begin
   end;
 end;
 
-procedure TGoverlayGuiTests.TestMangoHudNextThemesStripBannersAndGallery;
+procedure TGoverlayGuiTests.TestMangoHudNextThemesWallAndCustomMode;
 var
   OrigEngine: TMangoHudEngine;
   OrigFormWidth: Integer;
   UserThemesDir, YamlPath, StatePath: string;
   SL: TStringList;
-  Dlg: TMangoHudNextThemesDialog;
   TestSec: TMhSection;
   TestRow: TMhRow;
   TestChip: TMhChip;
@@ -12965,40 +12964,47 @@ begin
     goverlayform.mangohudLabelClick(nil);
     Application.ProcessMessages;
 
-    AssertTrue('Next Presets tab active on entering MangoHud Next',
+    AssertTrue('Next Themes tab active on entering MangoHud Next',
       goverlayform.goverlayPageControl.ActivePage = goverlayform.nextPresetTabSheet);
-    AssertTrue('Presets tab visible in Next', goverlayform.nextPresetTabSheet.TabVisible);
+    AssertTrue('Themes tab visible in Next', goverlayform.nextPresetTabSheet.TabVisible);
+    AssertEquals('First Next subtab caption is Themes', 'Themes',
+      goverlayform.nextPresetTabSheet.Caption);
 
     goverlayform.FMangoHudNextUi.ReloadThemes;
     AssertTrue('Bundled horizontal-clean discovered in UI registry',
       Assigned(goverlayform.FMangoHudNextUi.ThemeRegistry.FindById('horizontal-clean')));
     AssertTrue('Bundled horizontal-clean is editable in Designer',
       goverlayform.FMangoHudNextUi.ThemeRegistry.FindById('horizontal-clean').IsEditable);
-    // Designer toolbar no longer duplicates Browse All / preset / color
-    // pickers (they live only on the Presets tab) — see
-    // designer-beginner-canvas-first spec delta.
-    AssertTrue('Preset theme strip Browse button visible',
-      goverlayform.FMangoHudNextUi.PresetBrowseThemesBtn.Visible);
+    // Theme selection lives only on the Themes mural: no Browse All
+    // strip/modal, no pickers duplicated in Designer or Settings.
+    AssertTrue('Themes mural search visible',
+      Assigned(goverlayform.FMangoHudNextUi.MuralSearchEdit) and
+      goverlayform.FMangoHudNextUi.MuralSearchEdit.Visible);
+    AssertTrue('Themes mural Stock pinned card visible',
+      Assigned(goverlayform.FMangoHudNextUi.MuralStockPanel) and
+      goverlayform.FMangoHudNextUi.MuralStockPanel.Visible);
     AssertEquals('Builder Mode shows Stock as selected theme card',
       1, goverlayform.FMangoHudNextUi.VisibleThemeCardCount);
     AssertEquals('Builder Mode defaults to Stock theme',
       STOCK_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
-    AssertFalse('ClearThemeBtn hidden for default Stock theme',
-      goverlayform.FMangoHudNextUi.ClearThemeBtn.Visible);
+    AssertTrue('Bundled themes render as mural cards',
+      goverlayform.FMangoHudNextUi.MuralVisibleCardCount >= 7);
+    AssertTrue('horizontal-clean mural card present',
+      goverlayform.FMangoHudNextUi.MuralCardIndexOfTheme('horizontal-clean') >= 0);
 
-    // Maximized window: Presets grid expands to full tab width (no centered
+    // Maximized window: mural expands to full tab width (no centered
     // 920px column) and the wrapper hugs the left pad.
     goverlayform.Width := 2100;
     Application.ProcessMessages;
     goverlayform.FMangoHudNextUi.Reflow(goverlayform.ClientWidth, goverlayform.ClientHeight);
     Application.ProcessMessages;
-    AssertTrue('Presets ActiveThemeCard fills wide window width',
-      goverlayform.FMangoHudNextUi.ActiveThemeCard.Width > 1400);
-    AssertEquals('Presets wrapper left pad on wide window',
-      20, goverlayform.FMangoHudNextUi.ActiveThemeCard.Parent.Left);
-    AssertEquals('ActiveThemeCard fills presets wrapper width',
-      goverlayform.FMangoHudNextUi.ActiveThemeCard.Parent.Width,
-      goverlayform.FMangoHudNextUi.ActiveThemeCard.Width);
+    AssertTrue('Themes mural Stock card fills wide window width',
+      goverlayform.FMangoHudNextUi.MuralStockPanel.Width > 1400);
+    AssertEquals('Themes wrapper left pad on wide window',
+      20, goverlayform.FMangoHudNextUi.MuralStockPanel.Parent.Left);
+    AssertEquals('Stock card fills mural wrapper width',
+      goverlayform.FMangoHudNextUi.MuralStockPanel.Parent.Width,
+      goverlayform.FMangoHudNextUi.MuralStockPanel.Width);
     goverlayform.Width := OrigFormWidth;
     Application.ProcessMessages;
 
@@ -13204,8 +13210,10 @@ begin
       1, goverlayform.FMangoHudNextUi.VisibleThemeCardCount);
     AssertEquals('Active non-featured theme shown in Active Theme bar',
       'z-custom-user-theme', goverlayform.FMangoHudNextUi.GetThemeCardId(0));
-    AssertTrue('ClearThemeBtn visible when theme is active',
-      goverlayform.FMangoHudNextUi.ClearThemeBtn.Visible);
+    AssertTrue('Mural card present for active user theme (no preview.png placeholder)',
+      goverlayform.FMangoHudNextUi.MuralCardIndexOfTheme('z-custom-user-theme') >= 0);
+    AssertTrue('Mural card present for a-user-one without preview.png',
+      goverlayform.FMangoHudNextUi.MuralCardIndexOfTheme('a-user-one') >= 0);
 
     SL.LoadFromFile(YamlPath);
     AssertTrue('Composed MangoHud.yml includes theme hud position', Pos('position: [77, 88]', SL.Text) > 0);
@@ -13220,8 +13228,8 @@ begin
       1, goverlayform.FMangoHudNextUi.VisibleThemeCardCount);
     AssertEquals('ClearTheme shows Stock as selected theme',
       STOCK_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
-    AssertFalse('ClearTheme hides ClearThemeBtn for Stock',
-      goverlayform.FMangoHudNextUi.ClearThemeBtn.Visible);
+    AssertTrue('ClearTheme shows pinned Stock mural card',
+      goverlayform.FMangoHudNextUi.MuralStockPanel.Visible);
     SL.LoadFromFile(YamlPath);
     AssertFalse('ClearTheme recompiles YAML without the old theme hud',
       Pos('position: [77, 88]', SL.Text) > 0);
@@ -13259,32 +13267,49 @@ begin
     AssertEquals('ClearTheme after editable theme returns to Stock',
       STOCK_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
 
-    // Gallery Dialog search, Stock pre-selection, category filtering, and Apply action
-    Dlg := TMangoHudNextThemesDialog.CreateWithRegistry(goverlayform,
-      goverlayform.FMangoHudNextUi.ThemeRegistry,
-      goverlayform.FMangoHudNextUi.Config.ThemeBuiltInDir,
-      UserThemesDir, STOCK_THEME_ID);
-    try
-      AssertEquals('Gallery pre-selects Stock', STOCK_THEME_ID, Dlg.SelectedThemeId);
-      Dlg.SearchEdit.Text := 'flightlessmango';
-      Application.ProcessMessages;
-      AssertEquals('Search flightlessmango narrows to Stock', 1, Dlg.FilteredCount);
-      Dlg.SearchEdit.Text := '';
-      Application.ProcessMessages;
-      Dlg.SetCategoryFilter('horizontal');
-      AssertTrue('Horizontal filter includes horizontal-clean', Dlg.FilteredCount >= 1);
-      Dlg.SetCategoryFilter('user');
-      AssertTrue('User filter shows user themes', Dlg.FilteredCount >= 3);
-      Dlg.SetCategoryFilter('all');
-      Dlg.SearchEdit.Text := 'Z Custom';
-      Application.ProcessMessages;
-      AssertEquals('Search narrows to Z Custom User Theme', 1, Dlg.FilteredCount);
-      Dlg.SelectThemeById('z-custom-user-theme');
-      Dlg.TriggerApply;
-      AssertTrue('TriggerApply sets tdaApply', Dlg.ActionResult = tdaApply);
-    finally
-      Dlg.Free;
-    end;
+    // Themes mural: search aliases, Stock pin, category filtering, click-apply
+    goverlayform.FMangoHudNextUi.MuralSearchEdit.Text := 'flightlessmango';
+    Application.ProcessMessages;
+    AssertEquals('Mural search flightlessmango narrows cards to none (Stock is pinned separately)',
+      0, goverlayform.FMangoHudNextUi.MuralVisibleCardCount);
+    AssertTrue('Mural Stock pinned card still visible under flightlessmango search',
+      goverlayform.FMangoHudNextUi.MuralStockPanel.Visible);
+    goverlayform.FMangoHudNextUi.MuralSearchEdit.Text := '';
+    Application.ProcessMessages;
+    goverlayform.FMangoHudNextUi.SetMuralFilter('horizontal');
+    Application.ProcessMessages;
+    AssertTrue('Horizontal filter includes horizontal-clean mural card',
+      goverlayform.FMangoHudNextUi.MuralCardIndexOfTheme('horizontal-clean') >= 0);
+    goverlayform.FMangoHudNextUi.SetMuralFilter('user');
+    Application.ProcessMessages;
+    AssertTrue('User filter shows user theme mural cards',
+      goverlayform.FMangoHudNextUi.MuralVisibleCardCount >= 3);
+    goverlayform.FMangoHudNextUi.SetMuralFilter('all');
+    goverlayform.FMangoHudNextUi.MuralSearchEdit.Text := 'Z Custom';
+    Application.ProcessMessages;
+    AssertEquals('Mural search narrows to Z Custom User Theme', 1,
+      goverlayform.FMangoHudNextUi.MuralVisibleCardCount);
+    AssertEquals('Mural card 0 is the Z Custom theme',
+      'z-custom-user-theme', goverlayform.FMangoHudNextUi.GetMuralCardThemeId(0));
+    goverlayform.FMangoHudNextUi.MuralClickThemeCard('z-custom-user-theme');
+    Application.ProcessMessages;
+    AssertEquals('Mural card click applies the theme immediately',
+      'z-custom-user-theme', goverlayform.FMangoHudNextUi.Config.ActiveTheme);
+    goverlayform.FMangoHudNextUi.MuralSearchEdit.Text := '';
+    Application.ProcessMessages;
+
+    // Starter-layout / apply-palette actions live in Designer (document ops)
+    goverlayform.goverlayPageControl.ActivePage :=
+      goverlayform.FMangoHudNextUi.DesignerTabSheet;
+    Application.ProcessMessages;
+    AssertTrue('Starter layout combo visible in Designer palette',
+      Assigned(goverlayform.FMangoHudNextUi.StarterLayoutCombo) and
+      goverlayform.FMangoHudNextUi.StarterLayoutCombo.Visible);
+    AssertTrue('Apply palette combo visible in Designer palette',
+      Assigned(goverlayform.FMangoHudNextUi.PaletteApplyCombo) and
+      goverlayform.FMangoHudNextUi.PaletteApplyCombo.Visible);
+    goverlayform.goverlayPageControl.ActivePage := goverlayform.nextPresetTabSheet;
+    Application.ProcessMessages;
 
     // EditThemeInYaml enables CustomYaml and switches to Settings tab
     goverlayform.FMangoHudNextUi.EditThemeInYaml(STOCK_THEME_ID);
@@ -13302,6 +13327,8 @@ begin
     DeleteDirectory(UserThemesDir + '/a-user-one', False);
     DeleteDirectory(UserThemesDir + '/b-user-two', False);
     DeleteDirectory(UserThemesDir + '/z-custom-user-theme', False);
+    goverlayform.FMangoHudNextUi.MuralSearchEdit.Text := '';
+    goverlayform.FMangoHudNextUi.SetMuralFilter('all');
     goverlayform.FMangoHudNextUi.ReloadThemes;
     goverlayform.FMangoHudEnginePill.SetEngine(OrigEngine, True);
     goverlayform.gamesLabelClick(nil);
