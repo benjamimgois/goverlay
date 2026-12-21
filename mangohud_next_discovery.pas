@@ -31,6 +31,7 @@ type
     Fingerprint: string;
     SeenIds: TStringList;
     PendingIds: TStringList;
+    AnnouncedIds: TStringList; // pending ids the popup already announced
     Items: array of TMhDiscoveredMetric;
     PendingGen: Integer;
     BannerDismissedGen: Integer;
@@ -40,8 +41,11 @@ type
     procedure Clear;
     function IsPending(const AId: string): Boolean;
     function IsSeen(const AId: string): Boolean;
+    function IsAnnounced(const AId: string): Boolean;
+    function HasUnannouncedPending: Boolean;
     function PendingCount: Integer;
     procedure MarkSeen(const AId: string);
+    procedure MarkAnnounced(const AId: string);
     function BannerVisible: Boolean;
     procedure DismissBanner;
   end;
@@ -99,6 +103,7 @@ begin
   inherited Create;
   SeenIds := TStringList.Create;
   PendingIds := TStringList.Create;
+  AnnouncedIds := TStringList.Create;
   Clear;
 end;
 
@@ -106,6 +111,7 @@ destructor TMhDiscoveryState.Destroy;
 begin
   SeenIds.Free;
   PendingIds.Free;
+  AnnouncedIds.Free;
   inherited Destroy;
 end;
 
@@ -114,6 +120,7 @@ begin
   Fingerprint := '';
   SeenIds.Clear;
   PendingIds.Clear;
+  AnnouncedIds.Clear;
   SetLength(Items, 0);
   PendingGen := 0;
   BannerDismissedGen := 0;
@@ -130,6 +137,21 @@ begin
   Result := SeenIds.IndexOf(AId) >= 0;
 end;
 
+function TMhDiscoveryState.IsAnnounced(const AId: string): Boolean;
+begin
+  Result := AnnouncedIds.IndexOf(AId) >= 0;
+end;
+
+function TMhDiscoveryState.HasUnannouncedPending: Boolean;
+var
+  i: Integer;
+begin
+  Result := False;
+  for i := 0 to PendingIds.Count - 1 do
+    if not IsAnnounced(PendingIds[i]) then
+      Exit(True);
+end;
+
 function TMhDiscoveryState.PendingCount: Integer;
 begin
   Result := PendingIds.Count;
@@ -142,7 +164,15 @@ begin
   if AId = '' then Exit;
   i := PendingIds.IndexOf(AId);
   if i >= 0 then PendingIds.Delete(i);
+  i := AnnouncedIds.IndexOf(AId);
+  if i >= 0 then AnnouncedIds.Delete(i);
   if SeenIds.IndexOf(AId) < 0 then SeenIds.Add(AId);
+end;
+
+procedure TMhDiscoveryState.MarkAnnounced(const AId: string);
+begin
+  if (AId <> '') and (AnnouncedIds.IndexOf(AId) < 0) then
+    AnnouncedIds.Add(AId);
 end;
 
 function TMhDiscoveryState.BannerVisible: Boolean;
@@ -813,6 +843,16 @@ begin
     if Arr <> nil then
       for i := 0 to Arr.Count - 1 do
         AState.PendingIds.Add(Arr.Items[i].AsString);
+    Arr := Obj.Get('announced', TJSONArray(nil));
+    if Arr <> nil then
+      for i := 0 to Arr.Count - 1 do
+        AState.AnnouncedIds.Add(Arr.Items[i].AsString)
+    else
+      // Legacy state (written before the announced set existed): pending
+      // items were already announced -- repeatedly -- by the popup, so
+      // seed them as announced instead of announcing them once more.
+      for i := 0 to AState.PendingIds.Count - 1 do
+        AState.AnnouncedIds.Add(AState.PendingIds[i]);
     Arr := Obj.Get('items', TJSONArray(nil));
     if Arr <> nil then
     begin
@@ -843,7 +883,7 @@ end;
 function SaveDiscoveryStateToFile(AState: TMhDiscoveryState; const APath: string): Boolean;
 var
   Obj, ItemObj: TJSONObject;
-  SeenArr, PendingArr, ItemsArr: TJSONArray;
+  SeenArr, PendingArr, AnnouncedArr, ItemsArr: TJSONArray;
   SL: TStringList;
   Dir: string;
   i: Integer;
@@ -863,6 +903,9 @@ begin
     PendingArr := TJSONArray.Create;
     for i := 0 to AState.PendingIds.Count - 1 do PendingArr.Add(AState.PendingIds[i]);
     Obj.Add('pending', PendingArr);
+    AnnouncedArr := TJSONArray.Create;
+    for i := 0 to AState.AnnouncedIds.Count - 1 do AnnouncedArr.Add(AState.AnnouncedIds[i]);
+    Obj.Add('announced', AnnouncedArr);
     ItemsArr := TJSONArray.Create;
     for i := 0 to High(AState.Items) do
     begin
@@ -944,7 +987,12 @@ begin
         StillThere := True;
         Break;
       end;
-    if not StillThere then AState.PendingIds.Delete(i);
+    if not StillThere then
+    begin
+      j := AState.AnnouncedIds.IndexOf(AState.PendingIds[i]);
+      if j >= 0 then AState.AnnouncedIds.Delete(j);
+      AState.PendingIds.Delete(i);
+    end;
   end;
   // New candidates become pending.
   for i := 0 to High(Found) do

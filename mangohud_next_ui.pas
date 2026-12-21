@@ -101,11 +101,15 @@ type
     FPaletteFocusCard: TPanel;
     FPaletteAnimTimer: TTimer;
     FPaletteRefreshTimer: TTimer;
-    FPaletteAnimCat: string;
-    FPaletteAnimExpand: Boolean;
-    FPaletteAnimStep: Integer;
-    FPaletteAnimFrom, FPaletteAnimTo: array of Integer;
+    FPaletteGroups: array of record
+      Cat: string;
+      Panel: TPanel;
+      ExpH: Integer; // fully-expanded panel height (incl. trailing gap)
+    end;
+    FPaletteAnimFromTop, FPaletteAnimToTop: array of Integer;
+    FPaletteAnimFromGH, FPaletteAnimToGH: array of Integer;
     FPaletteAnimFromH, FPaletteAnimToH: Integer;
+    FPaletteAnimStart: QWord;
     FInspectorLevel: Integer; // -1 = follow canvas selection; 0..3 = explicit segment
     FCoalesceCtrl: TObject;
     FPrevAppKeyDown: TKeyEvent;
@@ -341,7 +345,7 @@ type
     procedure PaletteCategoryClick(Sender: TObject);
     procedure PaletteRebuildAsync(Data: PtrInt);
     procedure PaletteAnimTick(Sender: TObject);
-    procedure StartPaletteCategoryAnim(const ACat: string; AExpand: Boolean);
+    procedure StartPaletteCategoryAnim;
     procedure InspectorControlExit(Sender: TObject);
     procedure AdvancedToggleChanged(Sender: TObject);
     procedure AdvAnimTick(Sender: TObject);
@@ -2117,7 +2121,8 @@ var
   Item: TMhChipCatalogItem;
   CatLbl: TLabel;
   Card: TPanel;
-  HdrPanel: TPanel;
+  HdrPanel, GrpPanel: TPanel;
+  GrpH, GrpExpH, TileInCat: Integer;
   IsLight, CatCollapsed: Boolean;
   Tok: TMhDesignerTokens;
   CatCounts: TStringList;
@@ -2150,6 +2155,7 @@ begin
   while FPaletteListPanel.ControlCount > 0 do
     FPaletteListPanel.Controls[0].Free;
   SetLength(FPaletteEntries, 0);
+  SetLength(FPaletteGroups, 0);
 
   // Presence badges: occurrences of each catalog metric in the document.
   SetLength(FPaletteCounts, GetChipCatalogCount);
@@ -2228,8 +2234,30 @@ begin
         CatCollapsed := (Q = '') and Assigned(FPaletteCollapsed) and
           (FPaletteCollapsed.IndexOf(LastCat) >= 0);
         CatTotal := StrToIntDef(CatCounts.Values[LastCat], 0);
-        HdrPanel := TPanel.Create(FPaletteListPanel);
-        HdrPanel.Parent := FPaletteListPanel;
+        // One sub-panel per group: tiles keep their expanded local coords
+        // and the panel height (animated, clipped by the parent) reveals
+        // or folds them -- no per-tile motion during expand/collapse.
+        if CatTotal > 0 then
+          GrpExpH := 32 + CatTotal * CARD_STEP
+        else
+          GrpExpH := 32;
+        GrpH := GrpExpH;
+        if CatCollapsed then GrpH := 32;
+        GrpPanel := TPanel.Create(FPaletteListPanel);
+        GrpPanel.Parent := FPaletteListPanel;
+        GrpPanel.BevelOuter := bvNone;
+        GrpPanel.BorderStyle := bsNone;
+        GrpPanel.Color := FPaletteListPanel.Color;
+        GrpPanel.SetBounds(4, Y, W, GrpH);
+        SetLength(FPaletteGroups, Length(FPaletteGroups) + 1);
+        with FPaletteGroups[High(FPaletteGroups)] do
+        begin
+          Cat := LastCat;
+          Panel := GrpPanel;
+          ExpH := GrpExpH;
+        end;
+        HdrPanel := TPanel.Create(GrpPanel);
+        HdrPanel.Parent := GrpPanel;
         HdrPanel.BevelOuter := bvNone;
         HdrPanel.Hint := LastCat;
         HdrPanel.Cursor := crHandPoint;
@@ -2237,8 +2265,9 @@ begin
         HdrPanel.OnPaint := @PaletteHeaderPaint;
         HdrPanel.OnMouseEnter := @PaletteCardMouseEnter;
         HdrPanel.OnMouseLeave := @PaletteCardMouseLeave;
-        HdrPanel.SetBounds(4, Y, W, 30);
+        HdrPanel.SetBounds(0, 0, W, 30);
         HeaderTopCol := Y;
+        TileInCat := 0;
         SetLength(FPaletteEntries, Length(FPaletteEntries) + 1);
         with FPaletteEntries[High(FPaletteEntries)] do
         begin
@@ -2249,25 +2278,20 @@ begin
           ExpTop := YExp;
         end;
         HdrPanel.Invalidate;
-        Inc(Y, 32);
-        Inc(YExp, 32);
+        Inc(Y, GrpH);
+        Inc(YExp, GrpExpH);
       end;
 
       Inc(MatchCount);
-      Card := TPanel.Create(FPaletteListPanel);
-      Card.Parent := FPaletteListPanel;
+      Card := TPanel.Create(GrpPanel);
+      Card.Parent := GrpPanel;
       Card.BevelOuter := bvNone;
       Card.Hint := Item.Description + ' (click or drag to canvas)';
       Card.ShowHint := True;
       Card.Cursor := crHandPoint;
       Card.Tag := i;
-      if CatCollapsed then
-      begin
-        Card.SetBounds(4, HeaderTopCol, W, CARD_H);
-        Card.Visible := False;
-      end
-      else
-        Card.SetBounds(4, Y, W, CARD_H);
+      Card.SetBounds(0, 32 + TileInCat * CARD_STEP, W, CARD_H);
+      Card.Visible := not CatCollapsed;
       SetLength(FPaletteEntries, Length(FPaletteEntries) + 1);
       with FPaletteEntries[High(FPaletteEntries)] do
       begin
@@ -2275,11 +2299,9 @@ begin
         Cat := LastCat;
         CatCount := 0;
         IsHeader := False;
-        ExpTop := YExp;
+        ExpTop := HeaderTopCol + 32 + TileInCat * CARD_STEP;
       end;
-      Inc(YExp, CARD_STEP);
-      if not CatCollapsed then
-        Inc(Y, CARD_STEP);
+      Inc(TileInCat);
       Card.OnPaint := @PaletteCardPaint;
       Card.OnClick := @PaletteChipClick;
       Card.OnMouseDown := @PaletteChipMouseDown;
@@ -2331,8 +2353,9 @@ end;
 procedure TMangoHudNextUiHelper.PaletteCategoryClick(Sender: TObject);
 var
   Cat: string;
-  Idx: Integer;
+  Idx, i: Integer;
   WasCollapsed: Boolean;
+  Cats: TStringList;
 begin
   if not (Sender is TControl) then Exit;
   Cat := TControl(Sender).Hint;
@@ -2345,7 +2368,20 @@ begin
   Idx := FPaletteCollapsed.IndexOf(Cat);
   WasCollapsed := Idx >= 0;
   if WasCollapsed then
-    FPaletteCollapsed.Delete(Idx)
+  begin
+    FPaletteCollapsed.Delete(Idx);
+    // Accordion: expanding a group collapses every other group, so at
+    // most one group is ever expanded in the chips panel.
+    Cats := BuildPaletteCategoryOrder;
+    try
+      for i := 0 to Cats.Count - 1 do
+        if (not SameText(Cats[i], Cat)) and
+           (FPaletteCollapsed.IndexOf(Cats[i]) < 0) then
+          FPaletteCollapsed.Add(Cats[i]);
+    finally
+      Cats.Free;
+    end;
+  end
   else
     FPaletteCollapsed.Add(Cat);
   if Trim(FPaletteSearchEdit.Text) <> '' then
@@ -2353,7 +2389,7 @@ begin
     // not freed inside its own click dispatch.
     Application.QueueAsyncCall(@PaletteRebuildAsync, 0)
   else
-    StartPaletteCategoryAnim(Cat, WasCollapsed);
+    StartPaletteCategoryAnim;
 end;
 
 procedure TMangoHudNextUiHelper.PaletteRebuildAsync(Data: PtrInt);
@@ -2374,121 +2410,121 @@ begin
     RebuildPaletteList(FPaletteSearchEdit.Text);
 end;
 
-procedure TMangoHudNextUiHelper.StartPaletteCategoryAnim(const ACat: string; AExpand: Boolean);
+procedure TMangoHudNextUiHelper.StartPaletteCategoryAnim;
 var
-  i, Y, HdrTop, ColInRow, LastBottom: Integer;
-  CurCat: string;
+  i, j, Y, ToH: Integer;
+  SearchActive: Boolean;
 begin
-  if (Length(FPaletteEntries) = 0) or (not Assigned(FPaletteAnimTimer)) then
+  if (Length(FPaletteGroups) = 0) or (not Assigned(FPaletteAnimTimer)) then
   begin
     Application.QueueAsyncCall(@PaletteRebuildAsync, 0);
     Exit;
   end;
-  SetLength(FPaletteAnimFrom, Length(FPaletteEntries));
-  SetLength(FPaletteAnimTo, Length(FPaletteEntries));
+  SearchActive := Assigned(FPaletteSearchEdit) and
+    (Trim(FPaletteSearchEdit.Text) <> '');
+  SetLength(FPaletteAnimFromTop, Length(FPaletteGroups));
+  SetLength(FPaletteAnimToTop, Length(FPaletteGroups));
+  SetLength(FPaletteAnimFromGH, Length(FPaletteGroups));
+  SetLength(FPaletteAnimToGH, Length(FPaletteGroups));
   Y := 4;
-  CurCat := '';
-  HdrTop := 4;
-  ColInRow := 0;
-  LastBottom := 4;
-  for i := 0 to High(FPaletteEntries) do
+  for i := 0 to High(FPaletteGroups) do
   begin
-    FPaletteAnimFrom[i] := FPaletteEntries[i].Ctrl.Top;
-    if FPaletteEntries[i].IsHeader then
-    begin
-      // Half-finished grid row of previous category: skip past it so the
-      // header does not land on its last tile (ColInRow is 0 in list mode).
-      if ColInRow <> 0 then
-      begin
-        Inc(Y, 84);
-        ColInRow := 0;
-      end;
-      CurCat := FPaletteEntries[i].Cat;
-      HdrTop := Y;
-      FPaletteAnimTo[i] := Y;
-      if Y + FPaletteEntries[i].Ctrl.Height > LastBottom then
-        LastBottom := Y + FPaletteEntries[i].Ctrl.Height;
-      Inc(Y, 32);
-      ColInRow := 0;
-    end
-    else if FPaletteCollapsed.IndexOf(CurCat) >= 0 then
-      FPaletteAnimTo[i] := HdrTop
-    else if FPaletteGridMode then
-    begin
-      FPaletteAnimTo[i] := Y;
-      if Y + FPaletteEntries[i].Ctrl.Height > LastBottom then
-        LastBottom := Y + FPaletteEntries[i].Ctrl.Height;
-      Inc(ColInRow);
-      if ColInRow = 2 then
-      begin
-        ColInRow := 0;
-        Inc(Y, 84);
-      end;
-    end
+    FPaletteAnimFromTop[i] := FPaletteGroups[i].Panel.Top;
+    FPaletteAnimFromGH[i] := FPaletteGroups[i].Panel.Height;
+    if (not SearchActive) and Assigned(FPaletteCollapsed) and
+       (FPaletteCollapsed.IndexOf(FPaletteGroups[i].Cat) >= 0) then
+      ToH := 32
     else
-    begin
-      FPaletteAnimTo[i] := Y;
-      Inc(Y, 62);
-    end;
+      ToH := FPaletteGroups[i].ExpH;
+    FPaletteAnimToGH[i] := ToH;
+    FPaletteAnimToTop[i] := Y;
+    Inc(Y, ToH);
   end;
-  FPaletteAnimCat := ACat;
-  FPaletteAnimExpand := AExpand;
-  FPaletteAnimStep := 0;
   FPaletteAnimFromH := FPaletteListPanel.Height;
   if FPaletteGridMode then
-    FPaletteAnimToH := LastBottom + 8
+    FPaletteAnimToH := Y + 8
   else
     FPaletteAnimToH := Y + 4;
+  // Groups whose height changes take part in the fold: their tiles must
+  // be visible so the growing/shrinking panel clip reveals/folds them
+  // smoothly (no per-tile motion, no pop-in).
   for i := 0 to High(FPaletteEntries) do
-    if FPaletteEntries[i].IsHeader and (FPaletteEntries[i].Cat = ACat) then
+  begin
+    if FPaletteEntries[i].IsHeader then
+      FPaletteEntries[i].Ctrl.Invalidate
+    else
     begin
-      FPaletteEntries[i].Ctrl.Invalidate;
-    end
-    else if AExpand and (FPaletteEntries[i].Cat = ACat) then
-      FPaletteEntries[i].Ctrl.Visible := False;
+      for j := 0 to High(FPaletteGroups) do
+        if SameText(FPaletteGroups[j].Cat, FPaletteEntries[i].Cat) and
+           (FPaletteAnimFromGH[j] <> FPaletteAnimToGH[j]) then
+        begin
+          FPaletteEntries[i].Ctrl.Visible := True;
+          Break;
+        end;
+    end;
+  end;
+  FPaletteAnimStart := GetTickCount64;
   FPaletteAnimTimer.Enabled := True;
 end;
 
 procedure TMangoHudNextUiHelper.PaletteAnimTick(Sender: TObject);
+const
+  ANIM_MS = 260;
 var
-  i, W: Integer;
-  T, Ease: Double;
+  i, V: Integer;
+  T, Ease, U: Double;
+  Elapsed: QWord;
+  Pnl: TPanel;
 begin
-  if Length(FPaletteEntries) = 0 then
+  if Length(FPaletteGroups) = 0 then
   begin
     FPaletteAnimTimer.Enabled := False;
     Exit;
   end;
-  Inc(FPaletteAnimStep);
-  T := FPaletteAnimStep / 8;
-  if T >= 1 then
+  // Clock-based progress: a late timer tick lands on the right frame
+  // instead of stretching the motion, which is what made the old fixed
+  // 8-step animation judder.
+  Elapsed := GetTickCount64 - FPaletteAnimStart;
+  if Elapsed >= ANIM_MS then
   begin
-    for i := 0 to High(FPaletteEntries) do
-      FPaletteEntries[i].Ctrl.Top := FPaletteAnimTo[i];
-    FPaletteListPanel.Height := FPaletteAnimToH;
-    if not FPaletteAnimExpand then
-      for i := 0 to High(FPaletteEntries) do
-        if (not FPaletteEntries[i].IsHeader) and (FPaletteEntries[i].Cat = FPaletteAnimCat) then
-          FPaletteEntries[i].Ctrl.Visible := False;
-    FPaletteAnimTimer.Enabled := False;
-    Exit;
-  end;
-  Ease := 1 - (1 - T) * (1 - T);
-  for i := 0 to High(FPaletteEntries) do
-  begin
-    W := FPaletteAnimFrom[i] + Round((FPaletteAnimTo[i] - FPaletteAnimFrom[i]) * Ease);
-    FPaletteEntries[i].Ctrl.Top := W;
-    // Category items only visible briefly at the start of a collapse (and
-    // late in an expand) so they never pile over the group header.
-    if (not FPaletteEntries[i].IsHeader) and (FPaletteEntries[i].Cat = FPaletteAnimCat) then
+    for i := 0 to High(FPaletteGroups) do
     begin
-      if FPaletteAnimExpand then
-        FPaletteEntries[i].Ctrl.Visible := FPaletteAnimStep >= 3
-      else
-        FPaletteEntries[i].Ctrl.Visible := FPaletteAnimStep < 3;
+      FPaletteGroups[i].Panel.Top := FPaletteAnimToTop[i];
+      FPaletteGroups[i].Panel.Height := FPaletteAnimToGH[i];
     end;
+    FPaletteListPanel.Height := FPaletteAnimToH;
+    // Folded groups go back to invisible tiles (the panel clip already
+    // hides them; this just avoids painting hidden tiles on rebuilds).
+    for i := 0 to High(FPaletteEntries) do
+      if (not FPaletteEntries[i].IsHeader) and Assigned(FPaletteCollapsed) and
+         (FPaletteCollapsed.IndexOf(FPaletteEntries[i].Cat) >= 0) and
+         Assigned(FPaletteSearchEdit) and (Trim(FPaletteSearchEdit.Text) = '') then
+        FPaletteEntries[i].Ctrl.Visible := False;
+    FPaletteAnimTimer.Enabled := False;
+    Exit;
   end;
-  FPaletteListPanel.Height := FPaletteAnimFromH + Round((FPaletteAnimToH - FPaletteAnimFromH) * Ease);
+  T := Elapsed / ANIM_MS;
+  // Ease-in-out cubic: slow departure and landing, no snap at the ends.
+  if T < 0.5 then
+    Ease := 4 * T * T * T
+  else
+  begin
+    U := -2 * T + 2;
+    Ease := 1 - (U * U * U) / 2;
+  end;
+  // Only the group panels move (a handful of controls), tiles never do.
+  for i := 0 to High(FPaletteGroups) do
+  begin
+    Pnl := FPaletteGroups[i].Panel;
+    V := FPaletteAnimFromTop[i] +
+      Round((FPaletteAnimToTop[i] - FPaletteAnimFromTop[i]) * Ease);
+    if Pnl.Top <> V then Pnl.Top := V;
+    V := FPaletteAnimFromGH[i] +
+      Round((FPaletteAnimToGH[i] - FPaletteAnimFromGH[i]) * Ease);
+    if Pnl.Height <> V then Pnl.Height := V;
+  end;
+  V := FPaletteAnimFromH + Round((FPaletteAnimToH - FPaletteAnimFromH) * Ease);
+  if FPaletteListPanel.Height <> V then FPaletteListPanel.Height := V;
 end;
 
 
@@ -3288,7 +3324,7 @@ begin
     for i := 0 to High(FDiscoveryState.Items) do
     begin
       M := FDiscoveryState.Items[i];
-      if FDiscoveryState.IsPending(M.Id) then
+      if FDiscoveryState.IsPending(M.Id) and (not FDiscoveryState.IsAnnounced(M.Id)) then
         ListBox.Items.Add('✦ ' + M.Title + '  (' + M.Category + ')');
     end;
 
@@ -3315,18 +3351,39 @@ procedure TMangoHudNextUiHelper.MaybeShowDiscoveryPopup;
 var
   Popup: TForm;
   Res: TModalResult;
+  ShownIds: TStringList;
+  i: Integer;
+  M: TMhDiscoveredMetric;
 begin
   if FDiscoveryPopupShown then Exit;
-  if (not Assigned(FDiscoveryState)) or (FDiscoveryState.PendingCount = 0) then Exit;
+  // Only genuinely new items announce themselves: pending items already
+  // registered on the chips page (announced here before) stay flagged in
+  // the palette until inserted, but never re-trigger this popup.
+  if (not Assigned(FDiscoveryState)) or (not FDiscoveryState.HasUnannouncedPending) then Exit;
   if GetEnvironmentVariable('GOVERLAY_TEST') = '1' then Exit;
   if not Assigned(FOwnerForm) then Exit;
   if not FOwnerForm.Visible then Exit; // LoadConfig at startup: defer to tab enter
   FDiscoveryPopupShown := True;
-  Popup := CreateDiscoveryPopup;
+  // Snapshot the ids about to be listed: only those count as announced.
+  ShownIds := TStringList.Create;
   try
-    Res := Popup.ShowModal;
+    for i := 0 to High(FDiscoveryState.Items) do
+    begin
+      M := FDiscoveryState.Items[i];
+      if FDiscoveryState.IsPending(M.Id) and (not FDiscoveryState.IsAnnounced(M.Id)) then
+        ShownIds.Add(M.Id);
+    end;
+    Popup := CreateDiscoveryPopup;
+    try
+      Res := Popup.ShowModal;
+    finally
+      Popup.Free;
+    end;
+    for i := 0 to ShownIds.Count - 1 do
+      FDiscoveryState.MarkAnnounced(ShownIds[i]);
+    SaveDiscoveryState(FDiscoveryState);
   finally
-    Popup.Free;
+    ShownIds.Free;
   end;
   if Res = mrOk then
   begin
@@ -5225,11 +5282,12 @@ begin
   Key := 0;
   if NewIdx = FPaletteFocusIdx then Exit;
   NewCard := nil;
-  for i := 0 to FPaletteListPanel.ControlCount - 1 do
-    if (FPaletteListPanel.Controls[i] is TPanel)
-      and (TPanel(FPaletteListPanel.Controls[i]).Tag = FPaletteVisible[NewIdx]) then
+  for i := 0 to High(FPaletteEntries) do
+    if (not FPaletteEntries[i].IsHeader) and
+       (FPaletteEntries[i].Ctrl.Tag = FPaletteVisible[NewIdx]) then
     begin
-      NewCard := TPanel(FPaletteListPanel.Controls[i]);
+      if FPaletteEntries[i].Ctrl is TPanel then
+        NewCard := TPanel(FPaletteEntries[i].Ctrl);
       Break;
     end;
   if Assigned(FPaletteFocusCard) then
@@ -5247,9 +5305,10 @@ const
   STEP_Y = 84;
   GAP = 8;
 var
-  i, n, Col, HypCol, TileW, TileX, TileY, MaxY, LW, HeaderTop, TotalMatched: Integer;
+  i, n, Col, RowInCat, TileW, TileX, TileY, MaxY, LW, HeaderTop, TotalMatched: Integer;
   Item: TMhChipCatalogItem;
-  Tile, HdrPanel: TPanel;
+  Tile, HdrPanel, GrpPanel: TPanel;
+  GrpH, GrpExpH: Integer;
   LastCat: string;
   CatCollapsed: Boolean;
   CatCounts: TStringList;
@@ -5286,7 +5345,7 @@ begin
     CatCollapsed := False;
     n := 0;
     Col := 0;
-    HypCol := 0;
+    RowInCat := 0;
     TileY := 4;
     MaxY := 4;
     HeaderTop := 4;
@@ -5323,20 +5382,31 @@ begin
 
       if Item.Category <> LastCat then
       begin
-        // Half-finished row of previous category: advance past it so the
-        // header does not overlap its last tile.
-        if Col <> 0 then
-        begin
-          Inc(TileY, STEP_Y);
-          Col := 0;
-        end;
-        HypCol := 0;
         LastCat := Item.Category;
         CatCollapsed := (AQ = '') and Assigned(FPaletteCollapsed) and
           (FPaletteCollapsed.IndexOf(LastCat) >= 0);
         CatTotal := StrToIntDef(CatCounts.Values[LastCat], 0);
-        HdrPanel := TPanel.Create(FPaletteListPanel);
-        HdrPanel.Parent := FPaletteListPanel;
+        // One sub-panel per group (see RebuildPaletteList): tiles keep
+        // their expanded local slots; animating the panel height reveals
+        // or folds them, clipped by the panel bounds.
+        GrpExpH := 32 + ((CatTotal + 1) div 2) * STEP_Y;
+        GrpH := GrpExpH;
+        if CatCollapsed then GrpH := 32;
+        GrpPanel := TPanel.Create(FPaletteListPanel);
+        GrpPanel.Parent := FPaletteListPanel;
+        GrpPanel.BevelOuter := bvNone;
+        GrpPanel.BorderStyle := bsNone;
+        GrpPanel.Color := FPaletteListPanel.Color;
+        GrpPanel.SetBounds(4, TileY, LW, GrpH);
+        SetLength(FPaletteGroups, Length(FPaletteGroups) + 1);
+        with FPaletteGroups[High(FPaletteGroups)] do
+        begin
+          Cat := LastCat;
+          Panel := GrpPanel;
+          ExpH := GrpExpH;
+        end;
+        HdrPanel := TPanel.Create(GrpPanel);
+        HdrPanel.Parent := GrpPanel;
         HdrPanel.BevelOuter := bvNone;
         HdrPanel.Hint := LastCat;
         HdrPanel.Cursor := crHandPoint;
@@ -5344,7 +5414,7 @@ begin
         HdrPanel.OnPaint := @PaletteHeaderPaint;
         HdrPanel.OnMouseEnter := @PaletteCardMouseEnter;
         HdrPanel.OnMouseLeave := @PaletteCardMouseLeave;
-        HdrPanel.SetBounds(4, TileY, LW, 30);
+        HdrPanel.SetBounds(0, 0, LW, 30);
         HeaderTop := TileY;
         SetLength(FPaletteEntries, Length(FPaletteEntries) + 1);
         with FPaletteEntries[High(FPaletteEntries)] do
@@ -5356,36 +5426,23 @@ begin
           ExpTop := TileY;
         end;
         HdrPanel.Invalidate;
-        if HeaderTop + 30 > MaxY then
-          MaxY := HeaderTop + 30;
-        Inc(TileY, 32);
+        if HeaderTop + GrpH > MaxY then
+          MaxY := HeaderTop + GrpH;
+        Inc(TileY, GrpH);
         Col := 0;
+        RowInCat := 0;
       end;
 
-      // Collapsed tiles pile invisibly at the header, but keep their
-      // expanded column in Left: expand/collapse animation only moves
-      // Top, so column 0 for all would stack them in one column.
-      if CatCollapsed then
-        TileX := 4 + HypCol * (TileW + GAP)
-      else
-        TileX := 4 + Col * (TileW + GAP);
-      Tile := TPanel.Create(FPaletteListPanel);
-      Tile.Parent := FPaletteListPanel;
+      TileX := Col * (TileW + GAP);
+      Tile := TPanel.Create(GrpPanel);
+      Tile.Parent := GrpPanel;
       Tile.BevelOuter := bvNone;
       Tile.Hint := Item.Description + ' (click or drag to canvas)';
       Tile.ShowHint := True;
       Tile.Cursor := crHandPoint;
       Tile.Tag := i;
-      if CatCollapsed then
-      begin
-        Tile.SetBounds(TileX, HeaderTop, TileW, TILE_H);
-        Tile.Visible := False;
-        Inc(HypCol);
-        if HypCol = 2 then
-          HypCol := 0;
-      end
-      else
-        Tile.SetBounds(TileX, TileY, TileW, TILE_H);
+      Tile.SetBounds(TileX, 32 + RowInCat * STEP_Y, TileW, TILE_H);
+      Tile.Visible := not CatCollapsed;
       Tile.OnPaint := @PaletteTilePaint;
       Tile.OnClick := @PaletteChipClick;
       Tile.OnMouseDown := @PaletteChipMouseDown;
@@ -5399,9 +5456,15 @@ begin
         Cat := LastCat;
         CatCount := 0;
         IsHeader := False;
-        ExpTop := TileY;
+        ExpTop := HeaderTop + 32 + RowInCat * STEP_Y;
       end;
 
+      Inc(Col);
+      if Col = 2 then
+      begin
+        Col := 0;
+        Inc(RowInCat);
+      end;
       if not CatCollapsed then
       begin
         SetLength(FPaletteVisible, Length(FPaletteVisible) + 1);
@@ -5410,14 +5473,6 @@ begin
           FPaletteFocusCard := Tile;
         Inc(n);
         Result := n;
-        if TileY + TILE_H > MaxY then
-          MaxY := TileY + TILE_H;
-        Inc(Col);
-        if Col = 2 then
-        begin
-          Col := 0;
-          Inc(TileY, STEP_Y);
-        end;
       end;
     end;
 
@@ -5441,8 +5496,13 @@ begin
   if (Result > 0) and (not Assigned(FPaletteFocusCard)) then
   begin
     FPaletteFocusIdx := 0;
-    if FPaletteListPanel.ControlCount > 0 then
-      FPaletteFocusCard := TPanel(FPaletteListPanel.Controls[0]);
+    for i := 0 to High(FPaletteEntries) do
+      if (not FPaletteEntries[i].IsHeader) and FPaletteEntries[i].Ctrl.Visible then
+      begin
+        if FPaletteEntries[i].Ctrl is TPanel then
+          FPaletteFocusCard := TPanel(FPaletteEntries[i].Ctrl);
+        Break;
+      end;
   end;
 
   FPaletteListPanel.Height := MaxY + 8;
