@@ -11,30 +11,34 @@ update.
 
 ### Requirement: Fingerprint-gated discovery scan
 
-GOverlay SHALL check on startup whether the installed `mangohud-server`
-binary changed since the last recorded fingerprint, and SHALL run the
-metric-discovery scan only when it changed or no fingerprint is recorded.
-The check and any scan SHALL run asynchronously and never block startup.
+GOverlay SHALL run metric discovery asynchronously at startup, never blocking
+startup, and SHALL run it only when the installed server's recorded
+source-tagged fingerprint changed or none is recorded: the fingerprint is a
+hash of the `get_metrics` response when that source answered, otherwise the
+`mangohud-server` binary fingerprint. Discovery SHALL try `get_metrics`
+first and SHALL use the binary scan only as fallback.
 
 #### Scenario: Server binary unchanged
 
-- **WHEN** GOverlay starts and the recorded fingerprint matches the
-  installed `mangohud-server` binary
+- **WHEN** GOverlay starts and the recorded source-tagged fingerprint matches
+  the current `get_metrics` response (or, on the fallback path, the installed
+  `mangohud-server` binary)
 - **THEN** no scan runs and no discovery UI is shown
 
 #### Scenario: Server binary changed
 
-- **WHEN** GOverlay starts and the installed `mangohud-server` binary's
-  fingerprint differs from the recorded one (or none is recorded)
+- **WHEN** GOverlay starts and the current source fingerprint differs from
+  the recorded one (or none is recorded)
 - **THEN** a discovery scan runs in the background and startup is not delayed
 
 ### Requirement: Anchored candidate extraction
 
-The scan SHALL extract candidate metric names from the `mangohud-server`
-binary string table only from the neighborhoods of already-known catalog
-metric names (anchors), and SHALL reject candidates already present in the
-built-in catalog, exact duplicates, and tokens on the known-junk denylist.
-Candidates outside anchored neighborhoods SHALL NOT be reported.
+When the `get_metrics` source is unavailable, the fallback scan SHALL extract
+candidate metric names from the `mangohud-server` binary string table only
+from the neighborhoods of already-known catalog metric names (anchors), and
+SHALL reject candidates already present in the built-in catalog, exact
+duplicates, and tokens on the known-junk denylist. Candidates outside
+anchored neighborhoods SHALL NOT be reported.
 
 #### Scenario: New metric adjacent to known metrics
 
@@ -50,32 +54,36 @@ Candidates outside anchored neighborhoods SHALL NOT be reported.
 
 ### Requirement: Category and reference inference
 
-Each discovered metric SHALL be presented with a human-readable title and a
-category inferred from its anchoring cluster, and SHALL carry a YAML value
-reference in the engine's form for that category (`[GPU, <index>, KEY]`,
-`[CPU, KEY]`, `[RAM, KEY]`, or the bare key for extras). Items are born in
-their inferred category (flagged while pending-new); only an item whose
-inference yields no category lands in the trailing "Uncategorized" group.
+Metrics from `get_metrics` SHALL be presented with a human-readable title, a
+palette category deterministically mapped from their JSON section, and a YAML
+value reference in the engine's form for that section (`GPU.KEY`,
+`CPU.KEY`, `RAM.KEY`, the bare key for GLOBAL sections, and `CPU.CORE_*`
+per-core keys under `system.CPU_CORE`). Metrics from the fallback binary
+scan SHALL keep the existing anchored-cluster inference. Items are born in
+their mapped/inferred category (flagged while pending-new); only an item
+with no category lands in the trailing "Uncategorized" group.
 
 #### Scenario: New GPU metric discovered
 
-- **WHEN** a new token is found in the GPU anchor cluster
+- **WHEN** a new metric appears under the GPU section of the `get_metrics`
+  response (or in the GPU anchor cluster on the fallback path)
 - **THEN** its chip compiles to a `[GPU, <index>, KEY]` value reference
   under the GPU category
 
 #### Scenario: Title humanization
 
-- **WHEN** a discovered token such as `MEDIA_ALBUM` is presented
+- **WHEN** a discovered metric such as `MEDIA_ALBUM` is presented
 - **THEN** its title reads "Media Album" and its description identifies it
   as discovered from the installed server build
 
 ### Requirement: Persisted discovery state
 
-Discovered metric ids, the pending-new set, and the server fingerprint
-SHALL be persisted alongside the MangoHud Next state. On the first run
-after this feature exists, all then-current catalog entries SHALL be seeded
-as seen so nothing is announced as new. A server that is absent or
-unscannable SHALL NOT advance the seen state.
+Discovered metric ids, the pending-new set, and the source-tagged server
+fingerprint SHALL be persisted alongside the MangoHud Next state. On the
+first run after this feature exists, all then-current catalog entries SHALL
+be seeded as seen so nothing is announced as new. A server that is absent,
+unreachable via `get_metrics`, or unscannable SHALL NOT advance the seen
+state.
 
 #### Scenario: First run after the feature ships
 
@@ -85,7 +93,8 @@ unscannable SHALL NOT advance the seen state.
 
 #### Scenario: Server not installed
 
-- **WHEN** no `mangohud-server` binary exists at any known location
+- **WHEN** no `mangohud-server` binary exists at any known location and
+  `mangohud-next get_metrics` is unavailable
 - **THEN** discovery state is left unchanged and the built-in catalog is
   used as-is
 
@@ -122,14 +131,17 @@ a discovered metric enters a layout only when the user inserts its chip.
 
 ### Requirement: Silent degradation when unscannable
 
-If anchor metric names are not found in the binary (missing server,
-different architecture/layout, or upstream no longer storing literal metric
-names), discovery SHALL disable itself silently: no banner, no error, and
-the built-in catalog remains fully functional.
+If `get_metrics` is unavailable, fails, or returns invalid/empty output,
+discovery SHALL fall back to the binary scan; if the scan also cannot locate
+anchor metric names (missing server, different architecture/layout, or
+upstream no longer storing literal metric names), discovery SHALL disable
+itself silently: no banner, no error, and the built-in catalog remains fully
+functional.
 
 #### Scenario: Anchors not found
 
-- **WHEN** the scan cannot locate the known anchor tokens in the binary
+- **WHEN** `get_metrics` is unavailable and the scan cannot locate the known
+  anchor tokens in the binary
 - **THEN** GOverlay records nothing, shows nothing, and the palette keeps
   using the built-in catalog
 
@@ -156,3 +168,68 @@ seen.
 - **WHEN** the user drags or clicks a flagged-new discovered chip onto the
   canvas
 - **THEN** that chip is no longer flagged as new in subsequent sessions
+
+### Requirement: get_metrics section mapping and built-in dedup
+
+The `get_metrics` source SHALL map each JSON leaf by its section to a
+MetricKey (`GPU.*`→`GPU.KEY`, `CPU.*`→`CPU.KEY`, `RAM.*`→`RAM.KEY`,
+GLOBAL sections→bare key, `CPU_CORE.*`→`CPU.CORE_*`) and a palette category
+by section, and SHALL NOT re-offer leaves whose normalized MetricKey
+already exists in the built-in catalog.
+
+#### Scenario: Known metric is not re-offered as discovered
+
+- **WHEN** `get_metrics` returns a leaf whose MetricKey exists in the
+  built-in catalog (e.g. `GPU.TEMP`)
+- **THEN** no discovered duplicate is added and the built-in entry keeps
+  its curated title, color, precision and format
+
+#### Scenario: Per-core metric maps to indexed CPU reference
+
+- **WHEN** `get_metrics` returns `system.CPU_CORE.LOAD` (or `FREQ`)
+- **THEN** the discovered chip compiles to `[CPU, <core>, LOAD]` (or
+  `FREQ`) and appears under the CPU & RAM category
+
+### Requirement: Type and unit carry-over to discovered chips
+
+Each `get_metrics` leaf's `type` and `unit` SHALL carry into its discovered
+catalog item: `int`/`uint64` and numeric types yield numeric precision
+defaults, `string` yields a non-numeric item, a present `unit` becomes the
+chip's default custom unit, and `float[]` leaves SHALL be offered as
+graph-kind chips.
+
+#### Scenario: Numeric metric with unit
+
+- **WHEN** `get_metrics` returns a `float` leaf with unit `W` that is not in
+  the built-in catalog
+- **THEN** its discovered chip shows numeric formatting with `W` as its
+  default unit
+
+#### Scenario: Series metric becomes a graph chip
+
+- **WHEN** `get_metrics` returns a `float[]` leaf (e.g. a frametimes series)
+- **THEN** the discovered palette entry inserts as a graph chip bound to
+  that metric, not as a scalar value chip
+
+### Requirement: Source precedence with silent fallback
+
+Discovery SHALL prefer `get_metrics` whenever it exits successfully with
+valid non-empty JSON, and SHALL run the binary scan only when the command is
+missing, fails, or returns invalid/empty output; the seen/pending state
+machine SHALL then reconcile identically regardless of which source
+produced the current metric set.
+
+#### Scenario: Older server build falls back to binary scan
+
+- **WHEN** the installed `mangohud-next` has no `get_metrics` command (or it
+  fails) and the server binary changed
+- **THEN** the anchored binary scan runs exactly as before and its results
+  populate the same pending-new state
+
+#### Scenario: Source switch preserves seen state
+
+- **WHEN** discovery previously ran via the binary scan and a later run
+  answers via `get_metrics` with overlapping metrics
+- **THEN** already-seen metrics are not re-announced as new, because
+  discovered ids keep the stable `disc:<section>:<key>` derivation across
+  sources

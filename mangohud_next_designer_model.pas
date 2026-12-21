@@ -81,12 +81,19 @@ type
     SeparatorChar: string;
     SeparatorColor: string;
     SeparatorThickness: Integer;
+    BorderTop: Boolean;
+    BorderBottom: Boolean;
+    BorderLeft: Boolean;
+    BorderRight: Boolean;
+    BorderColor: string;
+    BorderThickness: Integer;
     ExecCommand: string;
     ProgressMaxKey: string;
     Role: string;
 
     constructor Create;
     function Clone: TMhChip;
+    function BorderEdgesToJsonArray: TJSONArray;
     function DisplayLabel: string;
     function ToJson: TJSONObject;
     procedure FromJson(AObj: TJSONObject);
@@ -743,6 +750,8 @@ begin
     begin
       if SubKey = 'CORE_LOAD' then
         Result := '[CPU, ' + CIdx + ', LOAD]'
+      else if SubKey = 'CORE_FREQ' then
+        Result := '[CPU, ' + CIdx + ', FREQ]'
       else
         Result := '[CPU, ' + SubKey + ']';
     end
@@ -890,6 +899,17 @@ begin
       else if Key = 'VKBASALT' then Result := 'ON'
       else if Key = 'WINESYNC' then Result := 'futex2'
       else if Key = 'WINE_VERSION' then Result := 'Proton 9.0'
+      else if (AChip.Kind = mckMetric) and (AChip.CustomUnit <> '') then
+      begin
+        // Discovered metrics carry their upstream unit: synthesize a
+        // plausible sample instead of falling back to the bare title.
+        if AChip.Precision > 0 then
+          Result := Format('%.*f %s', [AChip.Precision, 12.4, AChip.CustomUnit])
+        else if AChip.Precision = 0 then
+          Result := Format('42 %s', [AChip.CustomUnit])
+        else
+          Result := AChip.DisplayLabel;
+      end
       else Result := AChip.DisplayLabel;
 
       if AChip.FormatStr <> '' then
@@ -970,6 +990,12 @@ begin
   SeparatorChar := '|';
   SeparatorColor := '';
   SeparatorThickness := 1;
+  BorderTop := False;
+  BorderBottom := False;
+  BorderLeft := False;
+  BorderRight := False;
+  BorderColor := '';
+  BorderThickness := 1;
   ExecCommand := '';
   ProgressMaxKey := '';
   Role := '';
@@ -999,6 +1025,12 @@ begin
   Result.SeparatorChar := SeparatorChar;
   Result.SeparatorColor := SeparatorColor;
   Result.SeparatorThickness := SeparatorThickness;
+  Result.BorderTop := BorderTop;
+  Result.BorderBottom := BorderBottom;
+  Result.BorderLeft := BorderLeft;
+  Result.BorderRight := BorderRight;
+  Result.BorderColor := BorderColor;
+  Result.BorderThickness := BorderThickness;
   Result.ExecCommand := ExecCommand;
   Result.ProgressMaxKey := ProgressMaxKey;
   Result.Role := Role;
@@ -1030,6 +1062,15 @@ begin
   end;
 end;
 
+function TMhChip.BorderEdgesToJsonArray: TJSONArray;
+begin
+  Result := TJSONArray.Create;
+  if BorderTop then Result.Add('top');
+  if BorderBottom then Result.Add('bottom');
+  if BorderLeft then Result.Add('left');
+  if BorderRight then Result.Add('right');
+end;
+
 function TMhChip.ToJson: TJSONObject;
 begin
   Result := TJSONObject.Create;
@@ -1057,12 +1098,20 @@ begin
     if SeparatorColor <> '' then Result.Add('separator_color', SeparatorColor);
     if SeparatorThickness <> 1 then Result.Add('separator_thickness', SeparatorThickness);
   end;
+  if BorderTop or BorderBottom or BorderLeft or BorderRight then
+  begin
+    Result.Add('border', BorderEdgesToJsonArray);
+    if BorderColor <> '' then Result.Add('border_color', BorderColor);
+    if BorderThickness <> 1 then Result.Add('border_thickness', BorderThickness);
+  end;
   if ExecCommand <> '' then Result.Add('exec_cmd', ExecCommand);
   if ProgressMaxKey <> '' then Result.Add('progress_max_key', ProgressMaxKey);
   if Role <> '' then Result.Add('role', Role);
 end;
 
 procedure TMhChip.FromJson(AObj: TJSONObject);
+var
+  i: Integer;
 begin
   if not Assigned(AObj) then Exit;
   Kind := StrToChipKind(AObj.Get('kind', 'metric'));
@@ -1087,6 +1136,34 @@ begin
   SeparatorChar := AObj.Get('separator_char', '|');
   SeparatorColor := AObj.Get('separator_color', '');
   SeparatorThickness := AObj.Get('separator_thickness', 1);
+  BorderTop := False;
+  BorderBottom := False;
+  BorderLeft := False;
+  BorderRight := False;
+  BorderColor := AObj.Get('border_color', '');
+  BorderThickness := AObj.Get('border_thickness', 1);
+  if BorderThickness < 1 then BorderThickness := 1;
+  if AObj.Get('border', TJSONArray(nil)) <> nil then
+  begin
+    for i := 0 to AObj.Get('border', TJSONArray(nil)).Count - 1 do
+    begin
+      case LowerCase(AObj.Get('border', TJSONArray(nil)).Items[i].AsString) of
+        'top': BorderTop := True;
+        'bottom': BorderBottom := True;
+        'left': BorderLeft := True;
+        'right': BorderRight := True;
+      end;
+    end;
+  end
+  else if AObj.Get('border', '') <> '' then
+  begin
+    case LowerCase(AObj.Get('border', '')) of
+      'top': BorderTop := True;
+      'bottom': BorderBottom := True;
+      'left': BorderLeft := True;
+      'right': BorderRight := True;
+    end;
+  end;
   ExecCommand := AObj.Get('exec_cmd', '');
   ProgressMaxKey := AObj.Get('progress_max_key', '');
   Role := AObj.Get('role', '');
@@ -1797,6 +1874,8 @@ var
     EffectiveGpu, EffFont: Integer;
     ValExpr, EffColor, EffBg: string;
     ColStr: string;
+    EdgeList: string;
+    EdgeCount, ScaledBorderThickness: Integer;
 
     procedure AddPart(const P: string);
     begin
@@ -1928,6 +2007,41 @@ var
           AddPart('separator_color: "' + DesignerSanitizeHex(AChip.SeparatorColor, '334155') + '"');
         if AChip.SeparatorThickness > 0 then
           AddPart('separator_thickness: ' + IntToStr(AChip.SeparatorThickness));
+      end;
+
+      if AChip.BorderTop or AChip.BorderBottom or AChip.BorderLeft or AChip.BorderRight then
+      begin
+        EdgeList := '';
+        EdgeCount := 0;
+        if AChip.BorderTop then begin EdgeList := EdgeList + 'top'; Inc(EdgeCount); end;
+        if AChip.BorderBottom then
+        begin
+          if EdgeList <> '' then EdgeList := EdgeList + ', ';
+          EdgeList := EdgeList + 'bottom'; Inc(EdgeCount);
+        end;
+        if AChip.BorderLeft then
+        begin
+          if EdgeList <> '' then EdgeList := EdgeList + ', ';
+          EdgeList := EdgeList + 'left'; Inc(EdgeCount);
+        end;
+        if AChip.BorderRight then
+        begin
+          if EdgeList <> '' then EdgeList := EdgeList + ', ';
+          EdgeList := EdgeList + 'right'; Inc(EdgeCount);
+        end;
+        if EdgeCount = 1 then
+          AddPart('border: ' + EdgeList)
+        else
+          AddPart('border: [' + EdgeList + ']');
+        if AChip.BorderColor <> '' then
+        begin
+          ColStr := DesignerSanitizeHex(AChip.BorderColor, '');
+          if ColStr <> '' then
+            AddPart('border_color: "' + ColStr + '"');
+        end;
+        ScaledBorderThickness := ScaledInt(AChip.BorderThickness, CurWinScale * CurSecScale);
+        if ScaledBorderThickness <> 1 then
+          AddPart('border_thickness: ' + IntToStr(ScaledBorderThickness));
       end;
 
       Parts.Delimiter := ',';

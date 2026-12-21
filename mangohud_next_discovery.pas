@@ -5,7 +5,7 @@ unit mangohud_next_discovery;
 interface
 
 uses
-  Classes, SysUtils, StrUtils, Math, fpjson, jsonparser,
+  Classes, SysUtils, StrUtils, Math, fpjson, jsonparser, Process,
   mangohud_next_designer_model;
 
 type
@@ -21,6 +21,8 @@ type
     MetricKey: string;
     Color: string;
     Role: string;
+    MetricType: string;
+    MetricUnit: string;
   end;
 
   TMhDiscoveredMetricArray = array of TMhDiscoveredMetric;
@@ -76,6 +78,14 @@ procedure LoadDiscoveryState(AState: TMhDiscoveryState);
 procedure SaveDiscoveryState(AState: TMhDiscoveryState);
 procedure SeedDiscoveryState(AState: TMhDiscoveryState);
 function RunDiscoveryScan(AState: TMhDiscoveryState; const ABinaryPath: string): Boolean;
+function ParseGetMetricsJson(const AJson: string;
+  out AMetrics: TMhDiscoveredMetricArray): Boolean;
+function RunGetMetricsText(const AExe: string; out AText: string): Boolean;
+function RunGetMetricsDiscovery(AState: TMhDiscoveryState;
+  const AExe: string = 'mangohud-next'): Boolean;
+procedure ReconcileDiscovered(AState: TMhDiscoveryState;
+  const AFound: TMhDiscoveredMetricArray; const ANewFingerprint: string;
+  out AAddedPending: Boolean);
 
 type
   TMhDiscoveryThread = class(TThread)
@@ -749,7 +759,10 @@ begin
   Result.Title := AMetric.Title;
   Result.Category := AMetric.Category;
   Result.Description := 'Discovered in installed mangohud-server (' + AMetric.BareKey + ')';
-  Result.Kind := mckMetric;
+  if SameText(Trim(AMetric.MetricType), 'float[]') then
+    Result.Kind := mckGraph
+  else
+    Result.Kind := mckMetric;
   Result.MetricKey := AMetric.MetricKey;
   Result.DefaultText := '';
   Result.DefaultFormat := '';
@@ -757,9 +770,22 @@ begin
   if Result.DefaultColor = '' then Result.DefaultColor := 'ffffff';
   Result.DefaultRole := AMetric.Role;
   if Result.DefaultRole = '' then Result.DefaultRole := 'text';
-  Result.DefaultPrecision := -1;
-  Result.DefaultUnitMode := mumAuto;
-  Result.DefaultCustomUnit := '';
+  if SameText(AMetric.MetricType, 'int') or SameText(AMetric.MetricType, 'uint64') then
+    Result.DefaultPrecision := 0
+  else if SameText(AMetric.MetricType, 'float') then
+    Result.DefaultPrecision := 1
+  else
+    Result.DefaultPrecision := -1;
+  if Trim(AMetric.MetricUnit) <> '' then
+  begin
+    Result.DefaultUnitMode := mumCustom;
+    Result.DefaultCustomUnit := Trim(AMetric.MetricUnit);
+  end
+  else
+  begin
+    Result.DefaultUnitMode := mumAuto;
+    Result.DefaultCustomUnit := '';
+  end;
   Result.ProgressMaxKey := '';
 end;
 
@@ -870,6 +896,8 @@ begin
         M.MetricKey := ItemObj.Get('metricKey', '');
         M.Color := ItemObj.Get('color', '');
         M.Role := ItemObj.Get('role', '');
+        M.MetricType := ItemObj.Get('type', '');
+        M.MetricUnit := ItemObj.Get('unit', '');
         AState.Items[i] := M;
       end;
     end;
@@ -918,6 +946,8 @@ begin
       ItemObj.Add('metricKey', AState.Items[i].MetricKey);
       ItemObj.Add('color', AState.Items[i].Color);
       ItemObj.Add('role', AState.Items[i].Role);
+      ItemObj.Add('type', AState.Items[i].MetricType);
+      ItemObj.Add('unit', AState.Items[i].MetricUnit);
       ItemsArr.Add(ItemObj);
     end;
     Obj.Add('items', ItemsArr);
@@ -959,30 +989,22 @@ begin
   end;
 end;
 
-function RunDiscoveryScan(AState: TMhDiscoveryState; const ABinaryPath: string): Boolean;
+procedure ReconcileDiscovered(AState: TMhDiscoveryState;
+  const AFound: TMhDiscoveredMetricArray; const ANewFingerprint: string;
+  out AAddedPending: Boolean);
 var
-  FP: string;
-  Found: array of TMhDiscoveredMetric;
-  AnchorsFound: Integer;
   i, j: Integer;
   StillThere: Boolean;
 begin
-  Result := False;
-  if (AState = nil) or (ABinaryPath = '') or (not FileExists(ABinaryPath)) then Exit;
-  FP := FingerprintFile(ABinaryPath);
-  if FP = '' then Exit;
-  if AState.Loaded and SameText(AState.Fingerprint, FP) then Exit(False);
-  if not AState.Loaded then SeedDiscoveryState(AState);
-  Found := ScanBinaryFileForMetricsCountAnchors(ABinaryPath, AnchorsFound);
-  if AnchorsFound = 0 then Exit(False); // unscannable: silent, no state advance
+  AAddedPending := False;
   // Reconcile: current items are exactly what this build contains.
-  AState.Items := Found;
+  AState.Items := AFound;
   // Prune pending ids that are no longer offered.
   for i := AState.PendingIds.Count - 1 downto 0 do
   begin
     StillThere := False;
-    for j := 0 to High(Found) do
-      if Found[j].Id = AState.PendingIds[i] then
+    for j := 0 to High(AFound) do
+      if AFound[j].Id = AState.PendingIds[i] then
       begin
         StillThere := True;
         Break;
@@ -995,19 +1017,289 @@ begin
     end;
   end;
   // New candidates become pending.
-  for i := 0 to High(Found) do
+  for i := 0 to High(AFound) do
   begin
-    if AState.IsSeen(Found[i].Id) then Continue;
-    if AState.PendingIds.IndexOf(Found[i].Id) < 0 then
+    if AState.IsSeen(AFound[i].Id) then Continue;
+    if AState.PendingIds.IndexOf(AFound[i].Id) < 0 then
     begin
-      AState.PendingIds.Add(Found[i].Id);
+      AState.PendingIds.Add(AFound[i].Id);
       Inc(AState.PendingGen);
-      Result := True;
+      AAddedPending := True;
     end;
   end;
-  AState.Fingerprint := FP;
+  AState.Fingerprint := ANewFingerprint;
   AState.Loaded := True;
   SaveDiscoveryState(AState);
+end;
+
+function RunDiscoveryScan(AState: TMhDiscoveryState; const ABinaryPath: string): Boolean;
+var
+  FP: string;
+  Found: array of TMhDiscoveredMetric;
+  AnchorsFound: Integer;
+  Added: Boolean;
+begin
+  Result := False;
+  if (AState = nil) or (ABinaryPath = '') or (not FileExists(ABinaryPath)) then Exit;
+  FP := FingerprintFile(ABinaryPath);
+  if FP = '' then Exit;
+  // Legacy state stored the raw hash without the 'bin:' source prefix.
+  if AState.Loaded and (SameText(AState.Fingerprint, 'bin:' + FP) or
+     SameText(AState.Fingerprint, FP)) then Exit(False);
+  if not AState.Loaded then SeedDiscoveryState(AState);
+  Found := ScanBinaryFileForMetricsCountAnchors(ABinaryPath, AnchorsFound);
+  if AnchorsFound = 0 then Exit(False); // unscannable: silent, no state advance
+  ReconcileDiscovered(AState, Found, 'bin:' + FP, Added);
+  Result := Added;
+end;
+
+function ParseGetMetricsJson(const AJson: string;
+  out AMetrics: TMhDiscoveredMetricArray): Boolean;
+var
+  Data: TJSONData;
+  Root, TopObj, SecObj, LeafObj: TJSONObject;
+  BuiltinKeys: TStringList;
+  M: TMhDiscoveredMetric;
+  TopName, SecName, Key, TypeStr, UnitStr, UKey: string;
+  ti, ti2, si, li, i, TotalLeaves: Integer;
+  Item: TMhChipCatalogItem;
+  Dup: Boolean;
+const
+  TOP_NAMES: array[0..1] of string = ('system', 'client');
+begin
+  Result := False;
+  SetLength(AMetrics, 0);
+  if Trim(AJson) = '' then Exit;
+  Data := nil;
+  BuiltinKeys := TStringList.Create;
+  try
+    BuiltinKeys.Sorted := True;
+    BuiltinKeys.Duplicates := dupIgnore;
+    for i := 0 to GetBuiltInChipCatalogCount - 1 do
+    begin
+      Item := GetBuiltInChipCatalogItem(i);
+      if Trim(Item.MetricKey) <> '' then
+        BuiltinKeys.Add(UpperCase(Trim(Item.MetricKey)));
+    end;
+    try
+      Data := GetJSON(AJson);
+    except
+      Exit;
+    end;
+    if (Data = nil) or (Data.JSONType <> jtObject) then Exit;
+    Root := TJSONObject(Data);
+    TotalLeaves := 0;
+    for ti := 0 to 1 do
+    begin
+      TopName := TOP_NAMES[ti];
+      if Root.Get(TopName, TJSONObject(nil)) = nil then Continue;
+      TopObj := nil;
+      for ti2 := 0 to Root.Count - 1 do
+        if SameText(Root.Names[ti2], TopName) then
+        begin
+          TopObj := TJSONObject(Root.Items[ti2]);
+          Break;
+        end;
+      if TopObj = nil then Continue;
+      if TopObj.JSONType <> jtObject then Continue;
+      for si := 0 to TopObj.Count - 1 do
+      begin
+        SecName := TopObj.Names[si];
+        if TopObj.Items[si].JSONType <> jtObject then Continue;
+        SecObj := TJSONObject(TopObj.Items[si]);
+        for li := 0 to SecObj.Count - 1 do
+        begin
+          Key := SecObj.Names[li];
+          if SecObj.Items[li].JSONType <> jtObject then Continue;
+          LeafObj := TJSONObject(SecObj.Items[li]);
+          TypeStr := LeafObj.Get('type', '');
+          UnitStr := LeafObj.Get('unit', '');
+          Inc(TotalLeaves);
+
+          FillChar(M, SizeOf(M), 0);
+          M.BareKey := Key;
+          M.MetricType := TypeStr;
+          M.MetricUnit := UnitStr;
+          M.Title := HumanizeMetricToken(Key);
+          M.Color := '';
+          M.Role := 'text';
+          UKey := UpperCase(Key);
+          if SecName = 'GPU' then
+          begin
+            M.Section := mdsGPU;
+            M.SectionName := 'GPU';
+            M.MetricKey := 'GPU.' + Key;
+            M.Category := 'GPU';
+            if (Pos('VRAM', UKey) > 0) or (Pos('GTT', UKey) > 0) then
+              M.Role := 'vram'
+            else
+              M.Role := 'gpu';
+          end
+          else if SecName = 'CPU' then
+          begin
+            M.Section := mdsCPU;
+            M.SectionName := 'CPU';
+            M.MetricKey := 'CPU.' + Key;
+            M.Category := 'CPU & RAM';
+            M.Role := 'cpu';
+          end
+          else if SecName = 'CPU_CORE' then
+          begin
+            M.Section := mdsOther;
+            M.SectionName := 'CPU_CORE';
+            M.MetricKey := 'CPU.CORE_' + Key;
+            M.Category := 'CPU & RAM';
+            M.Role := 'cpu';
+          end
+          else if SecName = 'RAM' then
+          begin
+            M.Section := mdsRAM;
+            M.SectionName := 'RAM';
+            M.MetricKey := 'RAM.' + Key;
+            M.Category := 'CPU & RAM';
+            M.Role := 'ram';
+          end
+          else if SecName = 'GLOBAL' then
+          begin
+            M.Section := mdsBare;
+            M.SectionName := 'BARE';
+            M.MetricKey := Key;
+            if TopName = 'system' then
+              M.Category := 'System & Extras'
+            else if SameText(TypeStr, 'string') then
+              M.Category := 'Engine & Display'
+            else
+              M.Category := 'Performance';
+          end
+          else
+          begin
+            M.Section := mdsOther;
+            M.SectionName := UpperCase(SecName);
+            M.MetricKey := UpperCase(SecName) + '.' + Key;
+            M.Category := 'Uncategorized';
+          end;
+          M.Id := 'disc:' + LowerCase(M.SectionName) + ':' + LowerCase(Key);
+
+          // Built-in catalog wins; never re-offer its metrics as discovered.
+          if BuiltinKeys.IndexOf(UpperCase(M.MetricKey)) >= 0 then Continue;
+          Dup := False;
+          for i := 0 to High(AMetrics) do
+            if AMetrics[i].Id = M.Id then
+            begin
+              Dup := True;
+              Break;
+            end;
+          if Dup then Continue;
+          SetLength(AMetrics, Length(AMetrics) + 1);
+          AMetrics[High(AMetrics)] := M;
+        end;
+      end;
+    end;
+    Result := TotalLeaves > 0;
+    if not Result then SetLength(AMetrics, 0);
+  finally
+    Data.Free;
+    BuiltinKeys.Free;
+  end;
+end;
+
+function RunGetMetricsText(const AExe: string; out AText: string): Boolean;
+var
+  P: TProcess;
+  SL: TStringList;
+  Waited: Integer;
+begin
+  Result := False;
+  AText := '';
+  if AExe = '' then Exit;
+  P := TProcess.Create(nil);
+  SL := TStringList.Create;
+  try
+    try
+      P.Executable := AExe;
+      P.Parameters.Add('get_metrics');
+      P.Options := [poUsePipes, poNoConsole];
+      P.Execute;
+      Waited := 0;
+      while P.Running and (Waited < 15000) do
+      begin
+        Sleep(50);
+        Inc(Waited, 50);
+      end;
+      if P.Running then
+      begin
+        P.Terminate(0);
+        Exit;
+      end;
+      if P.ExitCode <> 0 then Exit;
+      SL.LoadFromStream(P.Output);
+      AText := SL.Text;
+      Result := Trim(AText) <> '';
+    except
+      Result := False;
+      AText := '';
+    end;
+  finally
+    SL.Free;
+    P.Free;
+  end;
+end;
+
+function GetMetricsFingerprint(const AMetrics: TMhDiscoveredMetricArray): string;
+var
+  Lines: TStringList;
+  i, j: Integer;
+  H: UInt64;
+  S: string;
+begin
+  Lines := TStringList.Create;
+  try
+    for i := 0 to High(AMetrics) do
+      Lines.Add(AMetrics[i].SectionName + '.' + AMetrics[i].BareKey + '|' +
+        AMetrics[i].MetricType + '|' + AMetrics[i].MetricUnit);
+    Lines.Sort;
+    H := UInt64($CBF29CE484222325);
+    {$PUSH}
+    {$Q-}
+    for i := 0 to Lines.Count - 1 do
+    begin
+      S := Lines[i];
+      for j := 1 to Length(S) do
+      begin
+        H := H xor UInt64(Byte(S[j]));
+        H := H * UInt64($100000001B3);
+      end;
+      H := H xor UInt64(10);
+      H := H * UInt64($100000001B3);
+    end;
+    {$POP}
+    Result := 'gm:' + LowerCase(IntToHex(Int64(H), 16));
+  finally
+    Lines.Free;
+  end;
+end;
+
+function RunGetMetricsDiscovery(AState: TMhDiscoveryState;
+  const AExe: string = 'mangohud-next'): Boolean;
+var
+  Text: string;
+  Found: TMhDiscoveredMetricArray;
+  FP: string;
+  Added: Boolean;
+begin
+  Result := False;
+  if AState = nil then Exit;
+  if not RunGetMetricsText(AExe, Text) then Exit;
+  if not ParseGetMetricsJson(Text, Found) then Exit;
+  FP := GetMetricsFingerprint(Found);
+  if AState.Loaded and SameText(AState.Fingerprint, FP) then
+  begin
+    Result := True; // source answered and nothing changed: handled, no fallback
+    Exit;
+  end;
+  if not AState.Loaded then SeedDiscoveryState(AState);
+  ReconcileDiscovered(AState, Found, FP, Added);
+  Result := True;
 end;
 
 { Background thread }
@@ -1036,17 +1328,20 @@ var
   Bin: string;
 begin
   try
-    Bin := FBinaryPath;
-    if Bin = '' then Bin := ResolveMangoHudNextServerBinary;
-    if Bin <> '' then
-    begin
-      St := TMhDiscoveryState.Create;
-      try
-        LoadDiscoveryState(St);
-        RunDiscoveryScan(St, Bin);
-      finally
-        St.Free;
+    St := TMhDiscoveryState.Create;
+    try
+      LoadDiscoveryState(St);
+      // Primary source: upstream get_metrics schema. The binary scan is
+      // only the fallback for builds without the command (or when the
+      // call otherwise fails); both feed the same reconcile/state machine.
+      if not RunGetMetricsDiscovery(St) then
+      begin
+        Bin := FBinaryPath;
+        if Bin = '' then Bin := ResolveMangoHudNextServerBinary;
+        if Bin <> '' then RunDiscoveryScan(St, Bin);
       end;
+    finally
+      St.Free;
     end;
   except
     // Discovery is best-effort; never surface worker failures.

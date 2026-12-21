@@ -78,8 +78,7 @@ type
       Section: string;
       Lbl: TLabel;
     end;
-    FStarterLayoutCombo: TComboBox;
-    FPaletteApplyCombo: TComboBox;
+
 
     // Debounced autosave
     FAutosaveTimer: TTimer;
@@ -170,6 +169,12 @@ type
     FMenuDelete: TMenuItem;
     FMenuSep1, FMenuSep2, FMenuSep3: TMenuItem;
     FUndoStack: TMhUndoStack;
+    // Internal canvas clipboard for Ctrl+C/X/V (owned clones)
+    FClipKind: TMhSelectionLevel;
+    FClipWindow: TMhWindow;
+    FClipSection: TMhSection;
+    FClipRow: TMhRow;
+    FClipChip: TMhChip;
 
     // Inspector pane
     FInspectorPanel: TPanel;
@@ -226,6 +231,12 @@ type
     FChipAlignSel: Integer;
     FChipSepBtns: array[0..2] of TBitBtn;
     FChipSepSel: Integer;
+    FChipBorderBtns: array[0..3] of TBitBtn;
+    FChipBorderMask: Integer;
+    FChipBorderColorEdit: TEdit;
+    FChipBorderColorBtn: TColorButton;
+    FChipBorderAlphaSpin: TSpinEdit;
+    FChipBorderThickSpin: TSpinEdit;
     FRowBgEdit: TEdit;
     FRowBgBtn: TColorButton;
     FRowBgAlphaSpin, FSecBgAlphaSpin, FSecAccentAlphaSpin: TSpinEdit;
@@ -331,8 +342,7 @@ type
     procedure MuralEditYamlClick(Sender: TObject);
     procedure MuralOpenFolderClick(Sender: TObject);
     procedure UpdateMuralChips;
-    procedure StarterLayoutChange(Sender: TObject);
-    procedure PaletteApplyChange(Sender: TObject);
+    procedure PaletteSearchRowResize(Sender: TObject);
     function MuralSectionOf(ATheme: TMangoHudNextTheme): string;
     function MuralIsActive(ATheme: TMangoHudNextTheme): Boolean;
 
@@ -376,6 +386,11 @@ type
     procedure CanvasUndoRequest(Sender: TObject);
     procedure CanvasRedoRequest(Sender: TObject);
     procedure CanvasDeleteRequest(Sender: TObject);
+    procedure CanvasCopyRequest(Sender: TObject);
+    procedure CanvasCutRequest(Sender: TObject);
+    procedure CanvasPasteRequest(Sender: TObject);
+    procedure ClearCanvasClipboard;
+    procedure StoreSelectionClone;
     procedure CanvasMoveRequest(Sender: TObject; ADir: Integer);
     procedure MuralCardClick(Sender: TObject);
     procedure ZoomFitBtnClick(Sender: TObject);
@@ -414,6 +429,9 @@ type
     procedure DeleteElemBtnClick(Sender: TObject);
     procedure InspectorControlChanged(Sender: TObject);
     procedure ChipColorBtnChanged(Sender: TObject);
+    procedure ChipBorderColorBtnChanged(Sender: TObject);
+    procedure BorderEdgeClick(Sender: TObject);
+    procedure UpdateBorderButtons;
     procedure SecBgBtnChanged(Sender: TObject);
     procedure SecAccentBtnChanged(Sender: TObject);
     procedure ChipBgBtnChanged(Sender: TObject);
@@ -476,13 +494,15 @@ type
     property UndoStack: TMhUndoStack read FUndoStack;
     property PresetBrowseThemesBtn: TBitBtn read FPresetBrowseThemesBtn;
     property MuralSearchEdit: TEdit read FMuralSearchEdit;
+    property PaletteSearchEdit: TEdit read FPaletteSearchEdit;
     property MuralVisibleCardCount: Integer read FMuralVisibleCount;
     property MuralCardPanelCount: Integer read FMuralVisibleCount;
     property MuralStockPanel: TPanel read FMuralStockPanel;
     property MuralFilter: string read FMuralFilter;
-    property StarterLayoutCombo: TComboBox read FStarterLayoutCombo;
-    property PaletteApplyCombo: TComboBox read FPaletteApplyCombo;
     function GetMuralCardThemeId(AIndex: Integer): string;
+    function GetChipBorderButton(AEdge: Integer): TBitBtn;
+    property ChipBorderColorEdit: TEdit read FChipBorderColorEdit;
+    property ChipBorderThickSpin: TSpinEdit read FChipBorderThickSpin;
     function MuralCardIndexOfTheme(const AThemeId: string): Integer;
     procedure SetMuralFilter(const AKey: string);
     procedure MuralClickThemeCard(const AThemeId: string);
@@ -628,6 +648,11 @@ begin
   FSaveStateSaved := False;
   FThemeRegistry := TMangoHudNextThemeRegistry.Create;
   FUndoStack := TMhUndoStack.Create(50);
+  FClipKind := mslNone;
+  FClipWindow := nil;
+  FClipSection := nil;
+  FClipRow := nil;
+  FClipChip := nil;
   FActiveThemePreview := TPicture.Create;
   FActiveThemeCardId := '';
   FVisibleThemeCardCount := 0;
@@ -713,6 +738,7 @@ begin
     FDiscoveryThread.CancelCallback;
   FDiscoveryState.Free;
   ClearDiscoveredChipCatalogItems;
+  ClearCanvasClipboard;
   FAutosaveTimer.Enabled := False;
   FAutosaveTimer.Free;
   if FAppKeyHookInstalled and Assigned(FOwnerForm) then
@@ -928,7 +954,6 @@ var
   i, Col, Row: Integer;
   Lbl: TLabel;
   SegPanel: TPanel;
-  StarterRow: TPanel;
   Y, CY, CatY: Integer;
   Cat: TPanel;
 begin
@@ -1063,6 +1088,7 @@ begin
   FPaletteSearchRow.Height := 48;
   FPaletteSearchRow.BevelOuter := bvNone;
   FPaletteSearchRow.OnPaint := @PaletteSearchRowPaint;
+  FPaletteSearchRow.OnResize := @PaletteSearchRowResize;
 
   FPaletteSearchGlyph := TLabel.Create(FPaletteSearchRow);
   FPaletteSearchGlyph.Parent := FPaletteSearchRow;
@@ -1076,7 +1102,10 @@ begin
 
   FPaletteSearchEdit := TEdit.Create(FPaletteSearchRow);
   FPaletteSearchEdit.Parent := FPaletteSearchRow;
-  FPaletteSearchEdit.Anchors := [akLeft, akRight, akTop];
+  // Width is driven explicitly by PaletteSearchRowResize (anchored
+  // akRight captured a stale right spacing at build time and left the
+  // field short of the available row width).
+  FPaletteSearchEdit.Anchors := [akLeft, akTop];
   FPaletteSearchEdit.BorderSpacing.Left := 34;
   // Right reservation leaves room for count + clear + view-mode segment.
   FPaletteSearchEdit.BorderSpacing.Right := 140;
@@ -1142,54 +1171,6 @@ begin
   FPaletteListBtn.BorderSpacing.Top := 11;
   FPaletteListBtn.SetBounds(FPaletteSearchRow.ClientWidth - 62, 11, 26, 26);
   FPaletteListBtn.OnClick := @PaletteModeBtnClick;
-
-  // Starter actions: document operations (start from a layout template /
-  // apply a curated palette to the current document), not theme selection.
-  StarterRow := TPanel.Create(FPalettePanel);
-  StarterRow.Parent := FPalettePanel;
-  StarterRow.Align := alTop;
-  StarterRow.Height := 104;
-  StarterRow.BevelOuter := bvNone;
-  StarterRow.Caption := '';
-  with TLabel.Create(StarterRow) do
-  begin
-    Parent := StarterRow;
-    Caption := rsMhThemesStarterLayout;
-    ShowAccelChar := False;
-    Transparent := True;
-    SetBounds(10, 6, 180, 16);
-  end;
-  FStarterLayoutCombo := TComboBox.Create(StarterRow);
-  FStarterLayoutCombo.Parent := StarterRow;
-  FStarterLayoutCombo.Style := csDropDownList;
-  FStarterLayoutCombo.Items.Add('Basic');
-  FStarterLayoutCombo.Items.Add('Detailed');
-  FStarterLayoutCombo.Items.Add('Basic Horizontal');
-  FStarterLayoutCombo.Items.Add('FPS Only');
-  FStarterLayoutCombo.Items.Add('Multi-Window');
-  FStarterLayoutCombo.ItemIndex := -1;
-  FStarterLayoutCombo.Anchors := [akLeft, akRight, akTop];
-  FStarterLayoutCombo.SetBounds(10, 24, 220, 26);
-  FStarterLayoutCombo.OnChange := @StarterLayoutChange;
-  with TLabel.Create(StarterRow) do
-  begin
-    Parent := StarterRow;
-    Caption := rsMhThemesApplyPalette;
-    ShowAccelChar := False;
-    Transparent := True;
-    SetBounds(10, 56, 180, 16);
-  end;
-  FPaletteApplyCombo := TComboBox.Create(StarterRow);
-  FPaletteApplyCombo.Parent := StarterRow;
-  FPaletteApplyCombo.Style := csDropDownList;
-  FPaletteApplyCombo.Items.Add('Next Stock');
-  FPaletteApplyCombo.Items.Add('Goverlay');
-  FPaletteApplyCombo.Items.Add('Simple White');
-  FPaletteApplyCombo.Items.Add('Old Afterburner');
-  FPaletteApplyCombo.ItemIndex := -1;
-  FPaletteApplyCombo.Anchors := [akLeft, akRight, akTop];
-  FPaletteApplyCombo.SetBounds(10, 74, 220, 26);
-  FPaletteApplyCombo.OnChange := @PaletteApplyChange;
 
   FPaletteScroll := TScrollBox.Create(FPalettePanel);
   FPaletteScroll.Parent := FPalettePanel;
@@ -1567,6 +1548,35 @@ begin
     FChipSepBtns[i].OnClick := @SegmentOptionClick;
   end;
   CY := CY + INSP_CTRL_H + 8;
+  InspMakeLabel(Cat, 'Border', INSP_X1, CY, INSP_COL_W * 2);
+  CY := CY + INSP_LBL_H + 2;
+  for i := 0 to 3 do
+  begin
+    FChipBorderBtns[i] := TBitBtn.Create(Cat);
+    FChipBorderBtns[i].Parent := Cat;
+    case i of
+      0: begin FChipBorderBtns[i].Caption := 'Top';    FChipBorderBtns[i].Hint := 'Border: top'; end;
+      1: begin FChipBorderBtns[i].Caption := 'Bottom'; FChipBorderBtns[i].Hint := 'Border: bottom'; end;
+      2: begin FChipBorderBtns[i].Caption := 'Left';   FChipBorderBtns[i].Hint := 'Border: left'; end;
+    else
+      begin FChipBorderBtns[i].Caption := 'Right';  FChipBorderBtns[i].Hint := 'Border: right'; end;
+    end;
+    FChipBorderBtns[i].ShowHint := True;
+    FChipBorderBtns[i].Tag := 500 + i;
+    FChipBorderBtns[i].SetBounds(INSP_X1 + i * 55, CY, 51, INSP_CTRL_H);
+    FChipBorderBtns[i].TabOrder := FInspTabCounter; Inc(FInspTabCounter);
+    FChipBorderBtns[i].OnClick := @BorderEdgeClick;
+  end;
+  CY := CY + INSP_CTRL_H + 8;
+  InspMakeColorRow(Cat, 'Border color', 'Pick chip border color', CY,
+    FChipBorderColorEdit, FChipBorderColorBtn, FChipBorderAlphaSpin,
+    @ChipBorderColorBtnChanged);
+  FChipBorderColorEdit.TextHint := 'rrggbbaa';
+  CY := CY + INSP_ROW_STEP;
+  Lbl := InspMakeLabel(Cat, 'Border thickness', INSP_X1, CY, INSP_COL_W);
+  FChipBorderThickSpin := InspMakeSpin(Cat, Lbl, INSP_X1, CY, INSP_COL_W, 1, 8,
+    'Chip border thickness in pixels');
+  CY := CY + INSP_ROW_STEP;
   Cat.Height := CY + 8;
   Y := CatY + Cat.Height + INSP_CARD_GAP;
 
@@ -1673,6 +1683,10 @@ begin
   FCanvasPanel.Parent := FDesignerBody;
   FCanvasPanel.Align := alClient;
   FCanvasPanel.BevelOuter := bvNone;
+  // Focus sink for canvas keyboard shortcuts: clicking the canvas moves
+  // focus here so Delete/Ctrl+Z/Ctrl+X reach AppKeyDownHook instead of
+  // staying in the last inspector text control.
+  FCanvasPanel.TabStop := True;
 
   FYamlThemeBanner := TPanel.Create(FCanvasPanel);
   FYamlThemeBanner.Parent := FCanvasPanel;
@@ -1879,6 +1893,9 @@ begin
   FCanvasCtrl.OnUndoRequest := @CanvasUndoRequest;
   FCanvasCtrl.OnRedoRequest := @CanvasRedoRequest;
   FCanvasCtrl.OnDeleteRequest := @CanvasDeleteRequest;
+  FCanvasCtrl.OnCopyRequest := @CanvasCopyRequest;
+  FCanvasCtrl.OnCutRequest := @CanvasCutRequest;
+  FCanvasCtrl.OnPasteRequest := @CanvasPasteRequest;
   FCanvasCtrl.OnMoveRequest := @CanvasMoveRequest;
 
   LayoutDesignerToolbar;
@@ -2935,6 +2952,17 @@ begin
         FChipAlignSel := 0;
       end;
       FChipSepSel := Ord(C.SeparatorRight);
+      FChipBorderMask := 0;
+      if C.BorderTop then FChipBorderMask := FChipBorderMask or 1;
+      if C.BorderBottom then FChipBorderMask := FChipBorderMask or 2;
+      if C.BorderLeft then FChipBorderMask := FChipBorderMask or 4;
+      if C.BorderRight then FChipBorderMask := FChipBorderMask or 8;
+      FChipBorderColorEdit.Text := C.BorderColor;
+      FChipBorderColorBtn.ButtonColor := ParseHexToTColor(C.BorderColor, clWhite, Alpha);
+      FChipBorderAlphaSpin.Value := Round(Alpha * 100 / 255);
+      MarkHexEdit(FChipBorderColorEdit);
+      FChipBorderThickSpin.Value := C.BorderThickness;
+      UpdateBorderButtons;
       FChipExecEdit.Text := C.ExecCommand;
     end;
   finally
@@ -3727,6 +3755,8 @@ begin
     if FPalettePanel.Visible then FPalettePanel.Width := FPaletteTargetW;
     if FInspectorPanel.Visible then FInspectorPanel.Width := FInspectorTargetW;
   end;
+  if Assigned(FPaletteSearchEdit) and Assigned(FPaletteSearchRow) then
+    FPaletteSearchEdit.Width := Max(60, FPaletteSearchRow.ClientWidth - 152);
   LayoutDesignerToolbar;
   LayoutPanelArrows;
   if Assigned(FPaletteSearchEdit) and Assigned(FPaletteScroll) and
@@ -4479,6 +4509,15 @@ begin
 end;
 
 { Event Handlers }
+
+procedure TMangoHudNextUiHelper.PaletteSearchRowResize(Sender: TObject);
+begin
+  // Search field fills the row up to the counter/clear/view-mode cluster
+  // anchored at the right edge (152px reserved: glyph indent handled by
+  // Left=34, right cluster starts at ClientWidth-118).
+  if Assigned(FPaletteSearchEdit) and Assigned(FPaletteSearchRow) then
+    FPaletteSearchEdit.Width := Max(60, FPaletteSearchRow.ClientWidth - 152);
+end;
 
 procedure TMangoHudNextUiHelper.PaletteSearchChange(Sender: TObject);
 begin
@@ -5267,6 +5306,7 @@ begin
   Item := GetChipCatalogItem(TComponent(Sender).Tag);
   MarkCatalogChipUsed(Item.Id);
   FCanvasCtrl.InsertChipFromCatalog(Item.Id);
+  if Assigned(FCanvasPanel) then FCanvasPanel.SetFocus;
 end;
 
 procedure TMangoHudNextUiHelper.PaletteChipDblClick(Sender: TObject);
@@ -5680,6 +5720,205 @@ begin
   DeleteElemBtnClick(nil);
 end;
 
+procedure TMangoHudNextUiHelper.ClearCanvasClipboard;
+begin
+  FreeAndNil(FClipWindow);
+  FreeAndNil(FClipSection);
+  FreeAndNil(FClipRow);
+  FreeAndNil(FClipChip);
+  FClipKind := mslNone;
+end;
+
+procedure TMangoHudNextUiHelper.StoreSelectionClone;
+var
+  wi, si, ri, ci: Integer;
+  W: TMhWindow;
+  S: TMhSection;
+begin
+  ClearCanvasClipboard;
+  if not Assigned(FCanvasCtrl) or not Assigned(FConfig) then Exit;
+  wi := FCanvasCtrl.SelWin;
+  si := FCanvasCtrl.SelSec;
+  ri := FCanvasCtrl.SelRow;
+  ci := FCanvasCtrl.SelChip;
+  if (wi < 0) or (wi >= FConfig.DesignerDoc.WindowCount) then Exit;
+  W := FConfig.DesignerDoc.Windows[wi];
+  FClipKind := FCanvasCtrl.SelectionLevel;
+  case FClipKind of
+    mslWindow:
+      FClipWindow := W.Clone;
+    mslSection:
+      if (si >= 0) and (si < W.SectionCount) then
+        FClipSection := W.Sections[si].Clone;
+    mslRow:
+      if (si >= 0) and (si < W.SectionCount) then
+      begin
+        S := W.Sections[si];
+        if (ri >= 0) and (ri < S.RowCount) then
+          FClipRow := S.Rows[ri].Clone;
+      end;
+    mslChip:
+      if (si >= 0) and (si < W.SectionCount) then
+      begin
+        S := W.Sections[si];
+        if (ri >= 0) and (ri < S.RowCount) then
+          if (ci >= 0) and (ci < S.Rows[ri].ChipCount) then
+            FClipChip := S.Rows[ri].Chips[ci].Clone;
+      end;
+  else
+    FClipKind := mslNone;
+  end;
+  if FClipKind = mslWindow then
+  begin
+    if not Assigned(FClipWindow) then FClipKind := mslNone;
+  end
+  else if FClipKind = mslSection then
+  begin
+    if not Assigned(FClipSection) then FClipKind := mslNone;
+  end
+  else if FClipKind = mslRow then
+  begin
+    if not Assigned(FClipRow) then FClipKind := mslNone;
+  end
+  else if FClipKind = mslChip then
+  begin
+    if not Assigned(FClipChip) then FClipKind := mslNone;
+  end;
+end;
+
+procedure TMangoHudNextUiHelper.CanvasCopyRequest(Sender: TObject);
+begin
+  StoreSelectionClone;
+end;
+
+procedure TMangoHudNextUiHelper.CanvasCutRequest(Sender: TObject);
+begin
+  StoreSelectionClone;
+  if FClipKind <> mslNone then DeleteElemBtnClick(nil);
+end;
+
+procedure TMangoHudNextUiHelper.CanvasPasteRequest(Sender: TObject);
+var
+  wi, si, ri, ci: Integer;
+  W: TMhWindow;
+  S: TMhSection;
+  NewWin: TMhWindow;
+  NewSec: TMhSection;
+  NewRow: TMhRow;
+  NewChip: TMhChip;
+  InsIdx: Integer;
+begin
+  if FClipKind = mslNone then Exit;
+  if (FClipKind = mslWindow) and (not Assigned(FClipWindow)) then Exit;
+  if (FClipKind = mslSection) and (not Assigned(FClipSection)) then Exit;
+  if (FClipKind = mslRow) and (not Assigned(FClipRow)) then Exit;
+  if (FClipKind = mslChip) and (not Assigned(FClipChip)) then Exit;
+  if not Assigned(FCanvasCtrl) or not Assigned(FConfig) then Exit;
+
+  wi := FCanvasCtrl.SelWin;
+  si := FCanvasCtrl.SelSec;
+  ri := FCanvasCtrl.SelRow;
+  ci := FCanvasCtrl.SelChip;
+  if wi >= FConfig.DesignerDoc.WindowCount then wi := -1;
+  if wi >= 0 then W := FConfig.DesignerDoc.Windows[wi] else W := nil;
+
+  case FClipKind of
+    mslWindow:
+      begin
+        NewWin := FClipWindow.Clone;
+        NewWin.PosX := NewWin.PosX + 24;
+        NewWin.PosY := NewWin.PosY + 24;
+        if (FCanvasCtrl.RefWidth > 0) and (NewWin.PosX + 200 > FCanvasCtrl.RefWidth) then
+          NewWin.PosX := 24;
+        if (FCanvasCtrl.RefHeight > 0) and (NewWin.PosY + 120 > FCanvasCtrl.RefHeight) then
+          NewWin.PosY := 24;
+        wi := FConfig.DesignerDoc.AddWindow(NewWin);
+        FCanvasCtrl.Select(wi, -1, -1, -1);
+      end;
+    mslSection:
+      begin
+        NewSec := FClipSection.Clone;
+        if not Assigned(W) then
+        begin
+          NewWin := TMhWindow.Create;
+          wi := FConfig.DesignerDoc.AddWindow(NewWin);
+          W := NewWin;
+        end;
+        if (si >= 0) and (si < W.SectionCount) then
+          InsIdx := si + 1
+        else
+          InsIdx := W.SectionCount;
+        W.InsertSection(InsIdx, NewSec);
+        FCanvasCtrl.Select(wi, InsIdx, -1, -1);
+      end;
+    mslRow:
+      begin
+        NewRow := FClipRow.Clone;
+        if not Assigned(W) then
+        begin
+          NewWin := TMhWindow.Create;
+          wi := FConfig.DesignerDoc.AddWindow(NewWin);
+          W := NewWin;
+        end;
+        S := nil;
+        if (si < 0) or (si >= W.SectionCount) then
+        begin
+          NewSec := TMhSection.Create;
+          si := W.AddSection(NewSec);
+        end
+        else
+          S := W.Sections[si];
+        if not Assigned(S) then S := W.Sections[si];
+        if (ri >= 0) and (ri < S.RowCount) then
+          InsIdx := ri + 1
+        else
+          InsIdx := S.RowCount;
+        S.InsertRow(InsIdx, NewRow);
+        FCanvasCtrl.Select(wi, si, InsIdx, -1);
+      end;
+    mslChip:
+      begin
+        NewChip := FClipChip.Clone;
+        if not Assigned(W) then
+        begin
+          NewWin := TMhWindow.Create;
+          wi := FConfig.DesignerDoc.AddWindow(NewWin);
+          W := NewWin;
+        end;
+        S := nil;
+        if (si < 0) or (si >= W.SectionCount) then
+        begin
+          NewSec := TMhSection.Create;
+          si := W.AddSection(NewSec);
+        end
+        else
+          S := W.Sections[si];
+        if not Assigned(S) then S := W.Sections[si];
+        if (ri < 0) or (ri >= S.RowCount) then
+        begin
+          NewRow := TMhRow.Create;
+          ri := S.AddRow(NewRow);
+          S.Rows[ri].AddChip(NewChip);
+          FCanvasCtrl.Select(wi, si, ri, 0);
+        end
+        else
+        begin
+          if (ci >= 0) and (ci < S.Rows[ri].ChipCount) then
+            InsIdx := ci + 1
+          else
+            InsIdx := S.Rows[ri].ChipCount;
+          S.Rows[ri].InsertChip(InsIdx, NewChip);
+          FCanvasCtrl.Select(wi, si, ri, InsIdx);
+        end;
+      end;
+  else
+    Exit;
+  end;
+
+  FCanvasCtrl.ClampSelection;
+  CommitDesignerMutation;
+end;
+
 procedure TMangoHudNextUiHelper.CanvasMoveRequest(Sender: TObject; ADir: Integer);
 var
   Fake: TComponent;
@@ -5801,7 +6040,28 @@ end;
 procedure TMangoHudNextUiHelper.AppKeyDownHook(Sender: TObject; var Key: Word; Shift: TShiftState);
 var
   AC: TControl;
+  IsTextEntry, DesignerActive: Boolean;
 begin
+  // Ctrl+C/Ctrl+V belong to the canvas while Designer is showing (the
+  // previous handler's Ctrl+C would otherwise copy the launch command).
+  // Only intercept when the canvas actually handles the key (selection
+  // present for copy); otherwise fall through to the previous handler.
+  AC := Screen.ActiveControl;
+  IsTextEntry := Assigned(AC) and ((AC is TEdit) or (AC is TSpinEdit) or
+    (AC is TComboBox) or (AC is TMemo));
+  DesignerActive := Assigned(FCanvasCtrl) and Assigned(FDesignerTab) and
+    Assigned(FDesignerTab.PageControl) and
+    (FDesignerTab.PageControl.ActivePage = FDesignerTab);
+  if DesignerActive and (not IsTextEntry) and (Shift = [ssCtrl]) and
+     ((Key = Ord('C')) or (Key = Ord('V'))) then
+  begin
+    if FCanvasCtrl.HandleKeyDown(Key, Shift) then
+    begin
+      Key := 0;
+      Exit;
+    end;
+  end;
+
   if Assigned(FPrevAppKeyDown) then
     FPrevAppKeyDown(Sender, Key, Shift);
   if Key = 0 then Exit;
@@ -6342,6 +6602,12 @@ begin
     Result := FMuralCards[AIndex].Theme.Id;
 end;
 
+function TMangoHudNextUiHelper.GetChipBorderButton(AEdge: Integer): TBitBtn;
+begin
+  Result := nil;
+  if (AEdge >= 0) and (AEdge <= 3) then Result := FChipBorderBtns[AEdge];
+end;
+
 function TMangoHudNextUiHelper.MuralCardIndexOfTheme(const AThemeId: string): Integer;
 var
   i: Integer;
@@ -6375,26 +6641,6 @@ begin
   end;
   Idx := MuralCardIndexOfTheme(AThemeId);
   if Idx >= 0 then MuralCardClick(FMuralCards[Idx].Panel);
-end;
-
-procedure TMangoHudNextUiHelper.StarterLayoutChange(Sender: TObject);
-var
-  Idx: Integer;
-begin
-  if FUpdating or not Assigned(FStarterLayoutCombo) then Exit;
-  Idx := FStarterLayoutCombo.ItemIndex;
-  FStarterLayoutCombo.ItemIndex := -1;
-  if (Idx >= 0) and (Idx <= 4) then SelectPreset(LAYOUT_PRESETS[Idx]);
-end;
-
-procedure TMangoHudNextUiHelper.PaletteApplyChange(Sender: TObject);
-var
-  Idx: Integer;
-begin
-  if FUpdating or not Assigned(FPaletteApplyCombo) then Exit;
-  Idx := FPaletteApplyCombo.ItemIndex;
-  FPaletteApplyCombo.ItemIndex := -1;
-  if (Idx >= 0) and (Idx <= 3) then SelectColorTheme(COLOR_THEMES[Idx]);
 end;
 
 procedure TMangoHudNextUiHelper.SavePresetBtnClick(Sender: TObject);
@@ -6902,6 +7148,14 @@ begin
           end;
           if (FChipSepSel >= 0) and (FChipSepSel <= 2) then
             C.SeparatorRight := TMhSepRight(FChipSepSel);
+          C.BorderTop := (FChipBorderMask and 1) <> 0;
+          C.BorderBottom := (FChipBorderMask and 2) <> 0;
+          C.BorderLeft := (FChipBorderMask and 4) <> 0;
+          C.BorderRight := (FChipBorderMask and 8) <> 0;
+          MarkHexEdit(FChipBorderColorEdit);
+          if IsValidHexColorText(FChipBorderColorEdit.Text) then
+            C.BorderColor := Trim(FChipBorderColorEdit.Text);
+          C.BorderThickness := FChipBorderThickSpin.Value;
           C.ExecCommand := FChipExecEdit.Text;
         end;
       end;
@@ -6984,6 +7238,38 @@ end;
 procedure TMangoHudNextUiHelper.ChipColorBtnChanged(Sender: TObject);
 begin
   ApplyPickedColor(FChipColorBtn, FChipColorEdit, FChipColorAlphaSpin);
+end;
+
+procedure TMangoHudNextUiHelper.ChipBorderColorBtnChanged(Sender: TObject);
+begin
+  ApplyPickedColor(FChipBorderColorBtn, FChipBorderColorEdit, FChipBorderAlphaSpin);
+end;
+
+procedure TMangoHudNextUiHelper.UpdateBorderButtons;
+var
+  i: Integer;
+begin
+  for i := 0 to 3 do
+    if Assigned(FChipBorderBtns[i]) then
+    begin
+      if (FChipBorderMask and (1 shl i)) <> 0 then
+        FChipBorderBtns[i].Font.Style := [fsBold]
+      else
+        FChipBorderBtns[i].Font.Style := [];
+      FChipBorderBtns[i].Invalidate;
+    end;
+end;
+
+procedure TMangoHudNextUiHelper.BorderEdgeClick(Sender: TObject);
+var
+  Idx: Integer;
+begin
+  if FUpdating or not (Sender is TControl) then Exit;
+  Idx := TControl(Sender).Tag - 500;
+  if (Idx < 0) or (Idx > 3) then Exit;
+  FChipBorderMask := FChipBorderMask xor (1 shl Idx);
+  UpdateBorderButtons;
+  InspectorControlChanged(Sender);
 end;
 
 procedure TMangoHudNextUiHelper.SecBgBtnChanged(Sender: TObject);

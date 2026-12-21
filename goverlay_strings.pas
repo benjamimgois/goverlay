@@ -106,8 +106,6 @@ resourcestring
   rsMhThemesMeta = '%s · %s · %s';
   rsMhThemesActive = 'Active';
   rsMhThemesBuiltin = 'Built-in';
-  rsMhThemesStarterLayout = 'Starter layout';
-  rsMhThemesApplyPalette = 'Apply palette';
 
   // GameMode
   rsGameModeTitle = 'GameMode Warning';

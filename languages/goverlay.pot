@@ -2124,11 +2124,3 @@ msgstr ""
 msgid "Built-in"
 msgstr ""
 
-#: goverlay_strings.rsmhthemesstarterlayout
-msgid "Starter layout"
-msgstr ""
-
-#: goverlay_strings.rsmhthemesapplypalette
-msgid "Apply palette"
-msgstr ""
-

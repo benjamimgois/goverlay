@@ -374,6 +374,10 @@ type
     procedure TestCanvasAnchorsResolutionAndPngExport;
     procedure TestChipAlignDefaultVsLeft;
     procedure TestCatalogGroupTaxonomy;
+    procedure TestChipBorderJsonRoundTrip;
+    procedure TestChipBorderYamlEmission;
+    procedure TestCoreFreqYamlRef;
+    procedure TestMockSampleDiscoveredUnitFallback;
   end;
 
   TMangoHudNextDiscoveryTests = class(TTestCase)
@@ -390,12 +394,17 @@ type
     procedure TestCatalogDiscoveredTail;
     procedure TestDowngradeReconciliation;
     procedure TestDiscoveredCategoryAssignment;
+    procedure TestGetMetricsParserFixture;
+    procedure TestGetMetricsParserRejectsGarbage;
+    procedure TestGetMetricsRunnerStub;
+    procedure TestGetMetricsDiscoveryAndFallback;
+    procedure TestDiscoveredCatalogTypeUnitGraph;
   end;
 
 implementation
 
 uses
-  themeunit, configfile, configkeys, test_isolation, overlay_config, overlay_utils, configmanager, IniFiles, optiscaler_update, apputils, bgmod_resources, Process, BaseUnix, systemdetector, mangohud_ui, mangohud_next_config, mangohud_next_themes, mangohud_next_discovery, lossless_scaling_tab, Graphics, FileUtil, constants, game_discovery, tzguard, gamepad_input;
+  themeunit, configfile, configkeys, test_isolation, overlay_config, overlay_utils, configmanager, IniFiles, optiscaler_update, apputils, bgmod_resources, Process, BaseUnix, systemdetector, mangohud_ui, mangohud_next_config, mangohud_next_themes, mangohud_next_discovery, lossless_scaling_tab, Graphics, FileUtil, constants, game_discovery, tzguard, gamepad_input, fpjson;
 
 procedure TDriverPreferenceTests.TestRoundTrip;
 begin
@@ -11288,6 +11297,145 @@ end;
 
 { TMangoHudNextDesignerModelTests }
 
+procedure TMangoHudNextDesignerModelTests.TestChipBorderJsonRoundTrip;
+var
+  C, D: TMhChip;
+  J: TJSONObject;
+begin
+  C := TMhChip.Create;
+  try
+    C.Kind := mckMetric;
+    C.MetricKey := 'GPU.TEMP';
+    C.BorderTop := True;
+    C.BorderLeft := True;
+    C.BorderColor := 'ff8800';
+    C.BorderThickness := 3;
+    J := C.ToJson;
+    try
+      D := TMhChip.Create;
+      try
+        D.FromJson(J);
+        AssertTrue('top border round-trips', D.BorderTop);
+        AssertFalse('bottom border stays off', D.BorderBottom);
+        AssertTrue('left border round-trips', D.BorderLeft);
+        AssertFalse('right border stays off', D.BorderRight);
+        AssertEquals('border color round-trips', 'ff8800', D.BorderColor);
+        AssertEquals('border thickness round-trips', 3, D.BorderThickness);
+      finally
+        D.Free;
+      end;
+    finally
+      J.Free;
+    end;
+    // Legacy layout JSON without border keys loads borderless.
+    J := TJSONObject.Create;
+    try
+      J.Add('kind', 'metric');
+      J.Add('metric_key', 'GPU.TEMP');
+      D := TMhChip.Create;
+      try
+        D.FromJson(J);
+        AssertFalse('legacy chip has no borders',
+          D.BorderTop or D.BorderBottom or D.BorderLeft or D.BorderRight);
+        AssertEquals('legacy border thickness default', 1, D.BorderThickness);
+      finally
+        D.Free;
+      end;
+    finally
+      J.Free;
+    end;
+  finally
+    C.Free;
+  end;
+end;
+
+procedure TMangoHudNextDesignerModelTests.TestChipBorderYamlEmission;
+var
+  Doc: TMhDesignerDoc;
+  Chip: TMhChip;
+  Yaml: string;
+
+  function FirstChip: TMhChip;
+  begin
+    Result := Doc.Windows[0].Sections[0].Rows[0].Chips[0];
+  end;
+
+begin
+  Doc := TMhDesignerDoc.Create;
+  try
+    BuildPresetDoc(Doc, mpkDefault);
+    Chip := FirstChip;
+    // No borders: YAML must not mention border at all.
+    Yaml := Doc.CompileHudYaml(0, 'ffffff');
+    AssertEquals('borderless layout emits no border keys', 0, Pos('border:', Yaml));
+
+    // Single edge: scalar form, no color/thickness at defaults.
+    Chip.BorderTop := True;
+    Yaml := Doc.CompileHudYaml(0, 'ffffff');
+    AssertTrue('single edge emits scalar border', Pos('border: top', Yaml) > 0);
+    AssertEquals('single edge is not a list', 0, Pos('border: [', Yaml));
+    AssertEquals('default thickness omitted', 0, Pos('border_thickness', Yaml));
+
+    // Multiple edges: list form + color + scaled thickness (1.5x section).
+    Chip.BorderBottom := True;
+    Chip.BorderColor := 'ff8800';
+    Chip.BorderThickness := 2;
+    Doc.Windows[0].Sections[0].Scale := 1.5;
+    Yaml := Doc.CompileHudYaml(0, 'ffffff');
+    AssertTrue('multi edge emits list', Pos('border: [top, bottom]', Yaml) > 0);
+    AssertTrue('border color emitted', Pos('border_color: "ff8800"', Yaml) > 0);
+    AssertTrue('border thickness scaled 2*1.5=3',
+      Pos('border_thickness: 3', Yaml) > 0);
+    Doc.Windows[0].Sections[0].Scale := 1.0;
+
+    // Border coexists with the char separator.
+    Chip.SeparatorRight := msrChar;
+    Chip.SeparatorChar := '|';
+    Chip.BorderRight := True;
+    Yaml := Doc.CompileHudYaml(0, 'ffffff');
+    AssertTrue('separator still emitted alongside border',
+      Pos('separator: "|"', Yaml) > 0);
+    AssertTrue('right border edge emitted alongside separator',
+      Pos('right]', Yaml) > 0);
+  finally
+    Doc.Free;
+  end;
+end;
+
+procedure TMangoHudNextDesignerModelTests.TestCoreFreqYamlRef;
+begin
+  AssertEquals('CORE_LOAD indexed ref', '[CPU, 2, LOAD]',
+    MetricKeyToYamlValue('CPU.CORE_LOAD', 0, 2));
+  AssertEquals('CORE_FREQ indexed ref', '[CPU, 2, FREQ]',
+    MetricKeyToYamlValue('CPU.CORE_FREQ', 0, 2));
+  AssertEquals('plain CPU ref unchanged', '[CPU, LOAD]',
+    MetricKeyToYamlValue('CPU.LOAD', 0, 2));
+end;
+
+procedure TMangoHudNextDesignerModelTests.TestMockSampleDiscoveredUnitFallback;
+var
+  Chip: TMhChip;
+  Sample: string;
+begin
+  Chip := TMhChip.Create;
+  try
+    Chip.Kind := mckMetric;
+    Chip.MetricKey := 'GPU.VRAM_TOTAL';
+    Chip.UnitMode := mumCustom;
+    Chip.CustomUnit := 'GiB';
+    Chip.Precision := 1;
+    Sample := MockSampleTextForChip(Chip);
+    AssertTrue('discovered float sample uses unit: ' + Sample,
+      Pos('12.4 GiB', Sample) > 0);
+    Chip.Precision := 0;
+    Sample := MockSampleTextForChip(Chip);
+    AssertTrue('discovered int sample uses unit: ' + Sample,
+      Pos('42 GiB', Sample) > 0);
+  finally
+    Chip.Free;
+  end;
+end;
+
 procedure TMangoHudNextDesignerModelTests.TestDocJsonRoundTripAndUndoRedo;
 var
   Doc, Doc2: TMhDesignerDoc;
@@ -12093,6 +12241,256 @@ begin
     DeleteFile(StatePath);
     RemoveDir(Dir);
   end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestGetMetricsParserFixture;
+var
+  Path: string;
+  SL: TStringList;
+  Items: TMhDiscoveredMetricArray;
+  i: Integer;
+  FoundCoreFreq, FoundVramTotal, FoundMedia, FoundSeries, FoundHudFtMin: Boolean;
+
+  function FindByKey(const AKey: string): Integer;
+  var
+    j: Integer;
+  begin
+    Result := -1;
+    for j := 0 to High(Items) do
+      if Items[j].MetricKey = AKey then
+      begin
+        Result := j;
+        Break;
+      end;
+  end;
+
+begin
+  Path := ExtractFilePath(ParamStr(0)) + 'fixtures' + DirectorySeparator +
+    'get_metrics_sample.json';
+  if not FileExists(Path) then
+    Path := 'tests/logic/fixtures/get_metrics_sample.json';
+  AssertTrue('get_metrics fixture exists: ' + Path, FileExists(Path));
+  SL := TStringList.Create;
+  try
+    SL.LoadFromFile(Path);
+    AssertTrue('reference get_metrics output parses',
+      ParseGetMetricsJson(SL.Text, Items));
+  finally
+    SL.Free;
+  end;
+  AssertEquals('25 fixture leaves are discovered (64 total, 52 built-in, overlap deduped)',
+    25, Length(Items));
+
+  FoundCoreFreq := False;
+  FoundVramTotal := False;
+  FoundMedia := False;
+  FoundSeries := False;
+  FoundHudFtMin := False;
+  for i := 0 to High(Items) do
+  begin
+    if Items[i].MetricKey = 'CPU.CORE_FREQ' then
+    begin
+      FoundCoreFreq := True;
+      AssertEquals('per-core freq category', 'CPU & RAM', Items[i].Category);
+      AssertEquals('per-core freq type', 'int', Items[i].MetricType);
+      AssertEquals('per-core freq unit', 'MHz', Items[i].MetricUnit);
+      AssertEquals('per-core freq id', 'disc:cpu_core:freq', Items[i].Id);
+    end;
+    if Items[i].MetricKey = 'GPU.VRAM_TOTAL' then
+    begin
+      FoundVramTotal := True;
+      AssertEquals('vram total type', 'float', Items[i].MetricType);
+      AssertEquals('vram total unit', 'GiB', Items[i].MetricUnit);
+      AssertEquals('vram total category', 'GPU', Items[i].Category);
+    end;
+    if Items[i].MetricKey = 'MEDIA_ALBUM' then
+    begin
+      FoundMedia := True;
+      AssertEquals('system global category', 'System & Extras', Items[i].Category);
+      AssertEquals('global id uses bare section', 'disc:bare:media_album', Items[i].Id);
+    end;
+    if Items[i].MetricKey = 'APP_FRAMETIMES' then
+    begin
+      FoundSeries := True;
+      AssertEquals('series type', 'float[]', Items[i].MetricType);
+    end;
+    if Items[i].MetricKey = 'HUD_FRAMETIME_MIN' then
+    begin
+      FoundHudFtMin := True;
+      AssertEquals('client numeric global category', 'Performance', Items[i].Category);
+    end;
+    AssertTrue('built-in GPU.TEMP not re-offered', Items[i].MetricKey <> 'GPU.TEMP');
+    AssertTrue('built-in FPS not re-offered', Items[i].MetricKey <> 'FPS');
+  end;
+  AssertTrue('CPU.CORE_FREQ discovered', FoundCoreFreq);
+  AssertTrue('GPU.VRAM_TOTAL discovered', FoundVramTotal);
+  AssertTrue('MEDIA_ALBUM discovered', FoundMedia);
+  AssertTrue('APP_FRAMETIMES discovered', FoundSeries);
+  AssertTrue('HUD_FRAMETIME_MIN discovered', FoundHudFtMin);
+  AssertEquals('FindByKey helper sanity', -1, FindByKey('GPU.TEMP'));
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestGetMetricsParserRejectsGarbage;
+var
+  Items: TMhDiscoveredMetricArray;
+begin
+  AssertFalse('empty input rejected', ParseGetMetricsJson('', Items));
+  AssertEquals('empty input yields no items', 0, Length(Items));
+  AssertFalse('non-json rejected', ParseGetMetricsJson('not json!!', Items));
+  AssertFalse('empty object rejected', ParseGetMetricsJson('{}', Items));
+  AssertFalse('empty sections rejected', ParseGetMetricsJson('{"system":{}}', Items));
+  AssertEquals('rejections yield no items', 0, Length(Items));
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestGetMetricsRunnerStub;
+var
+  Dir, StubOk, StubFail, Text: string;
+begin
+  Dir := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay-gm-runner-test';
+  ForceDirectories(Dir);
+  StubOk := Dir + 'mangohud-next';
+  StubFail := Dir + 'mangohud-next-fail';
+  try
+    WriteDiscoveryDummyFile(StubOk,
+      '#!/bin/sh' + LineEnding +
+      'echo ''{"system":{"GPU":{"NEW_X":{"type":"float","unit":"W"}}}}''' + LineEnding,
+      True);
+    WriteDiscoveryDummyFile(StubFail,
+      '#!/bin/sh' + LineEnding + 'exit 1' + LineEnding, True);
+    AssertTrue('stub success returns output', RunGetMetricsText(StubOk, Text));
+    AssertTrue('stub output contains leaf', Pos('NEW_X', Text) > 0);
+    AssertFalse('non-zero exit is failure', RunGetMetricsText(StubFail, Text));
+    AssertFalse('missing executable is failure',
+      RunGetMetricsText(Dir + 'does-not-exist', Text));
+  finally
+    DeleteFile(StubOk);
+    DeleteFile(StubFail);
+    RemoveDir(Dir);
+  end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestGetMetricsDiscoveryAndFallback;
+var
+  Dir, StubOk, StubFail, Bin, StatePath: string;
+  FS: TFileStream;
+  St: TMhDiscoveryState;
+  GenBefore: Integer;
+
+  procedure W(const S: string);
+  begin
+    FS.WriteBuffer(S[1], Length(S));
+  end;
+  procedure W0;
+  var
+    Z: Byte;
+  begin
+    Z := 0;
+    FS.WriteBuffer(Z, 1);
+  end;
+
+begin
+  Dir := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay-gm-discovery-test';
+  ForceDirectories(Dir);
+  StubOk := Dir + 'mangohud-next';
+  StubFail := Dir + 'mangohud-next-fail';
+  Bin := Dir + 'mangohud-server';
+  StatePath := Dir + 'discovery-state.json';
+  DiscoveryStatePathOverride := StatePath;
+  St := TMhDiscoveryState.Create;
+  try
+    WriteDiscoveryDummyFile(StubOk,
+      '#!/bin/sh' + LineEnding +
+      'echo ''{"system":{"GPU":{"NEW_X":{"type":"float","unit":"W"}},"GLOBAL":{"MEDIA_ALBUM":{"type":"string"}}}}''' + LineEnding,
+      True);
+    WriteDiscoveryDummyFile(StubFail,
+      '#!/bin/sh' + LineEnding + 'exit 1' + LineEnding, True);
+    FS := TFileStream.Create(Bin, fmCreate);
+    try
+      W0; W('VRAM_USED'); W0; W('NEW_GPU_METRIC_X'); W0; W('MEDIA_TITLE'); W0; W('MEDIA_ALBUM'); W0;
+    finally
+      FS.Free;
+    end;
+
+    // Primary source: get_metrics answers, both metrics pending, gm: fingerprint.
+    AssertTrue('get_metrics discovery handled', RunGetMetricsDiscovery(St, StubOk));
+    AssertTrue('gm fingerprint recorded', Pos('gm:', St.Fingerprint) = 1);
+    AssertTrue('new_x pending', St.IsPending('disc:gpu:new_x'));
+    AssertTrue('media_album pending', St.IsPending('disc:bare:media_album'));
+    AssertEquals('two items from stub', 2, Length(St.Items));
+
+    // Unchanged response: handled no-op, generation frozen.
+    GenBefore := St.PendingGen;
+    AssertTrue('unchanged get_metrics still handled (no fallback)',
+      RunGetMetricsDiscovery(St, StubOk));
+    AssertEquals('pending gen frozen on unchanged fingerprint',
+      GenBefore, St.PendingGen);
+
+    // Seen survives a later binary-scan run (cross-source, stable ids):
+    // mark media_album seen by insertion-equivalent, then fall back.
+    St.MarkSeen('disc:bare:media_album');
+    AssertFalse('failing runner reports unhandled',
+      RunGetMetricsDiscovery(St, StubFail));
+    AssertTrue('binary scan runs after get_metrics failure',
+      RunDiscoveryScan(St, Bin));
+    AssertTrue('scan fingerprint recorded with bin: prefix',
+      Pos('bin:', St.Fingerprint) = 1);
+    AssertTrue('media_album seen state preserved across sources',
+      St.IsSeen('disc:bare:media_album'));
+    AssertFalse('media_album not re-pended after source switch',
+      St.IsPending('disc:bare:media_album'));
+    AssertTrue('scan still finds its own pending candidate',
+      St.IsPending('disc:gpu:new_gpu_metric_x'));
+  finally
+    DiscoveryStatePathOverride := '';
+    St.Free;
+    DeleteFile(StubOk);
+    DeleteFile(StubFail);
+    DeleteFile(Bin);
+    DeleteFile(StatePath);
+    RemoveDir(Dir);
+  end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestDiscoveredCatalogTypeUnitGraph;
+var
+  M: TMhDiscoveredMetric;
+  Item: TMhChipCatalogItem;
+begin
+  FillChar(M, SizeOf(M), 0);
+  M.Id := 'disc:gpu:power_limit_x';
+  M.BareKey := 'POWER_LIMIT_X';
+  M.MetricKey := 'GPU.POWER_LIMIT_X';
+  M.Category := 'GPU';
+  M.Title := 'Power Limit X';
+  M.MetricType := 'float';
+  M.MetricUnit := 'W';
+  Item := DiscoveredMetricToCatalogItem(M);
+  AssertEquals('metric kind', Ord(mckMetric), Ord(Item.Kind));
+  AssertEquals('float precision', 1, Item.DefaultPrecision);
+  AssertEquals('unit mode custom', Ord(mumCustom), Ord(Item.DefaultUnitMode));
+  AssertEquals('custom unit carried', 'W', Item.DefaultCustomUnit);
+
+  M.MetricType := 'int';
+  M.MetricUnit := 'MHz';
+  Item := DiscoveredMetricToCatalogItem(M);
+  AssertEquals('int precision', 0, Item.DefaultPrecision);
+  AssertEquals('int unit carried', 'MHz', Item.DefaultCustomUnit);
+
+  M.MetricType := 'float[]';
+  M.MetricUnit := '';
+  Item := DiscoveredMetricToCatalogItem(M);
+  AssertEquals('series becomes graph kind', Ord(mckGraph), Ord(Item.Kind));
+
+  M.MetricType := 'string';
+  Item := DiscoveredMetricToCatalogItem(M);
+  AssertEquals('string precision auto', -1, Item.DefaultPrecision);
+  AssertEquals('string unit auto', Ord(mumAuto), Ord(Item.DefaultUnitMode));
+
+  M.MetricType := '';
+  M.MetricUnit := '';
+  Item := DiscoveredMetricToCatalogItem(M);
+  AssertEquals('scan-era metric keeps legacy defaults', -1, Item.DefaultPrecision);
+  AssertEquals('scan-era metric unit auto', Ord(mumAuto), Ord(Item.DefaultUnitMode));
 end;
 
 procedure TMangoHudNextDiscoveryTests.TestCatalogDiscoveredTail;

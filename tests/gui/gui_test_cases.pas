@@ -232,13 +232,15 @@ type
     procedure TestMangoHudNextPresetsYamlAndCustomMode;
     procedure TestMangoHudNextMissingDependencyBanner;
     procedure TestMangoHudNextThemesWallAndCustomMode;
+    procedure TestMangoHudNextChipBorderInspector;
+    procedure TestMangoHudNextDesignerKeyboardShortcuts;
     procedure TestFloatingDockVisibilityAcrossMangoHudNextAndSidebar;
   end;
 
 implementation
 
 uses
-  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, mangohud_next_themes, mangohud_next_designer_canvas, mangohud_next_designer_model, mangohud_next_discovery, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys, profile_pill;
+  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, mangohud_next_themes, mangohud_next_designer_canvas, mangohud_next_designer_model, mangohud_next_discovery, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys, profile_pill, Spin;
 
 const
   // State the MangoHud toggle buttons already carry: the click handlers switch
@@ -12937,6 +12939,222 @@ begin
   end;
 end;
 
+procedure TGoverlayGuiTests.TestMangoHudNextChipBorderInspector;
+var
+  OrigEngine: TMangoHudEngine;
+  YamlPath: string;
+  SL: TStringList;
+  Doc: TMhDesignerDoc;
+  W: TMhWindow;
+  Sec: TMhSection;
+  Row: TMhRow;
+  wi, si, ri, ci, FoundW, FoundS, FoundR, FoundC: Integer;
+begin
+  OrigEngine := goverlayform.FMangoHudEngine;
+  YamlPath := TConfigManager.GetMangoHudNextYamlPath;
+  SL := TStringList.Create;
+  try
+    goverlayform.FMangoHudEnginePill.SetEngine(mheNext, True);
+    goverlayform.mangohudLabelClick(nil);
+    Application.ProcessMessages;
+
+    goverlayform.FMangoHudNextUi.SelectPreset(mnpDefault);
+    goverlayform.FMangoHudNextUi.InsertPaletteChip('gpu_temp');
+    Application.ProcessMessages;
+
+    // Locate the inserted GPU.TEMP chip and select it on the canvas so the
+    // Chip Inspector (with border controls) is synced to it.
+    Doc := goverlayform.FMangoHudNextUi.Config.DesignerDoc;
+    FoundW := -1; FoundS := -1; FoundR := -1; FoundC := -1;
+    for wi := 0 to Doc.WindowCount - 1 do
+    begin
+      W := Doc.Windows[wi];
+      for si := 0 to W.SectionCount - 1 do
+      begin
+        Sec := W.Sections[si];
+        for ri := 0 to Sec.RowCount - 1 do
+        begin
+          Row := Sec.Rows[ri];
+          for ci := 0 to Row.ChipCount - 1 do
+            if Row.Chips[ci].MetricKey = 'GPU.TEMP' then
+            begin
+              FoundW := wi; FoundS := si; FoundR := ri; FoundC := ci;
+            end;
+        end;
+      end;
+    end;
+    AssertTrue('GPU.TEMP chip present for border editing', FoundC >= 0);
+    goverlayform.FMangoHudNextUi.CanvasCtrl.Select(FoundW, FoundS, FoundR, FoundC);
+    Application.ProcessMessages;
+
+    AssertTrue('Border top toggle visible in Chip Inspector',
+      Assigned(goverlayform.FMangoHudNextUi.GetChipBorderButton(0)) and
+      goverlayform.FMangoHudNextUi.GetChipBorderButton(0).Visible);
+    AssertTrue('Border color edit visible in Chip Inspector',
+      Assigned(goverlayform.FMangoHudNextUi.ChipBorderColorEdit) and
+      goverlayform.FMangoHudNextUi.ChipBorderColorEdit.Visible);
+    AssertTrue('Border thickness spin visible in Chip Inspector',
+      Assigned(goverlayform.FMangoHudNextUi.ChipBorderThickSpin) and
+      goverlayform.FMangoHudNextUi.ChipBorderThickSpin.Visible);
+
+    goverlayform.FMangoHudNextUi.ChipBorderColorEdit.Text := 'ff8800';
+    goverlayform.FMangoHudNextUi.ChipBorderThickSpin.Value := 3;
+    goverlayform.FMangoHudNextUi.GetChipBorderButton(0).Click;
+    Application.ProcessMessages;
+    goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+    Application.ProcessMessages;
+
+    AssertTrue('MangoHud.yml written after border edit', FileExists(YamlPath));
+    SL.LoadFromFile(YamlPath);
+    AssertTrue('YAML carries scalar border: top', Pos('border: top', SL.Text) > 0);
+    AssertTrue('YAML carries border_color', Pos('border_color: "ff8800"', SL.Text) > 0);
+    AssertTrue('YAML carries border_thickness 3', Pos('border_thickness: 3', SL.Text) > 0);
+  finally
+    goverlayform.FMangoHudNextUi.SelectPreset(mnpDefault);
+    goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+    goverlayform.FMangoHudEnginePill.SetEngine(OrigEngine, True);
+    goverlayform.gamesLabelClick(nil);
+    SL.Free;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestMangoHudNextDesignerKeyboardShortcuts;
+var
+  OrigEngine: TMangoHudEngine;
+  Doc: TMhDesignerDoc;
+  W: TMhWindow;
+  Sec: TMhSection;
+  Row: TMhRow;
+  wi, si, ri, ci, CountBefore: Integer;
+  HitW, HitS, HitR, HitC, HitX, HitY: Integer;
+  Found: Boolean;
+  Evt: TKeyEvent;
+  K: Word;
+
+  procedure SendKey(AKey: Word; AShift: TShiftState);
+  begin
+    K := AKey;
+    Evt := goverlayform.OnKeyDown;
+    Evt(goverlayform, K, AShift);
+  end;
+
+  function CountGpuTempChips: Integer;
+  var
+    a, b, c, d: Integer;
+  begin
+    Result := 0;
+    for a := 0 to Doc.WindowCount - 1 do
+      for b := 0 to Doc.Windows[a].SectionCount - 1 do
+        for c := 0 to Doc.Windows[a].Sections[b].RowCount - 1 do
+          for d := 0 to Doc.Windows[a].Sections[b].Rows[c].ChipCount - 1 do
+            if Doc.Windows[a].Sections[b].Rows[c].Chips[d].MetricKey = 'GPU.TEMP' then
+              Inc(Result);
+  end;
+
+begin
+  OrigEngine := goverlayform.FMangoHudEngine;
+  try
+    goverlayform.FMangoHudEnginePill.SetEngine(mheNext, True);
+    goverlayform.mangohudLabelClick(nil);
+    Application.ProcessMessages;
+    goverlayform.goverlayPageControl.ActivePage :=
+      goverlayform.FMangoHudNextUi.DesignerTabSheet;
+    Application.ProcessMessages;
+
+    goverlayform.FMangoHudNextUi.SelectPreset(mnpDefault);
+    goverlayform.FMangoHudNextUi.InsertPaletteChip('gpu_temp');
+    Application.ProcessMessages;
+    Doc := goverlayform.FMangoHudNextUi.Config.DesignerDoc;
+    CountBefore := CountGpuTempChips;
+    AssertTrue('inserted GPU.TEMP chip present for keyboard test', CountBefore >= 1);
+
+    // Realistic user path: focus sits in a text edit (e.g. palette search
+    // or an inspector field), then the user clicks the chip on the canvas.
+    goverlayform.FMangoHudNextUi.ChipBorderThickSpin.SetFocus;
+    Application.ProcessMessages;
+
+    // Find paint-box coordinates that hit some chip.
+    HitX := -1; HitY := -1; Found := False;
+    HitY := 0;
+    while (HitY <= 600) and (not Found) do
+    begin
+      HitX := 0;
+      while (HitX <= 900) and (not Found) do
+      begin
+        if goverlayform.FMangoHudNextUi.CanvasCtrl.HitTest(
+             HitX, HitY, HitW, HitS, HitR, HitC) and (HitC >= 0) and
+           (Doc.Windows[HitW].Sections[HitS].Rows[HitR].Chips[HitC].MetricKey = 'GPU.TEMP') then
+          Found := True
+        else
+          Inc(HitX, 4);
+      end;
+      if not Found then Inc(HitY, 4);
+    end;
+    AssertTrue('canvas hit-test finds a chip to click', Found);
+    goverlayform.FMangoHudNextUi.CanvasCtrl.PaintBoxMouseDown(
+      nil, mbLeft, [], HitX, HitY);
+    Application.ProcessMessages;
+    AssertTrue('canvas click moves focus off text controls, active=' +
+      IfThen(Assigned(Screen.ActiveControl), Screen.ActiveControl.ClassName, '<nil>'),
+      not Assigned(Screen.ActiveControl) or
+      not ((Screen.ActiveControl is TEdit) or (Screen.ActiveControl is TSpinEdit) or
+           (Screen.ActiveControl is TComboBox) or (Screen.ActiveControl is TMemo)));
+
+    // Delete through the real form key path (the AppKeyDownHook chain),
+    // not by calling the canvas handler directly.
+    SendKey(46, []); // VK_DELETE
+    Application.ProcessMessages;
+    AssertEquals('Delete key removes the clicked chip',
+      CountBefore - 1, CountGpuTempChips);
+
+    // Ctrl+Z through the same path restores it.
+    SendKey(Ord('Z'), [ssCtrl]);
+    Application.ProcessMessages;
+    AssertEquals('Ctrl+Z undoes the delete', CountBefore, CountGpuTempChips);
+
+    // Ctrl+X cuts (removes, undoable) through the same path. The undo
+    // above clears the canvas selection, so click the chip again first,
+    // exactly as a user would.
+    goverlayform.FMangoHudNextUi.CanvasCtrl.PaintBoxMouseDown(
+      nil, mbLeft, [], HitX, HitY);
+    Application.ProcessMessages;
+    SendKey(Ord('X'), [ssCtrl]);
+    Application.ProcessMessages;
+    AssertEquals('Ctrl+X cuts the selected chip',
+      CountBefore - 1, CountGpuTempChips);
+
+    SendKey(Ord('Z'), [ssCtrl]);
+    Application.ProcessMessages;
+    AssertEquals('Ctrl+Z undoes the cut', CountBefore, CountGpuTempChips);
+
+    // Ctrl+C copies without mutating; Delete removes; Ctrl+V pastes back.
+    goverlayform.FMangoHudNextUi.CanvasCtrl.PaintBoxMouseDown(
+      nil, mbLeft, [], HitX, HitY);
+    Application.ProcessMessages;
+    SendKey(Ord('C'), [ssCtrl]);
+    Application.ProcessMessages;
+    AssertEquals('Ctrl+C does not mutate the document',
+      CountBefore, CountGpuTempChips);
+    SendKey(46, []); // VK_DELETE
+    Application.ProcessMessages;
+    AssertEquals('Delete after copy removes the chip',
+      CountBefore - 1, CountGpuTempChips);
+    SendKey(Ord('V'), [ssCtrl]);
+    Application.ProcessMessages;
+    AssertEquals('Ctrl+V pastes the copied chip back',
+      CountBefore, CountGpuTempChips);
+    SendKey(Ord('Z'), [ssCtrl]);
+    Application.ProcessMessages;
+    AssertEquals('Ctrl+Z undoes the paste',
+      CountBefore - 1, CountGpuTempChips);
+  finally
+    goverlayform.FMangoHudNextUi.SelectPreset(mnpDefault);
+    goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+    goverlayform.FMangoHudEnginePill.SetEngine(OrigEngine, True);
+    goverlayform.gamesLabelClick(nil);
+  end;
+end;
+
 procedure TGoverlayGuiTests.TestMangoHudNextThemesWallAndCustomMode;
 var
   OrigEngine: TMangoHudEngine;
@@ -13298,16 +13516,19 @@ begin
     goverlayform.FMangoHudNextUi.MuralSearchEdit.Text := '';
     Application.ProcessMessages;
 
-    // Starter-layout / apply-palette actions live in Designer (document ops)
+    // Designer palette search fills the available row width (no dead gap
+    // before the counter/view-mode cluster at the right edge).
     goverlayform.goverlayPageControl.ActivePage :=
       goverlayform.FMangoHudNextUi.DesignerTabSheet;
     Application.ProcessMessages;
-    AssertTrue('Starter layout combo visible in Designer palette',
-      Assigned(goverlayform.FMangoHudNextUi.StarterLayoutCombo) and
-      goverlayform.FMangoHudNextUi.StarterLayoutCombo.Visible);
-    AssertTrue('Apply palette combo visible in Designer palette',
-      Assigned(goverlayform.FMangoHudNextUi.PaletteApplyCombo) and
-      goverlayform.FMangoHudNextUi.PaletteApplyCombo.Visible);
+    goverlayform.FMangoHudNextUi.Reflow(goverlayform.ClientWidth, goverlayform.ClientHeight);
+    Application.ProcessMessages;
+    AssertTrue('Palette search expands to available row width',
+      Assigned(goverlayform.FMangoHudNextUi.PaletteSearchEdit) and
+      (goverlayform.FMangoHudNextUi.PaletteSearchEdit.Width >= 80) and
+      (goverlayform.FMangoHudNextUi.PaletteSearchEdit.Left +
+       goverlayform.FMangoHudNextUi.PaletteSearchEdit.Width <=
+       goverlayform.FMangoHudNextUi.PaletteSearchEdit.Parent.ClientWidth - 100));
     goverlayform.goverlayPageControl.ActivePage := goverlayform.nextPresetTabSheet;
     Application.ProcessMessages;
 

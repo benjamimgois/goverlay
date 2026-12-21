@@ -126,11 +126,12 @@ type
     FOnUndoRequest: TMhCanvasSelectionEvent;
     FOnRedoRequest: TMhCanvasSelectionEvent;
     FOnDeleteRequest: TMhCanvasSelectionEvent;
+    FOnCopyRequest: TMhCanvasSelectionEvent;
+    FOnCutRequest: TMhCanvasSelectionEvent;
+    FOnPasteRequest: TMhCanvasSelectionEvent;
     FOnMoveRequest: TMhCanvasMoveEvent;
 
     procedure PaintBoxPaint(Sender: TObject);
-    procedure PaintBoxMouseDown(Sender: TObject; Button: TMouseButton;
-      Shift: TShiftState; X, Y: Integer);
     procedure PaintBoxMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
     procedure PaintBoxMouseUp(Sender: TObject; Button: TMouseButton;
       Shift: TShiftState; X, Y: Integer);
@@ -163,6 +164,8 @@ type
     function TakeContextDoc(out ADocX, ADocY: Integer): Boolean;
     function ResizeHandleAt(X, Y: Integer): Integer;
     function HandleKeyDown(AKey: Word; AShift: TShiftState): Boolean;
+    procedure PaintBoxMouseDown(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Integer);
     procedure Invalidate;
     procedure ClampSelection;
     procedure Select(AWin, ASec, ARow, AChip: Integer);
@@ -200,6 +203,9 @@ type
     property OnUndoRequest: TMhCanvasSelectionEvent read FOnUndoRequest write FOnUndoRequest;
     property OnRedoRequest: TMhCanvasSelectionEvent read FOnRedoRequest write FOnRedoRequest;
     property OnDeleteRequest: TMhCanvasSelectionEvent read FOnDeleteRequest write FOnDeleteRequest;
+    property OnCopyRequest: TMhCanvasSelectionEvent read FOnCopyRequest write FOnCopyRequest;
+    property OnCutRequest: TMhCanvasSelectionEvent read FOnCutRequest write FOnCutRequest;
+    property OnPasteRequest: TMhCanvasSelectionEvent read FOnPasteRequest write FOnPasteRequest;
     property OnMoveRequest: TMhCanvasMoveEvent read FOnMoveRequest write FOnMoveRequest;
   end;
 
@@ -750,6 +756,36 @@ begin
     begin
       if Assigned(FOnRedoRequest) then FOnRedoRequest(Self);
       Result := True;
+    end
+    else if AKey = Ord('X') then
+    begin
+      // Cut: copy to the internal clipboard, then remove (undoable).
+      if Assigned(FOnCutRequest) then
+      begin
+        FOnCutRequest(Self);
+        Result := True;
+      end
+      else if Assigned(FOnDeleteRequest) then
+      begin
+        FOnDeleteRequest(Self);
+        Result := True;
+      end;
+    end
+    else if AKey = Ord('C') then
+    begin
+      if Assigned(FOnCopyRequest) then
+      begin
+        FOnCopyRequest(Self);
+        Result := True;
+      end;
+    end
+    else if AKey = Ord('V') then
+    begin
+      if Assigned(FOnPasteRequest) then
+      begin
+        FOnPasteRequest(Self);
+        Result := True;
+      end;
     end;
     Exit;
   end;
@@ -1200,6 +1236,25 @@ begin
             ACanvas.Pen.Color := Tok.Border;
             ACanvas.Pen.Width := 1;
             ACanvas.Rectangle(ChipR);
+          end;
+
+          // Per-cell border (runtime feature, also shown in previews):
+          // stroked inside the chip rect, under the text.
+          if Chip.BorderTop or Chip.BorderBottom or Chip.BorderLeft or Chip.BorderRight then
+          begin
+            ACanvas.Brush.Style := bsClear;
+            ACanvas.Pen.Color := ParseHexToTColor(Chip.BorderColor,
+              RGBToColor(255, 255, 255), Alpha);
+            ACanvas.Pen.Width := Max(1, SS(Chip.BorderThickness, EffScale));
+            if Chip.BorderTop then
+              ACanvas.Line(ChipR.Left, ChipR.Top, ChipR.Right, ChipR.Top);
+            if Chip.BorderBottom then
+              ACanvas.Line(ChipR.Left, ChipR.Bottom - 1, ChipR.Right, ChipR.Bottom - 1);
+            if Chip.BorderLeft then
+              ACanvas.Line(ChipR.Left, ChipR.Top, ChipR.Left, ChipR.Bottom);
+            if Chip.BorderRight then
+              ACanvas.Line(ChipR.Right - 1, ChipR.Top, ChipR.Right - 1, ChipR.Bottom);
+            ACanvas.Pen.Width := 1;
           end;
 
           TxtCol := ParseHexToTColor(Chip.Color, RGBToColor(241, 245, 249), Alpha);
@@ -1758,6 +1813,11 @@ var
   W, S, R, C: Integer;
 begin
   if (not Assigned(FDoc)) then Exit;
+  // Move keyboard focus to the canvas panel: PaintBox cannot focus, so
+  // without this Delete/Ctrl+Z/Ctrl+X would keep going to (or be blocked
+  // by) the last text-entry control that had focus.
+  if Assigned(FPaintBox) and Assigned(FPaintBox.Parent) then
+    FPaintBox.Parent.SetFocus;
   if Button = mbRight then
   begin
     FContextDocValid := False;

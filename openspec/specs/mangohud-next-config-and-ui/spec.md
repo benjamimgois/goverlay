@@ -92,7 +92,7 @@ GOverlay SHALL ship a built-in `horizontal-clean` theme under `data/mangohud-nex
 - **THEN** the `Designer` canvas loads the editable `horizontal-clean` sections and chips with its GPU label bound to `[GPU, 0, NAME]`
 
 ### Requirement: Three-tab MangoHud Next UI architecture
-GOverlay SHALL organize MangoHud Next configuration into three sub-tabs: `Themes` for browsing and selecting themes from a categorized mural; `Designer` for visual HUD layout composition, starter-layout and palette document actions, and per-element color editing; and `Settings` for the full engine options, hardware overrides, blacklist, live HUD toggle, and opt-in manual YAML editing.
+GOverlay SHALL organize MangoHud Next configuration into three sub-tabs: `Themes` for browsing and selecting themes from a categorized mural; `Designer` for visual HUD layout composition and per-element color editing; and `Settings` for the full engine options, hardware overrides, blacklist, live HUD toggle, and opt-in manual YAML editing.
 
 #### Scenario: Entering MangoHud Next displays Presets, Designer and Settings tabs
 - **WHEN** the user activates the MangoHud Next engine
@@ -664,13 +664,48 @@ Theme selection SHALL occur only on the `Themes` mural; `Designer` and `Settings
 - **WHEN** the user views the `Designer` or `Settings` sub-tab
 - **THEN** no theme-selection control is shown, while the currently applied theme (chosen on `Themes`) is what the canvas/YAML reflect
 
-### Requirement: Starter layout and palette are Designer document actions
-`Designer` SHALL offer applying a starter layout and applying a color palette as operations on the current document: starter layout replaces the document and clears the active theme selection; apply-palette recolors the current document's elements. Neither SHALL be presented as modifying the selected theme.
+### Requirement: Per-cell border edges with color and thickness
 
-#### Scenario: Starter layout starts a new document in Designer
-- **WHEN** the user applies a starter layout in `Designer` while a theme is active
-- **THEN** the canvas shows the starter layout as the current document, the active theme selection is cleared (back to `Stock`/Builder semantics), and the change is undoable
+Each Designer chip SHALL carry optional border edges (`top`, `bottom`,
+`left`, `right`, any combination) with a border color and thickness.
+Compiled YAML SHALL emit scalar/list `border` plus color/thickness when
+set, no border keys when unset, and thickness scaled like other spacing
+values. Borders coexist independently with right-side separators.
 
-#### Scenario: Apply-palette recolors the current document
-- **WHEN** the user applies a palette in `Designer`
-- **THEN** the current document's element colors update to the palette on the canvas and in the compiled YAML (for document-based rendering), undoably
+#### Scenario: Single-edge border compiles to scalar
+
+- **WHEN** a chip has only the top border edge selected
+- **THEN** its compiled YAML cell contains `border: top` and no border list
+
+#### Scenario: Multiple edges compile to a list
+
+- **WHEN** a chip has top and bottom edges selected
+- **THEN** its compiled YAML cell contains `border: [top, bottom]` with
+  both edges listed
+
+#### Scenario: Border color and thickness are emitted and scaled
+
+- **WHEN** a chip has a border color and thickness set inside a section
+  scaled 1.5x
+- **THEN** the compiled YAML contains `border_color` and the thickness
+  multiplied by the composed window×section scale
+
+#### Scenario: No border keeps YAML unchanged
+
+- **WHEN** a chip has no border edges selected (existing layouts)
+- **THEN** its compiled YAML contains no `border`, `border_color`, or
+  `border_thickness` keys and is identical to pre-change output
+
+#### Scenario: Border is edited in the Chip Inspector
+
+- **WHEN** the user selects a chip in `Designer`
+- **THEN** the Chip Inspector shows labeled controls for each border edge,
+  a paired color field, and a thickness field, and toggling an edge
+  redraws the canvas chip with that edge in the chosen color/thickness
+
+#### Scenario: Border coexists with right separator
+
+- **WHEN** a chip has both a right border edge and a character separator
+  configured
+- **THEN** the compiled YAML contains both the `border` edge and the
+  existing `separator_right`/`separator_char` keys unchanged
