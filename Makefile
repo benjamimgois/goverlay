@@ -19,14 +19,16 @@ bgmod-splash: bgmod_splash_src/bgmod_splash.lpi bgmod_splash_src/bgmod_splash.lp
 	mkdir -p data/bgmod
 	cp bgmod-splash data/bgmod/bgmod-splash
 
-bgmod: bgmod.lpr tzguard.pas
-	fpc -O3 -gl bgmod.lpr
+bgmod: bgmod.lpr tzguard.pas pe_utils.pas
+	mkdir -p obj_bgmod
+	fpc -O3 -gl -FUobj_bgmod bgmod.lpr
 	mkdir -p data/bgmod
 	cp bgmod data/bgmod/bgmod
 	cp bgmod.conf data/bgmod/bgmod.conf
 
-bgmod-uninstaller: bgmod-uninstaller.lpr tzguard.pas
-	fpc -O3 -gl bgmod-uninstaller.lpr
+bgmod-uninstaller: bgmod-uninstaller.lpr tzguard.pas pe_utils.pas
+	mkdir -p obj_bgmod_uninst
+	fpc -O3 -gl -FUobj_bgmod_uninst bgmod-uninstaller.lpr
 	mkdir -p data/bgmod
 	cp bgmod-uninstaller data/bgmod/bgmod-uninstaller
 
@@ -44,6 +46,7 @@ clean:
 	rm -f bgmod-splash bgmod_splash_src/bgmod-splash bgmod_splash_src/bgmod_splash.res bgmod_splash_src/bgmod_splash.lps
 	rm -rf bgmod_splash_src/lib/ bgmod_splash_src/backup/
 	rm -f bgmod bgmod-uninstaller bgmod.o bgmod-uninstaller.o
+	rm -rf obj_bgmod/ obj_bgmod_uninst/
 	rm -f data/bgmod/bgmod data/bgmod/bgmod-uninstaller data/bgmod/bgmod-splash data/bgmod/bgmod.conf
 	rm -f start_goverlay.sh data/goverlay.sh
 	rm -rf lib/ backup/
