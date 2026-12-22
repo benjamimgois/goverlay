@@ -1,0 +1,10 @@
+{
+  "name": "PASrace",
+  "author": "benjamim",
+  "description": "Motorsport editorial vertical HUD with Solar Gold header strip, frametime graph, and unified progress bars.",
+  "category": "vertical",
+  "tags": ["vertical", "racing", "telemetry", "gold", "compact"],
+  "featured": false,
+  "preview": "preview.png",
+  "yaml": "theme.yml"
+}

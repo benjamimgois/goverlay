@@ -1,0 +1,124 @@
+{
+  "version": 1,
+  "canvas_width": 1920,
+  "canvas_height": 1080,
+  "windows": [
+    {
+      "title": "PASrace",
+      "pos_x": 32,
+      "pos_y": 32,
+      "anchor": "top_left",
+      "margin_x": 32,
+      "margin_y": 32,
+      "background": false,
+      "section_direction": "vertical",
+      "section_gap": 0,
+      "sections": [
+        {
+          "title": "Header",
+          "bg_color": "f59e0bff",
+          "padding": 8,
+          "col_gap": 12,
+          "row_gap": 0,
+          "rows": [
+            {
+              "chips": [
+                { "kind": "metric", "metric_key": "ENGINE_NAME", "color": "0b0d12", "font_size": 14, "role": "engine" },
+                { "kind": "metric", "metric_key": "RESOLUTION", "color": "0b0d12", "font_size": 14, "align": "right", "role": "text" }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Telemetry",
+          "bg_color": "070709eb",
+          "padding": 10,
+          "col_gap": 10,
+          "row_gap": 4,
+          "rows": [
+            {
+              "chips": [
+                { "kind": "metric", "metric_key": "FPS", "color": "ffffff", "font_size": 40, "precision": 0, "unit_mode": "none", "value_reserve": 0, "role": "engine" },
+                { "kind": "text", "text": "FPS", "color": "f59e0b", "font_size": 18, "role": "engine" },
+                { "kind": "metric", "metric_key": "FRAMETIME", "color": "cbd5e1", "font_size": 16, "precision": 2, "colspan": 2, "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "graph", "metric_key": "FRAMETIMES", "color": "f59e0b", "colspan": 4 }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "divider", "color": "26262c" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "text", "text": "GPU", "color": "f8fafc", "font_size": 16, "role": "gpu" },
+                { "kind": "metric", "metric_key": "GPU.LOAD", "color": "ffffff", "font_size": 16, "precision": 0, "value_reserve": 0, "role": "text" },
+                { "kind": "metric", "metric_key": "GPU.TEMP", "color": "cbd5e1", "font_size": 16, "precision": 0, "value_reserve": 0, "role": "text" },
+                { "kind": "metric", "metric_key": "GPU.POWER", "color": "cbd5e1", "font_size": 16, "precision": 0, "value_reserve": 0, "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "progress", "metric_key": "GPU.LOAD", "color": "f59e0b", "bg_color": "1e2028", "colspan": 4, "font_size": 8, "padding": 4, "role": "gpu" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "divider", "color": "26262c" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "text", "text": "CPU", "color": "f8fafc", "font_size": 16, "role": "cpu" },
+                { "kind": "metric", "metric_key": "CPU.LOAD", "color": "ffffff", "font_size": 16, "precision": 0, "value_reserve": 0, "role": "text" },
+                { "kind": "metric", "metric_key": "CPU.TEMP", "color": "cbd5e1", "font_size": 16, "precision": 0, "value_reserve": 0, "role": "text" },
+                { "kind": "metric", "metric_key": "CPU.POWER", "color": "cbd5e1", "font_size": 16, "precision": 0, "value_reserve": 0, "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "progress", "metric_key": "CPU.LOAD", "color": "f59e0b", "bg_color": "1e2028", "colspan": 4, "font_size": 8, "padding": 4, "role": "cpu" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "divider", "color": "26262c" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "text", "text": "VRAM", "color": "f8fafc", "font_size": 16, "role": "vram" },
+                { "kind": "metric", "metric_key": "GPU.VRAM_USED_TOTAL", "format": "%.1f / %.1f", "unit_mode": "custom", "custom_unit": "GiB", "color": "ffffff", "font_size": 16, "value_reserve": 0, "colspan": 3, "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "progress", "metric_key": "GPU.VRAM_USED", "progress_max_key": "GPU.VRAM_TOTAL", "color": "f59e0b", "bg_color": "1e2028", "colspan": 4, "font_size": 8, "padding": 4, "role": "vram" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "divider", "color": "26262c" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "text", "text": "RAM", "color": "f8fafc", "font_size": 16, "role": "ram" },
+                { "kind": "metric", "metric_key": "RAM.USED_TOTAL", "format": "%.1f / %.1f", "unit_mode": "custom", "custom_unit": "GiB", "color": "ffffff", "font_size": 16, "value_reserve": 0, "colspan": 3, "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "progress", "metric_key": "RAM.USED", "progress_max_key": "RAM.TOTAL", "color": "f59e0b", "bg_color": "1e2028", "colspan": 4, "font_size": 8, "padding": 4, "role": "ram" }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

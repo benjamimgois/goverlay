@@ -766,7 +766,7 @@ begin
 
   FPresetTab := CreateTab(rsMhNextThemesTab, 0);
   FDesignerTab := CreateTab('Designer', 1);
-  FSettingsTab := CreateTab('Settings', 2);
+  FSettingsTab := CreateTab('Options', 2);
 
   BuildPresetsTab;
   BuildDesignerTab;
@@ -2140,7 +2140,7 @@ begin
 
   FSetEngineHeaderLbl := TLabel.Create(FSetEngineCard);
   FSetEngineHeaderLbl.Parent := FSetEngineCard;
-  FSetEngineHeaderLbl.Caption := 'Engine & Global Options';
+  FSetEngineHeaderLbl.Caption := 'Settings';
   FSetEngineHeaderLbl.ShowAccelChar := False;
   FSetEngineHeaderLbl.Transparent := True;
   FSetEngineHeaderLbl.Font.Style := [fsBold];

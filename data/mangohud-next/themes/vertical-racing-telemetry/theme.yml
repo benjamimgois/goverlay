@@ -1,0 +1,195 @@
+hud:
+  windows:
+  - position:
+    - 32
+    - 32
+    background: false
+    table:
+      padding: 0
+      col_gap: 0
+      row_gap: 0
+      rows:
+      - - table:
+            padding: 0
+            col_gap: 12
+            row_gap: 0
+            rows:
+            - - value: ENGINE_NAME
+                color: 0B0D12
+                font_size: 14
+              - value: RESOLUTION
+                color: 0B0D12
+                font_size: 14
+                align: right
+          padding: 8
+          background_color: F59E0BFF
+      - - table:
+            padding: 0
+            col_gap: 10
+            row_gap: 4
+            rows:
+            - - value: FPS
+                color: FFFFFF
+                font_size: 40
+                precision: 0
+                unit: false
+                value_reserve: 0
+              - text: FPS
+                color: F59E0B
+                font_size: 18
+              - value: FRAMETIME
+                color: CBD5E1
+                font_size: 16
+                precision: 2
+                colspan: 2
+            - - graph: FRAMETIMES
+                color: F59E0B
+                colspan: 4
+            - - table:
+                  rows: []
+                background_color: 26262C
+                colspan: 4
+                padding: 1
+            - - text: GPU
+                color: F8FAFC
+                font_size: 16
+              - value:
+                - GPU
+                - 0
+                - LOAD
+                color: FFFFFF
+                font_size: 16
+                precision: 0
+                value_reserve: 0
+              - value:
+                - GPU
+                - 0
+                - TEMP
+                color: CBD5E1
+                font_size: 16
+                precision: 0
+                value_reserve: 0
+              - value:
+                - GPU
+                - 0
+                - POWER
+                color: CBD5E1
+                font_size: 16
+                precision: 0
+                value_reserve: 0
+            - - progress:
+                - GPU
+                - 0
+                - LOAD
+                color: F59E0B
+                background_color: 1E2028
+                text: ''
+                colspan: 4
+                font_size: 8
+                padding: 4
+            - - table:
+                  rows: []
+                background_color: 26262C
+                colspan: 4
+                padding: 1
+            - - text: CPU
+                color: F8FAFC
+                font_size: 16
+              - value:
+                - CPU
+                - LOAD
+                color: FFFFFF
+                font_size: 16
+                precision: 0
+                value_reserve: 0
+              - value:
+                - CPU
+                - TEMP
+                color: CBD5E1
+                font_size: 16
+                precision: 0
+                value_reserve: 0
+              - value:
+                - CPU
+                - POWER
+                color: CBD5E1
+                font_size: 16
+                precision: 0
+                value_reserve: 0
+            - - progress:
+                - CPU
+                - LOAD
+                color: F59E0B
+                background_color: 1E2028
+                text: ''
+                colspan: 4
+                font_size: 8
+                padding: 4
+            - - table:
+                  rows: []
+                background_color: 26262C
+                colspan: 4
+                padding: 1
+            - - text: VRAM
+                color: F8FAFC
+                font_size: 16
+              - format: '%.1f / %.1f'
+                values:
+                - - GPU
+                  - 0
+                  - VRAM_USED
+                - - GPU
+                  - 0
+                  - VRAM_TOTAL
+                unit: GiB
+                color: FFFFFF
+                font_size: 16
+                value_reserve: 0
+                colspan: 3
+            - - progress:
+                - GPU
+                - 0
+                - VRAM_USED
+                max:
+                - GPU
+                - 0
+                - VRAM_TOTAL
+                color: F59E0B
+                background_color: 1E2028
+                text: ''
+                colspan: 4
+                font_size: 8
+                padding: 4
+            - - table:
+                  rows: []
+                background_color: 26262C
+                colspan: 4
+                padding: 1
+            - - text: RAM
+                color: F8FAFC
+                font_size: 16
+              - format: '%.1f / %.1f'
+                values:
+                - - RAM
+                  - USED
+                - - RAM
+                  - TOTAL
+                unit: GiB
+                color: FFFFFF
+                font_size: 16
+                value_reserve: 0
+                colspan: 3
+            - - progress:
+                - RAM
+                - USED
+                max:
+                - RAM
+                - TOTAL
+                color: F59E0B
+                background_color: 1E2028
+                text: ''
+                colspan: 4
+                font_size: 8
+                padding: 4
+          padding: 10
+          background_color: 070709EB

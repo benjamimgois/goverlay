@@ -10,10 +10,6 @@ hud:
       row_gap: 0
       rows:
       - - table:
-            rows: []
-          background_color: E879F9FF
-          padding: 2
-        - table:
             padding: 0
             col_gap: 10
             row_gap: 0
@@ -105,14 +101,7 @@ hud:
                 color: FFFFFF
                 font_size: 20
                 value_reserve: 0
-              - value: FRAMETIME
-                precision: 1
-                color: 94A3B8
-                font_size: 16
-                value_reserve: 0
+              - graph: FRAMETIMES
+                color: 4ADE80
           padding: 8
           background_color: 090B10EB
-        - table:
-            rows: []
-          background_color: 4ADE80FF
-          padding: 2

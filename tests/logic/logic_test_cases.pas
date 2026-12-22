@@ -11234,14 +11234,15 @@ var
   Strip: TFPList;
   i, HorizCount, VertCount, MinCount: Integer;
 const
-  BundledIds: array[0..6] of string = (
+  BundledIds: array[0..7] of string = (
     'horizontal-clean',
     'horizontal-trio-cards',
     'horizontal-compact-ribbon',
     'horizontal-telemetry-deck',
     'vertical-next-telemetry',
     'vertical-neon-rail',
-    'vertical-minimal-stack'
+    'vertical-minimal-stack',
+    'vertical-racing-telemetry'
   );
 begin
   TmpDir := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'mhnext_themes_' + IntToStr(Random(100000));
@@ -12026,14 +12027,15 @@ end;
 
 procedure TMangoHudNextDesignerModelTests.TestBundledThemesLayoutJsonAndSaveUserPreset;
 const
-  BUNDLED: array[0..6] of string = (
+  BUNDLED: array[0..7] of string = (
     'horizontal-clean',
     'horizontal-compact-ribbon',
     'horizontal-telemetry-deck',
     'horizontal-trio-cards',
     'vertical-minimal-stack',
     'vertical-neon-rail',
-    'vertical-next-telemetry'
+    'vertical-next-telemetry',
+    'vertical-racing-telemetry'
   );
 var
   Doc: TMhDesignerDoc;
@@ -12158,14 +12160,15 @@ var
   RW, RH, X1080, X1440, i, wi, WinW, WinH: Integer;
   RepoThemeDir, LayoutFile: string;
 const
-  BundledIds: array[0..6] of string = (
+  BundledIds: array[0..7] of string = (
     'horizontal-clean',
     'horizontal-trio-cards',
     'horizontal-compact-ribbon',
     'horizontal-telemetry-deck',
     'vertical-next-telemetry',
     'vertical-neon-rail',
-    'vertical-minimal-stack'
+    'vertical-minimal-stack',
+    'vertical-racing-telemetry'
   );
 begin
   ParseResolutionMode('1920x1080', RW, RH);

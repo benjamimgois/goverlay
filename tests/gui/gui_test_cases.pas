@@ -13525,7 +13525,9 @@ begin
     AssertEquals('Builder Mode defaults to Stock theme',
       STOCK_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
     AssertTrue('Bundled themes render as mural cards',
-      goverlayform.FMangoHudNextUi.MuralVisibleCardCount >= 7);
+      goverlayform.FMangoHudNextUi.MuralVisibleCardCount >= 8);
+    AssertTrue('vertical-racing-telemetry mural card present',
+      Assigned(goverlayform.FMangoHudNextUi.GetMuralCardPanel('vertical-racing-telemetry')));
     AssertTrue('horizontal-clean mural card present',
       goverlayform.FMangoHudNextUi.MuralCardIndexOfTheme('horizontal-clean') >= 0);
     AssertEquals('Horizontal section header shows bundled count',
@@ -14059,9 +14061,12 @@ begin
     goverlayform.mangohudLabelClick(nil);
     goverlayform.goverlayPageControl.ActivePage := Ui.SettingsTabSheet;
     Application.ProcessMessages;
+    AssertEquals('Options tab caption', 'Options', Ui.SettingsTabSheet.Caption);
 
     AssertFalse('Engine & Global Options header has ShowAccelChar=False',
       Ui.SettingsEngineHeaderLbl.ShowAccelChar);
+    AssertEquals('Settings card header caption', 'Settings',
+      Ui.SettingsEngineHeaderLbl.Caption);
     AssertFalse('Blacklist header has ShowAccelChar=False',
       Ui.SettingsHwHeaderLbl.ShowAccelChar);
     AssertEquals('Blacklist card header caption', 'Blacklist',

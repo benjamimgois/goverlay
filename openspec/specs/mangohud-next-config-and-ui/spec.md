@@ -825,3 +825,14 @@ The `Settings` tab SHALL provide a file-browser picker (`.ttf`/`.otf`) and `Rese
 #### Scenario: Discovering hwmon CPU temperature sensors
 - **WHEN** `/sys/class/hwmon/hwmon*` exposes readable `name` and `temp*_input` entries
 - **THEN** the `CPU Sensor` dropdown lists `Auto (empty)` plus discovered `<name>,<tempN_input>` candidates while allowing manual override
+
+### Requirement: Bundled Vertical Racing Telemetry Theme
+GOverlay SHALL bundle a vertical MangoHud Next theme at `data/mangohud-next/themes/vertical-racing-telemetry/` featuring a Solar Gold (`#F59E0B`) motorsport telemetry design with `theme.json`, `theme.yml`, `layout.json`, and `preview.png`.
+
+#### Scenario: Theme discovery in Vertical section
+- **WHEN** `TMangoHudNextThemeRegistry` scans `data/mangohud-next/themes/`
+- **THEN** it loads `vertical-racing-telemetry` with `Name = 'PASrace'`, `Category = 'vertical'`, `IsEditable = True`, and a valid `PreviewPath` pointing to `preview.png`, appearing in the Vertical section of the Themes mural.
+
+#### Scenario: Designer loading and YAML compilation
+- **WHEN** the user selects `vertical-racing-telemetry`
+- **THEN** the Designer loads its `layout.json` (Solar Gold header strip with `ENGINE_NAME` and `RESOLUTION`, hero `FPS` + `FRAMETIME` + `FRAMETIMES` graph, and `GPU`, `CPU`, `VRAM`, `RAM` sections with `progress` bars) and compiles a valid `MangoHud.yml` with top-level `windows:`.

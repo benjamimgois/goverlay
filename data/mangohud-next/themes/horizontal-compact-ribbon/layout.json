@@ -20,10 +20,6 @@
           "padding": 8,
           "col_gap": 10,
           "row_gap": 0,
-          "accent_edge": "left_right",
-          "accent_color": "e879f9ff",
-          "accent_color_2": "4ade80ff",
-          "accent_thickness": 2,
           "rows": [
             {
               "chips": [
@@ -39,7 +35,7 @@
                 { "kind": "metric", "metric_key": "RAM.USED", "precision": 1, "color": "f8fafc", "font_size": 18, "value_reserve": 0, "separator_right": "line", "separator_color": "334155", "separator_thickness": 1, "role": "text" },
                 { "kind": "text", "text": "FPS", "color": "4ade80", "font_size": 18, "separator_right": "char", "separator_char": "·", "separator_color": "4ade80", "role": "engine" },
                 { "kind": "metric", "metric_key": "FPS", "precision": 0, "unit_mode": "none", "color": "ffffff", "font_size": 20, "value_reserve": 0, "role": "text" },
-                { "kind": "metric", "metric_key": "FRAMETIME", "precision": 1, "color": "94a3b8", "font_size": 16, "value_reserve": 0, "role": "text" }
+                { "kind": "graph", "metric_key": "FRAMETIMES", "color": "4ade80" }
               ]
             }
           ]
