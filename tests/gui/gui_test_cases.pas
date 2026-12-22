@@ -13371,6 +13371,11 @@ begin
       (goverlayform.FMangoHudNextUi.MuralCardImageHeight('horizontal-clean') >= 0) and
       (goverlayform.FMangoHudNextUi.MuralCardImageHeight('horizontal-clean') <
        goverlayform.FMangoHudNextUi.MuralCardImageHeight('vertical-minimal-stack')));
+    AssertTrue('Vertical themes appear before Horizontal themes in mural',
+      Assigned(goverlayform.FMangoHudNextUi.GetMuralCardPanel('vertical-minimal-stack')) and
+      Assigned(goverlayform.FMangoHudNextUi.GetMuralCardPanel('horizontal-clean')) and
+      (goverlayform.FMangoHudNextUi.GetMuralCardPanel('vertical-minimal-stack').Top <
+       goverlayform.FMangoHudNextUi.GetMuralCardPanel('horizontal-clean').Top));
     SearchBefore := goverlayform.FMangoHudNextUi.MuralSearchEdit.Width;
 
     // Maximized window: mural expands to full tab width (no centered

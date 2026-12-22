@@ -833,13 +833,13 @@ var
   Lbl: TLabel;
 begin
   ChipCaps[0] := rsMhThemesCatAll;
-  ChipCaps[1] := rsMhThemesCatHorizontal;
-  ChipCaps[2] := rsMhThemesCatVertical;
+  ChipCaps[1] := rsMhThemesCatVertical;
+  ChipCaps[2] := rsMhThemesCatHorizontal;
   ChipCaps[3] := rsMhThemesCatMinimal;
   ChipCaps[4] := rsMhThemesCatUser;
   ChipKeys[0] := 'all';
-  ChipKeys[1] := 'horizontal';
-  ChipKeys[2] := 'vertical';
+  ChipKeys[1] := 'vertical';
+  ChipKeys[2] := 'horizontal';
   ChipKeys[3] := 'minimal';
   ChipKeys[4] := 'user';
 
@@ -6352,12 +6352,12 @@ begin
   end;
 
   // Grouped theme cards.
-  Sections[0] := 'horizontal';
-  Sections[1] := 'vertical';
+  Sections[0] := 'vertical';
+  Sections[1] := 'horizontal';
   Sections[2] := 'minimal';
   Sections[3] := 'user';
-  SecCaps[0] := rsMhThemesCatHorizontal;
-  SecCaps[1] := rsMhThemesCatVertical;
+  SecCaps[0] := rsMhThemesCatVertical;
+  SecCaps[1] := rsMhThemesCatHorizontal;
   SecCaps[2] := rsMhThemesCatMinimal;
   SecCaps[3] := rsMhThemesCatUser;
 
@@ -6517,8 +6517,8 @@ begin
   else
     GridW := Max(680, ViewW - 2 * PRESET_OUTER_PAD);
 
-  Sections[0] := 'horizontal';
-  Sections[1] := 'vertical';
+  Sections[0] := 'vertical';
+  Sections[1] := 'horizontal';
   Sections[2] := 'minimal';
   Sections[3] := 'user';
 
@@ -6967,7 +6967,7 @@ end;
 procedure TMangoHudNextUiHelper.UpdateMuralChips;
 const
   CHIP_KEYS: array[0..4] of string =
-    ('all', 'horizontal', 'vertical', 'minimal', 'user');
+    ('all', 'vertical', 'horizontal', 'minimal', 'user');
 var
   i: Integer;
 begin
@@ -6985,7 +6985,7 @@ end;
 procedure TMangoHudNextUiHelper.MuralChipClick(Sender: TObject);
 const
   CHIP_KEYS: array[0..4] of string =
-    ('all', 'horizontal', 'vertical', 'minimal', 'user');
+    ('all', 'vertical', 'horizontal', 'minimal', 'user');
 var
   Idx: Integer;
 begin
