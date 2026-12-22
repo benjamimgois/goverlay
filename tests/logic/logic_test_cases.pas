@@ -11704,7 +11704,18 @@ procedure TMangoHudNextDesignerModelTests.TestCanvasAnchorsResolutionAndPngExpor
 var
   Doc: TMhDesignerDoc;
   W: TMhWindow;
-  RW, RH, X1080, X1440: Integer;
+  RW, RH, X1080, X1440, i, wi, WinW, WinH: Integer;
+  RepoThemeDir, LayoutFile: string;
+const
+  BundledIds: array[0..6] of string = (
+    'horizontal-clean',
+    'horizontal-trio-cards',
+    'horizontal-compact-ribbon',
+    'horizontal-telemetry-deck',
+    'vertical-next-telemetry',
+    'vertical-neon-rail',
+    'vertical-minimal-stack'
+  );
 begin
   ParseResolutionMode('1920x1080', RW, RH);
   AssertEquals('Parse 1920', 1920, RW);
@@ -11724,6 +11735,26 @@ begin
     RecalculateAnchoredWindows(Doc, 2560, 1440);
     X1440 := W.PosX;
     AssertTrue('TopRight PosX shifts right on 1440p', X1440 - X1080 = 640);
+
+    // All bundled themes must stay anchored top_left and within PasCube's 1920x1080
+    // preview window even when the host canvas is 4K (3840x2160).
+    RepoThemeDir := ExpandFileName(ExtractFilePath(ParamStr(0)) + '../../data/mangohud-next/themes');
+    for i := 0 to High(BundledIds) do
+    begin
+      LayoutFile := IncludeTrailingPathDelimiter(RepoThemeDir) + BundledIds[i] + '/layout.json';
+      AssertTrue('Bundled layout exists: ' + BundledIds[i], FileExists(LayoutFile));
+      AssertTrue('Bundled layout loads: ' + BundledIds[i], Doc.LoadFromFile(LayoutFile));
+      RecalculateAnchoredWindows(Doc, 3840, 2160);
+      for wi := 0 to Doc.WindowCount - 1 do
+      begin
+        W := Doc.Windows[wi];
+        MeasureDesignerWindow(W, WinW, WinH);
+        AssertTrue(BundledIds[i] + ' anchor is top_left', W.Anchor = manTopLeft);
+        AssertTrue(BundledIds[i] + ' PosX in [0..64]', (W.PosX >= 0) and (W.PosX <= 64));
+        AssertTrue(BundledIds[i] + ' PosY in [0..64]', (W.PosY >= 0) and (W.PosY <= 64));
+        AssertTrue(BundledIds[i] + ' fits inside 1920px preview width', W.PosX + WinW <= 1920);
+      end;
+    end;
   finally
     Doc.Free;
   end;

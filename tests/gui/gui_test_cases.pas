@@ -13232,13 +13232,30 @@ begin
     AssertEquals('Enter applies the focused theme',
       FocusAfter, goverlayform.FMangoHudNextUi.Config.ActiveTheme);
 
-    // Mouse click clears keyboard-nav mode.
+    // Mouse click clears keyboard-nav mode and updates active state in-place
+    // without freeing the clicked card panel inside its own OnClick handler.
+    PanelClean := goverlayform.FMangoHudNextUi.GetMuralCardPanel('horizontal-clean');
+    AssertTrue('horizontal-clean panel exists before click', Assigned(PanelClean));
+    if Assigned(PanelClean.OnMouseEnter) then
+      PanelClean.OnMouseEnter(PanelClean);
     goverlayform.FMangoHudNextUi.MuralClickThemeCard('horizontal-clean');
     Application.ProcessMessages;
     AssertFalse('mouse click clears keyboard nav mode',
       goverlayform.FMangoHudNextUi.MuralNavActive);
     AssertEquals('mouse click applies its theme', 'horizontal-clean',
       goverlayform.FMangoHudNextUi.Config.ActiveTheme);
+    AssertTrue('clicked card panel is preserved in-place',
+      goverlayform.FMangoHudNextUi.GetMuralCardPanel('horizontal-clean') = PanelClean);
+
+    // Filtering frees hovered card panels via ClearMuralCards; FHoveredPresetCard
+    // must be cleared so subsequent MouseLeave does not dereference freed memory.
+    goverlayform.FMangoHudNextUi.SetMuralFilter('minimal');
+    Application.ProcessMessages;
+    if Assigned(goverlayform.FMangoHudNextUi.MuralStockPanel.OnMouseLeave) then
+      goverlayform.FMangoHudNextUi.MuralStockPanel.OnMouseLeave(
+        goverlayform.FMangoHudNextUi.MuralStockPanel);
+    goverlayform.FMangoHudNextUi.SetMuralFilter('all');
+    Application.ProcessMessages;
 
     // Gamepad: collector includes card panels but not their graphic
     // children; directional move + confirm applies.

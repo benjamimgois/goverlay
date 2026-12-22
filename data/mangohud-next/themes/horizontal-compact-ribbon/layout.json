@@ -5,11 +5,11 @@
   "windows": [
     {
       "title": "Compact Ribbon",
-      "pos_x": 480,
-      "pos_y": 36,
-      "anchor": "top_center",
+      "pos_x": 32,
+      "pos_y": 32,
+      "anchor": "top_left",
       "margin_x": 32,
-      "margin_y": 36,
+      "margin_y": 32,
       "background": false,
       "section_direction": "horizontal",
       "section_gap": 0,

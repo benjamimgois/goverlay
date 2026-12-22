@@ -1,8 +1,8 @@
 hud:
   windows:
   - position:
-    - 360
-    - 36
+    - 32
+    - 32
     background: false
     table:
       padding: 0

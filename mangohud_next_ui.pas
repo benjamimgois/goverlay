@@ -339,6 +339,7 @@ type
     procedure RebuildMural;
     procedure LayoutMural(AGridW, ATopPad: Integer);
     procedure ClearMuralCards;
+    procedure UpdateMuralActiveState;
     procedure MuralMouseWheel(Sender: TObject; Shift: TShiftState;
       WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
     procedure MuralCardPaint(Sender: TObject);
@@ -3844,6 +3845,7 @@ end;
 procedure TMangoHudNextUiHelper.ReloadThemes;
 begin
   FThemeRegistry.ScanDirectories(GetBuiltInThemesDir, TConfigManager.GetMangoHudNextUserThemesDir);
+  RebuildMural;
   RefreshThemeStrip;
   UpdatePresetCardStyles;
 end;
@@ -4468,7 +4470,7 @@ begin
     end;
   end;
 
-  RebuildMural;
+  UpdateMuralActiveState;
 end;
 
 procedure TMangoHudNextUiHelper.UpdatePresetCardStyles;
@@ -6254,6 +6256,7 @@ procedure TMangoHudNextUiHelper.ClearMuralCards;
 var
   i: Integer;
 begin
+  FHoveredPresetCard := nil;
   for i := 0 to High(FMuralCards) do
     if Assigned(FMuralCards[i].Panel) then FMuralCards[i].Panel.Free;
   SetLength(FMuralCards, 0);
@@ -6261,6 +6264,36 @@ begin
     if Assigned(FMuralHeaders[i].Lbl) then FMuralHeaders[i].Lbl.Free;
   SetLength(FMuralHeaders, 0);
   FMuralVisibleCount := 0;
+end;
+
+procedure TMangoHudNextUiHelper.UpdateMuralActiveState;
+var
+  i: Integer;
+  StockTheme, Theme: TMangoHudNextTheme;
+begin
+  if Assigned(FThemeRegistry) and Assigned(FMuralStockTitleLbl) then
+  begin
+    StockTheme := FThemeRegistry.FindById(STOCK_THEME_ID);
+    if Assigned(StockTheme) then
+    begin
+      if MuralIsActive(StockTheme) then
+        FMuralStockTitleLbl.Caption := StockTheme.Name + '  ● ' + rsMhThemesActive
+      else
+        FMuralStockTitleLbl.Caption := StockTheme.Name;
+    end;
+  end;
+  for i := 0 to High(FMuralCards) do
+  begin
+    Theme := FMuralCards[i].Theme;
+    if Assigned(Theme) and Assigned(FMuralCards[i].NameLbl) then
+    begin
+      if MuralIsActive(Theme) then
+        FMuralCards[i].NameLbl.Caption := Theme.Name + '  ● ' + rsMhThemesActive
+      else
+        FMuralCards[i].NameLbl.Caption := Theme.Name;
+    end;
+  end;
+  InvalidateMuralCards;
 end;
 
 procedure TMangoHudNextUiHelper.RebuildMural;

@@ -1,7 +1,7 @@
 hud:
   windows:
   - position:
-    - 1440
+    - 32
     - 32
     background: false
     table:

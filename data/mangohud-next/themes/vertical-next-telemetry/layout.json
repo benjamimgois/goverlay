@@ -5,9 +5,9 @@
   "windows": [
     {
       "title": "Next Telemetry",
-      "pos_x": 1440,
+      "pos_x": 32,
       "pos_y": 32,
-      "anchor": "top_right",
+      "anchor": "top_left",
       "margin_x": 32,
       "margin_y": 32,
       "background": false,
