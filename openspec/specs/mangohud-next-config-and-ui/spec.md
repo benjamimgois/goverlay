@@ -602,11 +602,11 @@ The Designer status footer SHALL lay out its contents responsively at any canvas
 - **THEN** `GenerateYaml` emits `{graph: FRAMETIMES, colspan: 3}` without adding a `color:` attribute
 
 ### Requirement: Themes mural grouped by category with real previews
-The `Themes` tab SHALL render every discovered theme as a card in a scrollable mural grouped under category headers (`Horizontal`, `Vertical`, `Minimal`, `User`), each card showing an aspect-fit real preview (`preview.png`, placeholder when absent), name, creator/source metadata and category. The active theme's card SHALL carry the `Active` badge and selection highlight, and `Stock` SHALL be pinned first under `All` and under matching searches.
+The `Themes` tab SHALL render every discovered theme as a card in a scrollable mural grouped under counted category headers (`Horizontal · <n>`, `Vertical · <n>`, `Minimal · <n>`, `User · <n>`). Each card SHALL show its real preview (`preview.png`, placeholder when absent) contain-fit — never cropped or stretched — inside a matte preview frame, with the preview area height sized per section (short and wide for `Horizontal`, tall for `Vertical`, medium for `Minimal`/`User`), plus name, creator/source metadata and category. The pinned `Stock` hero card SHALL show an enlarged matte-framed preview. The active theme's card SHALL carry the `Active` badge and selection highlight, and `Stock` SHALL be pinned first under `All` and under matching searches.
 
 #### Scenario: Fresh open shows categorized mural with Stock pinned
 - **WHEN** the user opens the `Themes` tab with no search text and `All` selected
-- **THEN** GOverlay shows the `Stock` card pinned first, followed by theme sections under their category headers, each card with its real preview, and the active theme highlighted with its `Active` badge
+- **THEN** GOverlay shows the `Stock` hero card pinned first with its enlarged preview, followed by counted theme sections under their category headers, each card with its real preview sized to its section, and the active theme highlighted with its `Active` badge
 
 #### Scenario: Active theme is identifiable from any category view
 - **WHEN** a YAML theme (or `Stock` in Builder Mode) is active and the user switches category filters on `Themes`
@@ -632,7 +632,7 @@ Activating a theme card on the `Themes` mural SHALL apply that theme immediately
 - **THEN** GOverlay clears the active YAML theme selection, returns to Builder Mode preserving the current Designer document, and marks the `Stock` card active
 
 ### Requirement: Mural search and category filtering
-The `Themes` mural SHALL provide a text search field and category filter chips (`All`, `Horizontal`, `Vertical`, `Minimal`, `User`); search text and the selected category SHALL narrow the visible cards together (AND), empty category sections SHALL be hidden, and a query matching nothing SHALL show an explicit no-results state instead of a blank tab.
+The `Themes` mural SHALL provide a text search field and category filter chips (`All`, `Horizontal`, `Vertical`, `Minimal`, `User`) on a single toolbar row, with the search field flexing to fill the available width between its left edge and the chips/folder action; search text and the selected category SHALL narrow the visible cards together (AND), empty category sections SHALL be hidden, and a query matching nothing SHALL show an explicit no-results state instead of a blank tab.
 
 #### Scenario: Filtering by category shows only that section
 - **WHEN** the user selects the `Vertical` chip
@@ -647,7 +647,7 @@ The `Themes` mural SHALL provide a text search field and category filter chips (
 - **THEN** GOverlay shows a no-results message in place of the mural rather than a blank panel
 
 ### Requirement: Mural card and toolbar secondary actions
-Each mural card SHALL offer an `Edit in YAML` secondary action with the existing conversion semantics, and the mural toolbar SHALL offer `Open User Themes Folder`; neither SHALL replace click-to-apply as the primary card interaction.
+Each mural card SHALL offer an `Edit in YAML` secondary action with the existing conversion semantics as a subtle ghost button in the card footer (vertically centered on the pinned `Stock` hero card), and the mural toolbar SHALL offer `Open User Themes Folder` right-aligned on the same row as the search field and chips; neither SHALL replace click-to-apply as the primary card interaction.
 
 #### Scenario: Edit in YAML from a card converts to manual YAML
 - **WHEN** the user activates `Edit in YAML` on a theme card (or on `Stock`)

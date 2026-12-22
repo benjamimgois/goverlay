@@ -56,6 +56,7 @@ type
     FMuralToolbar: TPanel;
     FMuralSearchEdit: TEdit;
     FMuralChips: array[0..4] of TBitBtn;
+    FMuralFolderBtn: TBitBtn;
     FMuralFilter: string;
     FMuralStockPanel: TPanel;
     FMuralStockImg: TImage;
@@ -336,6 +337,7 @@ type
     procedure LayoutMural(AGridW, ATopPad: Integer);
     procedure ClearMuralCards;
     procedure MuralCardPaint(Sender: TObject);
+    procedure DrawMuralMatte(P: TPanel; const R: TRect);
     procedure MuralStockPaint(Sender: TObject);
     procedure MuralSearchChange(Sender: TObject);
     procedure MuralChipClick(Sender: TObject);
@@ -500,6 +502,9 @@ type
     property MuralStockPanel: TPanel read FMuralStockPanel;
     property MuralFilter: string read FMuralFilter;
     function GetMuralCardThemeId(AIndex: Integer): string;
+    function GetMuralHeaderCaption(const ASection: string): string;
+    function MuralCardImageHeight(const AThemeId: string): Integer;
+    property MuralFolderBtn: TBitBtn read FMuralFolderBtn;
     function GetChipBorderButton(AEdge: Integer): TBitBtn;
     property ChipBorderColorEdit: TEdit read FChipBorderColorEdit;
     property ChipBorderThickSpin: TSpinEdit read FChipBorderThickSpin;
@@ -844,7 +849,8 @@ begin
     FMuralChips[i].OnClick := @MuralChipClick;
   end;
 
-  with TBitBtn.Create(FMuralToolbar) do
+  FMuralFolderBtn := TBitBtn.Create(FMuralToolbar);
+  with FMuralFolderBtn do
   begin
     Parent := FMuralToolbar;
     Caption := rsMhThemesOpenUserFolder;
@@ -6210,6 +6216,7 @@ var
   SecCaps: array[0..3] of string;
   s: Integer;
   HasSection: Boolean;
+  Cnt: Integer;
 begin
   if not Assigned(FPresetsWrapper) or not Assigned(FThemeRegistry) then Exit;
   ClearMuralCards;
@@ -6355,16 +6362,17 @@ begin
   for s := 0 to 3 do
   begin
     HasSection := False;
+    Cnt := 0;
     for i := 0 to High(FMuralCards) do
       if FMuralCards[i].Section = Sections[s] then
       begin
         HasSection := True;
-        Break;
+        Inc(Cnt);
       end;
     if not HasSection then Continue;
     SecLbl := TLabel.Create(FPresetsWrapper);
     SecLbl.Parent := FPresetsWrapper;
-    SecLbl.Caption := SecCaps[s];
+    SecLbl.Caption := SecCaps[s] + ' · ' + IntToStr(Cnt);
     SecLbl.ShowAccelChar := False;
     SecLbl.AutoSize := False;
     SecLbl.Font.Size := 10;
@@ -6387,9 +6395,10 @@ const
   MURAL_GAP = 14;
   MURAL_HDR_H = 24;
   MURAL_SEC_GAP = 18;
-  MURAL_STOCK_H = 104;
+  MURAL_STOCK_H = 168;
+  MURAL_STOCK_IMG_W = 300;
 var
-  i, s, ViewW, GridW, Y, Cols, CardW, PrevH, CardH, X, CW: Integer;
+  i, s, ViewW, GridW, Y, Cols, CardW, PrevH, CardH, X, CW, SearchW: Integer;
   Sections: array[0..3] of string;
   Col: Integer;
   HasSection: Boolean;
@@ -6410,25 +6419,39 @@ begin
   Sections[2] := 'minimal';
   Sections[3] := 'user';
 
+  // Single toolbar row: search flexes to fill the space left by the
+  // fixed chips (5*84) and the right-anchored folder button (176+12).
+  if Assigned(FMuralToolbar) and Assigned(FMuralSearchEdit) then
+  begin
+    SearchW := Max(160, FMuralToolbar.ClientWidth - 640);
+    FMuralSearchEdit.SetBounds(12, 9, SearchW, 28);
+    for i := 0 to 4 do
+      if Assigned(FMuralChips[i]) then
+        FMuralChips[i].Left := 12 + SearchW + 8 + i * 84;
+    if Assigned(FMuralFolderBtn) then
+      FMuralFolderBtn.SetBounds(FMuralToolbar.ClientWidth - 188, 9, 176, 28);
+  end;
+
   Y := ATopPad;
   if Assigned(FMuralStockPanel) and FMuralStockVisible then
   begin
     FMuralStockPanel.SetBounds(0, Y, GridW, MURAL_STOCK_H);
     if Assigned(FMuralStockImg) then
-      FMuralStockImg.SetBounds(8, 8, 190, MURAL_STOCK_H - 16);
+      FMuralStockImg.SetBounds(8, 8, MURAL_STOCK_IMG_W, MURAL_STOCK_H - 16);
     if Assigned(FMuralStockTitleLbl) then
-      FMuralStockTitleLbl.SetBounds(212, 12, Max(100, GridW - 330), 20);
+      FMuralStockTitleLbl.SetBounds(MURAL_STOCK_IMG_W + 22, 34,
+        Max(100, GridW - MURAL_STOCK_IMG_W - 140), 22);
     if Assigned(FMuralStockMetaLbl) then
-      FMuralStockMetaLbl.SetBounds(212, 36, Max(100, GridW - 330), 52);
+      FMuralStockMetaLbl.SetBounds(MURAL_STOCK_IMG_W + 22, 60,
+        Max(100, GridW - MURAL_STOCK_IMG_W - 140), 64);
     if Assigned(FMuralStockYamlBtn) then
-      FMuralStockYamlBtn.SetBounds(GridW - 104, MURAL_STOCK_H - 40, 92, 28);
+      FMuralStockYamlBtn.SetBounds(GridW - 104,
+        (MURAL_STOCK_H - 28) div 2, 92, 28);
     Y := Y + MURAL_STOCK_H + MURAL_SEC_GAP;
   end;
 
   Cols := Max(1, Min(4, (GridW + MURAL_GAP) div (290 + MURAL_GAP)));
   CardW := (GridW - (Cols - 1) * MURAL_GAP) div Cols;
-  PrevH := Max(96, Min(168, (CardW * 9) div 16));
-  CardH := PrevH + 62;
 
   for s := 0 to 3 do
   begin
@@ -6444,6 +6467,15 @@ begin
     if not HasSection then Continue;
     if Assigned(HdrLbl) then HdrLbl.SetBounds(0, Y, GridW, 20);
     Y := Y + MURAL_HDR_H;
+    // Section-aware preview height: horizontal strips are wide and short,
+    // vertical stacks are tall; one fixed height misfits both.
+    if Sections[s] = 'horizontal' then
+      PrevH := Max(56, Min(104, CardW div 5))
+    else if Sections[s] = 'vertical' then
+      PrevH := Max(150, Min(230, (CardW * 9) div 10))
+    else
+      PrevH := Max(96, Min(168, (CardW * 9) div 16));
+    CardH := PrevH + 62;
     Col := 0;
     X := 0;
     for i := 0 to High(FMuralCards) do
@@ -6483,6 +6515,27 @@ begin
     Max(Y + 16, FPresetTab.ClientHeight));
 end;
 
+procedure TMangoHudNextUiHelper.DrawMuralMatte(P: TPanel; const R: TRect);
+begin
+  if (R.Right <= R.Left) or (R.Bottom <= R.Top) then Exit;
+  if CurrentTheme = tmLight then
+  begin
+    P.Canvas.Brush.Color := RGBToColor(226, 232, 240);
+    P.Canvas.Pen.Color := RGBToColor(180, 195, 215);
+  end
+  else
+  begin
+    P.Canvas.Brush.Color := RGBToColor(5, 7, 10);
+    P.Canvas.Pen.Color := RGBToColor(35, 42, 61);
+  end;
+  P.Canvas.Brush.Style := bsSolid;
+  P.Canvas.FillRect(R);
+  P.Canvas.Brush.Style := bsClear;
+  P.Canvas.Pen.Width := 1;
+  P.Canvas.Rectangle(R);
+  P.Canvas.Brush.Style := bsSolid;
+end;
+
 procedure TMangoHudNextUiHelper.MuralCardPaint(Sender: TObject);
 var
   Idx: Integer;
@@ -6496,6 +6549,9 @@ begin
   if (Idx >= 0) and (Idx <= High(FMuralCards)) then
     Theme := FMuralCards[Idx].Theme;
   DrawCardChrome(P, MuralIsActive(Theme), FHoveredPresetCard = P, True, False);
+  if (Idx >= 0) and (Idx <= High(FMuralCards)) and
+     Assigned(FMuralCards[Idx].Img) then
+    DrawMuralMatte(P, FMuralCards[Idx].Img.BoundsRect);
 end;
 
 procedure TMangoHudNextUiHelper.MuralStockPaint(Sender: TObject);
@@ -6509,6 +6565,8 @@ begin
   if Assigned(FThemeRegistry) then
     StockTheme := FThemeRegistry.FindById(STOCK_THEME_ID);
   DrawCardChrome(P, MuralIsActive(StockTheme), FHoveredPresetCard = P, True, False);
+  if Assigned(FMuralStockImg) then
+    DrawMuralMatte(P, FMuralStockImg.BoundsRect);
 end;
 
 procedure TMangoHudNextUiHelper.MuralCardClick(Sender: TObject);
@@ -6606,6 +6664,30 @@ function TMangoHudNextUiHelper.GetChipBorderButton(AEdge: Integer): TBitBtn;
 begin
   Result := nil;
   if (AEdge >= 0) and (AEdge <= 3) then Result := FChipBorderBtns[AEdge];
+end;
+
+function TMangoHudNextUiHelper.GetMuralHeaderCaption(const ASection: string): string;
+var
+  i: Integer;
+begin
+  Result := '';
+  for i := 0 to High(FMuralHeaders) do
+    if SameText(FMuralHeaders[i].Section, ASection) and
+       Assigned(FMuralHeaders[i].Lbl) then
+    begin
+      Result := FMuralHeaders[i].Lbl.Caption;
+      Break;
+    end;
+end;
+
+function TMangoHudNextUiHelper.MuralCardImageHeight(const AThemeId: string): Integer;
+var
+  Idx: Integer;
+begin
+  Result := -1;
+  Idx := MuralCardIndexOfTheme(AThemeId);
+  if (Idx >= 0) and Assigned(FMuralCards[Idx].Img) then
+    Result := FMuralCards[Idx].Img.Height;
 end;
 
 function TMangoHudNextUiHelper.MuralCardIndexOfTheme(const AThemeId: string): Integer;

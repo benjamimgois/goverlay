@@ -13159,6 +13159,7 @@ procedure TGoverlayGuiTests.TestMangoHudNextThemesWallAndCustomMode;
 var
   OrigEngine: TMangoHudEngine;
   OrigFormWidth: Integer;
+  SearchBefore: Integer;
   UserThemesDir, YamlPath, StatePath: string;
   SL: TStringList;
   TestSec: TMhSection;
@@ -13209,6 +13210,13 @@ begin
       goverlayform.FMangoHudNextUi.MuralVisibleCardCount >= 7);
     AssertTrue('horizontal-clean mural card present',
       goverlayform.FMangoHudNextUi.MuralCardIndexOfTheme('horizontal-clean') >= 0);
+    AssertEquals('Horizontal section header shows bundled count',
+      'Horizontal · 4', goverlayform.FMangoHudNextUi.GetMuralHeaderCaption('horizontal'));
+    AssertTrue('Horizontal preview area is shorter than Vertical preview area',
+      (goverlayform.FMangoHudNextUi.MuralCardImageHeight('horizontal-clean') >= 0) and
+      (goverlayform.FMangoHudNextUi.MuralCardImageHeight('horizontal-clean') <
+       goverlayform.FMangoHudNextUi.MuralCardImageHeight('vertical-minimal-stack')));
+    SearchBefore := goverlayform.FMangoHudNextUi.MuralSearchEdit.Width;
 
     // Maximized window: mural expands to full tab width (no centered
     // 920px column) and the wrapper hugs the left pad.
@@ -13223,6 +13231,17 @@ begin
     AssertEquals('Stock card fills mural wrapper width',
       goverlayform.FMangoHudNextUi.MuralStockPanel.Parent.Width,
       goverlayform.FMangoHudNextUi.MuralStockPanel.Width);
+    AssertTrue('Stock hero preview is enlarged',
+      goverlayform.FMangoHudNextUi.MuralStockPanel.Controls[0].Width >= 280);
+    AssertTrue('Mural search flexes wider at wide window width',
+      goverlayform.FMangoHudNextUi.MuralSearchEdit.Width > SearchBefore + 100);
+    AssertEquals('User Themes Folder shares the toolbar row',
+      goverlayform.FMangoHudNextUi.MuralSearchEdit.Top,
+      goverlayform.FMangoHudNextUi.MuralFolderBtn.Top);
+    AssertTrue('Folder button sits right of the search field',
+      goverlayform.FMangoHudNextUi.MuralFolderBtn.Left >
+      goverlayform.FMangoHudNextUi.MuralSearchEdit.Left +
+      goverlayform.FMangoHudNextUi.MuralSearchEdit.Width);
     goverlayform.Width := OrigFormWidth;
     Application.ProcessMessages;
 
