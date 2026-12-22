@@ -12783,13 +12783,16 @@ var
   OrigEngine: TMangoHudEngine;
   OrigTheme: TThemeMode;
   OrigRuntimeProfile: Boolean;
+  OrigMockNext: Integer;
   Panel: TPanel;
 begin
   OrigEngine := goverlayform.FMangoHudEngine;
   OrigTheme := CurrentTheme;
   OrigRuntimeProfile := goverlayform.FRuntimeProfile;
+  OrigMockNext := goverlayform.FMockMangoHudNextInstalled;
   Panel := TPanel.Create(nil);
   try
+    goverlayform.FMockMangoHudNextInstalled := 1;
     goverlayform.FRuntimeProfile := True;
     goverlayform.FActiveGameName := 'EnginePillTestGame';
     goverlayform.FActiveGamePath := '/tmp/EnginePillTestGame';
@@ -12833,12 +12836,23 @@ begin
       goverlayform.FMangoHudEnginePill.ContainerPanel.Tag);
     AssertTrue('Engine pill remains visible after theme switch', goverlayform.FMangoHudEnginePill.Visible);
 
+    // Engine pill hidden on MangoHud tab when mangohud-next is not installed
+    goverlayform.FMockMangoHudNextInstalled := 0;
+    goverlayform.UpdateMangoHudEnginePillUI;
+    AssertFalse('Engine pill hidden on MangoHud tab when mangohud-next is not installed',
+      goverlayform.FMangoHudEnginePill.Visible);
+    goverlayform.FMockMangoHudNextInstalled := 1;
+    goverlayform.UpdateMangoHudEnginePillUI;
+    AssertTrue('Engine pill visible again when mangohud-next is installed',
+      goverlayform.FMangoHudEnginePill.Visible);
+
     // Leaving MangoHud hides engine pill and unlocks profile pill
     goverlayform.gamesLabelClick(nil);
     Application.ProcessMessages;
     AssertFalse('Engine pill hidden on Games tab', goverlayform.FMangoHudEnginePill.Visible);
     AssertFalse('Profile pill unlocked outside MangoHud', goverlayform.FGameProfilePill.LockedToGlobal);
   finally
+    goverlayform.FMockMangoHudNextInstalled := OrigMockNext;
     if CurrentTheme <> OrigTheme then
       goverlayform.themeMenuItemClick(nil);
     goverlayform.FMangoHudEnginePill.SetEngine(OrigEngine, True);

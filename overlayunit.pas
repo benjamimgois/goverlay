@@ -1394,6 +1394,8 @@ type
     FOptiMissingBanner: TPanel;
     FCachedMissingDeps: TStringList;
     FCachedDepsValid: Boolean;
+    FCachedMangoHudNextValid: Boolean;
+    FCachedMangoHudNextAvailable: Boolean;
     FMockMangoHudInstalled: Integer; // -1 = real detection, 0 = mock missing, 1 = mock installed
     FMockMangoHudNextInstalled: Integer; // -1 = real detection, 0 = mock missing, 1 = mock installed
     FMockVkBasaltInstalled: Integer; // -1 = real detection, 0 = mock missing, 1 = mock installed
@@ -3484,7 +3486,9 @@ begin
   FGameProfilePill.OnSelectCustom := @UseCustomProfileClick;
 
   // Global MangoHud Engine selector pill (Next | Classic)
-  FMangoHudEngine := TConfigManager.GetMangoHudEngine(IsMangoHudNextAvailable);
+  FMangoHudEngine := TConfigManager.GetMangoHudEngine(IsMangoHudNextInstalled);
+  if (FMangoHudEngine = mheNext) and (not IsMangoHudNextInstalled) then
+    FMangoHudEngine := mheClassic;
   FMangoHudEnginePill := TMangoHudEnginePill.Create(goverlayPanel);
   FMangoHudEnginePill.SetEngine(FMangoHudEngine, False);
   FMangoHudEnginePill.OnSelectEngine := @MangoHudEnginePillChanged;
@@ -4020,6 +4024,7 @@ begin
   FIntelCpuOverrideForTest := -1;
   FCachedMissingDeps := nil;
   FCachedDepsValid := False;
+  FCachedMangoHudNextValid := False;
   FPreviousFilenameIndex := 0;
 
   // Test mode (GOVERLAY_TEST=1): skip network update checks and background
@@ -5330,6 +5335,7 @@ end;
 procedure Tgoverlayform.InvalidateDependenciesCache;
 begin
   FCachedDepsValid := False;
+  FCachedMangoHudNextValid := False;
 end;
 
 function Tgoverlayform.IsMangoHudInstalled: Boolean;
@@ -5347,7 +5353,12 @@ function Tgoverlayform.IsMangoHudNextInstalled: Boolean;
 begin
   if FMockMangoHudNextInstalled = 0 then Exit(False);
   if FMockMangoHudNextInstalled = 1 then Exit(True);
-  Result := IsMangoHudNextAvailable;
+  if not FCachedMangoHudNextValid then
+  begin
+    FCachedMangoHudNextAvailable := IsMangoHudNextAvailable;
+    FCachedMangoHudNextValid := True;
+  end;
+  Result := FCachedMangoHudNextAvailable;
 end;
 
 function Tgoverlayform.IsVkBasaltInstalled: Boolean;
@@ -5513,6 +5524,7 @@ procedure Tgoverlayform.RecheckDependenciesClick(Sender: TObject);
 begin
   InvalidateDependenciesCache;
   UpdateToolMissingDependencyBanners;
+  UpdateMangoHudEnginePillUI;
   if IsMangoHudInstalled and IsVkBasaltInstalled then
     SendNotification('GOverlay', 'All required dependencies detected.', GetIconFile);
 end;
@@ -12170,7 +12182,7 @@ end;
 procedure Tgoverlayform.UpdateMangoHudEnginePillUI;
 begin
   if not Assigned(FMangoHudEnginePill) then Exit;
-  if ActiveToolIndex <> 0 then
+  if (ActiveToolIndex <> 0) or (not IsMangoHudNextInstalled) then
   begin
     FMangoHudEnginePill.Visible := False;
     Exit;
