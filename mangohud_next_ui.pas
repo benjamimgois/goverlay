@@ -3894,6 +3894,7 @@ var
 begin
   if SameText(Trim(AThemeId), STOCK_THEME_ID) then
   begin
+    FConfig.ApplyColorTheme(mncStock);
     SelectPreset(mnpDefault);
     Exit;
   end;
@@ -3920,9 +3921,8 @@ end;
 procedure TMangoHudNextUiHelper.ClearTheme;
 begin
   // Clearing must rebuild the Designer document from the default (Stock)
-  // preset, not just forget the theme id: compilation renders the document,
-  // so keeping the old theme's layout would keep showing the old theme.
-  SelectPreset(mnpDefault);
+  // preset and restore Stock's default MangoHud colors.
+  SelectTheme(STOCK_THEME_ID);
 end;
 
 procedure TMangoHudNextUiHelper.EditThemeInYaml(const AThemeId: string);

@@ -13614,7 +13614,9 @@ begin
     AssertFalse('ClearTheme recompiles YAML without the old theme hud',
       Pos('position: [77, 88]', SL.Text) > 0);
 
-    // Selecting Stock theme shows it as selected in the Themes field
+    // Selecting Stock theme shows it as selected in the Themes field and
+    // restores Stock's default MangoHud colors (overriding e.g. mncAfterburner).
+    goverlayform.FMangoHudNextUi.SelectColorTheme(mncAfterburner);
     goverlayform.FMangoHudNextUi.SelectTheme(STOCK_THEME_ID);
     goverlayform.FMangoHudNextUi.FlushPendingAutosave;
     Application.ProcessMessages;
@@ -13622,6 +13624,20 @@ begin
       STOCK_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
     AssertEquals('SelectTheme(Stock) shows 1 theme card',
       1, goverlayform.FMangoHudNextUi.VisibleThemeCardCount);
+    AssertTrue('SelectTheme(Stock) restores ActiveColorTheme = mncStock',
+      goverlayform.FMangoHudNextUi.Config.ActiveColorTheme = mncStock);
+    AssertEquals('SelectTheme(Stock) restores GpuColor', '2e9762',
+      goverlayform.FMangoHudNextUi.Config.GpuColor);
+    AssertEquals('SelectTheme(Stock) restores CpuColor', '2e97cb',
+      goverlayform.FMangoHudNextUi.Config.CpuColor);
+    AssertEquals('SelectTheme(Stock) restores VramColor', 'ad64c1',
+      goverlayform.FMangoHudNextUi.Config.VramColor);
+    AssertEquals('SelectTheme(Stock) restores RamColor', 'c26693',
+      goverlayform.FMangoHudNextUi.Config.RamColor);
+    AssertEquals('SelectTheme(Stock) restores EngineColor', 'eb5b5b',
+      goverlayform.FMangoHudNextUi.Config.EngineColor);
+    AssertEquals('SelectTheme(Stock) restores TextColor', 'ffffff',
+      goverlayform.FMangoHudNextUi.Config.TextColor);
 
     // SelectPreset exits YAML-only Theme Mode
     goverlayform.FMangoHudNextUi.SelectTheme('z-custom-user-theme');
