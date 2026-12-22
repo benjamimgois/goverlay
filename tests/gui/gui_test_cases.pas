@@ -232,6 +232,7 @@ type
     procedure TestMangoHudNextPresetsYamlAndCustomMode;
     procedure TestMangoHudNextMissingDependencyBanner;
     procedure TestMangoHudNextThemesWallAndCustomMode;
+    procedure TestMangoHudNextMuralNavigation;
     procedure TestMangoHudNextChipBorderInspector;
     procedure TestMangoHudNextDesignerKeyboardShortcuts;
     procedure TestFloatingDockVisibilityAcrossMangoHudNextAndSidebar;
@@ -13155,10 +13156,132 @@ begin
   end;
 end;
 
+procedure TGoverlayGuiTests.TestMangoHudNextMuralNavigation;
+var
+  OrigEngine: TMangoHudEngine;
+  Nav: TGamepadNavManager;
+  List: TList;
+  Evt: TKeyEvent;
+  K: Word;
+  Handled: Boolean;
+  FocusBefore, FocusAfter: string;
+  PanelClean, PanelCompact, PanelTelemetry: TPanel;
+
+  procedure SendKey(AKey: Word; AShift: TShiftState);
+  begin
+    K := AKey;
+    Evt := goverlayform.OnKeyDown;
+    Evt(goverlayform, K, AShift);
+  end;
+
+begin
+  OrigEngine := goverlayform.FMangoHudEngine;
+  Nav := goverlayform.FGamepadNav;
+  List := TList.Create;
+  try
+    goverlayform.FMangoHudEnginePill.SetEngine(mheNext, True);
+    goverlayform.mangohudLabelClick(nil);
+    Application.ProcessMessages;
+    goverlayform.FMangoHudNextUi.ReloadThemes;
+    Application.ProcessMessages;
+
+    // Scrollbar: visible with proportional range at default window size.
+    AssertTrue('mural vertical scrollbar visible when content exceeds viewport',
+      goverlayform.FMangoHudNextUi.MuralScrollBox.VertScrollBar.Visible);
+    AssertTrue('scrollbar range exceeds page size',
+      goverlayform.FMangoHudNextUi.MuralScrollBox.VertScrollBar.Range >
+      goverlayform.FMangoHudNextUi.MuralScrollBox.VertScrollBar.Page);
+
+    // Density: three horizontal cards share the first row at default width.
+    PanelClean := goverlayform.FMangoHudNextUi.GetMuralCardPanel('horizontal-clean');
+    PanelCompact := goverlayform.FMangoHudNextUi.GetMuralCardPanel('horizontal-compact-ribbon');
+    PanelTelemetry := goverlayform.FMangoHudNextUi.GetMuralCardPanel('horizontal-telemetry-deck');
+    AssertTrue('mural card panels resolve for layout asserts',
+      Assigned(PanelClean) and Assigned(PanelCompact) and Assigned(PanelTelemetry));
+    AssertEquals('second horizontal card shares first row',
+      PanelClean.Top, PanelCompact.Top);
+    AssertEquals('third horizontal card shares first row (3 columns)',
+      PanelClean.Top, PanelTelemetry.Top);
+
+    // Compact hero at the default (low) viewport height.
+    AssertTrue('Stock hero is compact at default height',
+      goverlayform.FMangoHudNextUi.MuralStockPanel.Height < 168);
+
+    // Wheel over the mural scrolls via the forwarder.
+    goverlayform.FMangoHudNextUi.MuralScrollBox.VertScrollBar.Position := 0;
+    goverlayform.FMangoHudNextUi.MuralMouseWheelPublic(nil, [], -120, Point(10, 10), Handled);
+    Application.ProcessMessages;
+    AssertTrue('wheel delta handled', Handled);
+    AssertTrue('wheel moved scrollbar down',
+      goverlayform.FMangoHudNextUi.MuralScrollBox.VertScrollBar.Position > 0);
+    goverlayform.FMangoHudNextUi.MuralScrollBox.VertScrollBar.Position := 0;
+
+    // Keyboard focus: Down enters nav mode, Home goes to Stock, Down moves,
+    // Enter applies the focused card.
+    SendKey(36, []); // VK_HOME
+    Application.ProcessMessages;
+    AssertTrue('keyboard nav mode active after Home', goverlayform.FMangoHudNextUi.MuralNavActive);
+    AssertEquals('Home focuses pinned Stock', STOCK_THEME_ID,
+      goverlayform.FMangoHudNextUi.MuralFocusThemeId);
+    SendKey(40, []); // VK_DOWN
+    Application.ProcessMessages;
+    FocusAfter := goverlayform.FMangoHudNextUi.MuralFocusThemeId;
+    AssertTrue('Down moves focus off Stock', FocusAfter <> STOCK_THEME_ID);
+    SendKey(13, []); // VK_RETURN
+    Application.ProcessMessages;
+    AssertEquals('Enter applies the focused theme',
+      FocusAfter, goverlayform.FMangoHudNextUi.Config.ActiveTheme);
+
+    // Mouse click clears keyboard-nav mode.
+    goverlayform.FMangoHudNextUi.MuralClickThemeCard('horizontal-clean');
+    Application.ProcessMessages;
+    AssertFalse('mouse click clears keyboard nav mode',
+      goverlayform.FMangoHudNextUi.MuralNavActive);
+    AssertEquals('mouse click applies its theme', 'horizontal-clean',
+      goverlayform.FMangoHudNextUi.Config.ActiveTheme);
+
+    // Gamepad: collector includes card panels but not their graphic
+    // children; directional move + confirm applies.
+    Nav.ActiveWindowOverride := 1;
+    Nav.CollectFocusableControls(goverlayform, List);
+    AssertTrue('collector includes pinned Stock panel',
+      List.IndexOf(goverlayform.FMangoHudNextUi.MuralStockPanel) >= 0);
+    PanelTelemetry := goverlayform.FMangoHudNextUi.GetMuralCardPanel('horizontal-telemetry-deck');
+    AssertTrue('collector includes theme card panel',
+      List.IndexOf(PanelTelemetry) >= 0);
+    AssertTrue('collector excludes stock preview image child',
+      List.IndexOf(goverlayform.FMangoHudNextUi.MuralStockPanel.Controls[0]) < 0);
+    Nav.FocusControlExplicit(goverlayform.FMangoHudNextUi.MuralStockPanel);
+    Application.ProcessMessages;
+    AssertTrue('gaDown handled from Stock panel', Nav.HandleAction(gaDown));
+    AssertTrue('gamepad focus moved off Stock panel',
+      Assigned(Nav.FocusedControl) and
+      (Nav.FocusedControl <> goverlayform.FMangoHudNextUi.MuralStockPanel));
+    Nav.FocusControlExplicit(PanelTelemetry);
+    AssertTrue('gaConfirm handled on card panel', Nav.HandleAction(gaConfirm));
+    Application.ProcessMessages;
+    AssertEquals('gamepad confirm applies the focused card theme',
+      'horizontal-telemetry-deck', goverlayform.FMangoHudNextUi.Config.ActiveTheme);
+  finally
+    if Assigned(Nav) then
+    begin
+      Nav.ActiveWindowOverride := -1;
+      Nav.NotifyRealMouseMove;
+    end;
+    List.Free;
+    goverlayform.FMangoHudNextUi.SetCustomYamlMode(False);
+    goverlayform.FMangoHudNextUi.SelectPreset(mnpDefault);
+    goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+    goverlayform.FMangoHudEnginePill.SetEngine(OrigEngine, True);
+    goverlayform.gamesLabelClick(nil);
+  end;
+end;
+
 procedure TGoverlayGuiTests.TestMangoHudNextThemesWallAndCustomMode;
 var
   OrigEngine: TMangoHudEngine;
   OrigFormWidth: Integer;
+  OrigFormHeight: Integer;
   SearchBefore: Integer;
   UserThemesDir, YamlPath, StatePath: string;
   SL: TStringList;
@@ -13171,6 +13294,7 @@ var
 begin
   OrigEngine := goverlayform.FMangoHudEngine;
   OrigFormWidth := goverlayform.Width;
+  OrigFormHeight := goverlayform.Height;
   UserThemesDir := TConfigManager.GetMangoHudNextUserThemesDir;
   YamlPath := TConfigManager.GetMangoHudNextYamlPath;
   StatePath := TConfigManager.GetMangoHudNextStatePath;
@@ -13221,6 +13345,7 @@ begin
     // Maximized window: mural expands to full tab width (no centered
     // 920px column) and the wrapper hugs the left pad.
     goverlayform.Width := 2100;
+    goverlayform.Height := 1300;
     Application.ProcessMessages;
     goverlayform.FMangoHudNextUi.Reflow(goverlayform.ClientWidth, goverlayform.ClientHeight);
     Application.ProcessMessages;
@@ -13243,6 +13368,7 @@ begin
       goverlayform.FMangoHudNextUi.MuralSearchEdit.Left +
       goverlayform.FMangoHudNextUi.MuralSearchEdit.Width);
     goverlayform.Width := OrigFormWidth;
+    goverlayform.Height := OrigFormHeight;
     Application.ProcessMessages;
 
     // Test chip insertion + debounced autosave
@@ -13561,6 +13687,7 @@ begin
     Application.ProcessMessages;
   finally
     goverlayform.Width := OrigFormWidth;
+    goverlayform.Height := OrigFormHeight;
     goverlayform.FMangoHudNextUi.SelectPreset(mnpDefault);
     goverlayform.FMangoHudNextUi.FlushPendingAutosave;
     DeleteDirectory(UserThemesDir + '/gui-designer-preset', False);

@@ -57,6 +57,9 @@ type
     FMuralSearchEdit: TEdit;
     FMuralChips: array[0..4] of TBitBtn;
     FMuralFolderBtn: TBitBtn;
+    FMuralHintPanel: TPanel;
+    FMuralFocusThemeId: string;
+    FMuralNavActive: Boolean;
     FMuralFilter: string;
     FMuralStockPanel: TPanel;
     FMuralStockImg: TImage;
@@ -336,6 +339,8 @@ type
     procedure RebuildMural;
     procedure LayoutMural(AGridW, ATopPad: Integer);
     procedure ClearMuralCards;
+    procedure MuralMouseWheel(Sender: TObject; Shift: TShiftState;
+      WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
     procedure MuralCardPaint(Sender: TObject);
     procedure DrawMuralMatte(P: TPanel; const R: TRect);
     procedure MuralStockPaint(Sender: TObject);
@@ -347,6 +352,14 @@ type
     procedure PaletteSearchRowResize(Sender: TObject);
     function MuralSectionOf(ATheme: TMangoHudNextTheme): string;
     function MuralIsActive(ATheme: TMangoHudNextTheme): Boolean;
+    function HandleMuralNavKey(AKey: Word): Boolean;
+    procedure MoveMuralFocus(ADir: Integer);
+    procedure ApplyMuralFocus;
+    procedure ScrollMuralToRect(const ARect: TRect);
+    procedure InvalidateMuralCards;
+    procedure UpdateMuralHintVis;
+    procedure ClearMuralNavMode;
+    function MuralFocusIsVisible: Boolean;
 
     // Events
     procedure PaletteSearchChange(Sender: TObject);
@@ -505,6 +518,12 @@ type
     function GetMuralHeaderCaption(const ASection: string): string;
     function MuralCardImageHeight(const AThemeId: string): Integer;
     property MuralFolderBtn: TBitBtn read FMuralFolderBtn;
+    property MuralScrollBox: TScrollBox read FPresetsScrollBox;
+    property MuralFocusThemeId: string read FMuralFocusThemeId;
+    property MuralNavActive: Boolean read FMuralNavActive;
+    function GetMuralCardPanel(const AThemeId: string): TPanel;
+    procedure MuralMouseWheelPublic(Sender: TObject; Shift: TShiftState;
+      WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
     function GetChipBorderButton(AEdge: Integer): TBitBtn;
     property ChipBorderColorEdit: TEdit read FChipBorderColorEdit;
     property ChipBorderThickSpin: TSpinEdit read FChipBorderThickSpin;
@@ -863,6 +882,24 @@ begin
     OnClick := @MuralOpenFolderClick;
   end;
 
+  // Keyboard/gamepad navigation hint bar (shown only in nav mode).
+  FMuralHintPanel := TPanel.Create(FPresetTab);
+  FMuralHintPanel.Parent := FPresetTab;
+  FMuralHintPanel.Align := alBottom;
+  FMuralHintPanel.Height := 30;
+  FMuralHintPanel.BevelOuter := bvNone;
+  FMuralHintPanel.BorderStyle := bsNone;
+  FMuralHintPanel.Caption := '';
+  FMuralHintPanel.Visible := False;
+  with TLabel.Create(FMuralHintPanel) do
+  begin
+    Parent := FMuralHintPanel;
+    Caption := rsMhThemesNavHint;
+    ShowAccelChar := False;
+    Transparent := True;
+    SetBounds(12, 7, 640, 16);
+  end;
+
   FPresetsScrollBox := TScrollBox.Create(FPresetTab);
   FPresetsScrollBox.Parent := FPresetTab;
   FPresetsScrollBox.Align := alClient;
@@ -883,6 +920,7 @@ begin
   FPresetsWrapper.Caption := '';
   FPresetsWrapper.Tag := 9999;
   FPresetsWrapper.OnPaint := @PresetsWrapperPaint;
+  FPresetsWrapper.OnMouseWheel := @MuralMouseWheel;
   FPresetsWrapper.SetBounds(0, 0, PRESET_WRAPPER_W, Max(560, FPresetTab.ClientHeight));
 
   // Pinned Stock card (Builder Mode), rebuilt/filled by RebuildMural.
@@ -940,6 +978,12 @@ begin
   FMuralStockYamlBtn.Tag := 6999;
   FMuralStockYamlBtn.Cursor := crHandPoint;
   FMuralStockYamlBtn.OnClick := @MuralEditYamlClick;
+
+  FMuralStockPanel.OnMouseWheel := @MuralMouseWheel;
+  FMuralStockImg.OnMouseWheel := @MuralMouseWheel;
+  FMuralStockTitleLbl.OnMouseWheel := @MuralMouseWheel;
+  FMuralStockMetaLbl.OnMouseWheel := @MuralMouseWheel;
+  FMuralStockYamlBtn.OnMouseWheel := @MuralMouseWheel;
 
   Lbl := FMuralEmptyLbl;
   FMuralEmptyLbl := TLabel.Create(FPresetsWrapper);
@@ -6046,7 +6090,7 @@ end;
 procedure TMangoHudNextUiHelper.AppKeyDownHook(Sender: TObject; var Key: Word; Shift: TShiftState);
 var
   AC: TControl;
-  IsTextEntry, DesignerActive: Boolean;
+  IsTextEntry, DesignerActive, ThemesActive: Boolean;
 begin
   // Ctrl+C/Ctrl+V belong to the canvas while Designer is showing (the
   // previous handler's Ctrl+C would otherwise copy the launch command).
@@ -6062,6 +6106,23 @@ begin
      ((Key = Ord('C')) or (Key = Ord('V'))) then
   begin
     if FCanvasCtrl.HandleKeyDown(Key, Shift) then
+    begin
+      Key := 0;
+      Exit;
+    end;
+  end;
+
+  // Mural keyboard navigation while the Themes tab is showing (desktop
+  // mirror of the gamepad spatial navigation; Enter only applies once
+  // navigation mode was entered by a directional key).
+  ThemesActive := Assigned(FPresetTab) and Assigned(FPresetTab.PageControl) and
+    (FPresetTab.PageControl.ActivePage = FPresetTab);
+  if ThemesActive and (not IsTextEntry) and (Shift = []) and
+     ((Key = VK_UP) or (Key = VK_DOWN) or (Key = VK_LEFT) or
+      (Key = VK_RIGHT) or (Key = VK_PRIOR) or (Key = VK_NEXT) or
+      (Key = VK_HOME) or (Key = VK_END) or (Key = VK_RETURN)) then
+  begin
+    if HandleMuralNavKey(Key) then
     begin
       Key := 0;
       Exit;
@@ -6354,6 +6415,12 @@ begin
     YamlBtn.OnClick := @MuralEditYamlClick;
     FMuralCards[Idx].YamlBtn := YamlBtn;
 
+    Card.OnMouseWheel := @MuralMouseWheel;
+    Img.OnMouseWheel := @MuralMouseWheel;
+    NameLbl.OnMouseWheel := @MuralMouseWheel;
+    MetaLbl.OnMouseWheel := @MuralMouseWheel;
+    YamlBtn.OnMouseWheel := @MuralMouseWheel;
+
     Inc(Idx);
   end;
   FMuralVisibleCount := Idx;
@@ -6387,6 +6454,8 @@ begin
     FMuralEmptyLbl.Visible := (Idx = 0) and (not FMuralStockVisible);
 
   LayoutMural(0, 16);
+  if FMuralNavActive and (not MuralFocusIsVisible) then
+    ClearMuralNavMode;
   UpdatePresetCardStyles;
 end;
 
@@ -6398,7 +6467,8 @@ const
   MURAL_STOCK_H = 168;
   MURAL_STOCK_IMG_W = 300;
 var
-  i, s, ViewW, GridW, Y, Cols, CardW, PrevH, CardH, X, CW, SearchW: Integer;
+  i, s, ViewW, ViewH, GridW, Y, Cols, CardW, PrevH, CardH, X, CW, SearchW: Integer;
+  StockH, StockImgW, MaxScrollPos: Integer;
   Sections: array[0..3] of string;
   Col: Integer;
   HasSection: Boolean;
@@ -6435,22 +6505,39 @@ begin
   Y := ATopPad;
   if Assigned(FMuralStockPanel) and FMuralStockVisible then
   begin
-    FMuralStockPanel.SetBounds(0, Y, GridW, MURAL_STOCK_H);
+    // Compact hero at low viewport heights (default window size);
+    // full-size presentation otherwise.
+    ViewH := 0;
+    if Assigned(FPresetsScrollBox) and (FPresetsScrollBox.ClientHeight > 100) then
+      ViewH := FPresetsScrollBox.ClientHeight
+    else if Assigned(FPresetTab) then
+      ViewH := FPresetTab.ClientHeight;
+    if (ViewH > 0) and (ViewH < 750) then
+    begin
+      StockH := 128;
+      StockImgW := 240;
+    end
+    else
+    begin
+      StockH := MURAL_STOCK_H;
+      StockImgW := MURAL_STOCK_IMG_W;
+    end;
+    FMuralStockPanel.SetBounds(0, Y, GridW, StockH);
     if Assigned(FMuralStockImg) then
-      FMuralStockImg.SetBounds(8, 8, MURAL_STOCK_IMG_W, MURAL_STOCK_H - 16);
+      FMuralStockImg.SetBounds(8, 8, StockImgW, StockH - 16);
     if Assigned(FMuralStockTitleLbl) then
-      FMuralStockTitleLbl.SetBounds(MURAL_STOCK_IMG_W + 22, 34,
-        Max(100, GridW - MURAL_STOCK_IMG_W - 140), 22);
+      FMuralStockTitleLbl.SetBounds(StockImgW + 22, (StockH - 86) div 2,
+        Max(100, GridW - StockImgW - 140), 22);
     if Assigned(FMuralStockMetaLbl) then
-      FMuralStockMetaLbl.SetBounds(MURAL_STOCK_IMG_W + 22, 60,
-        Max(100, GridW - MURAL_STOCK_IMG_W - 140), 64);
+      FMuralStockMetaLbl.SetBounds(StockImgW + 22, (StockH - 86) div 2 + 26,
+        Max(100, GridW - StockImgW - 140), 64);
     if Assigned(FMuralStockYamlBtn) then
       FMuralStockYamlBtn.SetBounds(GridW - 104,
-        (MURAL_STOCK_H - 28) div 2, 92, 28);
-    Y := Y + MURAL_STOCK_H + MURAL_SEC_GAP;
+        (StockH - 28) div 2, 92, 28);
+    Y := Y + StockH + MURAL_SEC_GAP;
   end;
 
-  Cols := Max(1, Min(4, (GridW + MURAL_GAP) div (290 + MURAL_GAP)));
+  Cols := Max(1, Min(4, (GridW + MURAL_GAP) div (240 + MURAL_GAP)));
   CardW := (GridW - (Cols - 1) * MURAL_GAP) div Cols;
 
   for s := 0 to 3 do
@@ -6513,6 +6600,21 @@ begin
 
   FPresetsWrapper.SetBounds(PRESET_OUTER_PAD, 0, GridW,
     Max(Y + 16, FPresetTab.ClientHeight));
+
+  // Always-visible scrollbar with proportional thumb, synced to the real
+  // content height on every layout pass.
+  if Assigned(FPresetsScrollBox) then
+  begin
+    FPresetsScrollBox.VertScrollBar.Range := FPresetsWrapper.Height;
+    FPresetsScrollBox.VertScrollBar.Page :=
+      FPresetsScrollBox.ClientHeight;
+    FPresetsScrollBox.VertScrollBar.Visible :=
+      FPresetsWrapper.Height > FPresetsScrollBox.ClientHeight + 4;
+    MaxScrollPos := Max(0, FPresetsWrapper.Height -
+      FPresetsScrollBox.ClientHeight);
+    if FPresetsScrollBox.VertScrollBar.Position > MaxScrollPos then
+      FPresetsScrollBox.VertScrollBar.Position := MaxScrollPos;
+  end;
 end;
 
 procedure TMangoHudNextUiHelper.DrawMuralMatte(P: TPanel; const R: TRect);
@@ -6552,6 +6654,16 @@ begin
   if (Idx >= 0) and (Idx <= High(FMuralCards)) and
      Assigned(FMuralCards[Idx].Img) then
     DrawMuralMatte(P, FMuralCards[Idx].Img.BoundsRect);
+  if FMuralNavActive and Assigned(Theme) and
+     SameText(Theme.Id, FMuralFocusThemeId) then
+  begin
+    P.Canvas.Brush.Style := bsClear;
+    P.Canvas.Pen.Color := RGBToColor(250, 204, 21);
+    P.Canvas.Pen.Width := 3;
+    P.Canvas.Rectangle(Rect(2, 2, P.Width - 3, P.Height - 3));
+    P.Canvas.Pen.Width := 1;
+    P.Canvas.Brush.Style := bsSolid;
+  end;
 end;
 
 procedure TMangoHudNextUiHelper.MuralStockPaint(Sender: TObject);
@@ -6567,6 +6679,233 @@ begin
   DrawCardChrome(P, MuralIsActive(StockTheme), FHoveredPresetCard = P, True, False);
   if Assigned(FMuralStockImg) then
     DrawMuralMatte(P, FMuralStockImg.BoundsRect);
+  if FMuralNavActive and SameText(FMuralFocusThemeId, STOCK_THEME_ID) then
+  begin
+    P.Canvas.Brush.Style := bsClear;
+    P.Canvas.Pen.Color := RGBToColor(250, 204, 21);
+    P.Canvas.Pen.Width := 3;
+    P.Canvas.Rectangle(Rect(2, 2, P.Width - 3, P.Height - 3));
+    P.Canvas.Pen.Width := 1;
+    P.Canvas.Brush.Style := bsSolid;
+  end;
+end;
+
+procedure TMangoHudNextUiHelper.MuralMouseWheel(Sender: TObject;
+  Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+var
+  Lines, NewPos, MaxPos: Integer;
+begin
+  Handled := False;
+  if not Assigned(FPresetsScrollBox) then Exit;
+  Lines := WheelDelta div 120;
+  if Lines = 0 then
+    Lines := IfThen(WheelDelta > 0, 1, -1);
+  MaxPos := Max(0, FPresetsScrollBox.VertScrollBar.Range -
+    FPresetsScrollBox.VertScrollBar.Page);
+  NewPos := FPresetsScrollBox.VertScrollBar.Position - Lines * 48;
+  if NewPos < 0 then NewPos := 0;
+  if NewPos > MaxPos then NewPos := MaxPos;
+  FPresetsScrollBox.VertScrollBar.Position := NewPos;
+  ClearMuralNavMode;
+  Handled := True;
+end;
+
+procedure TMangoHudNextUiHelper.MuralMouseWheelPublic(Sender: TObject;
+  Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+begin
+  MuralMouseWheel(Sender, Shift, WheelDelta, MousePos, Handled);
+end;
+
+function TMangoHudNextUiHelper.GetMuralCardPanel(const AThemeId: string): TPanel;
+var
+  Idx: Integer;
+begin
+  Result := nil;
+  Idx := MuralCardIndexOfTheme(AThemeId);
+  if Idx >= 0 then Result := FMuralCards[Idx].Panel;
+end;
+
+procedure TMangoHudNextUiHelper.UpdateMuralHintVis;
+begin
+  if Assigned(FMuralHintPanel) then
+    FMuralHintPanel.Visible := FMuralNavActive;
+end;
+
+procedure TMangoHudNextUiHelper.InvalidateMuralCards;
+var
+  i: Integer;
+begin
+  if Assigned(FMuralStockPanel) then FMuralStockPanel.Invalidate;
+  for i := 0 to High(FMuralCards) do
+    if Assigned(FMuralCards[i].Panel) then FMuralCards[i].Panel.Invalidate;
+end;
+
+procedure TMangoHudNextUiHelper.ClearMuralNavMode;
+begin
+  if not FMuralNavActive then Exit;
+  FMuralNavActive := False;
+  UpdateMuralHintVis;
+  InvalidateMuralCards;
+end;
+
+procedure TMangoHudNextUiHelper.ScrollMuralToRect(const ARect: TRect);
+var
+  SB: TControlScrollBar;
+  MaxPos: Integer;
+begin
+  if not Assigned(FPresetsScrollBox) then Exit;
+  SB := FPresetsScrollBox.VertScrollBar;
+  if ARect.Top < SB.Position then
+    SB.Position := ARect.Top
+  else if ARect.Bottom > SB.Position + SB.Page then
+    SB.Position := ARect.Bottom - SB.Page;
+  MaxPos := Max(0, SB.Range - SB.Page);
+  if SB.Position > MaxPos then SB.Position := MaxPos;
+  if SB.Position < 0 then SB.Position := 0;
+end;
+
+function TMangoHudNextUiHelper.MuralFocusIsVisible: Boolean;
+var
+  i: Integer;
+begin
+  Result := False;
+  if FMuralFocusThemeId = '' then Exit;
+  if SameText(FMuralFocusThemeId, STOCK_THEME_ID) then
+    Exit(FMuralStockVisible);
+  for i := 0 to High(FMuralCards) do
+    if Assigned(FMuralCards[i].Theme) and
+       SameText(FMuralCards[i].Theme.Id, FMuralFocusThemeId) then
+      Exit(True);
+end;
+
+procedure TMangoHudNextUiHelper.MoveMuralFocus(ADir: Integer);
+type
+  TEntry = record
+    Id: string;
+    R: TRect;
+  end;
+var
+  Entries: array of TEntry;
+  i, Cur, Best, BestScore, Cx, Cy, Nx, Ny, Score: Integer;
+  SeedId: string;
+
+  procedure AddEntry(const AId: string; const AR: TRect);
+  begin
+    SetLength(Entries, Length(Entries) + 1);
+    Entries[High(Entries)].Id := AId;
+    Entries[High(Entries)].R := AR;
+  end;
+
+begin
+  SetLength(Entries, 0);
+  if FMuralStockVisible and Assigned(FMuralStockPanel) then
+    AddEntry(STOCK_THEME_ID, FMuralStockPanel.BoundsRect);
+  for i := 0 to High(FMuralCards) do
+    if Assigned(FMuralCards[i].Panel) and Assigned(FMuralCards[i].Theme) then
+      AddEntry(FMuralCards[i].Theme.Id, FMuralCards[i].Panel.BoundsRect);
+  if Length(Entries) = 0 then Exit;
+
+  Cur := -1;
+  for i := 0 to High(Entries) do
+    if SameText(Entries[i].Id, FMuralFocusThemeId) then
+    begin
+      Cur := i;
+      Break;
+    end;
+  if Cur < 0 then
+  begin
+    SeedId := Trim(FConfig.ActiveTheme);
+    if SeedId = '' then SeedId := STOCK_THEME_ID;
+    for i := 0 to High(Entries) do
+      if SameText(Entries[i].Id, SeedId) then
+      begin
+        Cur := i;
+        Break;
+      end;
+    if Cur < 0 then Cur := 0;
+    FMuralFocusThemeId := Entries[Cur].Id;
+  end;
+
+  if ADir = 4 then
+    Cur := 0
+  else if ADir = 5 then
+    Cur := High(Entries)
+  else
+  begin
+    Cx := (Entries[Cur].R.Left + Entries[Cur].R.Right) div 2;
+    Cy := (Entries[Cur].R.Top + Entries[Cur].R.Bottom) div 2;
+    Best := -1;
+    BestScore := High(Integer);
+    for i := 0 to High(Entries) do
+    begin
+      if i = Cur then Continue;
+      Nx := (Entries[i].R.Left + Entries[i].R.Right) div 2;
+      Ny := (Entries[i].R.Top + Entries[i].R.Bottom) div 2;
+      Score := -1;
+      case ADir of
+        0: if Ny < Cy - 4 then Score := (Cy - Ny) + 2 * Abs(Nx - Cx);
+        1: if Ny > Cy + 4 then Score := (Ny - Cy) + 2 * Abs(Nx - Cx);
+        2: if Nx < Cx - 4 then Score := (Cx - Nx) + 2 * Abs(Ny - Cy);
+        3: if Nx > Cx + 4 then Score := (Nx - Cx) + 2 * Abs(Ny - Cy);
+      end;
+      if (Score >= 0) and (Score < BestScore) then
+      begin
+        BestScore := Score;
+        Best := i;
+      end;
+    end;
+    if Best >= 0 then Cur := Best;
+  end;
+
+  FMuralFocusThemeId := Entries[Cur].Id;
+  FMuralNavActive := True;
+  UpdateMuralHintVis;
+  InvalidateMuralCards;
+  ScrollMuralToRect(Entries[Cur].R);
+end;
+
+procedure TMangoHudNextUiHelper.ApplyMuralFocus;
+begin
+  if FMuralFocusThemeId = '' then MoveMuralFocus(4);
+  if FMuralFocusThemeId = '' then Exit;
+  MuralClickThemeCard(FMuralFocusThemeId);
+end;
+
+function TMangoHudNextUiHelper.HandleMuralNavKey(AKey: Word): Boolean;
+var
+  SB: TControlScrollBar;
+  MaxPos: Integer;
+begin
+  Result := False;
+  if not Assigned(FPresetsWrapper) then Exit;
+  case AKey of
+    VK_UP: MoveMuralFocus(0);
+    VK_DOWN: MoveMuralFocus(1);
+    VK_LEFT: MoveMuralFocus(2);
+    VK_RIGHT: MoveMuralFocus(3);
+    VK_HOME: MoveMuralFocus(4);
+    VK_END: MoveMuralFocus(5);
+    VK_PRIOR, VK_NEXT:
+      begin
+        if not Assigned(FPresetsScrollBox) then Exit;
+        SB := FPresetsScrollBox.VertScrollBar;
+        MaxPos := Max(0, SB.Range - SB.Page);
+        if AKey = VK_NEXT then
+          SB.Position := Min(MaxPos, SB.Position + (SB.Page * 9) div 10)
+        else
+          SB.Position := Max(0, SB.Position - (SB.Page * 9) div 10);
+        FMuralNavActive := True;
+        UpdateMuralHintVis;
+      end;
+    VK_RETURN:
+      begin
+        if not FMuralNavActive then Exit;
+        ApplyMuralFocus;
+      end;
+  else
+    Exit;
+  end;
+  Result := True;
 end;
 
 procedure TMangoHudNextUiHelper.MuralCardClick(Sender: TObject);
@@ -6574,6 +6913,7 @@ var
   SenderTag, Idx: Integer;
 begin
   if not (Sender is TControl) then Exit;
+  ClearMuralNavMode;
   SenderTag := TControl(Sender).Tag;
   if (SenderTag = 5999) then
     SelectTheme(STOCK_THEME_ID)

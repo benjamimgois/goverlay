@@ -2124,3 +2124,7 @@ msgstr ""
 msgid "Built-in"
 msgstr ""
 
+#: goverlay_strings.rsmhthemesnavhint
+msgid "Arrows/D-Pad Navigate · Enter Apply Theme · PgUp/PgDn Scroll"
+msgstr ""
+

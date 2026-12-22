@@ -105,6 +105,7 @@ resourcestring
   rsMhThemesNoResults = 'No themes match your search.';
   rsMhThemesMeta = '%s · %s · %s';
   rsMhThemesActive = 'Active';
+  rsMhThemesNavHint = 'Arrows/D-Pad Navigate · Enter Apply Theme · PgUp/PgDn Scroll';
   rsMhThemesBuiltin = 'Built-in';
 
   // GameMode
