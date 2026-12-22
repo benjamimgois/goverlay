@@ -239,6 +239,7 @@ type
     procedure TestMangoHudNextChipBorderInspector;
     procedure TestMangoHudNextDesignerKeyboardShortcuts;
     procedure TestFloatingDockVisibilityAcrossMangoHudNextAndSidebar;
+    procedure TestCaptureKeyRightModifiers;
   end;
 
 implementation
@@ -13972,6 +13973,75 @@ begin
     goverlayform.ApplyNavWidth(211);
     goverlayform.FMangoHudEnginePill.SetEngine(OrigEngine, True);
     goverlayform.gamesLabelClick(nil);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestCaptureKeyRightModifiers;
+const
+  VK_F12_KEY = $7B;
+var
+  OrigText: string;
+  OrigBtn: TBitBtn;
+  OrigLoading: Boolean;
+  TestBtn: TBitBtn;
+  Key: Word;
+begin
+  OrigText := goverlayform.hudonoffComboBox.Text;
+  OrigBtn := goverlayform.FCaptureBtn;
+  OrigLoading := goverlayform.FLoadingConfig;
+  TestBtn := TBitBtn.Create(nil);
+  try
+    TestBtn.Tag := 1;
+    goverlayform.FCaptureBtn := TestBtn;
+    goverlayform.FLoadingConfig := True;
+
+    // Shift_R + F12
+    goverlayform.ResetCaptureModifierState;
+    goverlayform.TrackCaptureNativeKeySym($FFE2, True);
+    Key := VK_F12_KEY;
+    goverlayform.CaptureFormKeyDown(nil, Key, [ssShift]);
+    AssertEquals('Right Shift produces Shift_R+F12', 'Shift_R+F12', goverlayform.hudonoffComboBox.Text);
+
+    // Release Shift_R, press Shift_L + F12
+    goverlayform.TrackCaptureNativeKeySym($FFE2, False);
+    goverlayform.TrackCaptureNativeKeySym($FFE1, True);
+    Key := VK_F12_KEY;
+    goverlayform.CaptureFormKeyDown(nil, Key, [ssShift]);
+    AssertEquals('Left Shift produces Shift_L+F12', 'Shift_L+F12', goverlayform.hudonoffComboBox.Text);
+
+    // Control_R + F12
+    goverlayform.ResetCaptureModifierState;
+    goverlayform.TrackCaptureNativeKeySym($FFE4, True);
+    Key := VK_F12_KEY;
+    goverlayform.CaptureFormKeyDown(nil, Key, [ssCtrl]);
+    AssertEquals('Right Control produces Control_R+F12', 'Control_R+F12', goverlayform.hudonoffComboBox.Text);
+
+    // Alt_R ($FFEA) + F12
+    goverlayform.ResetCaptureModifierState;
+    goverlayform.TrackCaptureNativeKeySym($FFEA, True);
+    Key := VK_F12_KEY;
+    goverlayform.CaptureFormKeyDown(nil, Key, [ssAlt]);
+    AssertEquals('Right Alt ($FFEA) produces Alt_R+F12', 'Alt_R+F12', goverlayform.hudonoffComboBox.Text);
+
+    // Alt_R / ISO_Level3_Shift ($FE03) + F12
+    goverlayform.ResetCaptureModifierState;
+    goverlayform.TrackCaptureNativeKeySym($FE03, True);
+    Key := VK_F12_KEY;
+    goverlayform.CaptureFormKeyDown(nil, Key, [ssAlt]);
+    AssertEquals('ISO_Level3_Shift ($FE03) produces Alt_R+F12', 'Alt_R+F12', goverlayform.hudonoffComboBox.Text);
+
+    // Super_R + F12
+    goverlayform.ResetCaptureModifierState;
+    goverlayform.TrackCaptureNativeKeySym($FFEC, True);
+    Key := VK_F12_KEY;
+    goverlayform.CaptureFormKeyDown(nil, Key, [ssSuper]);
+    AssertEquals('Right Super produces Super_R+F12', 'Super_R+F12', goverlayform.hudonoffComboBox.Text);
+  finally
+    goverlayform.ResetCaptureModifierState;
+    goverlayform.hudonoffComboBox.Text := OrigText;
+    goverlayform.FCaptureBtn := OrigBtn;
+    goverlayform.FLoadingConfig := OrigLoading;
+    TestBtn.Free;
   end;
 end;
 

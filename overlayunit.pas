@@ -811,6 +811,13 @@ type
     {     FOsShortcutCaptureBtn:  TBitBtn;
     FCaptureBtn:            TBitBtn; }
     FCaptureForm:       TForm;
+    FCaptureRightShift: Boolean;
+    FCaptureRightCtrl:  Boolean;
+    FCaptureRightAlt:   Boolean;
+    FCaptureRightSuper: Boolean;
+    {$IFDEF LCLqt6}
+    FCaptureEventHook:  QObject_hookH;
+    {$ENDIF}
 
     // Moved to public:
     {     // Extras tab code-generated layout
@@ -1589,6 +1596,11 @@ type
     // Exposed vkBasalt/Reshade/Sumi methods
     procedure SubCardPaint(Sender: TObject);
     procedure CaptureBtnClick(Sender: TObject);
+    procedure ResetCaptureModifierState;
+    procedure TrackCaptureNativeKeySym(ANativeVirtualKey: LongWord; AIsPress: Boolean);
+    {$IFDEF LCLqt6}
+    function CaptureFormQtEventFilter(Sender: QObjectH; Event: QEventH): Boolean; cdecl;
+    {$ENDIF}
     procedure CaptureFormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure GplotBtnClick(Sender: TObject);
     procedure SaveVkSumiConfig;
@@ -9755,6 +9767,38 @@ end;
 // KEYBIND CAPTURE
 // ============================================================================
 
+procedure Tgoverlayform.ResetCaptureModifierState;
+begin
+  FCaptureRightShift := False;
+  FCaptureRightCtrl  := False;
+  FCaptureRightAlt   := False;
+  FCaptureRightSuper := False;
+end;
+
+procedure Tgoverlayform.TrackCaptureNativeKeySym(ANativeVirtualKey: LongWord; AIsPress: Boolean);
+begin
+  case ANativeVirtualKey of
+    $FFE2: FCaptureRightShift := AIsPress; // XK_Shift_R
+    $FFE4: FCaptureRightCtrl  := AIsPress; // XK_Control_R
+    $FFEA,
+    $FE03: FCaptureRightAlt   := AIsPress; // XK_Alt_R / XK_ISO_Level3_Shift
+    $FFEC: FCaptureRightSuper := AIsPress; // XK_Super_R
+  end;
+end;
+
+{$IFDEF LCLqt6}
+function Tgoverlayform.CaptureFormQtEventFilter(Sender: QObjectH; Event: QEventH): Boolean; cdecl;
+var
+  EvType: QEventType;
+begin
+  Result := False;
+  if Event = nil then Exit;
+  EvType := QEvent_type(Event);
+  if (EvType = QEventKeyPress) or (EvType = QEventKeyRelease) then
+    TrackCaptureNativeKeySym(QKeyEvent_nativeVirtualKey(QKeyEventH(Event)), EvType = QEventKeyPress);
+end;
+{$ENDIF}
+
 procedure Tgoverlayform.CaptureFormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
 var
   KeyStr, ModStr, FinalStr: string;
@@ -9804,28 +9848,28 @@ begin
   // ── MangoHud / vkBasalt path: X11 Keysym format with optional modifiers
   if ssShift in Shift then
   begin
-    if IsX11ModifierPressed($FFE2) then
+    if FCaptureRightShift or IsX11ModifierPressed($FFE2) then
       ModStr := ModStr + 'Shift_R+'
     else
       ModStr := ModStr + 'Shift_L+';
   end;
   if ssCtrl  in Shift then
   begin
-    if IsX11ModifierPressed($FFE4) then
+    if FCaptureRightCtrl or IsX11ModifierPressed($FFE4) then
       ModStr := ModStr + 'Control_R+'
     else
       ModStr := ModStr + 'Control_L+';
   end;
   if ssAlt   in Shift then
   begin
-    if IsX11ModifierPressed($FFEa) or IsX11ModifierPressed($FE03) then
+    if FCaptureRightAlt or IsX11ModifierPressed($FFEA) or IsX11ModifierPressed($FE03) then
       ModStr := ModStr + 'Alt_R+'
     else
       ModStr := ModStr + 'Alt_L+';
   end;
   if ssSuper in Shift then
   begin
-    if IsX11ModifierPressed($FFEC) then
+    if FCaptureRightSuper or IsX11ModifierPressed($FFEC) then
       ModStr := ModStr + 'Super_R+'
     else
       ModStr := ModStr + 'Super_L+';
@@ -9933,8 +9977,26 @@ begin
     Lbl.Font.Color := IfThen(CurrentTheme = tmLight, LightTextColor, DarkTextColor);
     Lbl.Caption := 'Press the key combination you want to use as shortcut.' + sLineBreak + '(Press ESC to cancel)';
 
+    ResetCaptureModifierState;
+    {$IFDEF LCLqt6}
+    FCaptureEventHook := nil;
+    if QCoreApplication_instance <> nil then
+    begin
+      FCaptureEventHook := QObject_hook_Create(QCoreApplication_instance);
+      QObject_hook_hook_events(FCaptureEventHook, @CaptureFormQtEventFilter);
+    end;
+    {$ENDIF}
+
     FCaptureForm.ShowModal;
   finally
+    {$IFDEF LCLqt6}
+    if FCaptureEventHook <> nil then
+    begin
+      QObject_hook_Destroy(FCaptureEventHook);
+      FCaptureEventHook := nil;
+    end;
+    {$ENDIF}
+    ResetCaptureModifierState;
     FCaptureForm.Free;
     FCaptureForm := nil;
   end;
