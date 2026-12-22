@@ -286,7 +286,7 @@ function MetricKeyToYamlValue(const AMetricKey: string; AGpuIdx, ACoreIdx: Integ
 implementation
 
 const
-  CHIP_CATALOG: array[0..54] of TMhChipCatalogItem = (
+  CHIP_CATALOG: array[0..74] of TMhChipCatalogItem = (
     // Performance
     (Id: 'fps'; Title: 'FPS'; Category: 'Performance'; Description: 'Frames per second';
       Kind: mckMetric; MetricKey: 'FPS'; DefaultText: ''; DefaultFormat: '';
@@ -303,6 +303,54 @@ const
     (Id: 'frametime_max'; Title: 'FT Max'; Category: 'Performance'; Description: 'Maximum frametime';
       Kind: mckMetric; MetricKey: 'FRAMETIME_MAX'; DefaultText: ''; DefaultFormat: 'MAX %.1f';
       DefaultColor: '94a3b8'; DefaultRole: 'text'; DefaultPrecision: 1;
+      DefaultUnitMode: mumCustom; DefaultCustomUnit: 'ms'; ProgressMaxKey: ''),
+    (Id: 'app_frametime'; Title: 'App Frametime'; Category: 'Performance'; Description: 'Application frame time in ms';
+      Kind: mckMetric; MetricKey: 'APP_FRAMETIME'; DefaultText: ''; DefaultFormat: '';
+      DefaultColor: 'ffffff'; DefaultRole: 'text'; DefaultPrecision: 2;
+      DefaultUnitMode: mumCustom; DefaultCustomUnit: 'ms'; ProgressMaxKey: ''),
+    (Id: 'app_frametime_min'; Title: 'App FT Min'; Category: 'Performance'; Description: 'Minimum application frametime';
+      Kind: mckMetric; MetricKey: 'APP_FRAMETIME_MIN'; DefaultText: ''; DefaultFormat: 'MIN %.1f';
+      DefaultColor: '94a3b8'; DefaultRole: 'text'; DefaultPrecision: 1;
+      DefaultUnitMode: mumCustom; DefaultCustomUnit: 'ms'; ProgressMaxKey: ''),
+    (Id: 'app_frametime_max'; Title: 'App FT Max'; Category: 'Performance'; Description: 'Maximum application frametime';
+      Kind: mckMetric; MetricKey: 'APP_FRAMETIME_MAX'; DefaultText: ''; DefaultFormat: 'MAX %.1f';
+      DefaultColor: '94a3b8'; DefaultRole: 'text'; DefaultPrecision: 1;
+      DefaultUnitMode: mumCustom; DefaultCustomUnit: 'ms'; ProgressMaxKey: ''),
+    (Id: 'app_frametimes'; Title: 'App Frametimes'; Category: 'Performance'; Description: 'Application frametime series plot';
+      Kind: mckGraph; MetricKey: 'APP_FRAMETIMES'; DefaultText: ''; DefaultFormat: '';
+      DefaultColor: 'ffffff'; DefaultRole: 'text'; DefaultPrecision: -1;
+      DefaultUnitMode: mumCustom; DefaultCustomUnit: 'ms'; ProgressMaxKey: ''),
+    (Id: 'hud_frametime'; Title: 'HUD Frametime'; Category: 'Performance'; Description: 'HUD overlay frame time in ms';
+      Kind: mckMetric; MetricKey: 'HUD_FRAMETIME'; DefaultText: ''; DefaultFormat: '';
+      DefaultColor: 'ffffff'; DefaultRole: 'text'; DefaultPrecision: 2;
+      DefaultUnitMode: mumCustom; DefaultCustomUnit: 'ms'; ProgressMaxKey: ''),
+    (Id: 'hud_frametime_min'; Title: 'HUD FT Min'; Category: 'Performance'; Description: 'Minimum HUD frametime';
+      Kind: mckMetric; MetricKey: 'HUD_FRAMETIME_MIN'; DefaultText: ''; DefaultFormat: 'MIN %.1f';
+      DefaultColor: '94a3b8'; DefaultRole: 'text'; DefaultPrecision: 1;
+      DefaultUnitMode: mumCustom; DefaultCustomUnit: 'ms'; ProgressMaxKey: ''),
+    (Id: 'hud_frametime_max'; Title: 'HUD FT Max'; Category: 'Performance'; Description: 'Maximum HUD frametime';
+      Kind: mckMetric; MetricKey: 'HUD_FRAMETIME_MAX'; DefaultText: ''; DefaultFormat: 'MAX %.1f';
+      DefaultColor: '94a3b8'; DefaultRole: 'text'; DefaultPrecision: 1;
+      DefaultUnitMode: mumCustom; DefaultCustomUnit: 'ms'; ProgressMaxKey: ''),
+    (Id: 'hud_frametimes'; Title: 'HUD Frametimes'; Category: 'Performance'; Description: 'HUD frametime series plot';
+      Kind: mckGraph; MetricKey: 'HUD_FRAMETIMES'; DefaultText: ''; DefaultFormat: '';
+      DefaultColor: 'ffffff'; DefaultRole: 'text'; DefaultPrecision: -1;
+      DefaultUnitMode: mumCustom; DefaultCustomUnit: 'ms'; ProgressMaxKey: ''),
+    (Id: 'refresh_frametime'; Title: 'Refresh Frametime'; Category: 'Performance'; Description: 'Display refresh interval in ms';
+      Kind: mckMetric; MetricKey: 'REFRESH_FRAMETIME'; DefaultText: ''; DefaultFormat: '';
+      DefaultColor: 'ffffff'; DefaultRole: 'text'; DefaultPrecision: 2;
+      DefaultUnitMode: mumCustom; DefaultCustomUnit: 'ms'; ProgressMaxKey: ''),
+    (Id: 'refresh_frametime_min'; Title: 'Refresh FT Min'; Category: 'Performance'; Description: 'Minimum refresh interval';
+      Kind: mckMetric; MetricKey: 'REFRESH_FRAMETIME_MIN'; DefaultText: ''; DefaultFormat: 'MIN %.1f';
+      DefaultColor: '94a3b8'; DefaultRole: 'text'; DefaultPrecision: 1;
+      DefaultUnitMode: mumCustom; DefaultCustomUnit: 'ms'; ProgressMaxKey: ''),
+    (Id: 'refresh_frametime_max'; Title: 'Refresh FT Max'; Category: 'Performance'; Description: 'Maximum refresh interval';
+      Kind: mckMetric; MetricKey: 'REFRESH_FRAMETIME_MAX'; DefaultText: ''; DefaultFormat: 'MAX %.1f';
+      DefaultColor: '94a3b8'; DefaultRole: 'text'; DefaultPrecision: 1;
+      DefaultUnitMode: mumCustom; DefaultCustomUnit: 'ms'; ProgressMaxKey: ''),
+    (Id: 'refresh_frametimes'; Title: 'Refresh Frametimes'; Category: 'Performance'; Description: 'Refresh interval series plot';
+      Kind: mckGraph; MetricKey: 'REFRESH_FRAMETIMES'; DefaultText: ''; DefaultFormat: '';
+      DefaultColor: 'ffffff'; DefaultRole: 'text'; DefaultPrecision: -1;
       DefaultUnitMode: mumCustom; DefaultCustomUnit: 'ms'; ProgressMaxKey: ''),
     (Id: 'engine_name'; Title: 'Engine'; Category: 'Engine & Display'; Description: 'Graphics API / Engine';
       Kind: mckMetric; MetricKey: 'ENGINE_NAME'; DefaultText: ''; DefaultFormat: '';
@@ -339,6 +387,14 @@ const
     (Id: 'resolution'; Title: 'Resolution'; Category: 'Engine & Display'; Description: 'Viewport resolution';
       Kind: mckMetric; MetricKey: 'RESOLUTION'; DefaultText: ''; DefaultFormat: '';
       DefaultColor: '94a3b8'; DefaultRole: 'text'; DefaultPrecision: -1;
+      DefaultUnitMode: mumAuto; DefaultCustomUnit: ''; ProgressMaxKey: ''),
+    (Id: 'focused'; Title: 'Window Focused'; Category: 'Engine & Display'; Description: 'Application window focus state';
+      Kind: mckMetric; MetricKey: 'FOCUSED'; DefaultText: ''; DefaultFormat: '';
+      DefaultColor: 'ffffff'; DefaultRole: 'text'; DefaultPrecision: -1;
+      DefaultUnitMode: mumAuto; DefaultCustomUnit: ''; ProgressMaxKey: ''),
+    (Id: 'focused_seats'; Title: 'Focused Seats'; Category: 'Engine & Display'; Description: 'Wayland seats focusing the window';
+      Kind: mckMetric; MetricKey: 'FOCUSED_SEATS'; DefaultText: ''; DefaultFormat: '';
+      DefaultColor: 'ffffff'; DefaultRole: 'text'; DefaultPrecision: -1;
       DefaultUnitMode: mumAuto; DefaultCustomUnit: ''; ProgressMaxKey: ''),
 
     // GPU
@@ -385,6 +441,14 @@ const
     (Id: 'vram_used_total'; Title: 'VRAM Used/Total'; Category: 'GPU'; Description: 'VRAM used / total GiB';
       Kind: mckMetric; MetricKey: 'GPU.VRAM_USED_TOTAL'; DefaultText: ''; DefaultFormat: '%.1f / %.1f';
       DefaultColor: 'ffffff'; DefaultRole: 'text'; DefaultPrecision: 1;
+      DefaultUnitMode: mumCustom; DefaultCustomUnit: 'GiB'; ProgressMaxKey: ''),
+    (Id: 'vram_total'; Title: 'VRAM Total'; Category: 'GPU'; Description: 'Total dedicated GPU VRAM in GiB';
+      Kind: mckMetric; MetricKey: 'GPU.VRAM_TOTAL'; DefaultText: ''; DefaultFormat: '';
+      DefaultColor: 'ad64c1'; DefaultRole: 'vram'; DefaultPrecision: 1;
+      DefaultUnitMode: mumCustom; DefaultCustomUnit: 'GiB'; ProgressMaxKey: ''),
+    (Id: 'proc_gtt'; Title: 'Process GTT'; Category: 'GPU'; Description: 'Per-process shared GTT memory used';
+      Kind: mckMetric; MetricKey: 'GPU.PROCESS_GTT_USED'; DefaultText: ''; DefaultFormat: '';
+      DefaultColor: 'ad64c1'; DefaultRole: 'vram'; DefaultPrecision: 1;
       DefaultUnitMode: mumCustom; DefaultCustomUnit: 'GiB'; ProgressMaxKey: ''),
     (Id: 'gtt_used'; Title: 'GTT Used'; Category: 'GPU'; Description: 'Shared GTT memory used';
       Kind: mckMetric; MetricKey: 'GPU.GTT_USED'; DefaultText: ''; DefaultFormat: '';
@@ -436,10 +500,18 @@ const
       Kind: mckMetric; MetricKey: 'CPU.CORE_LOAD'; DefaultText: ''; DefaultFormat: '';
       DefaultColor: 'ffffff'; DefaultRole: 'text'; DefaultPrecision: 0;
       DefaultUnitMode: mumAuto; DefaultCustomUnit: ''; ProgressMaxKey: ''),
+    (Id: 'cpu_core_freq'; Title: 'CPU Core Freq'; Category: 'CPU & RAM'; Description: 'Per-core CPU frequency in MHz';
+      Kind: mckMetric; MetricKey: 'CPU.CORE_FREQ'; DefaultText: ''; DefaultFormat: '';
+      DefaultColor: '2e97cb'; DefaultRole: 'cpu'; DefaultPrecision: 0;
+      DefaultUnitMode: mumCustom; DefaultCustomUnit: 'MHz'; ProgressMaxKey: ''),
     (Id: 'ram_used'; Title: 'RAM Used'; Category: 'CPU & RAM'; Description: 'System RAM used GiB';
       Kind: mckMetric; MetricKey: 'RAM.USED'; DefaultText: ''; DefaultFormat: '';
       DefaultColor: 'ffffff'; DefaultRole: 'text'; DefaultPrecision: 1;
       DefaultUnitMode: mumAuto; DefaultCustomUnit: ''; ProgressMaxKey: ''),
+    (Id: 'ram_total'; Title: 'RAM Total'; Category: 'CPU & RAM'; Description: 'Total installed system RAM in GiB';
+      Kind: mckMetric; MetricKey: 'RAM.TOTAL'; DefaultText: ''; DefaultFormat: '';
+      DefaultColor: 'c26693'; DefaultRole: 'ram'; DefaultPrecision: 1;
+      DefaultUnitMode: mumCustom; DefaultCustomUnit: 'GiB'; ProgressMaxKey: ''),
     (Id: 'ram_used_total'; Title: 'RAM Used/Total'; Category: 'CPU & RAM'; Description: 'System RAM used / total';
       Kind: mckMetric; MetricKey: 'RAM.USED_TOTAL'; DefaultText: ''; DefaultFormat: '%.1f / %.1f';
       DefaultColor: 'ffffff'; DefaultRole: 'text'; DefaultPrecision: 1;
@@ -504,6 +576,14 @@ const
       DefaultUnitMode: mumAuto; DefaultCustomUnit: ''; ProgressMaxKey: ''),
     (Id: 'media'; Title: 'Media'; Category: 'System & Extras'; Description: 'Now playing media title';
       Kind: mckMetric; MetricKey: 'MEDIA_TITLE'; DefaultText: ''; DefaultFormat: '';
+      DefaultColor: 'ffffff'; DefaultRole: 'text'; DefaultPrecision: -1;
+      DefaultUnitMode: mumAuto; DefaultCustomUnit: ''; ProgressMaxKey: ''),
+    (Id: 'media_album'; Title: 'Media Album'; Category: 'System & Extras'; Description: 'Now playing media album';
+      Kind: mckMetric; MetricKey: 'MEDIA_ALBUM'; DefaultText: ''; DefaultFormat: '';
+      DefaultColor: 'ffffff'; DefaultRole: 'text'; DefaultPrecision: -1;
+      DefaultUnitMode: mumAuto; DefaultCustomUnit: ''; ProgressMaxKey: ''),
+    (Id: 'media_artist'; Title: 'Media Artist'; Category: 'System & Extras'; Description: 'Now playing media artist';
+      Kind: mckMetric; MetricKey: 'MEDIA_ARTIST'; DefaultText: ''; DefaultFormat: '';
       DefaultColor: 'ffffff'; DefaultRole: 'text'; DefaultPrecision: -1;
       DefaultUnitMode: mumAuto; DefaultCustomUnit: ''; ProgressMaxKey: ''),
 
@@ -838,7 +918,11 @@ begin
   case AChip.Kind of
     mckText:     Result := AChip.Text;
     mckIcon:     Result := '[' + AChip.Text + ']';
-    mckGraph:    Result := 'FRAMETIMES';
+    mckGraph:
+      if Trim(AChip.MetricKey) <> '' then
+        Result := StringReplace(UpperCase(AChip.MetricKey), '_', ' ', [rfReplaceAll])
+      else
+        Result := 'FRAMETIMES';
     mckProgress: Result := AChip.Text;
     mckDivider:  Result := '';
     mckSpacer:   Result := '';
@@ -899,18 +983,48 @@ begin
       else if Key = 'VKBASALT' then Result := 'ON'
       else if Key = 'WINESYNC' then Result := 'futex2'
       else if Key = 'WINE_VERSION' then Result := 'Proton 9.0'
+      else if Key = 'APP_FRAMETIME' then Result := '6.8 ms'
+      else if Key = 'APP_FRAMETIME_MIN' then Result := 'MIN 5.6 ms'
+      else if Key = 'APP_FRAMETIME_MAX' then Result := 'MAX 8.9 ms'
+      else if Key = 'HUD_FRAMETIME' then Result := '0.4 ms'
+      else if Key = 'HUD_FRAMETIME_MIN' then Result := 'MIN 0.2 ms'
+      else if Key = 'HUD_FRAMETIME_MAX' then Result := 'MAX 0.8 ms'
+      else if Key = 'REFRESH_FRAMETIME' then Result := '6.9 ms'
+      else if Key = 'REFRESH_FRAMETIME_MIN' then Result := 'MIN 6.7 ms'
+      else if Key = 'REFRESH_FRAMETIME_MAX' then Result := 'MAX 7.2 ms'
+      else if Key = 'FOCUSED' then Result := 'Yes'
+      else if Key = 'FOCUSED_SEATS' then Result := 'seat0'
+      else if Key = 'GPU.VRAM_TOTAL' then Result := '16.0 GiB'
+      else if Key = 'GPU.PROCESS_GTT_USED' then Result := '0.3 GiB'
+      else if Key = 'CPU.CORE_FREQ' then Result := '4650 MHz'
+      else if Key = 'RAM.TOTAL' then Result := '32.0 GiB'
+      else if Key = 'MEDIA_ALBUM' then Result := 'Album Name'
+      else if Key = 'MEDIA_ARTIST' then Result := 'Artist Name'
       else if (AChip.Kind = mckMetric) and (AChip.CustomUnit <> '') then
       begin
         // Discovered metrics carry their upstream unit: synthesize a
         // plausible sample instead of falling back to the bare title.
-        if AChip.Precision > 0 then
+        if SameText(AChip.CustomUnit, 'MHz') then Result := '2400 MHz'
+        else if SameText(AChip.CustomUnit, 'GiB') or SameText(AChip.CustomUnit, 'GB') then Result := '8.0 ' + AChip.CustomUnit
+        else if SameText(AChip.CustomUnit, 'MiB') or SameText(AChip.CustomUnit, 'MB') then Result := '512 ' + AChip.CustomUnit
+        else if SameText(AChip.CustomUnit, 'ms') then Result := '6.9 ms'
+        else if AChip.CustomUnit = '%' then Result := '45%'
+        else if SameText(AChip.CustomUnit, 'W') then Result := '125 W'
+        else if (AChip.CustomUnit = '°C') or SameText(AChip.CustomUnit, 'C') then Result := '62 °C'
+        else if SameText(AChip.CustomUnit, 'RPM') then Result := '1500 RPM'
+        else if SameText(AChip.CustomUnit, 'mV') then Result := '1050 mV'
+        else if SameText(AChip.CustomUnit, 'Hz') then Result := '144 Hz'
+        else if SameText(AChip.CustomUnit, 'FPS') then Result := '120 FPS'
+        else if AChip.Precision > 0 then
           Result := Format('%.*f %s', [AChip.Precision, 12.4, AChip.CustomUnit])
         else if AChip.Precision = 0 then
           Result := Format('42 %s', [AChip.CustomUnit])
         else
-          Result := AChip.DisplayLabel;
+          Result := 'sample ' + AChip.CustomUnit;
       end
-      else Result := AChip.DisplayLabel;
+      else if AChip.Precision = 0 then Result := '42'
+      else if AChip.Precision > 0 then Result := Format('%.*f', [AChip.Precision, 12.4])
+      else Result := 'sample';
 
       if AChip.FormatStr <> '' then
       begin
@@ -918,8 +1032,8 @@ begin
         else if Pos('CPU', AChip.FormatStr) > 0 then Result := 'CPU 34%'
         else if Pos('VRAM', AChip.FormatStr) > 0 then Result := 'VRAM 5.2 GiB'
         else if Pos('RAM', AChip.FormatStr) > 0 then Result := 'RAM 12.4 GiB'
-        else if Pos('MIN', AChip.FormatStr) > 0 then Result := 'MIN 5.8 ms'
-        else if Pos('MAX', AChip.FormatStr) > 0 then Result := 'MAX 9.2 ms';
+        else if (Pos('MIN', AChip.FormatStr) > 0) and (Pos('MIN', Result) = 0) then Result := 'MIN 5.8 ms'
+        else if (Pos('MAX', AChip.FormatStr) > 0) and (Pos('MAX', Result) = 0) then Result := 'MAX 9.2 ms';
       end;
     end;
   end;

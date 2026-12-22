@@ -64,6 +64,7 @@ function ExtractPrintableTokens(const APath: string; ATokens: TStringList): Bool
 function ExtractPrintableTokensAtOffsets(const APath: string; ATokens: TStringList;
   var AOffsets: TMhInt64Array): Boolean;
 function HumanizeMetricToken(const AToken: string): string;
+function HumanizeSectionMetricTitle(const ASectionName, ABareKey: string): string;
 function ScanTokensForMetrics(const ATokens: TStringList): TMhDiscoveredMetricArray;
 function ScanTokensForMetricsAtOffsets(const ATokens: TStringList;
   const AOffsets: array of Int64): TMhDiscoveredMetricArray;
@@ -422,7 +423,8 @@ begin
       W := Parts[i];
       if W = '' then Continue;
       U := UpperCase(W);
-      if (U = 'GPU') or (U = 'CPU') or (U = 'RAM') or (U = 'FPS') or (U = 'VRAM') or (U = 'OS') then
+      if (U = 'GPU') or (U = 'CPU') or (U = 'RAM') or (U = 'FPS') or (U = 'VRAM') or (U = 'OS') or
+         (U = 'GTT') or (U = 'HUD') or (U = 'HDR') then
         W := U
       else
         W := UpperCase(Copy(W, 1, 1)) + LowerCase(Copy(W, 2, Length(W)));
@@ -433,6 +435,26 @@ begin
     Parts.Free;
   end;
   if Result = '' then Result := AToken;
+end;
+
+function HumanizeSectionMetricTitle(const ASectionName, ABareKey: string): string;
+var
+  Base, UBase, Sec: string;
+begin
+  Base := HumanizeMetricToken(ABareKey);
+  UBase := UpperCase(Base);
+  Sec := UpperCase(Trim(ASectionName));
+  if (Sec = 'RAM') and (Pos('RAM', UBase) <> 1) then
+    Result := 'RAM ' + Base
+  else if (Sec = 'CPU_CORE') and (Pos('CPU CORE', UBase) <> 1) then
+    Result := 'CPU Core ' + Base
+  else if (Sec = 'CPU') and (Pos('CPU', UBase) <> 1) then
+    Result := 'CPU ' + Base
+  else if (Sec = 'GPU') and (Pos('GPU', UBase) <> 1) and
+          (Pos('VRAM', UBase) <> 1) and (Pos('GTT', UBase) <> 1) then
+    Result := 'GPU ' + Base
+  else
+    Result := Base;
 end;
 
 { Anchored scan }
@@ -668,7 +690,7 @@ begin
       Metric.Category := Anchor.Category;
       Metric.Color := Anchor.Color;
       Metric.Role := Anchor.Role;
-      Metric.Title := HumanizeMetricToken(Tok);
+      Metric.Title := HumanizeSectionMetricTitle(Anchor.SectionName, Tok);
       case Anchor.Section of
         mdsGPU: Metric.MetricKey := 'GPU.' + Tok;
         mdsCPU: Metric.MetricKey := 'CPU.' + Tok;
@@ -753,12 +775,30 @@ begin
 end;
 
 function DiscoveredMetricToCatalogItem(const AMetric: TMhDiscoveredMetric): TMhChipCatalogItem;
+var
+  DescCat, DescKey, DescType, DescUnit, Meta: string;
 begin
   FillChar(Result, SizeOf(Result), 0);
   Result.Id := AMetric.Id;
   Result.Title := AMetric.Title;
   Result.Category := AMetric.Category;
-  Result.Description := 'Discovered in installed mangohud-server (' + AMetric.BareKey + ')';
+  DescCat := Trim(AMetric.Category);
+  if DescCat = '' then DescCat := Trim(AMetric.SectionName);
+  if DescCat = '' then DescCat := 'Discovered';
+  DescKey := Trim(AMetric.MetricKey);
+  if DescKey = '' then DescKey := Trim(AMetric.BareKey);
+  DescType := Trim(AMetric.MetricType);
+  DescUnit := Trim(AMetric.MetricUnit);
+  Meta := DescKey;
+  if DescType <> '' then
+  begin
+    Meta := Meta + ', ' + DescType;
+    if DescUnit <> '' then
+      Meta := Meta + ' in ' + DescUnit;
+  end
+  else if DescUnit <> '' then
+    Meta := Meta + ', ' + DescUnit;
+  Result.Description := DescCat + ' metric (' + Meta + ')';
   if SameText(Trim(AMetric.MetricType), 'float[]') then
     Result.Kind := mckGraph
   else
@@ -1179,6 +1219,7 @@ begin
             M.Category := 'Uncategorized';
           end;
           M.Id := 'disc:' + LowerCase(M.SectionName) + ':' + LowerCase(Key);
+          M.Title := HumanizeSectionMetricTitle(M.SectionName, Key);
 
           // Built-in catalog wins; never re-offer its metrics as discovered.
           if BuiltinKeys.IndexOf(UpperCase(M.MetricKey)) >= 0 then Continue;

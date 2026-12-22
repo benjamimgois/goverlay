@@ -11420,17 +11420,21 @@ begin
   Chip := TMhChip.Create;
   try
     Chip.Kind := mckMetric;
-    Chip.MetricKey := 'GPU.VRAM_TOTAL';
+    Chip.MetricKey := 'GPU.SYNTHETIC_UNIT';
     Chip.UnitMode := mumCustom;
     Chip.CustomUnit := 'GiB';
     Chip.Precision := 1;
     Sample := MockSampleTextForChip(Chip);
-    AssertTrue('discovered float sample uses unit: ' + Sample,
-      Pos('12.4 GiB', Sample) > 0);
+    AssertTrue('discovered GiB sample uses unit-aware fallback: ' + Sample,
+      Pos('8.0 GiB', Sample) > 0);
+    Chip.CustomUnit := 'FOOBAR';
+    Sample := MockSampleTextForChip(Chip);
+    AssertTrue('discovered float sample uses generic unit: ' + Sample,
+      Pos('12.4 FOOBAR', Sample) > 0);
     Chip.Precision := 0;
     Sample := MockSampleTextForChip(Chip);
-    AssertTrue('discovered int sample uses unit: ' + Sample,
-      Pos('42 GiB', Sample) > 0);
+    AssertTrue('discovered int sample uses generic unit: ' + Sample,
+      Pos('42 FOOBAR', Sample) > 0);
   finally
     Chip.Free;
   end;
@@ -12019,18 +12023,18 @@ begin
     Toks.Add('NEW_GPU_METRIC_X');
     Toks.Add('DXVK');
     Toks.Add('MEDIA_TITLE');
-    Toks.Add('MEDIA_ALBUM');
+    Toks.Add('MEDIA_SYNTHETIC');
     Toks.Add('something');
     Found := ScanTokensForMetrics(Toks);
     HasGPU := False; HasMedia := False; HasDeny := False;
     for i := 0 to High(Found) do
     begin
       if Found[i].BareKey = 'NEW_GPU_METRIC_X' then HasGPU := True;
-      if Found[i].BareKey = 'MEDIA_ALBUM' then HasMedia := True;
+      if Found[i].BareKey = 'MEDIA_SYNTHETIC' then HasMedia := True;
       if Found[i].BareKey = 'DXVK' then HasDeny := True;
     end;
     AssertTrue('GPU neighbour candidate found', HasGPU);
-    AssertTrue('MEDIA_ALBUM found', HasMedia);
+    AssertTrue('MEDIA_SYNTHETIC found', HasMedia);
     AssertFalse('denylisted DXVK not reported', HasDeny);
   finally
     Toks.Free;
@@ -12041,23 +12045,22 @@ procedure TMangoHudNextDiscoveryTests.TestAnchoredScanRealServerBinary;
 var
   Found: array of TMhDiscoveredMetric;
   i: Integer;
-  HasAlbum, HasArtist, HasFTMin, HasDeny: Boolean;
+  HasDeny, HasPromotedDuplicate: Boolean;
 begin
   if not FileExists('/usr/bin/mangohud-server') then
     Exit; // corpus only on installs shipping the real server binary
   Found := ScanBinaryFileForMetrics('/usr/bin/mangohud-server');
-  HasAlbum := False; HasArtist := False; HasFTMin := False; HasDeny := False;
+  HasDeny := False;
+  HasPromotedDuplicate := False;
   for i := 0 to High(Found) do
   begin
-    if Found[i].BareKey = 'MEDIA_ALBUM' then HasAlbum := True;
-    if Found[i].BareKey = 'MEDIA_ARTIST' then HasArtist := True;
-    if Found[i].BareKey = 'REFRESH_FRAMETIME_MIN' then HasFTMin := True;
     if Found[i].BareKey = 'DXVK' then HasDeny := True;
+    if (Found[i].BareKey = 'MEDIA_ALBUM') or (Found[i].BareKey = 'MEDIA_ARTIST') or
+       (Found[i].BareKey = 'REFRESH_FRAMETIME_MIN') then
+      HasPromotedDuplicate := True;
   end;
-  AssertTrue('MEDIA_ALBUM discovered in real binary', HasAlbum);
-  AssertTrue('MEDIA_ARTIST discovered in real binary', HasArtist);
-  AssertTrue('REFRESH_FRAMETIME_MIN discovered in real binary', HasFTMin);
   AssertFalse('DXVK not a discovered metric', HasDeny);
+  AssertFalse('promoted built-in metrics not re-offered by binary scan', HasPromotedDuplicate);
 end;
 
 procedure TMangoHudNextDiscoveryTests.TestCategoryInferenceAndTitle;
@@ -12073,7 +12076,7 @@ begin
     Toks.Add('VRAM_USED');
     Toks.Add('NEW_GPU_METRIC_X');
     Toks.Add('MEDIA_TITLE');
-    Toks.Add('MEDIA_ALBUM');
+    Toks.Add('MEDIA_SYNTHETIC');
     Found := ScanTokensForMetrics(Toks);
     SeenGPU := False; SeenMedia := False;
     for i := 0 to High(Found) do
@@ -12085,17 +12088,21 @@ begin
         AssertEquals('GPU reference form', 'GPU.NEW_GPU_METRIC_X', M.MetricKey);
         AssertEquals('GPU category', 'GPU', M.Category);
       end;
-      if M.BareKey = 'MEDIA_ALBUM' then
+      if M.BareKey = 'MEDIA_SYNTHETIC' then
       begin
         SeenMedia := True;
-        AssertEquals('bare reference form', 'MEDIA_ALBUM', M.MetricKey);
-        AssertEquals('human title', 'Media Album', M.Title);
+        AssertEquals('bare reference form', 'MEDIA_SYNTHETIC', M.MetricKey);
+        AssertEquals('human title', 'Media Synthetic', M.Title);
       end;
     end;
     AssertTrue('GPU candidate present', SeenGPU);
     AssertTrue('MEDIA candidate present', SeenMedia);
     AssertEquals('humanize frametime min', 'Refresh Frametime Min',
       HumanizeMetricToken('REFRESH_FRAMETIME_MIN'));
+    AssertEquals('section-aware RAM Total', 'RAM Total',
+      HumanizeSectionMetricTitle('RAM', 'TOTAL'));
+    AssertEquals('section-aware CPU Core Freq', 'CPU Core Freq',
+      HumanizeSectionMetricTitle('CPU_CORE', 'FREQ'));
   finally
     Toks.Free;
   end;
@@ -12234,7 +12241,7 @@ begin
   try
     FS := TFileStream.Create(Bin, fmCreate);
     try
-      W0; W('VRAM_USED'); W0; W('NEW_GPU_METRIC_X'); W0; W('MEDIA_TITLE'); W0; W('MEDIA_ALBUM'); W0;
+      W0; W('VRAM_USED'); W0; W('NEW_GPU_METRIC_X'); W0; W('MEDIA_TITLE'); W0; W('MEDIA_SYNTHETIC'); W0;
     finally
       FS.Free;
     end;
@@ -12242,7 +12249,7 @@ begin
     AssertTrue('first scan runs', RunDiscoveryScan(St, Bin));
     AssertTrue('built-in fps seeded seen', St.IsSeen('fps'));
     AssertTrue('gpu candidate pending', St.IsPending('disc:gpu:new_gpu_metric_x'));
-    AssertTrue('media candidate pending', St.IsPending('disc:bare:media_album'));
+    AssertTrue('media candidate pending', St.IsPending('disc:bare:media_synthetic'));
     AssertTrue('gate fingerprint recorded', St.Fingerprint <> '');
     // Second run, unchanged binary: gated, no-op.
     AssertFalse('unchanged fingerprint skips scan', RunDiscoveryScan(St, Bin));
@@ -12253,11 +12260,11 @@ begin
     begin
       ApplyDiscoveredItemsToCatalog(St.Items);
       try
-        Chip := CreateChipFromCatalog('disc:bare:media_album');
+        Chip := CreateChipFromCatalog('disc:bare:media_synthetic');
         try
           AssertTrue('chip created', Assigned(Chip));
           AssertEquals('chip kind metric', Ord(mckMetric), Ord(Chip.Kind));
-          AssertEquals('chip metric key', 'MEDIA_ALBUM', Chip.MetricKey);
+          AssertEquals('chip metric key', 'MEDIA_SYNTHETIC', Chip.MetricKey);
         finally
           Chip.Free;
         end;
@@ -12309,8 +12316,8 @@ begin
   finally
     SL.Free;
   end;
-  AssertEquals('25 fixture leaves are discovered (64 total, 52 built-in, overlap deduped)',
-    25, Length(Items));
+  AssertEquals('11 fixture leaves are discovered (remaining non-built-in after promotion)',
+    11, Length(Items));
 
   FoundCoreFreq := False;
   FoundVramTotal := False;
@@ -12319,45 +12326,48 @@ begin
   FoundHudFtMin := False;
   for i := 0 to High(Items) do
   begin
-    if Items[i].MetricKey = 'CPU.CORE_FREQ' then
+    if Items[i].MetricKey = 'CPU.CORE_SYNTHETIC_FREQ' then
     begin
       FoundCoreFreq := True;
       AssertEquals('per-core freq category', 'CPU & RAM', Items[i].Category);
       AssertEquals('per-core freq type', 'int', Items[i].MetricType);
       AssertEquals('per-core freq unit', 'MHz', Items[i].MetricUnit);
-      AssertEquals('per-core freq id', 'disc:cpu_core:freq', Items[i].Id);
+      AssertEquals('per-core freq id', 'disc:cpu_core:synthetic_freq', Items[i].Id);
+      AssertEquals('per-core freq title', 'CPU Core Synthetic Freq', Items[i].Title);
     end;
-    if Items[i].MetricKey = 'GPU.VRAM_TOTAL' then
+    if Items[i].MetricKey = 'GPU.VRAM_SYNTHETIC_TOTAL' then
     begin
       FoundVramTotal := True;
       AssertEquals('vram total type', 'float', Items[i].MetricType);
       AssertEquals('vram total unit', 'GiB', Items[i].MetricUnit);
       AssertEquals('vram total category', 'GPU', Items[i].Category);
     end;
-    if Items[i].MetricKey = 'MEDIA_ALBUM' then
+    if Items[i].MetricKey = 'MEDIA_SYNTHETIC' then
     begin
       FoundMedia := True;
       AssertEquals('system global category', 'System & Extras', Items[i].Category);
-      AssertEquals('global id uses bare section', 'disc:bare:media_album', Items[i].Id);
+      AssertEquals('global id uses bare section', 'disc:bare:media_synthetic', Items[i].Id);
     end;
-    if Items[i].MetricKey = 'APP_FRAMETIMES' then
+    if Items[i].MetricKey = 'SYNTHETIC_FRAMETIMES' then
     begin
       FoundSeries := True;
       AssertEquals('series type', 'float[]', Items[i].MetricType);
     end;
-    if Items[i].MetricKey = 'HUD_FRAMETIME_MIN' then
+    if Items[i].MetricKey = 'HUD_SYNTHETIC_MIN' then
     begin
       FoundHudFtMin := True;
       AssertEquals('client numeric global category', 'Performance', Items[i].Category);
     end;
     AssertTrue('built-in GPU.TEMP not re-offered', Items[i].MetricKey <> 'GPU.TEMP');
     AssertTrue('built-in FPS not re-offered', Items[i].MetricKey <> 'FPS');
+    AssertTrue('promoted MEDIA_ALBUM not re-offered', Items[i].MetricKey <> 'MEDIA_ALBUM');
+    AssertTrue('promoted CPU.CORE_FREQ not re-offered', Items[i].MetricKey <> 'CPU.CORE_FREQ');
   end;
-  AssertTrue('CPU.CORE_FREQ discovered', FoundCoreFreq);
-  AssertTrue('GPU.VRAM_TOTAL discovered', FoundVramTotal);
-  AssertTrue('MEDIA_ALBUM discovered', FoundMedia);
-  AssertTrue('APP_FRAMETIMES discovered', FoundSeries);
-  AssertTrue('HUD_FRAMETIME_MIN discovered', FoundHudFtMin);
+  AssertTrue('CPU.CORE_SYNTHETIC_FREQ discovered', FoundCoreFreq);
+  AssertTrue('GPU.VRAM_SYNTHETIC_TOTAL discovered', FoundVramTotal);
+  AssertTrue('MEDIA_SYNTHETIC discovered', FoundMedia);
+  AssertTrue('SYNTHETIC_FRAMETIMES discovered', FoundSeries);
+  AssertTrue('HUD_SYNTHETIC_MIN discovered', FoundHudFtMin);
   AssertEquals('FindByKey helper sanity', -1, FindByKey('GPU.TEMP'));
 end;
 
@@ -12431,13 +12441,13 @@ begin
   try
     WriteDiscoveryDummyFile(StubOk,
       '#!/bin/sh' + LineEnding +
-      'echo ''{"system":{"GPU":{"NEW_X":{"type":"float","unit":"W"}},"GLOBAL":{"MEDIA_ALBUM":{"type":"string"}}}}''' + LineEnding,
+      'echo ''{"system":{"GPU":{"NEW_X":{"type":"float","unit":"W"}},"GLOBAL":{"MEDIA_SYNTHETIC":{"type":"string"}}}}''' + LineEnding,
       True);
     WriteDiscoveryDummyFile(StubFail,
       '#!/bin/sh' + LineEnding + 'exit 1' + LineEnding, True);
     FS := TFileStream.Create(Bin, fmCreate);
     try
-      W0; W('VRAM_USED'); W0; W('NEW_GPU_METRIC_X'); W0; W('MEDIA_TITLE'); W0; W('MEDIA_ALBUM'); W0;
+      W0; W('VRAM_USED'); W0; W('NEW_GPU_METRIC_X'); W0; W('MEDIA_TITLE'); W0; W('MEDIA_SYNTHETIC'); W0;
     finally
       FS.Free;
     end;
@@ -12446,7 +12456,7 @@ begin
     AssertTrue('get_metrics discovery handled', RunGetMetricsDiscovery(St, StubOk));
     AssertTrue('gm fingerprint recorded', Pos('gm:', St.Fingerprint) = 1);
     AssertTrue('new_x pending', St.IsPending('disc:gpu:new_x'));
-    AssertTrue('media_album pending', St.IsPending('disc:bare:media_album'));
+    AssertTrue('media_synthetic pending', St.IsPending('disc:bare:media_synthetic'));
     AssertEquals('two items from stub', 2, Length(St.Items));
 
     // Unchanged response: handled no-op, generation frozen.
@@ -12525,11 +12535,21 @@ begin
 end;
 
 procedure TMangoHudNextDiscoveryTests.TestCatalogDiscoveredTail;
+const
+  PromotedIds: array[0..19] of string = (
+    'app_frametime', 'app_frametime_min', 'app_frametime_max', 'app_frametimes',
+    'hud_frametime', 'hud_frametime_min', 'hud_frametime_max', 'hud_frametimes',
+    'refresh_frametime', 'refresh_frametime_min', 'refresh_frametime_max', 'refresh_frametimes',
+    'focused', 'focused_seats', 'vram_total', 'proc_gtt',
+    'cpu_core_freq', 'ram_total', 'media_album', 'media_artist'
+  );
 var
-  Before, i: Integer;
+  Before, i, pi: Integer;
   Cat: array[0..0] of TMhChipCatalogItem;
-  Found: TMhChipCatalogItem;
-  Chip: TMhChip;
+  Found, PItem, DItem: TMhChipCatalogItem;
+  Chip, DChip: TMhChip;
+  PSample: string;
+  DM: TMhDiscoveredMetric;
 begin
   Before := GetBuiltInChipCatalogCount;
   AssertEquals('no tail initially', Before, GetChipCatalogCount);
@@ -12564,6 +12584,55 @@ begin
     ClearDiscoveredChipCatalogItems;
   end;
   AssertEquals('tail cleared', Before, GetChipCatalogCount);
+
+  // Verify all 20 promoted upstream metrics have curated descriptions and samples
+  // (none falling back to generic "Discovered in installed..." or echoing Title).
+  for pi := 0 to High(PromotedIds) do
+    begin
+      AssertTrue('promoted catalog item exists: ' + PromotedIds[pi],
+        FindChipCatalogItem(PromotedIds[pi], PItem));
+      AssertTrue('promoted description non-generic: ' + PromotedIds[pi],
+        (Trim(PItem.Description) <> '') and
+        (Pos('Discovered in installed', PItem.Description) = 0));
+      PSample := MockSampleTextForCatalogItem(PItem);
+      AssertTrue('promoted sample non-empty: ' + PromotedIds[pi], Trim(PSample) <> '');
+      if PItem.Kind <> mckGraph then
+        AssertTrue('promoted sample differs from title: ' + PromotedIds[pi],
+          not SameText(PSample, PItem.Title));
+    end;
+
+    // Fallback synthesis for future unknown discovered metrics:
+    // informative description + unit/type-aware sample.
+    FillChar(DM, SizeOf(DM), 0);
+    DM.Id := 'disc:gpu:new_watt';
+    DM.BareKey := 'NEW_WATT';
+    DM.Section := mdsGPU;
+    DM.SectionName := 'GPU';
+    DM.Category := 'GPU';
+    DM.Title := HumanizeSectionMetricTitle('GPU', 'NEW_WATT');
+    DM.MetricKey := 'GPU.NEW_WATT';
+    DM.MetricType := 'float';
+    DM.MetricUnit := 'W';
+    DItem := DiscoveredMetricToCatalogItem(DM);
+    AssertTrue('fallback desc includes key', Pos('GPU.NEW_WATT', DItem.Description) > 0);
+    AssertTrue('fallback desc includes type and unit', Pos('float in W', DItem.Description) > 0);
+    DChip := TMhChip.Create;
+    try
+      DChip.Kind := mckMetric;
+      DChip.MetricKey := DM.MetricKey;
+      DChip.Precision := 1;
+      DChip.UnitMode := mumCustom;
+      DChip.CustomUnit := 'W';
+      AssertEquals('unit-aware W sample', '125 W', MockSampleTextForChip(DChip));
+
+      DChip.MetricKey := 'SYNTHETIC_STR';
+      DChip.Precision := -1;
+      DChip.UnitMode := mumAuto;
+      DChip.CustomUnit := '';
+      AssertEquals('unitless string sample', 'sample', MockSampleTextForChip(DChip));
+  finally
+    DChip.Free;
+  end;
 end;
 
 procedure TMangoHudNextDiscoveryTests.TestDowngradeReconciliation;

@@ -4133,13 +4133,13 @@ begin
 
   // Inject a fake discovered metric as pending-new.
   St := Ui.DiscoveryState;
-  M.Id := 'disc:bare:media_album';
-  M.BareKey := 'MEDIA_ALBUM';
+  M.Id := 'disc:bare:media_synthetic';
+  M.BareKey := 'MEDIA_SYNTHETIC';
   M.Section := mdsBare;
   M.SectionName := 'BARE';
   M.Category := 'System & Extras';
-  M.Title := 'Media Album';
-  M.MetricKey := 'MEDIA_ALBUM';
+  M.Title := 'Media Synthetic';
+  M.MetricKey := 'MEDIA_SYNTHETIC';
   M.Color := 'ffffff';
   M.Role := 'text';
   SetLength(St.Items, 1);
@@ -4171,7 +4171,7 @@ begin
     LB := Popup.FindComponent('DiscoveryList') as TListBox;
     AssertTrue('popup list exists', Assigned(LB));
     AssertEquals('popup lists the pending item', 1, LB.Items.Count);
-    AssertTrue('popup lists its title', Pos('Media Album', LB.Items[0]) > 0);
+    AssertTrue('popup lists its title', Pos('Media Synthetic', LB.Items[0]) > 0);
   finally
     Popup.Free;
   end;

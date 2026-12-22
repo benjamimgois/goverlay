@@ -30,7 +30,7 @@
         "type": "float",
         "unit": "W"
       },
-      "VRAM_TOTAL": {
+      "VRAM_SYNTHETIC_TOTAL": {
         "value": null,
         "type": "float",
         "unit": "GiB"
@@ -76,7 +76,7 @@
         "type": "int",
         "unit": "%"
       },
-      "FREQ": {
+      "SYNTHETIC_FREQ": {
         "value": null,
         "type": "int",
         "unit": "MHz"
@@ -108,7 +108,7 @@
         "type": "int",
         "unit": "%"
       },
-      "FREQ": {
+      "SYNTHETIC_FREQ": {
         "value": null,
         "type": "int",
         "unit": "MHz"
@@ -161,7 +161,7 @@
         "value": null,
         "type": "string"
       },
-      "MEDIA_ALBUM": {
+      "MEDIA_SYNTHETIC": {
         "value": null,
         "type": "string"
       },
@@ -177,7 +177,7 @@
   },
   "client": {
     "GLOBAL": {
-      "HUD_FRAMETIME_MIN": {
+      "HUD_SYNTHETIC_MIN": {
         "value": null,
         "type": "float",
         "unit": "ms"
@@ -231,7 +231,7 @@
         "type": "float",
         "unit": "FPS"
       },
-      "APP_FRAMETIMES": {
+      "SYNTHETIC_FRAMETIMES": {
         "value": null,
         "type": "float[]"
       },
