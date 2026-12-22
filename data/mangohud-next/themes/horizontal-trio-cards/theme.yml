@@ -1,0 +1,178 @@
+hud:
+  windows:
+  - position:
+    - 32
+    - 32
+    background: false
+    table:
+      padding: 0
+      col_gap: 16
+      row_gap: 0
+      rows:
+      - - table:
+            padding: 0
+            col_gap: 0
+            row_gap: 0
+            rows:
+            - - value:
+                - GPU
+                - 0
+                - NAME
+                color: 4ADEB0
+                font_size: 20
+                truncate: 22
+                padding: 8
+                background_color: 14171AE8
+            - - table:
+                  rows: []
+                background_color: 4ADEB0FF
+                padding: 1
+            - - table:
+                  padding: 0
+                  col_gap: 14
+                  row_gap: 4
+                  rows:
+                  - - format: 'GPU %d%%'
+                      values:
+                      - - GPU
+                        - 0
+                        - LOAD
+                      color: A3E635
+                      font_size: 18
+                      value_reserve: 0
+                    - value:
+                      - GPU
+                      - 0
+                      - CORE_CLOCK
+                      color: A3E635
+                      font_size: 18
+                  - - text: VRAM
+                      color: A3E635
+                      font_size: 18
+                    - value:
+                      - GPU
+                      - 0
+                      - VRAM_USED
+                      precision: 1
+                      color: E5E7EB
+                      font_size: 18
+                  - - value:
+                      - GPU
+                      - 0
+                      - TEMP
+                      precision: 0
+                      color: A3E635
+                      font_size: 18
+                    - value:
+                      - GPU
+                      - 0
+                      - POWER
+                      precision: 0
+                      color: A3E635
+                      font_size: 18
+                padding: 9
+                background_color: 1A1D21E6
+        - table:
+            padding: 0
+            col_gap: 0
+            row_gap: 0
+            rows:
+            - - table:
+                  padding: 0
+                  col_gap: 18
+                  row_gap: 0
+                  rows:
+                  - - value: ENGINE_NAME
+                      color: F5C445
+                      font_size: 20
+                    - value: FRAMETIME
+                      precision: 1
+                      color: F5C445
+                      font_size: 20
+                padding: 8
+                background_color: 14171AE8
+            - - table:
+                  rows: []
+                background_color: F5C445FF
+                padding: 1
+            - - table:
+                  padding: 0
+                  col_gap: 14
+                  row_gap: 6
+                  rows:
+                  - - value: FPS
+                      precision: 0
+                      unit: FPS
+                      color: FFFFFF
+                      font_size: 40
+                      colspan: 2
+                      align: center
+                      value_reserve: 0
+                  - - format: 'MIN %.1f'
+                      unit: ms
+                      values:
+                      - FRAMETIME_MIN
+                      color: F5C445
+                      font_size: 16
+                      value_reserve: 0
+                    - format: 'MAX %.1f'
+                      unit: ms
+                      values:
+                      - FRAMETIME_MAX
+                      color: F5C445
+                      font_size: 16
+                      value_reserve: 0
+                padding: 9
+                background_color: 1A1D21E6
+        - table:
+            padding: 0
+            col_gap: 0
+            row_gap: 0
+            rows:
+            - - table:
+                  padding: 0
+                  col_gap: 18
+                  row_gap: 0
+                  rows:
+                  - - format: 'CPU %d%%'
+                      values:
+                      - - CPU
+                        - LOAD
+                      color: C084FC
+                      font_size: 20
+                      value_reserve: 0
+                    - value:
+                      - CPU
+                      - POWER
+                      precision: 0
+                      color: C084FC
+                      font_size: 20
+                padding: 8
+                background_color: 14171AE8
+            - - table:
+                  rows: []
+                background_color: C084FCFF
+                padding: 1
+            - - table:
+                  padding: 0
+                  col_gap: 14
+                  row_gap: 4
+                  rows:
+                  - - graph: FRAMETIMES
+                      colspan: 2
+                  - - value:
+                      - CPU
+                      - TEMP
+                      precision: 0
+                      color: C084FC
+                      font_size: 18
+                    - format: 'RAM: %.1f'
+                      unit: GiB
+                      values:
+                      - - RAM
+                        - USED
+                      color: E5E7EB
+                      font_size: 18
+                      value_reserve: 0
+                padding: 9
+                background_color: 1A1D21E6

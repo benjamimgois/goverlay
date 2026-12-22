@@ -21,8 +21,10 @@ const
   // the user and searched by the Home tab and the Tweaks tab, so the producer
   // and every consumer must name an entry through the same constant instead of
   // repeating the wording.
-  DEP_MANGOHUD          = 'mangohud';
-  DEP_MANGOHUD_RUNTIME  = 'MangoHud runtime 25.08';
+  DEP_MANGOHUD              = 'mangohud';
+  DEP_MANGOHUD_RUNTIME      = 'MangoHud runtime 25.08';
+  DEP_MANGOHUD_NEXT         = 'mangohud-next';
+  DEP_MANGOHUD_NEXT_RUNTIME = 'MangoHud Next runtime';
   DEP_VKBASALT          = 'vkbasalt';
   DEP_VKBASALT_RUNTIME  = 'vkBasalt runtime 25.08';
   DEP_VKSUMI            = 'vksumi';
@@ -143,9 +145,13 @@ const
   // ============================================================================
 
   // MangoHud
-  MANGOHUD_CONFIG_FILE = 'MangoHud.conf';
-  MANGOHUD_CUSTOM_FILE = 'custom.conf';
-  MANGOHUD_FOLDER_NAME = 'MangoHud';
+  MANGOHUD_CONFIG_FILE      = 'MangoHud.conf';
+  MANGOHUD_CUSTOM_FILE      = 'custom.conf';
+  MANGOHUD_FOLDER_NAME      = 'MangoHud';
+  MANGOHUD_NEXT_CONFIG_FILE = 'MangoHud.yml';
+  MANGOHUD_NEXT_STATE_FILE  = 'mangohud-next.conf';
+  MANGOHUD_NEXT_THEMES_SUBDIR = 'mangohud-next' + DirectorySeparator + 'themes';
+  KEY_MANGOHUD_ENGINE       = 'MangoHudEngine';
 
   // vkBasalt
   VKBASALT_CONFIG_FILE = 'vkBasalt.conf';

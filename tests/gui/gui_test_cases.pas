@@ -92,6 +92,10 @@ type
     procedure TestFinishDialogShortBgmodQuoting;
     procedure TestLaunchSplashPropagatesToAllGameConfigs;
     procedure TestBootSplashFullBrandingLogo;
+    procedure TestPaletteBadgeCountsDocumentChips;
+    procedure TestDiscoveredMetricPopupAndSeenLifecycle;
+    procedure TestPaletteCanonicalGroupOrderAndDots;
+    procedure TestDesignerStatusFooterState;
     procedure TestDlssEnablerTagMatchingNoFalseUpdate;
     procedure TestDlssEnablerUpdateStatusDisplay;
     procedure TestDlssEnablerChannelUpdateSuppressesDowngrades;
@@ -227,12 +231,20 @@ type
     procedure TestGamepadJsFallbackRejectsMouse;
     procedure TestGamepadDisconnectHidesVisuals;
     procedure TestGamepadNavigationSettingsPersistence;
+    procedure TestMangoHudEnginePillPositionThemeAndTabSwitching;
+    procedure TestMangoHudNextPresetsYamlAndCustomMode;
+    procedure TestMangoHudNextMissingDependencyBanner;
+    procedure TestMangoHudNextThemesWallAndCustomMode;
+    procedure TestMangoHudNextMuralNavigation;
+    procedure TestMangoHudNextChipBorderInspector;
+    procedure TestMangoHudNextDesignerKeyboardShortcuts;
+    procedure TestFloatingDockVisibilityAcrossMangoHudNextAndSidebar;
   end;
 
 implementation
 
 uses
-  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys, profile_pill;
+  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, mangohud_next_themes, mangohud_next_designer_canvas, mangohud_next_designer_model, mangohud_next_discovery, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys, profile_pill, Spin;
 
 const
   // State the MangoHud toggle buttons already carry: the click handlers switch
@@ -4044,6 +4056,327 @@ begin
   finally
     goverlayform.HideBootSplash;
   end;
+end;
+
+procedure TGoverlayGuiTests.TestPaletteBadgeCountsDocumentChips;
+var
+  Baseline, i: Integer;
+
+  procedure PumpPalette;
+  var
+    j: Integer;
+  begin
+    // Badge refresh is queued async from the mutation commit.
+    for j := 1 to 40 do
+    begin
+      Application.ProcessMessages;
+      Sleep(25);
+    end;
+  end;
+
+begin
+  goverlayform.FMangoHudNextUi.SelectPreset(mnpDefault);
+  goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+  PumpPalette;
+
+  Baseline := goverlayform.FMangoHudNextUi.PaletteChipCount('gpu_temp');
+
+  goverlayform.FMangoHudNextUi.InsertPaletteChip('gpu_temp');
+  goverlayform.FMangoHudNextUi.InsertPaletteChip('gpu_temp');
+  PumpPalette;
+  AssertEquals('badge counts both inserts',
+    Baseline + 2, goverlayform.FMangoHudNextUi.PaletteChipCount('gpu_temp'));
+
+  // Delete removes the selected (just inserted) chip; Ctrl+Z restores it.
+  AssertTrue('Delete handled by canvas',
+    goverlayform.FMangoHudNextUi.CanvasCtrl.HandleKeyDown(46, []));
+  PumpPalette;
+  AssertEquals('badge drops after delete',
+    Baseline + 1, goverlayform.FMangoHudNextUi.PaletteChipCount('gpu_temp'));
+
+  AssertTrue('Ctrl+Z handled by canvas',
+    goverlayform.FMangoHudNextUi.CanvasCtrl.HandleKeyDown(Ord('Z'), [ssCtrl]));
+  PumpPalette;
+  AssertEquals('badge restored after undo',
+    Baseline + 2, goverlayform.FMangoHudNextUi.PaletteChipCount('gpu_temp'));
+
+  // Leave no stray chips behind for later tests.
+  for i := 1 to 2 do
+    goverlayform.FMangoHudNextUi.CanvasCtrl.HandleKeyDown(46, []);
+  goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+  PumpPalette;
+end;
+
+procedure TGoverlayGuiTests.TestDiscoveredMetricPopupAndSeenLifecycle;
+var
+  St: TMhDiscoveryState;
+  M: TMhDiscoveredMetric;
+  Ui: TMangoHudNextUiHelper;
+  Baseline: Integer;
+  OverridePath: string;
+  Popup: TForm;
+  LB: TListBox;
+
+  procedure PumpPalette;
+  var
+    j: Integer;
+  begin
+    for j := 1 to 40 do
+    begin
+      Application.ProcessMessages;
+      Sleep(25);
+    end;
+  end;
+
+begin
+  Ui := goverlayform.FMangoHudNextUi;
+  Ui.SelectPreset(mnpDefault);
+  Ui.FlushPendingAutosave;
+  PumpPalette;
+
+  // Inject a fake discovered metric as pending-new.
+  St := Ui.DiscoveryState;
+  M.Id := 'disc:bare:media_synthetic';
+  M.BareKey := 'MEDIA_SYNTHETIC';
+  M.Section := mdsBare;
+  M.SectionName := 'BARE';
+  M.Category := 'System & Extras';
+  M.Title := 'Media Synthetic';
+  M.MetricKey := 'MEDIA_SYNTHETIC';
+  M.Color := 'ffffff';
+  M.Role := 'text';
+  SetLength(St.Items, 1);
+  St.Items[0] := M;
+  St.PendingIds.Add(M.Id);
+  Inc(St.PendingGen);
+  St.Loaded := True;
+  ApplyDiscoveredItemsToCatalog(St.Items, St.PendingIds);
+  SaveDiscoveryState(St);
+  Ui.LoadConfig;
+  PumpPalette;
+
+  // Pending discoveries are born in their inferred category (flagged);
+  // Uncategorized only appears when inference yields no category.
+  AssertEquals('no Uncategorized header for categorized pending item',
+    0, Ui.PaletteCategoryHeaderCount('Uncategorized'));
+  AssertEquals('single GPU header with discovered tail present',
+    1, Ui.PaletteCategoryHeaderCount('GPU'));
+  AssertEquals('single System & Extras header with discovered item',
+    1, Ui.PaletteCategoryHeaderCount('System & Extras'));
+  AssertEquals('discovered chip searchable by id in catalog count baseline',
+    0, Ui.PaletteChipCount(M.Id));
+  AssertTrue('pending discovered chip keeps family dot (slate for bare media)',
+    Ui.PaletteDotColorForCatalogId(M.Id) = RGBToColor($94, $A3, $B8));
+
+  // The popup lists every pending item; closing it must not clear pending.
+  Popup := Ui.CreateDiscoveryPopup;
+  try
+    LB := Popup.FindComponent('DiscoveryList') as TListBox;
+    AssertTrue('popup list exists', Assigned(LB));
+    AssertEquals('popup lists the pending item', 1, LB.Items.Count);
+    AssertTrue('popup lists its title', Pos('Media Synthetic', LB.Items[0]) > 0);
+  finally
+    Popup.Free;
+  end;
+  AssertTrue('pending survives popup close', St.IsPending(M.Id));
+
+  Baseline := Ui.PaletteChipCount(M.Id);
+  Ui.InsertPaletteChip(M.Id);
+  PumpPalette;
+  AssertEquals('inserted discovered chip counted', Baseline + 1, Ui.PaletteChipCount(M.Id));
+  AssertFalse('insertion clears pending', St.IsPending(M.Id));
+  AssertTrue('insertion marks seen', St.IsSeen(M.Id));
+  AssertEquals('still no Uncategorized group after insertion',
+    0, Ui.PaletteCategoryHeaderCount('Uncategorized'));
+
+  // Cleanup: remove the inserted chip and the injected discovery state.
+  Ui.CanvasCtrl.HandleKeyDown(46, []);
+  Ui.FlushPendingAutosave;
+  PumpPalette;
+
+  // File-load path: a persisted pending state must land in its inferred
+  // category (single headers everywhere) after a plain LoadConfig.
+  OverridePath := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay-disc-gui-state.json';
+  SetLength(St.Items, 1);
+  St.Items[0] := M;
+  if not St.IsPending(M.Id) then St.PendingIds.Add(M.Id);
+  Inc(St.PendingGen);
+  AssertTrue('prepared state saves to override path',
+    SaveDiscoveryStateToFile(St, OverridePath));
+  DiscoveryStatePathOverride := OverridePath;
+  try
+    Ui.LoadConfig;
+    PumpPalette;
+    AssertEquals('no Uncategorized header after LoadConfig from file',
+      0, Ui.PaletteCategoryHeaderCount('Uncategorized'));
+    AssertEquals('single System & Extras header after LoadConfig',
+      1, Ui.PaletteCategoryHeaderCount('System & Extras'));
+    AssertEquals('single GPU header after LoadConfig',
+      1, Ui.PaletteCategoryHeaderCount('GPU'));
+  finally
+    DiscoveryStatePathOverride := '';
+    DeleteFile(OverridePath);
+  end;
+
+  SetLength(St.Items, 0);
+  St.PendingIds.Clear;
+  ClearDiscoveredChipCatalogItems;
+  SaveDiscoveryState(St);
+  PumpPalette;
+end;
+
+procedure TGoverlayGuiTests.TestPaletteCanonicalGroupOrderAndDots;
+var
+  Ui: TMangoHudNextUiHelper;
+  Cats: TStringList;
+
+  procedure PumpPalette;
+  var
+    j: Integer;
+  begin
+    for j := 1 to 40 do
+    begin
+      Application.ProcessMessages;
+      Sleep(25);
+    end;
+  end;
+
+begin
+  Ui := goverlayform.FMangoHudNextUi;
+  Ui.SelectPreset(mnpDefault);
+  Ui.FlushPendingAutosave;
+  PumpPalette;
+
+  // No pending discoveries in this test: canonical builtin order.
+  Cats := Ui.PaletteCategoryOrder;
+  try
+    AssertEquals('six builtin groups', 6, Cats.Count);
+    AssertEquals('group 0', 'Performance', Cats[0]);
+    AssertEquals('group 1', 'GPU', Cats[1]);
+    AssertEquals('group 2', 'CPU & RAM', Cats[2]);
+    AssertEquals('group 3', 'Engine & Display', Cats[3]);
+    AssertEquals('group 4', 'System & Extras', Cats[4]);
+    AssertEquals('group 5', 'Widgets & Layout', Cats[5]);
+  finally
+    Cats.Free;
+  end;
+  AssertEquals('single Engine & Display header',
+    1, Ui.PaletteCategoryHeaderCount('Engine & Display'));
+
+  AssertTrue('fps dot is performance red',
+    Ui.PaletteDotColorForCatalogId('fps') = RGBToColor($EB, $5B, $5B));
+  AssertTrue('engine dot is amber',
+    Ui.PaletteDotColorForCatalogId('engine_name') = RGBToColor($D9, $77, $06));
+  AssertTrue('gpu load dot is green',
+    Ui.PaletteDotColorForCatalogId('gpu_load') = RGBToColor($2E, $97, $62));
+  AssertTrue('vram used dot is memory purple',
+    Ui.PaletteDotColorForCatalogId('vram_used') = RGBToColor($AD, $64, $C1));
+  AssertTrue('cpu load dot is blue',
+    Ui.PaletteDotColorForCatalogId('cpu_load') = RGBToColor($2E, $97, $CB));
+  AssertTrue('cpu model dot is blue in CPU & RAM',
+    Ui.PaletteDotColorForCatalogId('cpu_name') = RGBToColor($2E, $97, $CB));
+  AssertTrue('ram used dot is pink',
+    Ui.PaletteDotColorForCatalogId('ram_used') = RGBToColor($C2, $66, $93));
+  AssertTrue('os dot is slate',
+    Ui.PaletteDotColorForCatalogId('os_name') = RGBToColor($94, $A3, $B8));
+  AssertTrue('graph dot is data-widget cyan',
+    Ui.PaletteDotColorForCatalogId('graph') = RGBToColor($22, $D3, $EE));
+end;
+
+procedure TGoverlayGuiTests.TestDesignerStatusFooterState;
+var
+  Ui: TMangoHudNextUiHelper;
+  CountsBefore, CountsAfter, LiveBefore: string;
+  ChipsBefore, ChipsAfter, ModeBefore: Integer;
+  K: Word;
+
+  procedure PumpUi;
+  var
+    j: Integer;
+  begin
+    for j := 1 to 40 do
+    begin
+      Application.ProcessMessages;
+      Sleep(25);
+    end;
+  end;
+
+  function ChipsOf(const S: string): Integer;
+  var
+    Parts: TStringList;
+    i: Integer;
+  begin
+    Result := -1;
+    Parts := TStringList.Create;
+    try
+      Parts.Delimiter := ' ';
+      Parts.StrictDelimiter := False;
+      Parts.DelimitedText := S;
+      for i := 1 to Parts.Count - 1 do
+        if Parts[i] = 'chips' then
+          Exit(StrToIntDef(Trim(Parts[i - 1]), -1));
+    finally
+      Parts.Free;
+    end;
+  end;
+
+begin
+  Ui := goverlayform.FMangoHudNextUi;
+  Ui.SelectPreset(mnpDefault);
+  Ui.FlushPendingAutosave;
+  PumpUi;
+
+  CountsBefore := Ui.StatusCountsText;
+  ChipsBefore := ChipsOf(CountsBefore);
+  AssertTrue('counts show chips total', ChipsBefore >= 0);
+
+  Ui.InsertPaletteChip('fps');
+  PumpUi;
+  CountsAfter := Ui.StatusCountsText;
+  ChipsAfter := ChipsOf(CountsAfter);
+  AssertEquals('counts increase by inserted chip', ChipsBefore + 1, ChipsAfter);
+
+  // Delete the inserted chip (it is the current selection).
+  Ui.CanvasCtrl.HandleKeyDown(46, []);
+  Ui.FlushPendingAutosave;
+  PumpUi;
+  AssertEquals('counts drop after delete', ChipsBefore, ChipsOf(Ui.StatusCountsText));
+
+  LiveBefore := Ui.StatusLiveText;
+  AssertTrue('footer live label shows saved state after autosave',
+    Pos('salvo', LiveBefore) > 0);
+
+  // Breadcrumb visibility follows selection depth.
+  Ui.CanvasCtrl.Select(0, -1, -1, -1);
+  PumpUi;
+  AssertEquals('window-only selection shows one segment',
+    1, Ui.StatusBreadcrumbVisibleCount);
+  Ui.CanvasCtrl.Select(0, 0, 0, 0);
+  PumpUi;
+  AssertEquals('chip selection shows four segments',
+    4, Ui.StatusBreadcrumbVisibleCount);
+
+  // Ctrl+T toggles Labels/Values through the form key hook.
+  Ui.DesignerTabSheet.PageControl.ActivePage := Ui.DesignerTabSheet;
+  ModeBefore := Ord(Ui.CanvasCtrl.CanvasTextMode);
+  K := Ord('T');
+  goverlayform.OnKeyDown(goverlayform, K, [ssCtrl]);
+  PumpUi;
+  AssertEquals('Ctrl+T toggles canvas text mode',
+    1 - ModeBefore, Ord(Ui.CanvasCtrl.CanvasTextMode));
+  K := Ord('T');
+  goverlayform.OnKeyDown(goverlayform, K, [ssCtrl]);
+  PumpUi;
+  AssertEquals('Ctrl+T toggles back', ModeBefore, Ord(Ui.CanvasCtrl.CanvasTextMode));
+
+  // Custom YAML warning replaces the save-state claim.
+  Ui.SetCustomYamlMode(True);
+  PumpUi;
+  AssertTrue('custom YAML warning in footer',
+    Pos('Custom YAML', Ui.StatusLiveText) > 0);
+  Ui.SetCustomYamlMode(False);
+  Ui.FlushPendingAutosave;
+  PumpUi;
 end;
 
 procedure TGoverlayGuiTests.TestDlssEnablerTagMatchingNoFalseUpdate;
@@ -12603,6 +12936,1042 @@ begin
   finally
     goverlayform.FGamepadNavItem.Checked := True;
     goverlayform.GamepadNavMenuItemClick(goverlayform.FGamepadNavItem);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestMangoHudEnginePillPositionThemeAndTabSwitching;
+var
+  OrigEngine: TMangoHudEngine;
+  OrigTheme: TThemeMode;
+  OrigRuntimeProfile: Boolean;
+  OrigMockNext: Integer;
+  Panel: TPanel;
+begin
+  OrigEngine := goverlayform.FMangoHudEngine;
+  OrigTheme := CurrentTheme;
+  OrigRuntimeProfile := goverlayform.FRuntimeProfile;
+  OrigMockNext := goverlayform.FMockMangoHudNextInstalled;
+  Panel := TPanel.Create(nil);
+  try
+    goverlayform.FMockMangoHudNextInstalled := 1;
+    goverlayform.FRuntimeProfile := True;
+    goverlayform.FActiveGameName := 'EnginePillTestGame';
+    goverlayform.FActiveGamePath := '/tmp/EnginePillTestGame';
+    goverlayform.FActiveGameIsNonSteam := True;
+    goverlayform.FActiveGameAppId := '';
+
+    goverlayform.FMangoHudEnginePill.SetEngine(mheClassic, True);
+    goverlayform.mangohudLabelClick(nil);
+    Application.ProcessMessages;
+
+    AssertTrue('Engine pill visible on MangoHud tab', goverlayform.FMangoHudEnginePill.Visible);
+    AssertTrue('Profile pill visible on MangoHud tab', goverlayform.FGameProfilePill.Visible);
+    AssertTrue('Engine pill positioned left of profile pill',
+      goverlayform.FMangoHudEnginePill.ContainerPanel.Left + goverlayform.FMangoHudEnginePill.ContainerPanel.Width <
+      goverlayform.FGameProfilePill.ContainerPanel.Left);
+    AssertFalse('Profile pill unlocked in Classic mode', goverlayform.FGameProfilePill.LockedToGlobal);
+    AssertTrue('Classic presetTabSheet visible', goverlayform.presetTabSheet.TabVisible);
+    AssertFalse('Next PresetTabSheet hidden in Classic', goverlayform.nextPresetTabSheet.TabVisible);
+    AssertFalse('Next DesignerTabSheet hidden in Classic', goverlayform.nextDesignerTabSheet.TabVisible);
+    AssertFalse('Next SettingsTabSheet hidden in Classic', goverlayform.nextSettingsTabSheet.TabVisible);
+
+    // Switch to Next via pill
+    goverlayform.FMangoHudEnginePill.PerformNextClick;
+    Application.ProcessMessages;
+
+    AssertTrue('Engine switched to mheNext', goverlayform.FMangoHudEngine = mheNext);
+    AssertTrue('Next PresetTabSheet visible', goverlayform.nextPresetTabSheet.TabVisible);
+    AssertTrue('Next DesignerTabSheet visible', goverlayform.nextDesignerTabSheet.TabVisible);
+    AssertTrue('Next SettingsTabSheet visible', goverlayform.nextSettingsTabSheet.TabVisible);
+    AssertTrue('Next PresetTabSheet active after switching engine',
+      goverlayform.goverlayPageControl.ActivePage = goverlayform.nextPresetTabSheet);
+    AssertFalse('Classic presetTabSheet hidden in Next', goverlayform.presetTabSheet.TabVisible);
+    AssertTrue('Profile pill locked to Global in Next mode', goverlayform.FGameProfilePill.LockedToGlobal);
+    AssertTrue('GetMangoHudLaunchEnv uses MANGOHUD_NEXT=1 and DISABLE_MANGOHUD=1',
+      (Pos('MANGOHUD_NEXT=1', goverlayform.GetMangoHudLaunchEnv) > 0) and
+      (Pos('DISABLE_MANGOHUD=1', goverlayform.GetMangoHudLaunchEnv) > 0));
+
+    // Theme refresh keeps Tag=9999 and visibility
+    goverlayform.themeMenuItemClick(nil);
+    AssertEquals('Engine pill keeps Tag=9999 after theme switch', 9999,
+      goverlayform.FMangoHudEnginePill.ContainerPanel.Tag);
+    AssertTrue('Engine pill remains visible after theme switch', goverlayform.FMangoHudEnginePill.Visible);
+
+    // Engine pill hidden on MangoHud tab when mangohud-next is not installed
+    goverlayform.FMockMangoHudNextInstalled := 0;
+    goverlayform.UpdateMangoHudEnginePillUI;
+    AssertFalse('Engine pill hidden on MangoHud tab when mangohud-next is not installed',
+      goverlayform.FMangoHudEnginePill.Visible);
+    goverlayform.FMockMangoHudNextInstalled := 1;
+    goverlayform.UpdateMangoHudEnginePillUI;
+    AssertTrue('Engine pill visible again when mangohud-next is installed',
+      goverlayform.FMangoHudEnginePill.Visible);
+
+    // Leaving MangoHud hides engine pill and unlocks profile pill
+    goverlayform.gamesLabelClick(nil);
+    Application.ProcessMessages;
+    AssertFalse('Engine pill hidden on Games tab', goverlayform.FMangoHudEnginePill.Visible);
+    AssertFalse('Profile pill unlocked outside MangoHud', goverlayform.FGameProfilePill.LockedToGlobal);
+  finally
+    goverlayform.FMockMangoHudNextInstalled := OrigMockNext;
+    if CurrentTheme <> OrigTheme then
+      goverlayform.themeMenuItemClick(nil);
+    goverlayform.FMangoHudEnginePill.SetEngine(OrigEngine, True);
+    goverlayform.FRuntimeProfile := OrigRuntimeProfile;
+    goverlayform.FActiveGameName := '';
+    goverlayform.gamesLabelClick(nil);
+    Panel.Free;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestMangoHudNextPresetsYamlAndCustomMode;
+var
+  OrigEngine: TMangoHudEngine;
+  YamlPath, StatePath: string;
+  SL: TStringList;
+begin
+  OrigEngine := goverlayform.FMangoHudEngine;
+  YamlPath := TConfigManager.GetMangoHudNextYamlPath;
+  StatePath := TConfigManager.GetMangoHudNextStatePath;
+  SL := TStringList.Create;
+  try
+    if FileExists(YamlPath) then DeleteFile(YamlPath);
+    if FileExists(StatePath) then DeleteFile(StatePath);
+
+    goverlayform.FMangoHudEnginePill.SetEngine(mheNext, True);
+    goverlayform.mangohudLabelClick(nil);
+    Application.ProcessMessages;
+
+    goverlayform.FMangoHudNextUi.SelectPreset(mnpFpsOnly);
+    goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+    Application.ProcessMessages;
+    AssertTrue('MangoHud.yml created by Next preset', FileExists(YamlPath));
+    SL.LoadFromFile(YamlPath);
+    AssertTrue('FPS Only preset emits FPS metric', Pos('FPS', SL.Text) > 0);
+    AssertFalse('FPS Only preset omits frametime graph', Pos('FRAMETIMES', SL.Text) > 0);
+
+    // Color theme selection updates YAML and repaints cleanly
+    goverlayform.FMangoHudNextUi.SelectColorTheme(mncGoverlay);
+    goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+    Application.ProcessMessages;
+    SL.LoadFromFile(YamlPath);
+    AssertTrue('Goverlay color theme writes c0c0c0 into MangoHud.yml',
+      Pos('c0c0c0', SL.Text) > 0);
+
+    goverlayform.themeMenuItemClick(nil);
+    goverlayform.themeMenuItemClick(nil);
+
+    // Custom YAML preservation
+    goverlayform.FMangoHudNextUi.SetCustomYamlMode(True);
+    SL.Text := '# custom manual yaml' + LineEnding + 'options:' + LineEnding + '  font_size: 30' + LineEnding;
+    SL.SaveToFile(YamlPath);
+    goverlayform.FMangoHudNextUi.SaveConfig;
+    SL.LoadFromFile(YamlPath);
+    AssertTrue('Custom YAML preserves manual edits on SaveConfig', Pos('font_size: 30', SL.Text) > 0);
+  finally
+    goverlayform.FMangoHudNextUi.SetCustomYamlMode(False);
+    goverlayform.FMangoHudEnginePill.SetEngine(OrigEngine, True);
+    goverlayform.gamesLabelClick(nil);
+    SL.Free;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestMangoHudNextMissingDependencyBanner;
+var
+  OrigEngine: TMangoHudEngine;
+  OrigMockClassic, OrigMockNext: Integer;
+begin
+  OrigEngine := goverlayform.FMangoHudEngine;
+  OrigMockClassic := goverlayform.FMockMangoHudInstalled;
+  OrigMockNext := goverlayform.FMockMangoHudNextInstalled;
+  try
+    goverlayform.FMockMangoHudInstalled := 1;
+    goverlayform.FMockMangoHudNextInstalled := 0;
+
+    goverlayform.FMangoHudEnginePill.SetEngine(mheNext, True);
+    goverlayform.mangohudLabelClick(nil);
+    Application.ProcessMessages;
+
+    AssertTrue('Next missing banner visible when Next mocked missing',
+      Assigned(goverlayform.FMangoHudNextMissingBanner) and goverlayform.FMangoHudNextMissingBanner.Visible);
+
+    // Switching to Classic (mocked installed) hides Next banner
+    goverlayform.FMangoHudEnginePill.PerformClassicClick;
+    Application.ProcessMessages;
+    AssertFalse('Next missing banner hidden in Classic mode',
+      Assigned(goverlayform.FMangoHudNextMissingBanner) and goverlayform.FMangoHudNextMissingBanner.Visible);
+
+    // Mock Next installed and switch back
+    goverlayform.FMockMangoHudNextInstalled := 1;
+    goverlayform.FMangoHudEnginePill.PerformNextClick;
+    Application.ProcessMessages;
+    AssertFalse('Next missing banner hidden when Next mocked installed',
+      Assigned(goverlayform.FMangoHudNextMissingBanner) and goverlayform.FMangoHudNextMissingBanner.Visible);
+  finally
+    goverlayform.FMockMangoHudInstalled := OrigMockClassic;
+    goverlayform.FMockMangoHudNextInstalled := OrigMockNext;
+    goverlayform.FMangoHudEnginePill.SetEngine(OrigEngine, True);
+    goverlayform.gamesLabelClick(nil);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestMangoHudNextChipBorderInspector;
+var
+  OrigEngine: TMangoHudEngine;
+  YamlPath: string;
+  SL: TStringList;
+  Doc: TMhDesignerDoc;
+  W: TMhWindow;
+  Sec: TMhSection;
+  Row: TMhRow;
+  wi, si, ri, ci, FoundW, FoundS, FoundR, FoundC: Integer;
+begin
+  OrigEngine := goverlayform.FMangoHudEngine;
+  YamlPath := TConfigManager.GetMangoHudNextYamlPath;
+  SL := TStringList.Create;
+  try
+    goverlayform.FMangoHudEnginePill.SetEngine(mheNext, True);
+    goverlayform.mangohudLabelClick(nil);
+    Application.ProcessMessages;
+
+    goverlayform.FMangoHudNextUi.SelectPreset(mnpDefault);
+    goverlayform.FMangoHudNextUi.InsertPaletteChip('gpu_temp');
+    Application.ProcessMessages;
+
+    // Locate the inserted GPU.TEMP chip and select it on the canvas so the
+    // Chip Inspector (with border controls) is synced to it.
+    Doc := goverlayform.FMangoHudNextUi.Config.DesignerDoc;
+    FoundW := -1; FoundS := -1; FoundR := -1; FoundC := -1;
+    for wi := 0 to Doc.WindowCount - 1 do
+    begin
+      W := Doc.Windows[wi];
+      for si := 0 to W.SectionCount - 1 do
+      begin
+        Sec := W.Sections[si];
+        for ri := 0 to Sec.RowCount - 1 do
+        begin
+          Row := Sec.Rows[ri];
+          for ci := 0 to Row.ChipCount - 1 do
+            if Row.Chips[ci].MetricKey = 'GPU.TEMP' then
+            begin
+              FoundW := wi; FoundS := si; FoundR := ri; FoundC := ci;
+            end;
+        end;
+      end;
+    end;
+    AssertTrue('GPU.TEMP chip present for border editing', FoundC >= 0);
+    goverlayform.FMangoHudNextUi.CanvasCtrl.Select(FoundW, FoundS, FoundR, FoundC);
+    Application.ProcessMessages;
+
+    AssertTrue('Border top toggle visible in Chip Inspector',
+      Assigned(goverlayform.FMangoHudNextUi.GetChipBorderButton(0)) and
+      goverlayform.FMangoHudNextUi.GetChipBorderButton(0).Visible);
+    AssertTrue('Border color edit visible in Chip Inspector',
+      Assigned(goverlayform.FMangoHudNextUi.ChipBorderColorEdit) and
+      goverlayform.FMangoHudNextUi.ChipBorderColorEdit.Visible);
+    AssertTrue('Border thickness spin visible in Chip Inspector',
+      Assigned(goverlayform.FMangoHudNextUi.ChipBorderThickSpin) and
+      goverlayform.FMangoHudNextUi.ChipBorderThickSpin.Visible);
+
+    goverlayform.FMangoHudNextUi.ChipBorderColorEdit.Text := 'ff8800';
+    goverlayform.FMangoHudNextUi.ChipBorderThickSpin.Value := 3;
+    goverlayform.FMangoHudNextUi.GetChipBorderButton(0).Click;
+    Application.ProcessMessages;
+    goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+    Application.ProcessMessages;
+
+    AssertTrue('MangoHud.yml written after border edit', FileExists(YamlPath));
+    SL.LoadFromFile(YamlPath);
+    AssertTrue('YAML carries scalar border: top', Pos('border: top', SL.Text) > 0);
+    AssertTrue('YAML carries border_color', Pos('border_color: "ff8800"', SL.Text) > 0);
+    AssertTrue('YAML carries border_thickness 3', Pos('border_thickness: 3', SL.Text) > 0);
+  finally
+    goverlayform.FMangoHudNextUi.SelectPreset(mnpDefault);
+    goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+    goverlayform.FMangoHudEnginePill.SetEngine(OrigEngine, True);
+    goverlayform.gamesLabelClick(nil);
+    SL.Free;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestMangoHudNextDesignerKeyboardShortcuts;
+var
+  OrigEngine: TMangoHudEngine;
+  Doc: TMhDesignerDoc;
+  W: TMhWindow;
+  Sec: TMhSection;
+  Row: TMhRow;
+  wi, si, ri, ci, CountBefore: Integer;
+  HitW, HitS, HitR, HitC, HitX, HitY: Integer;
+  Found: Boolean;
+  Evt: TKeyEvent;
+  K: Word;
+
+  procedure SendKey(AKey: Word; AShift: TShiftState);
+  begin
+    K := AKey;
+    Evt := goverlayform.OnKeyDown;
+    Evt(goverlayform, K, AShift);
+  end;
+
+  function CountGpuTempChips: Integer;
+  var
+    a, b, c, d: Integer;
+  begin
+    Result := 0;
+    for a := 0 to Doc.WindowCount - 1 do
+      for b := 0 to Doc.Windows[a].SectionCount - 1 do
+        for c := 0 to Doc.Windows[a].Sections[b].RowCount - 1 do
+          for d := 0 to Doc.Windows[a].Sections[b].Rows[c].ChipCount - 1 do
+            if Doc.Windows[a].Sections[b].Rows[c].Chips[d].MetricKey = 'GPU.TEMP' then
+              Inc(Result);
+  end;
+
+begin
+  OrigEngine := goverlayform.FMangoHudEngine;
+  try
+    goverlayform.FMangoHudEnginePill.SetEngine(mheNext, True);
+    goverlayform.mangohudLabelClick(nil);
+    Application.ProcessMessages;
+    goverlayform.goverlayPageControl.ActivePage :=
+      goverlayform.FMangoHudNextUi.DesignerTabSheet;
+    Application.ProcessMessages;
+
+    goverlayform.FMangoHudNextUi.SelectPreset(mnpDefault);
+    goverlayform.FMangoHudNextUi.InsertPaletteChip('gpu_temp');
+    Application.ProcessMessages;
+    Doc := goverlayform.FMangoHudNextUi.Config.DesignerDoc;
+    CountBefore := CountGpuTempChips;
+    AssertTrue('inserted GPU.TEMP chip present for keyboard test', CountBefore >= 1);
+
+    // Realistic user path: focus sits in a text edit (e.g. palette search
+    // or an inspector field), then the user clicks the chip on the canvas.
+    goverlayform.FMangoHudNextUi.ChipBorderThickSpin.SetFocus;
+    Application.ProcessMessages;
+
+    // Find paint-box coordinates that hit some chip.
+    HitX := -1; HitY := -1; Found := False;
+    HitY := 0;
+    while (HitY <= 600) and (not Found) do
+    begin
+      HitX := 0;
+      while (HitX <= 900) and (not Found) do
+      begin
+        if goverlayform.FMangoHudNextUi.CanvasCtrl.HitTest(
+             HitX, HitY, HitW, HitS, HitR, HitC) and (HitC >= 0) and
+           (Doc.Windows[HitW].Sections[HitS].Rows[HitR].Chips[HitC].MetricKey = 'GPU.TEMP') then
+          Found := True
+        else
+          Inc(HitX, 4);
+      end;
+      if not Found then Inc(HitY, 4);
+    end;
+    AssertTrue('canvas hit-test finds a chip to click', Found);
+    goverlayform.FMangoHudNextUi.CanvasCtrl.PaintBoxMouseDown(
+      nil, mbLeft, [], HitX, HitY);
+    Application.ProcessMessages;
+    AssertTrue('canvas click moves focus off text controls, active=' +
+      IfThen(Assigned(Screen.ActiveControl), Screen.ActiveControl.ClassName, '<nil>'),
+      not Assigned(Screen.ActiveControl) or
+      not ((Screen.ActiveControl is TEdit) or (Screen.ActiveControl is TSpinEdit) or
+           (Screen.ActiveControl is TComboBox) or (Screen.ActiveControl is TMemo)));
+
+    // Delete through the real form key path (the AppKeyDownHook chain),
+    // not by calling the canvas handler directly.
+    SendKey(46, []); // VK_DELETE
+    Application.ProcessMessages;
+    AssertEquals('Delete key removes the clicked chip',
+      CountBefore - 1, CountGpuTempChips);
+
+    // Ctrl+Z through the same path restores it.
+    SendKey(Ord('Z'), [ssCtrl]);
+    Application.ProcessMessages;
+    AssertEquals('Ctrl+Z undoes the delete', CountBefore, CountGpuTempChips);
+
+    // Ctrl+X cuts (removes, undoable) through the same path. The undo
+    // above clears the canvas selection, so click the chip again first,
+    // exactly as a user would.
+    goverlayform.FMangoHudNextUi.CanvasCtrl.PaintBoxMouseDown(
+      nil, mbLeft, [], HitX, HitY);
+    Application.ProcessMessages;
+    SendKey(Ord('X'), [ssCtrl]);
+    Application.ProcessMessages;
+    AssertEquals('Ctrl+X cuts the selected chip',
+      CountBefore - 1, CountGpuTempChips);
+
+    SendKey(Ord('Z'), [ssCtrl]);
+    Application.ProcessMessages;
+    AssertEquals('Ctrl+Z undoes the cut', CountBefore, CountGpuTempChips);
+
+    // Ctrl+C copies without mutating; Delete removes; Ctrl+V pastes back.
+    goverlayform.FMangoHudNextUi.CanvasCtrl.PaintBoxMouseDown(
+      nil, mbLeft, [], HitX, HitY);
+    Application.ProcessMessages;
+    SendKey(Ord('C'), [ssCtrl]);
+    Application.ProcessMessages;
+    AssertEquals('Ctrl+C does not mutate the document',
+      CountBefore, CountGpuTempChips);
+    SendKey(46, []); // VK_DELETE
+    Application.ProcessMessages;
+    AssertEquals('Delete after copy removes the chip',
+      CountBefore - 1, CountGpuTempChips);
+    SendKey(Ord('V'), [ssCtrl]);
+    Application.ProcessMessages;
+    AssertEquals('Ctrl+V pastes the copied chip back',
+      CountBefore, CountGpuTempChips);
+    SendKey(Ord('Z'), [ssCtrl]);
+    Application.ProcessMessages;
+    AssertEquals('Ctrl+Z undoes the paste',
+      CountBefore - 1, CountGpuTempChips);
+  finally
+    goverlayform.FMangoHudNextUi.SelectPreset(mnpDefault);
+    goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+    goverlayform.FMangoHudEnginePill.SetEngine(OrigEngine, True);
+    goverlayform.gamesLabelClick(nil);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestMangoHudNextMuralNavigation;
+var
+  OrigEngine: TMangoHudEngine;
+  Nav: TGamepadNavManager;
+  List: TList;
+  Evt: TKeyEvent;
+  K: Word;
+  Handled: Boolean;
+  FocusBefore, FocusAfter: string;
+  PanelClean, PanelCompact, PanelTelemetry: TPanel;
+
+  procedure SendKey(AKey: Word; AShift: TShiftState);
+  begin
+    K := AKey;
+    Evt := goverlayform.OnKeyDown;
+    Evt(goverlayform, K, AShift);
+  end;
+
+begin
+  OrigEngine := goverlayform.FMangoHudEngine;
+  Nav := goverlayform.FGamepadNav;
+  List := TList.Create;
+  try
+    goverlayform.FMangoHudEnginePill.SetEngine(mheNext, True);
+    goverlayform.mangohudLabelClick(nil);
+    Application.ProcessMessages;
+    goverlayform.FMangoHudNextUi.ReloadThemes;
+    Application.ProcessMessages;
+
+    // Scrollbar: visible with proportional range at default window size.
+    AssertTrue('mural vertical scrollbar visible when content exceeds viewport',
+      goverlayform.FMangoHudNextUi.MuralScrollBox.VertScrollBar.Visible);
+    AssertTrue('scrollbar range exceeds page size',
+      goverlayform.FMangoHudNextUi.MuralScrollBox.VertScrollBar.Range >
+      goverlayform.FMangoHudNextUi.MuralScrollBox.VertScrollBar.Page);
+
+    // Density: three horizontal cards share the first row at default width.
+    PanelClean := goverlayform.FMangoHudNextUi.GetMuralCardPanel('horizontal-clean');
+    PanelCompact := goverlayform.FMangoHudNextUi.GetMuralCardPanel('horizontal-compact-ribbon');
+    PanelTelemetry := goverlayform.FMangoHudNextUi.GetMuralCardPanel('horizontal-telemetry-deck');
+    AssertTrue('mural card panels resolve for layout asserts',
+      Assigned(PanelClean) and Assigned(PanelCompact) and Assigned(PanelTelemetry));
+    AssertEquals('second horizontal card shares first row',
+      PanelClean.Top, PanelCompact.Top);
+    AssertEquals('third horizontal card shares first row (3 columns)',
+      PanelClean.Top, PanelTelemetry.Top);
+
+    // Compact hero at the default (low) viewport height.
+    AssertTrue('Stock hero is compact at default height',
+      goverlayform.FMangoHudNextUi.MuralStockPanel.Height < 168);
+
+    // Wheel over the mural scrolls via the forwarder.
+    goverlayform.FMangoHudNextUi.MuralScrollBox.VertScrollBar.Position := 0;
+    goverlayform.FMangoHudNextUi.MuralMouseWheelPublic(nil, [], -120, Point(10, 10), Handled);
+    Application.ProcessMessages;
+    AssertTrue('wheel delta handled', Handled);
+    AssertTrue('wheel moved scrollbar down',
+      goverlayform.FMangoHudNextUi.MuralScrollBox.VertScrollBar.Position > 0);
+    goverlayform.FMangoHudNextUi.MuralScrollBox.VertScrollBar.Position := 0;
+
+    // Keyboard focus: Down enters nav mode, Home goes to Stock, Down moves,
+    // Enter applies the focused card.
+    SendKey(36, []); // VK_HOME
+    Application.ProcessMessages;
+    AssertTrue('keyboard nav mode active after Home', goverlayform.FMangoHudNextUi.MuralNavActive);
+    AssertEquals('Home focuses pinned Stock', STOCK_THEME_ID,
+      goverlayform.FMangoHudNextUi.MuralFocusThemeId);
+    SendKey(40, []); // VK_DOWN
+    Application.ProcessMessages;
+    FocusAfter := goverlayform.FMangoHudNextUi.MuralFocusThemeId;
+    AssertTrue('Down moves focus off Stock', FocusAfter <> STOCK_THEME_ID);
+    SendKey(13, []); // VK_RETURN
+    Application.ProcessMessages;
+    AssertEquals('Enter applies the focused theme',
+      FocusAfter, goverlayform.FMangoHudNextUi.Config.ActiveTheme);
+
+    // Mouse click clears keyboard-nav mode and updates active state in-place
+    // without freeing the clicked card panel inside its own OnClick handler.
+    PanelClean := goverlayform.FMangoHudNextUi.GetMuralCardPanel('horizontal-clean');
+    AssertTrue('horizontal-clean panel exists before click', Assigned(PanelClean));
+    if Assigned(PanelClean.OnMouseEnter) then
+      PanelClean.OnMouseEnter(PanelClean);
+    goverlayform.FMangoHudNextUi.MuralClickThemeCard('horizontal-clean');
+    Application.ProcessMessages;
+    AssertFalse('mouse click clears keyboard nav mode',
+      goverlayform.FMangoHudNextUi.MuralNavActive);
+    AssertEquals('mouse click applies its theme', 'horizontal-clean',
+      goverlayform.FMangoHudNextUi.Config.ActiveTheme);
+    AssertTrue('clicked card panel is preserved in-place',
+      goverlayform.FMangoHudNextUi.GetMuralCardPanel('horizontal-clean') = PanelClean);
+
+    // Filtering frees hovered card panels via ClearMuralCards; FHoveredPresetCard
+    // must be cleared so subsequent MouseLeave does not dereference freed memory.
+    goverlayform.FMangoHudNextUi.SetMuralFilter('minimal');
+    Application.ProcessMessages;
+    if Assigned(goverlayform.FMangoHudNextUi.MuralStockPanel.OnMouseLeave) then
+      goverlayform.FMangoHudNextUi.MuralStockPanel.OnMouseLeave(
+        goverlayform.FMangoHudNextUi.MuralStockPanel);
+    goverlayform.FMangoHudNextUi.SetMuralFilter('all');
+    Application.ProcessMessages;
+
+    // Gamepad: collector includes card panels but not their graphic
+    // children; directional move + confirm applies.
+    Nav.ActiveWindowOverride := 1;
+    Nav.CollectFocusableControls(goverlayform, List);
+    AssertTrue('collector includes pinned Stock panel',
+      List.IndexOf(goverlayform.FMangoHudNextUi.MuralStockPanel) >= 0);
+    PanelTelemetry := goverlayform.FMangoHudNextUi.GetMuralCardPanel('horizontal-telemetry-deck');
+    AssertTrue('collector includes theme card panel',
+      List.IndexOf(PanelTelemetry) >= 0);
+    AssertTrue('collector excludes stock preview image child',
+      List.IndexOf(goverlayform.FMangoHudNextUi.MuralStockPanel.Controls[0]) < 0);
+    Nav.FocusControlExplicit(goverlayform.FMangoHudNextUi.MuralStockPanel);
+    Application.ProcessMessages;
+    AssertTrue('gaDown handled from Stock panel', Nav.HandleAction(gaDown));
+    AssertTrue('gamepad focus moved off Stock panel',
+      Assigned(Nav.FocusedControl) and
+      (Nav.FocusedControl <> goverlayform.FMangoHudNextUi.MuralStockPanel));
+    Nav.FocusControlExplicit(PanelTelemetry);
+    AssertTrue('gaConfirm handled on card panel', Nav.HandleAction(gaConfirm));
+    Application.ProcessMessages;
+    AssertEquals('gamepad confirm applies the focused card theme',
+      'horizontal-telemetry-deck', goverlayform.FMangoHudNextUi.Config.ActiveTheme);
+  finally
+    if Assigned(Nav) then
+    begin
+      Nav.ActiveWindowOverride := -1;
+      Nav.NotifyRealMouseMove;
+    end;
+    List.Free;
+    goverlayform.FMangoHudNextUi.SetCustomYamlMode(False);
+    goverlayform.FMangoHudNextUi.SelectPreset(mnpDefault);
+    goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+    goverlayform.FMangoHudEnginePill.SetEngine(OrigEngine, True);
+    goverlayform.gamesLabelClick(nil);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestMangoHudNextThemesWallAndCustomMode;
+var
+  OrigEngine: TMangoHudEngine;
+  OrigFormWidth: Integer;
+  OrigFormHeight: Integer;
+  SearchBefore: Integer;
+  UserThemesDir, YamlPath, StatePath: string;
+  SL: TStringList;
+  TestSec: TMhSection;
+  TestRow: TMhRow;
+  TestChip: TMhChip;
+  TestWin: TMhWindow;
+  TestDoc: TMhDesignerDoc;
+  MW, MH: Integer;
+begin
+  OrigEngine := goverlayform.FMangoHudEngine;
+  OrigFormWidth := goverlayform.Width;
+  OrigFormHeight := goverlayform.Height;
+  UserThemesDir := TConfigManager.GetMangoHudNextUserThemesDir;
+  YamlPath := TConfigManager.GetMangoHudNextYamlPath;
+  StatePath := TConfigManager.GetMangoHudNextStatePath;
+  SL := TStringList.Create;
+  try
+    if FileExists(YamlPath) then DeleteFile(YamlPath);
+    if FileExists(StatePath) then DeleteFile(StatePath);
+
+    goverlayform.FMangoHudEnginePill.SetEngine(mheNext, True);
+    goverlayform.mangohudLabelClick(nil);
+    Application.ProcessMessages;
+
+    AssertTrue('Next Themes tab active on entering MangoHud Next',
+      goverlayform.goverlayPageControl.ActivePage = goverlayform.nextPresetTabSheet);
+    AssertTrue('Themes tab visible in Next', goverlayform.nextPresetTabSheet.TabVisible);
+    AssertEquals('First Next subtab caption is Themes', 'Themes',
+      goverlayform.nextPresetTabSheet.Caption);
+
+    goverlayform.FMangoHudNextUi.ReloadThemes;
+    AssertTrue('Bundled horizontal-clean discovered in UI registry',
+      Assigned(goverlayform.FMangoHudNextUi.ThemeRegistry.FindById('horizontal-clean')));
+    AssertTrue('Bundled horizontal-clean is editable in Designer',
+      goverlayform.FMangoHudNextUi.ThemeRegistry.FindById('horizontal-clean').IsEditable);
+    // Theme selection lives only on the Themes mural: no Browse All
+    // strip/modal, no pickers duplicated in Designer or Settings.
+    AssertTrue('Themes mural search visible',
+      Assigned(goverlayform.FMangoHudNextUi.MuralSearchEdit) and
+      goverlayform.FMangoHudNextUi.MuralSearchEdit.Visible);
+    AssertTrue('Themes mural Stock pinned card visible',
+      Assigned(goverlayform.FMangoHudNextUi.MuralStockPanel) and
+      goverlayform.FMangoHudNextUi.MuralStockPanel.Visible);
+    AssertEquals('Builder Mode shows Stock as selected theme card',
+      1, goverlayform.FMangoHudNextUi.VisibleThemeCardCount);
+    AssertEquals('Builder Mode defaults to Stock theme',
+      STOCK_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
+    AssertTrue('Bundled themes render as mural cards',
+      goverlayform.FMangoHudNextUi.MuralVisibleCardCount >= 7);
+    AssertTrue('horizontal-clean mural card present',
+      goverlayform.FMangoHudNextUi.MuralCardIndexOfTheme('horizontal-clean') >= 0);
+    AssertEquals('Horizontal section header shows bundled count',
+      'Horizontal · 4', goverlayform.FMangoHudNextUi.GetMuralHeaderCaption('horizontal'));
+    AssertTrue('Horizontal preview area is shorter than Vertical preview area',
+      (goverlayform.FMangoHudNextUi.MuralCardImageHeight('horizontal-clean') >= 0) and
+      (goverlayform.FMangoHudNextUi.MuralCardImageHeight('horizontal-clean') <
+       goverlayform.FMangoHudNextUi.MuralCardImageHeight('vertical-minimal-stack')));
+    AssertTrue('Vertical themes appear before Horizontal themes in mural',
+      Assigned(goverlayform.FMangoHudNextUi.GetMuralCardPanel('vertical-minimal-stack')) and
+      Assigned(goverlayform.FMangoHudNextUi.GetMuralCardPanel('horizontal-clean')) and
+      (goverlayform.FMangoHudNextUi.GetMuralCardPanel('vertical-minimal-stack').Top <
+       goverlayform.FMangoHudNextUi.GetMuralCardPanel('horizontal-clean').Top));
+    SearchBefore := goverlayform.FMangoHudNextUi.MuralSearchEdit.Width;
+
+    // Maximized window: mural expands to full tab width (no centered
+    // 920px column) and the wrapper hugs the left pad.
+    goverlayform.Width := 2100;
+    goverlayform.Height := 1300;
+    Application.ProcessMessages;
+    goverlayform.FMangoHudNextUi.Reflow(goverlayform.ClientWidth, goverlayform.ClientHeight);
+    Application.ProcessMessages;
+    AssertTrue('Themes mural Stock card fills wide window width',
+      goverlayform.FMangoHudNextUi.MuralStockPanel.Width > 1400);
+    AssertEquals('Themes wrapper left pad on wide window',
+      20, goverlayform.FMangoHudNextUi.MuralStockPanel.Parent.Left);
+    AssertEquals('Stock card fills mural wrapper width',
+      goverlayform.FMangoHudNextUi.MuralStockPanel.Parent.Width,
+      goverlayform.FMangoHudNextUi.MuralStockPanel.Width);
+    AssertTrue('Stock hero preview is enlarged',
+      goverlayform.FMangoHudNextUi.MuralStockPanel.Controls[0].Width >= 280);
+    AssertTrue('Mural search flexes wider at wide window width',
+      goverlayform.FMangoHudNextUi.MuralSearchEdit.Width > SearchBefore + 100);
+    AssertEquals('User Themes Folder shares the toolbar row',
+      goverlayform.FMangoHudNextUi.MuralSearchEdit.Top,
+      goverlayform.FMangoHudNextUi.MuralFolderBtn.Top);
+    AssertTrue('Folder button sits right of the search field',
+      goverlayform.FMangoHudNextUi.MuralFolderBtn.Left >
+      goverlayform.FMangoHudNextUi.MuralSearchEdit.Left +
+      goverlayform.FMangoHudNextUi.MuralSearchEdit.Width);
+    goverlayform.Width := OrigFormWidth;
+    goverlayform.Height := OrigFormHeight;
+    Application.ProcessMessages;
+
+    // Test chip insertion + debounced autosave
+    goverlayform.FMangoHudNextUi.SelectPreset(mnpFpsOnly);
+    goverlayform.FMangoHudNextUi.InsertPaletteChip('gpu_temp');
+    goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+    AssertTrue('MangoHud.yml written after FlushPendingAutosave', FileExists(YamlPath));
+    SL.LoadFromFile(YamlPath);
+    AssertTrue('Inserted gpu_temp compiled to MangoHud.yml', Pos('[GPU, 0, TEMP]', SL.Text) > 0);
+
+    // Designer keyboard editing + zoom (designer-beginner-canvas-first):
+    // Delete removes the inserted chip through the canvas key path, Ctrl+Z restores it.
+    AssertTrue('Canvas starts in Fit zoom',
+      goverlayform.FMangoHudNextUi.CanvasCtrl.ZoomFit);
+    goverlayform.FMangoHudNextUi.CanvasCtrl.SetPercentZoom;
+    AssertFalse('Percent zoom leaves Fit mode',
+      goverlayform.FMangoHudNextUi.CanvasCtrl.ZoomFit);
+    goverlayform.FMangoHudNextUi.CanvasCtrl.SetFitZoom;
+    AssertTrue('SetFitZoom restores Fit mode',
+      goverlayform.FMangoHudNextUi.CanvasCtrl.ZoomFit);
+    AssertTrue('Delete key handled by canvas',
+      goverlayform.FMangoHudNextUi.CanvasCtrl.HandleKeyDown(46, [])); // VK_DELETE
+    AssertTrue('Ctrl+Z key handled by canvas',
+      goverlayform.FMangoHudNextUi.CanvasCtrl.HandleKeyDown(Ord('Z'), [ssCtrl]));
+    goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+
+    // Canvas Labels/Values text mode + hover (designer-canvas-labels-values)
+    AssertTrue('Canvas defaults to Labels text mode',
+      goverlayform.FMangoHudNextUi.CanvasCtrl.CanvasTextMode = ctmLabels);
+    goverlayform.FMangoHudNextUi.CanvasCtrl.SetCanvasTextMode(ctmValues);
+    AssertTrue('SetCanvasTextMode(ctmValues) switches mode',
+      goverlayform.FMangoHudNextUi.CanvasCtrl.CanvasTextMode = ctmValues);
+    goverlayform.FMangoHudNextUi.CanvasCtrl.SetCanvasTextMode(ctmLabels);
+    AssertTrue('SetCanvasTextMode(ctmLabels) restores labels',
+      goverlayform.FMangoHudNextUi.CanvasCtrl.CanvasTextMode = ctmLabels);
+    AssertFalse('Hover outside canvas reports no chip',
+      goverlayform.FMangoHudNextUi.CanvasCtrl.HoverAt(-1000, -1000));
+    AssertEquals('Hover chip cleared after outside hover',
+      -1, goverlayform.FMangoHudNextUi.CanvasCtrl.HoverChip);
+
+    // Two-column aligned measurement (designer-canvas-table-alignment):
+    // text chips at font 16 measure Round(len*16*0.58)+8 px wide.
+    // Col maxima come from different rows (long label in row 1, long value
+    // in row 2), so the aligned pair width exceeds every flow row width.
+    TestSec := TMhSection.Create;
+    try
+      TestSec.Padding := 10;
+      TestSec.ColGap := 10;
+      TestSec.RowGap := -2;
+      TestRow := TMhRow.Create;
+      TestChip := TMhChip.Create;
+      TestChip.Kind := mckText; TestChip.Text := 'Medium Name Row'; TestChip.FontSize := 16;
+      TestRow.AddChip(TestChip);
+      TestSec.AddRow(TestRow);
+      TestRow := TMhRow.Create;
+      TestChip := TMhChip.Create;
+      TestChip.Kind := mckText; TestChip.Text := 'Temp / Power'; TestChip.FontSize := 16;
+      TestRow.AddChip(TestChip);
+      TestChip := TMhChip.Create;
+      TestChip.Kind := mckText; TestChip.Text := 'CPU Load'; TestChip.FontSize := 16;
+      TestRow.AddChip(TestChip);
+      TestSec.AddRow(TestRow);
+      TestRow := TMhRow.Create;
+      TestChip := TMhChip.Create;
+      TestChip.Kind := mckText; TestChip.Text := 'VRAM'; TestChip.FontSize := 16;
+      TestRow.AddChip(TestChip);
+      TestChip := TMhChip.Create;
+      TestChip.Kind := mckText; TestChip.Text := 'VRAM Used/Total'; TestChip.FontSize := 16;
+      TestRow.AddChip(TestChip);
+      TestSec.AddRow(TestRow);
+      // Table columns: col0=max(147 name row, 119 label, 45)=147 (single
+      // span-1 chip inflates its column like the engine), col1=147.
+      // Content=147+10+147=304; AW=304+2*10 padding.
+      MeasureDesignerSection(TestSec, MW, MH, ctmLabels);
+      AssertEquals('Table section width uses column maxima', 324, MW);
+      // Negative row gap tightens rows like the engine (3*21 - 2*2 + 2*10):
+      AssertEquals('Negative row gap reduces section height', 79, MH);
+
+      // Anchored window over the aligned section still anchors by measured size
+      TestDoc := TMhDesignerDoc.Create;
+      try
+        TestWin := TMhWindow.Create;
+        TestWin.Anchor := manTopRight;
+        TestWin.MarginX := 32;
+        TestWin.MarginY := 24;
+        TestWin.AddSection(TestSec);
+        TestSec := nil;
+        TestDoc.AddWindow(TestWin);
+        MeasureDesignerWindow(TestWin, MW, MH, ctmValues);
+        RecalculateAnchoredWindows(TestDoc, 1920, 1080);
+        AssertEquals('Anchored window hugs right edge after aligned re-measure',
+          1920 - MW - 32, TestWin.PosX);
+        AssertEquals('Anchored window hugs top edge after aligned re-measure',
+          24, TestWin.PosY);
+      finally
+        TestDoc.Free;
+      end;
+    finally
+      if Assigned(TestSec) then TestSec.Free;
+    end;
+
+    // Three-column section under the generalized table model (scope A):
+    // col0=max(119,45,45)=119, col1=max(82,147,64)=147, col2=28 (chip
+    // minimum width); content=119+10+147+10+28=314, AW=314+2*10.
+    TestSec := TMhSection.Create;
+    try
+      TestSec.Padding := 10;
+      TestSec.ColGap := 10;
+      TestRow := TMhRow.Create;
+      TestChip := TMhChip.Create;
+      TestChip.Kind := mckText; TestChip.Text := 'Temp / Power'; TestChip.FontSize := 16;
+      TestRow.AddChip(TestChip);
+      TestChip := TMhChip.Create;
+      TestChip.Kind := mckText; TestChip.Text := 'CPU Load'; TestChip.FontSize := 16;
+      TestRow.AddChip(TestChip);
+      TestSec.AddRow(TestRow);
+      TestRow := TMhRow.Create;
+      TestChip := TMhChip.Create;
+      TestChip.Kind := mckText; TestChip.Text := 'VRAM'; TestChip.FontSize := 16;
+      TestRow.AddChip(TestChip);
+      TestChip := TMhChip.Create;
+      TestChip.Kind := mckText; TestChip.Text := 'VRAM Used/Total'; TestChip.FontSize := 16;
+      TestRow.AddChip(TestChip);
+      TestSec.AddRow(TestRow);
+      TestRow := TMhRow.Create;
+      TestChip := TMhChip.Create;
+      TestChip.Kind := mckText; TestChip.Text := 'AAAA'; TestChip.FontSize := 16;
+      TestRow.AddChip(TestChip);
+      TestChip := TMhChip.Create;
+      TestChip.Kind := mckText; TestChip.Text := 'BBBBBB'; TestChip.FontSize := 16;
+      TestRow.AddChip(TestChip);
+      TestChip := TMhChip.Create;
+      TestChip.Kind := mckText; TestChip.Text := 'CC'; TestChip.FontSize := 16;
+      TestRow.AddChip(TestChip);
+      TestSec.AddRow(TestRow);
+      MeasureDesignerSection(TestSec, MW, MH, ctmLabels);
+      AssertEquals('3-column section uses table measurement', 334, MW);
+    finally
+      TestSec.Free;
+    end;
+
+    // Labels-mode measurement uses the longer mock value for name chips:
+    // CPU_NAME label 'CPU Model' (9) vs mock model string (36) at font 18
+    // -> Round(36*18*0.58)+8 = 384, so its column inflates like the engine.
+    TestChip := CreateChipFromCatalog('cpu_name');
+    try
+      MeasureDesignerChip(TestChip, MW, MH, ctmLabels);
+      AssertEquals('CPU name chip measures mock name width in Labels mode', 384, MW);
+    finally
+      TestChip.Free;
+    end;
+
+    // Window/Section scale bake-in (designer-resize-scale)
+    AssertTrue('Window scale defaults to 1.0',
+      Abs(goverlayform.FMangoHudNextUi.Config.DesignerDoc.Windows[0].Scale - 1.0) < 0.001);
+    goverlayform.FMangoHudNextUi.Config.DesignerDoc.Windows[0].Scale := 2.0;
+    AssertTrue('Window scale 2.0 bakes doubled font_size into YAML',
+      Pos('font_size: 48', goverlayform.FMangoHudNextUi.Config.GenerateYaml) > 0);
+    goverlayform.FMangoHudNextUi.Config.DesignerDoc.Windows[0].Scale := 1.0;
+    goverlayform.FMangoHudNextUi.Config.DesignerDoc.Windows[0].Sections[0].Scale := 1.5;
+    AssertTrue('Section scale 1.5 bakes 1.5x font_size into YAML',
+      Pos('font_size: 36', goverlayform.FMangoHudNextUi.Config.GenerateYaml) > 0);
+    goverlayform.FMangoHudNextUi.Config.DesignerDoc.Windows[0].Sections[0].Scale := 1.0;
+
+    // Test Save as Preset
+    AssertTrue('SaveAsUserPreset succeeds',
+      goverlayform.FMangoHudNextUi.SaveAsUserPreset('GUI Designer Preset'));
+    AssertTrue('Saved preset discovered in registry',
+      Assigned(goverlayform.FMangoHudNextUi.ThemeRegistry.FindById('gui-designer-preset')));
+
+    // Add 3 extra user YAML-only themes
+    ForceDirectories(UserThemesDir + '/a-user-one');
+    SL.Text := '{"name":"A User One","author":"tester","category":"vertical","featured":true}';
+    SL.SaveToFile(UserThemesDir + '/a-user-one/theme.json');
+    SL.Text := 'hud:' + LineEnding + '  windows: []';
+    SL.SaveToFile(UserThemesDir + '/a-user-one/theme.yml');
+
+    ForceDirectories(UserThemesDir + '/b-user-two');
+    SL.Text := '{"name":"B User Two","author":"tester","category":"minimal","featured":true}';
+    SL.SaveToFile(UserThemesDir + '/b-user-two/theme.json');
+    SL.Text := 'hud:' + LineEnding + '  windows: []';
+    SL.SaveToFile(UserThemesDir + '/b-user-two/theme.yml');
+
+    ForceDirectories(UserThemesDir + '/z-custom-user-theme');
+    SL.Text := '{"name":"Z Custom User Theme","author":"tester","category":"vertical","featured":false}';
+    SL.SaveToFile(UserThemesDir + '/z-custom-user-theme/theme.json');
+    SL.Text :=
+      'options:' + LineEnding +
+      '  fps_limit: 25' + LineEnding +
+      'hud:' + LineEnding +
+      '  windows:' + LineEnding +
+      '  - position: [77, 88]' + LineEnding +
+      '    background: false';
+    SL.SaveToFile(UserThemesDir + '/z-custom-user-theme/theme.yml');
+
+    goverlayform.FMangoHudNextUi.ReloadThemes;
+    goverlayform.FMangoHudNextUi.SelectTheme('z-custom-user-theme');
+    goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+    Application.ProcessMessages;
+
+    AssertEquals('Active Theme bar shows 1 active theme',
+      1, goverlayform.FMangoHudNextUi.VisibleThemeCardCount);
+    AssertEquals('Active non-featured theme shown in Active Theme bar',
+      'z-custom-user-theme', goverlayform.FMangoHudNextUi.GetThemeCardId(0));
+    AssertTrue('Mural card present for active user theme (no preview.png placeholder)',
+      goverlayform.FMangoHudNextUi.MuralCardIndexOfTheme('z-custom-user-theme') >= 0);
+    AssertTrue('Mural card present for a-user-one without preview.png',
+      goverlayform.FMangoHudNextUi.MuralCardIndexOfTheme('a-user-one') >= 0);
+
+    SL.LoadFromFile(YamlPath);
+    AssertTrue('Composed MangoHud.yml includes theme hud position', Pos('position: [77, 88]', SL.Text) > 0);
+    AssertFalse('Composed MangoHud.yml strips theme options:', Pos('fps_limit: 25', SL.Text) > 0);
+
+    // ClearTheme exits YAML-only Theme Mode
+    goverlayform.FMangoHudNextUi.ClearTheme;
+    goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+    Application.ProcessMessages;
+    AssertEquals('ClearTheme clears ActiveTheme', '', goverlayform.FMangoHudNextUi.Config.ActiveTheme);
+    AssertEquals('ClearTheme falls back to Stock theme card',
+      1, goverlayform.FMangoHudNextUi.VisibleThemeCardCount);
+    AssertEquals('ClearTheme shows Stock as selected theme',
+      STOCK_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
+    AssertTrue('ClearTheme shows pinned Stock mural card',
+      goverlayform.FMangoHudNextUi.MuralStockPanel.Visible);
+    SL.LoadFromFile(YamlPath);
+    AssertFalse('ClearTheme recompiles YAML without the old theme hud',
+      Pos('position: [77, 88]', SL.Text) > 0);
+
+    // Selecting Stock theme shows it as selected in the Themes field and
+    // restores Stock's default MangoHud colors (overriding e.g. mncAfterburner).
+    goverlayform.FMangoHudNextUi.SelectColorTheme(mncAfterburner);
+    goverlayform.FMangoHudNextUi.SelectTheme(STOCK_THEME_ID);
+    goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+    Application.ProcessMessages;
+    AssertEquals('SelectTheme(Stock) shows Stock selected in Themes field',
+      STOCK_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
+    AssertEquals('SelectTheme(Stock) shows 1 theme card',
+      1, goverlayform.FMangoHudNextUi.VisibleThemeCardCount);
+    AssertTrue('SelectTheme(Stock) restores ActiveColorTheme = mncStock',
+      goverlayform.FMangoHudNextUi.Config.ActiveColorTheme = mncStock);
+    AssertEquals('SelectTheme(Stock) restores GpuColor', '2e9762',
+      goverlayform.FMangoHudNextUi.Config.GpuColor);
+    AssertEquals('SelectTheme(Stock) restores CpuColor', '2e97cb',
+      goverlayform.FMangoHudNextUi.Config.CpuColor);
+    AssertEquals('SelectTheme(Stock) restores VramColor', 'ad64c1',
+      goverlayform.FMangoHudNextUi.Config.VramColor);
+    AssertEquals('SelectTheme(Stock) restores RamColor', 'c26693',
+      goverlayform.FMangoHudNextUi.Config.RamColor);
+    AssertEquals('SelectTheme(Stock) restores EngineColor', 'eb5b5b',
+      goverlayform.FMangoHudNextUi.Config.EngineColor);
+    AssertEquals('SelectTheme(Stock) restores TextColor', 'ffffff',
+      goverlayform.FMangoHudNextUi.Config.TextColor);
+
+    // SelectPreset exits YAML-only Theme Mode
+    goverlayform.FMangoHudNextUi.SelectTheme('z-custom-user-theme');
+    goverlayform.FMangoHudNextUi.SelectPreset(mnpDefault);
+    goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+    Application.ProcessMessages;
+    AssertEquals('SelectPreset clears ActiveTheme', '', goverlayform.FMangoHudNextUi.Config.ActiveTheme);
+    AssertEquals('SelectPreset shows Stock selected in Themes field',
+      STOCK_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
+
+    // Editable theme selection compiles its Designer layout into MangoHud.yml
+    goverlayform.FMangoHudNextUi.SelectTheme('horizontal-telemetry-deck');
+    goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+    Application.ProcessMessages;
+    SL.LoadFromFile(YamlPath);
+    AssertTrue('Editable Telemetry Deck theme compiles progress cell into MangoHud.yml',
+      Pos('progress: [GPU, 0, LOAD]', SL.Text) > 0);
+    AssertEquals('Telemetry Deck shown active in Themes field',
+      'horizontal-telemetry-deck', goverlayform.FMangoHudNextUi.GetThemeCardId(0));
+    goverlayform.FMangoHudNextUi.ClearTheme;
+    goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+    Application.ProcessMessages;
+    AssertEquals('ClearTheme after editable theme returns to Stock',
+      STOCK_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
+
+    // Themes mural: search aliases, Stock pin, category filtering, click-apply
+    goverlayform.FMangoHudNextUi.MuralSearchEdit.Text := 'flightlessmango';
+    Application.ProcessMessages;
+    AssertEquals('Mural search flightlessmango narrows cards to none (Stock is pinned separately)',
+      0, goverlayform.FMangoHudNextUi.MuralVisibleCardCount);
+    AssertTrue('Mural Stock pinned card still visible under flightlessmango search',
+      goverlayform.FMangoHudNextUi.MuralStockPanel.Visible);
+    goverlayform.FMangoHudNextUi.MuralSearchEdit.Text := '';
+    Application.ProcessMessages;
+    goverlayform.FMangoHudNextUi.SetMuralFilter('horizontal');
+    Application.ProcessMessages;
+    AssertTrue('Horizontal filter includes horizontal-clean mural card',
+      goverlayform.FMangoHudNextUi.MuralCardIndexOfTheme('horizontal-clean') >= 0);
+    goverlayform.FMangoHudNextUi.SetMuralFilter('user');
+    Application.ProcessMessages;
+    AssertTrue('User filter shows user theme mural cards',
+      goverlayform.FMangoHudNextUi.MuralVisibleCardCount >= 3);
+    goverlayform.FMangoHudNextUi.SetMuralFilter('all');
+    goverlayform.FMangoHudNextUi.MuralSearchEdit.Text := 'Z Custom';
+    Application.ProcessMessages;
+    AssertEquals('Mural search narrows to Z Custom User Theme', 1,
+      goverlayform.FMangoHudNextUi.MuralVisibleCardCount);
+    AssertEquals('Mural card 0 is the Z Custom theme',
+      'z-custom-user-theme', goverlayform.FMangoHudNextUi.GetMuralCardThemeId(0));
+    goverlayform.FMangoHudNextUi.MuralClickThemeCard('z-custom-user-theme');
+    Application.ProcessMessages;
+    AssertEquals('Mural card click applies the theme immediately',
+      'z-custom-user-theme', goverlayform.FMangoHudNextUi.Config.ActiveTheme);
+    goverlayform.FMangoHudNextUi.MuralSearchEdit.Text := '';
+    Application.ProcessMessages;
+
+    // Designer palette search fills the available row width (no dead gap
+    // before the counter/view-mode cluster at the right edge).
+    goverlayform.goverlayPageControl.ActivePage :=
+      goverlayform.FMangoHudNextUi.DesignerTabSheet;
+    Application.ProcessMessages;
+    goverlayform.FMangoHudNextUi.Reflow(goverlayform.ClientWidth, goverlayform.ClientHeight);
+    Application.ProcessMessages;
+    AssertTrue('Palette search expands to available row width',
+      Assigned(goverlayform.FMangoHudNextUi.PaletteSearchEdit) and
+      (goverlayform.FMangoHudNextUi.PaletteSearchEdit.Width >= 80) and
+      (goverlayform.FMangoHudNextUi.PaletteSearchEdit.Left +
+       goverlayform.FMangoHudNextUi.PaletteSearchEdit.Width <=
+       goverlayform.FMangoHudNextUi.PaletteSearchEdit.Parent.ClientWidth - 100));
+    goverlayform.goverlayPageControl.ActivePage := goverlayform.nextPresetTabSheet;
+    Application.ProcessMessages;
+
+    // EditThemeInYaml enables CustomYaml and switches to Settings tab
+    goverlayform.FMangoHudNextUi.EditThemeInYaml(STOCK_THEME_ID);
+    Application.ProcessMessages;
+    AssertTrue('EditThemeInYaml(STOCK_THEME_ID) enables CustomYaml', goverlayform.FMangoHudNextUi.Config.CustomYaml);
+    AssertTrue('EditThemeInYaml(STOCK_THEME_ID) switches to Settings tab',
+      goverlayform.goverlayPageControl.ActivePage = goverlayform.FMangoHudNextUi.SettingsTabSheet);
+    goverlayform.FMangoHudNextUi.SetCustomYamlMode(False);
+    Application.ProcessMessages;
+  finally
+    goverlayform.Width := OrigFormWidth;
+    goverlayform.Height := OrigFormHeight;
+    goverlayform.FMangoHudNextUi.SelectPreset(mnpDefault);
+    goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+    DeleteDirectory(UserThemesDir + '/gui-designer-preset', False);
+    DeleteDirectory(UserThemesDir + '/a-user-one', False);
+    DeleteDirectory(UserThemesDir + '/b-user-two', False);
+    DeleteDirectory(UserThemesDir + '/z-custom-user-theme', False);
+    goverlayform.FMangoHudNextUi.MuralSearchEdit.Text := '';
+    goverlayform.FMangoHudNextUi.SetMuralFilter('all');
+    goverlayform.FMangoHudNextUi.ReloadThemes;
+    goverlayform.FMangoHudEnginePill.SetEngine(OrigEngine, True);
+    goverlayform.gamesLabelClick(nil);
+    SL.Free;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestFloatingDockVisibilityAcrossMangoHudNextAndSidebar;
+var
+  OrigEngine: TMangoHudEngine;
+  DockPanel: TPanel;
+begin
+  OrigEngine := goverlayform.FMangoHudEngine;
+  try
+    // 1. Start in Classic MangoHud -> switch to Benchmarks (FFADock hidden) -> switch to Next
+    goverlayform.FMangoHudEnginePill.SetEngine(mheClassic, True);
+    goverlayform.mangohudLabelClick(nil);
+    Application.ProcessMessages;
+    if Assigned(goverlayform.benchmarksTabSheet) then
+    begin
+      goverlayform.goverlayPageControl.ActivePage := goverlayform.benchmarksTabSheet;
+      goverlayform.goverlayPageControlChange(goverlayform.goverlayPageControl);
+      Application.ProcessMessages;
+      AssertFalse('FFADock hidden on Classic Benchmarks tab', goverlayform.FFADock.Visible);
+    end;
+
+    goverlayform.FMangoHudEnginePill.SetEngine(mheNext, True);
+    Application.ProcessMessages;
+    AssertTrue('FFADock restored when switching from Classic Benchmarks to Next',
+      goverlayform.FFADock.Visible);
+    AssertTrue('FFADock Preview button visible in Next mode',
+      goverlayform.FFADock.PreviewVisible);
+
+    // 2. Switch across MangoHud Next tabs -> FFADock remains visible and inside goverlayPanel
+    goverlayform.goverlayPageControl.ActivePage := goverlayform.FMangoHudNextUi.SettingsTabSheet;
+    Application.ProcessMessages;
+    AssertTrue('FFADock visible on Next Settings tab', goverlayform.FFADock.Visible);
+
+    goverlayform.goverlayPageControl.ActivePage := goverlayform.FMangoHudNextUi.DesignerTabSheet;
+    Application.ProcessMessages;
+    AssertTrue('FFADock visible on Next Designer tab', goverlayform.FFADock.Visible);
+
+    // 3. Collapse and expand sidebar -> FFADock stays visible and within goverlayPanel bounds
+    goverlayform.ApplyNavWidth(72);
+    Application.ProcessMessages;
+    DockPanel := goverlayform.FFADock.ContainerPanel;
+    AssertTrue('FFADock visible after sidebar collapse', goverlayform.FFADock.Visible);
+    AssertTrue('FFADock within goverlayPanel width after collapse',
+      DockPanel.Left + DockPanel.Width <= goverlayform.goverlayPanel.ClientWidth);
+    AssertTrue('FFADock within goverlayPanel height after collapse',
+      DockPanel.Top + DockPanel.Height <= goverlayform.goverlayPanel.ClientHeight);
+
+    goverlayform.ApplyNavWidth(211);
+    Application.ProcessMessages;
+    AssertTrue('FFADock visible after sidebar expand', goverlayform.FFADock.Visible);
+    AssertTrue('FFADock within goverlayPanel width after expand',
+      DockPanel.Left + DockPanel.Width <= goverlayform.goverlayPanel.ClientWidth);
+    AssertTrue('FFADock within goverlayPanel height after expand',
+      DockPanel.Top + DockPanel.Height <= goverlayform.goverlayPanel.ClientHeight);
+  finally
+    goverlayform.ApplyNavWidth(211);
+    goverlayform.FMangoHudEnginePill.SetEngine(OrigEngine, True);
+    goverlayform.gamesLabelClick(nil);
   end;
 end;
 

@@ -2307,3 +2307,61 @@ msgctxt "tprotontricksform.winvercombobox.texthint"
 msgid "Windows Version"
 msgstr "Windows Sürümü"
 
+
+#: goverlay_strings.rsmhnextthemestab
+msgid "Themes"
+msgstr ""
+
+#: goverlay_strings.rsmhthemessearchhint
+msgid "Search themes…"
+msgstr ""
+
+#: goverlay_strings.rsmhthemescatall
+msgid "All"
+msgstr ""
+
+#: goverlay_strings.rsmhthemescathorizontal
+msgid "Horizontal"
+msgstr ""
+
+#: goverlay_strings.rsmhthemescatvertical
+msgid "Vertical"
+msgstr ""
+
+#: goverlay_strings.rsmhthemescatminimal
+msgid "Minimal"
+msgstr ""
+
+#: goverlay_strings.rsmhthemescatuser
+msgid "User"
+msgstr ""
+
+#: goverlay_strings.rsmhthemesopenuserfolder
+msgid "User Themes Folder"
+msgstr ""
+
+#: goverlay_strings.rsmhthemesedityaml
+msgid "Edit YAML"
+msgstr ""
+
+#: goverlay_strings.rsmhthemesnoresults
+msgid "No themes match your search."
+msgstr ""
+
+#, object-pascal-format
+#: goverlay_strings.rsmhthemesmeta
+msgid "%s · %s · %s"
+msgstr ""
+
+#: goverlay_strings.rsmhthemesactive
+msgid "Active"
+msgstr ""
+
+#: goverlay_strings.rsmhthemesbuiltin
+msgid "Built-in"
+msgstr ""
+
+#: goverlay_strings.rsmhthemesnavhint
+msgid "Arrows/D-Pad Navigate · Enter Apply Theme · PgUp/PgDn Scroll"
+msgstr ""
+

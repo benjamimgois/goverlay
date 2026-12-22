@@ -10,6 +10,7 @@ uses
   Forms, SysUtils,
   fpcunit, testregistry, fpcunitreport, plaintestreport,
   test_isolation,
+  configmanager,
   overlayunit,
   gui_test_cases;
 
@@ -120,6 +121,7 @@ var
   i: Integer;
 begin
   EnsureIsolatedEnvironment('nvidia');
+  TConfigManager.SetMangoHudEngine(mheClassic);
 
   RequireDerivedFormResource := True;
   Application.Scaled := True;

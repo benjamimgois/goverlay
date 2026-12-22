@@ -2844,9 +2844,7 @@ function TGamesTabHelper.SearchSteamStoreGame(const AGameName: string; out AAppI
 
   function TrySingleSearch(const Term: string; out FoundId: string): Boolean;
   var
-    Url, JsonStr: string;
-    P: TProcess;
-    S: TStringList;
+    Url, JsonStr, CurlError: string;
     JData: TJSONData;
     JArray: TJSONArray;
     i, Score, BestScore: Integer;
@@ -2862,31 +2860,12 @@ function TGamesTabHelper.SearchSteamStoreGame(const AGameName: string; out AAppI
            StringReplace(Term, ' ', '%20', [rfReplaceAll]) +
            '&l=english&cc=US';
 
-    P := TProcess.Create(nil);
-    S := TStringList.Create;
-    try
-      P.Executable := 'curl';
-      P.Parameters.Add('-s');
-      P.Parameters.Add('-L');
-      P.Parameters.Add('--connect-timeout');
-      P.Parameters.Add('5');
-      P.Parameters.Add('--max-time');
-      P.Parameters.Add('10');
-      P.Parameters.Add('-H');
-      P.Parameters.Add('Accept: application/json');
-      P.Parameters.Add(Url);
-      P.Options := [poUsePipes, poWaitOnExit];
-      try
-        P.Execute;
-        S.LoadFromStream(P.Output);
-        JsonStr := S.Text;
-      except
-        Exit;
-      end;
-    finally
-      P.Free;
-      S.Free;
-    end;
+    CaptureCommandOutput('curl', [
+      '-s', '-L',
+      '--connect-timeout', '5',
+      '--max-time', '10',
+      '-H', 'Accept: application/json',
+      Url], JsonStr, CurlError);
 
     if JsonStr = '' then Exit;
 

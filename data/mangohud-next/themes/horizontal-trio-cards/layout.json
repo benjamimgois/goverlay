@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "canvas_width": 1920,
+  "canvas_height": 1080,
+  "windows": [
+    {
+      "title": "Trio Cards",
+      "pos_x": 32,
+      "pos_y": 32,
+      "anchor": "top_left",
+      "margin_x": 32,
+      "margin_y": 32,
+      "background": false,
+      "section_direction": "horizontal",
+      "section_gap": 16,
+      "sections": [
+        {
+          "title": "GPU Card",
+          "bg_color": "1a1d21e6",
+          "padding": 9,
+          "col_gap": 14,
+          "row_gap": 4,
+          "accent_edge": "top",
+          "accent_color": "4adeb0ff",
+          "accent_thickness": 1,
+          "rows": [
+            {
+              "bg_color": "14171ae8",
+              "chips": [
+                { "kind": "metric", "metric_key": "GPU.NAME", "color": "4adeb0", "font_size": 20, "truncate": 22, "colspan": 2, "role": "gpu" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "metric", "metric_key": "GPU.LOAD", "format": "GPU %d%%", "color": "a3e635", "font_size": 18, "value_reserve": 0, "role": "gpu" },
+                { "kind": "metric", "metric_key": "GPU.CORE_CLOCK", "color": "a3e635", "font_size": 18, "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "text", "text": "VRAM", "color": "a3e635", "font_size": 18, "role": "vram" },
+                { "kind": "metric", "metric_key": "GPU.VRAM_USED", "precision": 1, "color": "e5e7eb", "font_size": 18, "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "metric", "metric_key": "GPU.TEMP", "precision": 0, "color": "a3e635", "font_size": 18, "role": "text" },
+                { "kind": "metric", "metric_key": "GPU.POWER", "precision": 0, "color": "a3e635", "font_size": 18, "role": "text" }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "FPS Card",
+          "bg_color": "1a1d21e6",
+          "padding": 9,
+          "col_gap": 14,
+          "row_gap": 6,
+          "accent_edge": "top",
+          "accent_color": "f5c445ff",
+          "accent_thickness": 1,
+          "rows": [
+            {
+              "bg_color": "14171ae8",
+              "chips": [
+                { "kind": "metric", "metric_key": "ENGINE_NAME", "color": "f5c445", "font_size": 20, "role": "engine" },
+                { "kind": "metric", "metric_key": "FRAMETIME", "precision": 1, "color": "f5c445", "font_size": 20, "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "metric", "metric_key": "FPS", "precision": 0, "unit_mode": "custom", "custom_unit": "FPS", "color": "ffffff", "font_size": 40, "colspan": 2, "align": "center", "value_reserve": 0, "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "metric", "metric_key": "FRAMETIME_MIN", "format": "MIN %.1f", "unit_mode": "custom", "custom_unit": "ms", "color": "f5c445", "font_size": 16, "value_reserve": 0, "role": "text" },
+                { "kind": "metric", "metric_key": "FRAMETIME_MAX", "format": "MAX %.1f", "unit_mode": "custom", "custom_unit": "ms", "color": "f5c445", "font_size": 16, "value_reserve": 0, "role": "text" }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "CPU Card",
+          "bg_color": "1a1d21e6",
+          "padding": 9,
+          "col_gap": 14,
+          "row_gap": 4,
+          "accent_edge": "top",
+          "accent_color": "c084fcff",
+          "accent_thickness": 1,
+          "rows": [
+            {
+              "bg_color": "14171ae8",
+              "chips": [
+                { "kind": "metric", "metric_key": "CPU.LOAD", "format": "CPU %d%%", "color": "c084fc", "font_size": 20, "value_reserve": 0, "role": "cpu" },
+                { "kind": "metric", "metric_key": "CPU.POWER", "precision": 0, "color": "c084fc", "font_size": 20, "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "graph", "metric_key": "FRAMETIMES", "colspan": 2 }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "metric", "metric_key": "CPU.TEMP", "precision": 0, "color": "c084fc", "font_size": 18, "role": "text" },
+                { "kind": "metric", "metric_key": "RAM.USED", "format": "RAM: %.1f", "unit_mode": "custom", "custom_unit": "GiB", "color": "e5e7eb", "font_size": 18, "value_reserve": 0, "role": "ram" }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

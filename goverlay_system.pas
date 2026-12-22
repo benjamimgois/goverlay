@@ -18,6 +18,7 @@ procedure CheckGoverlayUpdate(const CurrentVersion, Channel: string; UpdateButto
 function IsNvidiaModuleLoaded: Boolean;
 function LibraryExists(const LibName: string): Boolean;
 function IsKernelModuleAvailable(const ModuleName: string): Boolean;
+function IsMangoHudNextAvailable: Boolean;
 function CheckDependencies(out Missing: TStringList): Boolean;
 function GetKernelVersion: string;
 procedure SaveDistroInfo;
@@ -66,9 +67,8 @@ end;
 
 function GetLatestGoverlayVersion: string;
 var
-  Process: TProcess;
-  OutputList: TStringList;
-  Response: string;
+  Response, CurlError: string;
+  CurlOk: Boolean;
   JSONData: TJSONData;
   JSONArray: TJSONArray;
   JSONObject: TJSONObject;
@@ -79,29 +79,19 @@ var
 begin
   Result := '';
   MaxVersion := '';
-  Process := TProcess.Create(nil);
-  OutputList := TStringList.Create;
   try
-    try
-      // Fetch only the last 4 tags to avoid GitHub API rate limits
-      // Tags are returned in reverse chronological order (most recent first)
-      Process.Executable := 'curl';
-      Process.Parameters.Add('-s');  // Silent mode
-      Process.Parameters.Add('-L');  // Follow redirects
-      Process.Parameters.Add('-H');
-      Process.Parameters.Add('Accept: application/vnd.github.v3+json');
-      Process.Parameters.Add('-H');
-      Process.Parameters.Add('User-Agent: Mozilla/5.0');
-      // Fetch only 3 tags to minimize API usage
-      Process.Parameters.Add(URL_GOVERLAY_API_TAGS);
-      Process.Options := [poWaitOnExit, poUsePipes];
-      Process.Execute;
+      // Fetch only the last 3 tags to minimize API usage. Draining capture
+      // with timeouts: the previous poWaitOnExit + read-after-exit could
+      // deadlock past the pipe buffer and had no timeout at all.
+      CurlOk := CaptureCommandOutput('curl', [
+        '-s', '-L',
+        '--connect-timeout', '2',
+        '--max-time', '4',
+        '-H', 'Accept: application/vnd.github.v3+json',
+        '-H', 'User-Agent: Mozilla/5.0',
+        URL_GOVERLAY_API_TAGS], Response, CurlError);
 
-      // Read response from curl
-      OutputList.LoadFromStream(Process.Output);
-      Response := OutputList.Text;
-
-      if (Process.ExitStatus = 0) and (Response <> '') then
+      if CurlOk and (Response <> '') then
       begin
         JSONData := GetJSON(Response);
         try
@@ -146,10 +136,6 @@ begin
       on E: Exception do
         Result := ''; // Keep silent behavior on error
     end;
-  finally
-    OutputList.Free;
-    Process.Free;
-  end;
 end;
 
 function GetReleaseNotes(const AVersion: string): string;
@@ -351,6 +337,40 @@ begin
 end;
 
 // Function to check for dependencies
+function IsMangoHudNextAvailable: Boolean;
+var
+  XdgDataHome: string;
+begin
+  if IsRunningInFlatpak then
+  begin
+    Result :=
+      FileExists('/usr/lib/extensions/vulkan/MangoHud/lib/x86_64-linux-gnu/libMangoHud-next.so') or
+      FileExists('/usr/lib/extensions/vulkan/MangoHud/lib/aarch64-linux-gnu/libMangoHud-next.so') or
+      FileExists('/app/lib/extensions/vulkan/MangoHud/lib/x86_64-linux-gnu/libMangoHud-next.so') or
+      FileExists('/app/lib/extensions/vulkan/MangoHud/lib/aarch64-linux-gnu/libMangoHud-next.so') or
+      FileExists('/usr/lib/extensions/vulkan/MangoHud/share/vulkan/implicit_layer.d/MangoHud-next.x86_64.json') or
+      FileExists('/usr/lib/extensions/vulkan/MangoHud/share/vulkan/implicit_layer.d/MangoHud-next.aarch64.json') or
+      FileExists('/app/lib/extensions/vulkan/MangoHud/share/vulkan/implicit_layer.d/MangoHud-next.x86_64.json') or
+      FileExists('/app/lib/extensions/vulkan/MangoHud/share/vulkan/implicit_layer.d/MangoHud-next.aarch64.json');
+  end
+  else
+  begin
+    XdgDataHome := GetEnvironmentVariable('XDG_DATA_HOME');
+    Result :=
+      IsCommandAvailable('mangohud-next') or
+      FileExists('/usr/share/vulkan/implicit_layer.d/MangoHud-next.x86_64.json') or
+      FileExists('/usr/share/vulkan/implicit_layer.d/MangoHud-next.aarch64.json') or
+      FileExists('/etc/vulkan/implicit_layer.d/MangoHud-next.x86_64.json') or
+      FileExists('/etc/vulkan/implicit_layer.d/MangoHud-next.aarch64.json') or
+      FileExists(GetUserDir + '.local/share/vulkan/implicit_layer.d/MangoHud-next.x86_64.json') or
+      FileExists(GetUserDir + '.local/share/vulkan/implicit_layer.d/MangoHud-next.aarch64.json') or
+      ((XdgDataHome <> '') and (
+        FileExists(IncludeTrailingPathDelimiter(XdgDataHome) + 'vulkan/implicit_layer.d/MangoHud-next.x86_64.json') or
+        FileExists(IncludeTrailingPathDelimiter(XdgDataHome) + 'vulkan/implicit_layer.d/MangoHud-next.aarch64.json')
+      ));
+  end;
+end;
+
 function CheckDependencies(out Missing: TStringList): Boolean;
 begin
   Missing := TStringList.Create;

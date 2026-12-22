@@ -1,0 +1,375 @@
+{
+  "system": {
+    "GPU": {
+      "TEMP": {
+        "value": null,
+        "type": "int",
+        "unit": "°C"
+      },
+      "NAME": {
+        "value": null,
+        "type": "string"
+      },
+      "LOAD": {
+        "value": null,
+        "type": "int",
+        "unit": "%"
+      },
+      "VRAM_USED": {
+        "value": null,
+        "type": "float",
+        "unit": "GiB"
+      },
+      "POWER": {
+        "value": null,
+        "type": "float",
+        "unit": "W"
+      },
+      "POWER_LIMIT": {
+        "value": null,
+        "type": "float",
+        "unit": "W"
+      },
+      "VRAM_SYNTHETIC_TOTAL": {
+        "value": null,
+        "type": "float",
+        "unit": "GiB"
+      },
+      "GTT_USED": {
+        "value": null,
+        "type": "float",
+        "unit": "GiB"
+      },
+      "CORE_CLOCK": {
+        "value": null,
+        "type": "int",
+        "unit": "MHz"
+      },
+      "VRAM_CLOCK": {
+        "value": null,
+        "type": "int",
+        "unit": "MHz"
+      },
+      "JUNCTION_TEMP": {
+        "value": null,
+        "type": "int",
+        "unit": "°C"
+      },
+      "FAN_SPEED": {
+        "value": null,
+        "type": "int"
+      },
+      "VOLTAGE": {
+        "value": null,
+        "type": "int",
+        "unit": "mV"
+      },
+      "VRAM_TEMP": {
+        "value": null,
+        "type": "int",
+        "unit": "°C"
+      }
+    },
+    "CPU": {
+      "LOAD": {
+        "value": null,
+        "type": "int",
+        "unit": "%"
+      },
+      "SYNTHETIC_FREQ": {
+        "value": null,
+        "type": "int",
+        "unit": "MHz"
+      },
+      "TEMP": {
+        "value": null,
+        "type": "int",
+        "unit": "°C"
+      },
+      "POWER": {
+        "value": null,
+        "type": "int",
+        "unit": "W"
+      },
+      "UNCORE_POWER": {
+        "value": null,
+        "type": "int",
+        "unit": "W"
+      },
+      "MAX_LOAD": {
+        "value": null,
+        "type": "int",
+        "unit": "%"
+      }
+    },
+    "CPU_CORE": {
+      "LOAD": {
+        "value": null,
+        "type": "int",
+        "unit": "%"
+      },
+      "SYNTHETIC_FREQ": {
+        "value": null,
+        "type": "int",
+        "unit": "MHz"
+      }
+    },
+    "RAM": {
+      "TOTAL": {
+        "value": null,
+        "type": "float",
+        "unit": "GiB"
+      },
+      "USED": {
+        "value": null,
+        "type": "float",
+        "unit": "GiB"
+      },
+      "SWAP_USED": {
+        "value": null,
+        "type": "float",
+        "unit": "GiB"
+      },
+      "TEMP": {
+        "value": null,
+        "type": "int",
+        "unit": "°C"
+      }
+    },
+    "GLOBAL": {
+      "CPU_NAME": {
+        "value": null,
+        "type": "string"
+      },
+      "KERNEL": {
+        "value": null,
+        "type": "string"
+      },
+      "CPU_GOVERNOR": {
+        "value": null,
+        "type": "string"
+      },
+      "MEDIA_TITLE": {
+        "value": null,
+        "type": "string"
+      },
+      "OS_NAME": {
+        "value": null,
+        "type": "string"
+      },
+      "DESKTOP_SESSION": {
+        "value": null,
+        "type": "string"
+      },
+      "MEDIA_SYNTHETIC": {
+        "value": null,
+        "type": "string"
+      },
+      "POWER_PROFILE": {
+        "value": null,
+        "type": "string"
+      },
+      "MEDIA_ARTIST": {
+        "value": null,
+        "type": "string"
+      }
+    }
+  },
+  "client": {
+    "GLOBAL": {
+      "HUD_SYNTHETIC_MIN": {
+        "value": null,
+        "type": "float",
+        "unit": "ms"
+      },
+      "GENERATED_FRAMETIME_MIN": {
+        "value": null,
+        "type": "float",
+        "unit": "ms"
+      },
+      "APP_FRAMETIME_MIN": {
+        "value": null,
+        "type": "float",
+        "unit": "ms"
+      },
+      "REFRESH_FRAMETIME_MIN": {
+        "value": null,
+        "type": "float",
+        "unit": "ms"
+      },
+      "FRAMETIME_MIN": {
+        "value": null,
+        "type": "float",
+        "unit": "ms"
+      },
+      "APP_FPS": {
+        "value": null,
+        "type": "float",
+        "unit": "FPS"
+      },
+      "REFRESH_FRAMETIME": {
+        "value": null,
+        "type": "float",
+        "unit": "ms"
+      },
+      "FRAMETIME": {
+        "value": null,
+        "type": "float",
+        "unit": "ms"
+      },
+      "APP_FRAMETIME_MAX": {
+        "value": null,
+        "type": "float",
+        "unit": "ms"
+      },
+      "WINESYNC": {
+        "value": null,
+        "type": "string"
+      },
+      "HUD_FPS": {
+        "value": null,
+        "type": "float",
+        "unit": "FPS"
+      },
+      "SYNTHETIC_FRAMETIMES": {
+        "value": null,
+        "type": "float[]"
+      },
+      "GENERATED_FPS": {
+        "value": null,
+        "type": "float",
+        "unit": "FPS"
+      },
+      "FRAMETIMES": {
+        "value": null,
+        "type": "float[]"
+      },
+      "HUD_FRAMETIMES": {
+        "value": null,
+        "type": "float[]"
+      },
+      "FOCUSED_SEATS": {
+        "value": null,
+        "type": "string"
+      },
+      "VKBASALT": {
+        "value": null,
+        "type": "string"
+      },
+      "HUD_FRAMETIME_MAX": {
+        "value": null,
+        "type": "float",
+        "unit": "ms"
+      },
+      "FOCUSED": {
+        "value": null,
+        "type": "string"
+      },
+      "WINE_VERSION": {
+        "value": null,
+        "type": "string"
+      },
+      "FPS": {
+        "value": null,
+        "type": "float",
+        "unit": "FPS"
+      },
+      "FRAME_COUNT": {
+        "value": null,
+        "type": "uint64"
+      },
+      "HDR": {
+        "value": null,
+        "type": "string"
+      },
+      "ARCH": {
+        "value": null,
+        "type": "string"
+      },
+      "CLIENT_EXE": {
+        "value": null,
+        "type": "string"
+      },
+      "ANTI_LAG": {
+        "value": null,
+        "type": "string"
+      },
+      "GAMEMODE": {
+        "value": null,
+        "type": "string"
+      },
+      "GENERATED_FRAMETIME_MAX": {
+        "value": null,
+        "type": "float",
+        "unit": "ms"
+      },
+      "REFRESH_FRAMETIME_MAX": {
+        "value": null,
+        "type": "float",
+        "unit": "ms"
+      },
+      "HUD_FRAMETIME": {
+        "value": null,
+        "type": "float",
+        "unit": "ms"
+      },
+      "FRAMETIME_MAX": {
+        "value": null,
+        "type": "float",
+        "unit": "ms"
+      },
+      "REFRESH_FPS": {
+        "value": null,
+        "type": "float",
+        "unit": "FPS"
+      },
+      "REFRESH_FRAMETIMES": {
+        "value": null,
+        "type": "float[]"
+      },
+      "RESOLUTION": {
+        "value": null,
+        "type": "string"
+      },
+      "GENERATED_FRAMETIMES": {
+        "value": null,
+        "type": "float[]"
+      },
+      "APP_FRAMETIME": {
+        "value": null,
+        "type": "float",
+        "unit": "ms"
+      },
+      "GENERATED_FRAMETIME": {
+        "value": null,
+        "type": "float",
+        "unit": "ms"
+      },
+      "VULKAN_DRIVER": {
+        "value": null,
+        "type": "string"
+      },
+      "ENGINE_NAME": {
+        "value": null,
+        "type": "string"
+      }
+    },
+    "GPU": {
+      "PROCESS_LOAD": {
+        "value": null,
+        "type": "int",
+        "unit": "%"
+      },
+      "PROCESS_VRAM_USED": {
+        "value": null,
+        "type": "float",
+        "unit": "GiB"
+      },
+      "PROCESS_GTT_USED": {
+        "value": null,
+        "type": "float",
+        "unit": "GiB"
+      }
+    }
+  }
+}

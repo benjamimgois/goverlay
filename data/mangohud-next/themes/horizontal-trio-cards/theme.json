@@ -1,0 +1,10 @@
+{
+  "name": "Trio Cards",
+  "author": "benjamim",
+  "description": "Three floating dark modular cards for GPU, FPS/frametime hero, and CPU/RAM with colored header accent rules.",
+  "category": "horizontal",
+  "tags": ["horizontal", "cards", "detailed", "graph"],
+  "featured": false,
+  "preview": "preview.png",
+  "yaml": "theme.yml"
+}

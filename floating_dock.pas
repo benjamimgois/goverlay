@@ -17,7 +17,7 @@ unit floating_dock;
 interface
 
 uses
-  Classes, SysUtils, Forms, Controls, Graphics, ExtCtrls, Buttons,
+  Classes, SysUtils, Math, Forms, Controls, Graphics, ExtCtrls, Buttons,
   LCLIntf, LCLType;
 
 type
@@ -99,6 +99,7 @@ type
 
     procedure Show;
     procedure Hide;
+    procedure Reposition;
     procedure BringToFront;
 
     // Testing and interaction helpers
@@ -119,6 +120,7 @@ type
     procedure ResetMenuSavePulse;
 
     property Visible:        Boolean      read GetVisible write SetVisible;
+    property ContainerPanel: TPanel       read FDockPanel;
     property PreviewVisible: Boolean      read FPreviewVisible;
     property PreviewRunning: Boolean      read FPreviewRunning write SetPreviewRunning;
     property MenuSavePulseActive: Boolean read FMenuSavePulseActive;
@@ -217,6 +219,7 @@ begin
   FDockPanel.BorderStyle      := bsNone;
   FDockPanel.Color            := RGBToColor(22, 26, 40);
   FDockPanel.ParentBackground := False;
+  FDockPanel.Tag              := 9999; // Protect from DoApplyTheme clobbering
   FDockPanel.Anchors          := [akRight, akBottom];
 
   {$IFDEF LCLqt6}
@@ -271,9 +274,14 @@ procedure TFloatingActionDock.SetVisible(AValue: Boolean);
 begin
   if Assigned(FDockPanel) then
   begin
-    FDockPanel.Visible := AValue;
     if AValue then
-      FDockPanel.BringToFront;
+    begin
+      Reposition;
+      FDockPanel.Visible := True;
+      BringToFront;
+    end
+    else
+      FDockPanel.Visible := False;
   end;
 end;
 
@@ -424,8 +432,7 @@ begin
   // Resize the dock panel and reposition to bottom right
   FDockPanel.Width  := TotalPillW;
   FDockPanel.Height := BTN_H + INNER_PAD_Y * 2;
-  FDockPanel.Left   := FParent.ClientWidth - TotalPillW - DOCK_RIGHT;
-  FDockPanel.Top    := FParent.ClientHeight - FDockPanel.Height - DOCK_BOTTOM;
+  Reposition;
 
   FPillBox.SetBounds(0, 0, FDockPanel.Width, FDockPanel.Height);
 
@@ -1040,13 +1047,29 @@ begin
   FAddCaption     := AAddCaption;
   LayoutButtons;
   if Assigned(FPillBox) then FPillBox.Invalidate;
-  FDockPanel.BringToFront;
+  BringToFront;
+end;
+
+procedure TFloatingActionDock.Reposition;
+begin
+  if (not Assigned(FDockPanel)) or (not Assigned(FParent)) then Exit;
+  FDockPanel.Left := Max(8, FParent.ClientWidth - FDockPanel.Width - DOCK_RIGHT);
+  FDockPanel.Top  := Max(8, FParent.ClientHeight - FDockPanel.Height - DOCK_BOTTOM);
 end;
 
 procedure TFloatingActionDock.BringToFront;
 begin
-  if FDockPanel.Visible then
+  if Assigned(FDockPanel) and FDockPanel.Visible then
+  begin
+    Reposition;
     FDockPanel.BringToFront;
+    {$IFDEF LCLqt6}
+    if FDockPanel.HandleAllocated then
+      QWidget_raise(TQtWidget(FDockPanel.Handle).Widget);
+    {$ENDIF}
+    if Assigned(FPillBox) then
+      FPillBox.Invalidate;
+  end;
 end;
 
 end.

@@ -780,7 +780,7 @@ end;
 procedure TSidebarNavHelper.ApplyToolEnabledState(AToolIdx: Integer; AEnabled: Boolean);
 begin
   case AToolIdx of
-    0: // MangoHud spans several tab sheets
+    0: // MangoHud spans several tab sheets (Classic + Next)
     begin
       FForm.SetControlTreeEnabled(FForm.presetTabSheet,       AEnabled);
       FForm.SetControlTreeEnabled(FForm.visualTabSheet,        AEnabled);
@@ -789,6 +789,12 @@ begin
       FForm.SetControlTreeEnabled(FForm.extrasTabSheet,        AEnabled);
       if Assigned(FForm.benchmarksTabSheet) then
         FForm.SetControlTreeEnabled(FForm.benchmarksTabSheet,  AEnabled);
+      if Assigned(FForm.nextPresetTabSheet) then
+        FForm.SetControlTreeEnabled(FForm.nextPresetTabSheet, AEnabled);
+      if Assigned(FForm.nextDesignerTabSheet) then
+        FForm.SetControlTreeEnabled(FForm.nextDesignerTabSheet, AEnabled);
+      if Assigned(FForm.nextSettingsTabSheet) then
+        FForm.SetControlTreeEnabled(FForm.nextSettingsTabSheet, AEnabled);
     end;
     1:
     begin
@@ -852,7 +858,11 @@ begin
   P := FForm.goverlayPageControl.ActivePage;
   if (P = FForm.presetTabSheet) or (P = FForm.visualTabSheet) or
      (P = FForm.performanceTabSheet) or (P = FForm.metricsTabSheet) or
-     (P = FForm.extrasTabSheet) or (P = FForm.benchmarksTabSheet) then
+     (P = FForm.extrasTabSheet) or (P = FForm.benchmarksTabSheet) or
+     (Assigned(FForm.nextPresetTabSheet) and (
+       (P = FForm.nextPresetTabSheet) or (P = FForm.nextDesignerTabSheet) or
+       (P = FForm.nextSettingsTabSheet)
+     )) then
     Result := 0
   else if (P = FForm.reshadeTabSheet) or (P = FForm.vkbasaltTabsheet) or (P = FForm.vksumiTabSheet) then
     Result := 1
@@ -1727,8 +1737,20 @@ begin
   FForm.ReflowOptiScalerTabNew(ContentW);
   FForm.ReflowVkBasaltTab(ContentW);
   FForm.ReflowVkSumiTab(ContentW);
+  if Assigned(FForm.FMangoHudNextUi) then
+    FForm.FMangoHudNextUi.Reflow(ContentW, FForm.ClientHeight);
   if FForm.FGamesLoaded then
     FForm.ReflowGamesGrid;
+
+  if Assigned(FForm.FFADock) and FForm.FFADock.Visible then
+    FForm.FFADock.BringToFront;
+  if Assigned(FForm.FGameProfilePill) then
+  begin
+    FForm.FGameProfilePill.Reposition;
+    if FForm.FGameProfilePill.Visible then
+      FForm.FGameProfilePill.BringToFront;
+  end;
+  FForm.UpdateMangoHudEnginePillUI;
 
   // Repaint sidebar so the thumbnail scales with the nav width
   FForm.goverlayPaintBox.Invalidate;

@@ -1,0 +1,10 @@
+{
+  "name": "Horizontal Clean",
+  "author": "benjamim",
+  "description": "Single horizontal bar with separated GPU, CPU, RAM cells and an inline frametime graph.",
+  "category": "horizontal",
+  "tags": ["horizontal", "graph", "clean"],
+  "featured": true,
+  "preview": "preview.png",
+  "yaml": "theme.yml"
+}

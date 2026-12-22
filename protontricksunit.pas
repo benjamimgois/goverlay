@@ -401,6 +401,8 @@ procedure Tprotontricksform.LoadGames;
 var
   AProcess: TProcess;
   OutputLines: TStringList;
+  StdoutText, StderrText: string;
+  ExitCode: Integer;
   Line, GameName, AppIDStr, WinVer: String;
   i, k, p1, p2: Integer;
   HasUnknown: Boolean;
@@ -414,11 +416,13 @@ begin
   try
     SetupProtontricksProcess(AProcess);
     AProcess.Parameters.Add('-l');
-    // Merge stderr into stdout: protontricks sends game list to stderr
-    AProcess.Options := [poWaitOnExit, poUsePipes, poStderrToOutPut];
+    // protontricks sends the game list to stderr. RunCommandLoop drains
+    // both streams while waiting (poWaitOnExit read-after-exit deadlocked
+    // once the listing exceeded the pipe buffer); merge them afterwards,
+    // as poStderrToOutPut did before.
     try
-      AProcess.Execute;
-      OutputLines.LoadFromStream(AProcess.Output);
+      AProcess.RunCommandLoop(StdoutText, StderrText, ExitCode);
+      OutputLines.Text := StdoutText + StderrText;
     except
       on E: Exception do
       begin

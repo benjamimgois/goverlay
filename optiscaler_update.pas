@@ -281,7 +281,6 @@ type
     FDlssEnablerLabel: TLabel; // Label for DLSS Enabler version
     FFGModPath: string;
     FUpdateThread: TThread;
-    FOptiPatcherCheckThread: TThread;
     FLastOptiPatcherCheckTime: TDateTime;
 
     function FetchManifest(ASilent: Boolean; out AStableVer, AStableURL, AEdgeVer, AEdgeURL: string): Boolean;
@@ -321,8 +320,6 @@ type
     procedure CheckForUpdatesOnClick;
     function SelectAndImportCustomBuild: Boolean;
     procedure UpdateCustomBuildUI;
-    procedure CheckAndUpdateOptiPatcherAsync;
-    procedure OptiPatcherThreadTerminated(Sender: TObject);
     property FGModPath: string read FFGModPath write FFGModPath;
     property UpdateBtn: TBitBtn read FUpdateBtn write FUpdateBtn;
     property CheckupdBtn: TBitBtn read FCheckupdBtn write FCheckupdBtn;
@@ -369,18 +366,6 @@ uses
   helixsr_license_dialog, configmanager;
 
 type
-  TOptiPatcherCheckThread = class(TThread)
-  private
-    FOptiTab: TOptiscalerTab;
-    FNewVersion: string;
-    FUpdated: Boolean;
-    procedure SyncUpdateUI;
-  protected
-    procedure Execute; override;
-  public
-    constructor Create(AOptiTab: TOptiscalerTab);
-  end;
-
   // Makes the derived DLSS-NR networks at startup, apart from the startup
   // downloads (which run only when something is missing)
   TDlssNrDerivedThread = class(TThread)
@@ -864,240 +849,6 @@ begin
   WriteLn('[DEBUG] TOptiUpdateThread.SyncUpdateUI: UI synchronization finished');
 end;
 
-{ TOptiPatcherCheckThread }
-
-constructor TOptiPatcherCheckThread.Create(AOptiTab: TOptiscalerTab);
-begin
-  inherited Create(True);
-  FOptiTab := AOptiTab;
-  FNewVersion := '';
-  FUpdated := False;
-  FreeOnTerminate := True;
-end;
-
-procedure TOptiPatcherCheckThread.Execute;
-var
-  Process: TProcess;
-  Response: string;
-  KeyPos, ColonPos, QuoteStart, QuoteEnd: Integer;
-  DateVal, RemoteDateStr, RemoteVerStr, LocalVerStr: string;
-  VarsFilePath: string;
-  VarsList: TStringList;
-  TmpAsiFile, TargetAsiFile, OrigPluginsDir, EdgePluginsDir, ActivePluginsDir: string;
-  PluginsDir: string;
-  PathsToUpdate: TStringList;
-  i, LineIdx: Integer;
-begin
-  try
-    WriteLn('[OPTIPATCHER-AUTO] Checking latest rolling release from optiscaler/OptiPatcher...');
-
-    Process := TProcess.Create(nil);
-    try
-      Process.Executable := 'curl';
-      Process.Parameters.Add('-sL');
-      Process.Parameters.Add('-H');
-      Process.Parameters.Add('User-Agent: goverlay');
-      Process.Parameters.Add('https://api.github.com/repos/optiscaler/OptiPatcher/releases/latest');
-      Process.Options := [poWaitOnExit, poUsePipes];
-      Process.Execute;
-
-      SetLength(Response, Process.Output.NumBytesAvailable);
-      if Length(Response) > 0 then
-        Process.Output.Read(Response[1], Length(Response));
-    finally
-      Process.Free;
-    end;
-
-    if Response = '' then Exit;
-
-    RemoteDateStr := '';
-    // Extract updated_at date string from release asset JSON
-    // e.g. "updated_at":"2026-08-03T10:24:50Z"
-    KeyPos := Pos('"updated_at"', Response);
-    if KeyPos > 0 then
-    begin
-      ColonPos := PosEx(':', Response, KeyPos + 12);
-      if ColonPos > 0 then
-      begin
-        QuoteStart := PosEx('"', Response, ColonPos);
-        if QuoteStart > 0 then
-        begin
-          QuoteEnd := PosEx('"', Response, QuoteStart + 1);
-          if (QuoteEnd > QuoteStart) then
-          begin
-            DateVal := Copy(Response, QuoteStart + 1, QuoteEnd - QuoteStart - 1);
-            if Length(DateVal) >= 10 then
-            begin
-              DateVal := Copy(DateVal, 1, 10);
-              RemoteDateStr := StringReplace(DateVal, '-', '.', [rfReplaceAll]);
-            end;
-          end;
-        end;
-      end;
-    end;
-
-    if (RemoteDateStr = '') or (Length(RemoteDateStr) <> 10) or (Pos(',', RemoteDateStr) > 0) then
-    begin
-      WriteLn('[OPTIPATCHER-AUTO] Could not parse valid release date from GitHub response (got: ', RemoteDateStr, ').');
-      Exit;
-    end;
-
-    RemoteVerStr := 'rolling-' + RemoteDateStr;
-
-    // Read local version from goverlay.vars
-    LocalVerStr := '';
-    if Assigned(FOptiTab) and (FOptiTab.FFGModPath <> '') and FileExists(IncludeTrailingPathDelimiter(FOptiTab.FFGModPath) + 'goverlay.vars') then
-      VarsFilePath := IncludeTrailingPathDelimiter(FOptiTab.FFGModPath) + 'goverlay.vars'
-    else if FileExists(IncludeTrailingPathDelimiter(GetBGModOriginalPath) + 'goverlay.vars') then
-      VarsFilePath := IncludeTrailingPathDelimiter(GetBGModOriginalPath) + 'goverlay.vars'
-    else if FileExists(IncludeTrailingPathDelimiter(GetBGModOriginalEdgePath) + 'goverlay.vars') then
-      VarsFilePath := IncludeTrailingPathDelimiter(GetBGModOriginalEdgePath) + 'goverlay.vars'
-    else
-      VarsFilePath := '';
-
-    if (VarsFilePath <> '') and FileExists(VarsFilePath) then
-    begin
-      VarsList := TStringList.Create;
-      try
-        VarsList.LoadFromFile(VarsFilePath);
-        LocalVerStr := VarsList.Values['optipatcher'];
-      finally
-        VarsList.Free;
-      end;
-    end;
-
-    TargetAsiFile := GetGOverlayDataDir + 'optiscaler' + PathDelim + 'plugins' + PathDelim + 'OptiPatcher.asi';
-
-    // If local version matches remote AND target file exists AND local version is valid
-    if (LocalVerStr = RemoteVerStr) and FileExists(TargetAsiFile) and (Pos(',', LocalVerStr) = 0) then
-    begin
-      WriteLn('[OPTIPATCHER-AUTO] OptiPatcher is up to date (', LocalVerStr, ')');
-      Exit;
-    end;
-
-    WriteLn('[OPTIPATCHER-AUTO] New OptiPatcher build detected (Local: ', LocalVerStr, ', Remote: ', RemoteVerStr, '). Downloading...');
-
-    PluginsDir := GetGOverlayDataDir + 'optiscaler' + PathDelim + 'plugins';
-    ForceDirectories(PluginsDir);
-    TmpAsiFile := PluginsDir + PathDelim + 'OptiPatcher.asi.tmp';
-
-    Process := TProcess.Create(nil);
-    try
-      Process.Executable := 'curl';
-      Process.Parameters.Add('-sL');
-      Process.Parameters.Add('-o');
-      Process.Parameters.Add(TmpAsiFile);
-      Process.Parameters.Add('-A');
-      Process.Parameters.Add('Goverlay/1.9 (Linux)');
-      Process.Parameters.Add('https://github.com/optiscaler/OptiPatcher/releases/download/rolling/OptiPatcher.asi');
-      Process.Options := [poWaitOnExit];
-      Process.Execute;
-    finally
-      Process.Free;
-    end;
-
-    if not FileExists(TmpAsiFile) or (FileSize(TmpAsiFile) < 1000) then
-    begin
-      WriteLn('[OPTIPATCHER-AUTO] Download failed or invalid file size.');
-      if FileExists(TmpAsiFile) then DeleteFile(TmpAsiFile);
-      Exit;
-    end;
-
-    // Overwrite main target file
-    CopyFile(TmpAsiFile, TargetAsiFile);
-    DeleteFile(TmpAsiFile);
-
-    // Sync to stable cache plugins/
-    OrigPluginsDir := IncludeTrailingPathDelimiter(GetBGModOriginalPath) + 'plugins';
-    ForceDirectories(OrigPluginsDir);
-    CopyFile(TargetAsiFile, OrigPluginsDir + PathDelim + 'OptiPatcher.asi');
-
-    // Sync to edge cache plugins/
-    EdgePluginsDir := IncludeTrailingPathDelimiter(GetBGModOriginalEdgePath) + 'plugins';
-    ForceDirectories(EdgePluginsDir);
-    CopyFile(TargetAsiFile, EdgePluginsDir + PathDelim + 'OptiPatcher.asi');
-
-    // Sync to active game profile bgmod/plugins/
-    if Assigned(FOptiTab) and (FOptiTab.FFGModPath <> '') and DirectoryExists(FOptiTab.FFGModPath) then
-    begin
-      ActivePluginsDir := IncludeTrailingPathDelimiter(FOptiTab.FFGModPath) + 'plugins';
-      ForceDirectories(ActivePluginsDir);
-      CopyFile(TargetAsiFile, ActivePluginsDir + PathDelim + 'OptiPatcher.asi');
-    end;
-
-    // Update goverlay.vars in all locations
-    PathsToUpdate := TStringList.Create;
-    try
-      PathsToUpdate.Add(IncludeTrailingPathDelimiter(GetBGModOriginalPath) + 'goverlay.vars');
-      PathsToUpdate.Add(IncludeTrailingPathDelimiter(GetBGModOriginalEdgePath) + 'goverlay.vars');
-      if Assigned(FOptiTab) and (FOptiTab.FFGModPath <> '') then
-        PathsToUpdate.Add(IncludeTrailingPathDelimiter(FOptiTab.FFGModPath) + 'goverlay.vars');
-      PathsToUpdate.Add(GetGOverlayDataDir + 'gameconfig' + PathDelim + 'global' + PathDelim + 'bgmod' + PathDelim + 'goverlay.vars');
-
-      for i := 0 to PathsToUpdate.Count - 1 do
-      begin
-        VarsFilePath := PathsToUpdate[i];
-        if FileExists(VarsFilePath) then
-        begin
-          VarsList := TStringList.Create;
-          try
-            VarsList.LoadFromFile(VarsFilePath);
-            LineIdx := VarsList.IndexOfName('optipatcher');
-            if LineIdx >= 0 then
-              VarsList[LineIdx] := 'optipatcher=' + RemoteVerStr
-            else
-              VarsList.Add('optipatcher=' + RemoteVerStr);
-            VarsList.SaveToFile(VarsFilePath);
-          finally
-            VarsList.Free;
-          end;
-        end;
-      end;
-    finally
-      PathsToUpdate.Free;
-    end;
-
-    FNewVersion := RemoteVerStr;
-    FUpdated := True;
-    Synchronize(@SyncUpdateUI);
-
-  except
-    on E: Exception do
-      WriteLn('[OPTIPATCHER-AUTO] Exception in update thread: ', E.Message);
-  end;
-end;
-
-procedure TOptiPatcherCheckThread.SyncUpdateUI;
-begin
-  if FUpdated and (FNewVersion <> '') and Assigned(FOptiTab) then
-  begin
-    if Assigned(FOptiTab.OptiPatcherLabel) then
-    begin
-      FOptiTab.OptiPatcherLabel.Caption := FNewVersion;
-      FOptiTab.OptiPatcherLabel.Font.Color := clGreen;
-    end;
-
-    if Assigned(goverlayform) then
-    begin
-      goverlayform.RefreshHomeOptiStatus;
-      goverlayform.RefreshOsStatusDots;
-    end;
-
-    ShowToast(ntSuccess, 'OptiPatcher auto-updated to ' + FNewVersion + '!', 4000);
-  end;
-end;
-
-procedure TOptiscalerTab.CheckAndUpdateOptiPatcherAsync;
-begin
-  // OptiPatcher checks/updates moved to the startup splash screen
-  // (CheckAndInstallOptiPatcher run from TStartupDownloadThread.Execute).
-end;
-
-procedure TOptiscalerTab.OptiPatcherThreadTerminated(Sender: TObject);
-begin
-  FOptiPatcherCheckThread := nil;
-end;
-
 // Function to get the correct OptiScaler installation path with XDG compliance
 // Returns: ~/.local/share/goverlay/bgmod (Sandboxed in Flatpak)
 function GetOptiScalerInstallPath: string;
@@ -1174,39 +925,29 @@ end;
 
 function TOptiscalerTab.GetLatestReleaseTag(ASilent: Boolean = False): string;
 var
-  Process: TProcess;
-  OutputList: TStringList;
-  Response: string;
+  Response, CurlError: string;
+  CurlOk: Boolean;
   JSONData: TJSONData;
   JSONObject: TJSONObject;
 begin
   Result := '';
-  Process := TProcess.Create(nil);
-  OutputList := TStringList.Create;
   try
-    try
       WriteLn('[DEBUG] GetLatestReleaseTag: Fetching from ', URL_DECKY_FRAMEGEN_API);
 
-      // Use curl to get GitHub API
-      Process.Executable := 'curl';
-      Process.Parameters.Add('-s');  // Silent mode
-      Process.Parameters.Add('-L');  // Follow redirects
-      Process.Parameters.Add('-H');
-      Process.Parameters.Add('Accept: application/vnd.github.v3+json');
-      Process.Parameters.Add('-H');
-      Process.Parameters.Add('User-Agent: Mozilla/5.0');
-      Process.Parameters.Add(URL_DECKY_FRAMEGEN_API);
-      Process.Options := [poWaitOnExit, poUsePipes];
-      Process.Execute;
+      // Draining capture: reading after exit deadlocks once the response
+      // exceeds the pipe buffer (see #522).
+      CurlOk := CaptureCommandOutput('curl', [
+        '-s', '-L',
+        '--connect-timeout', '2',
+        '--max-time', '4',
+        '-H', 'Accept: application/vnd.github.v3+json',
+        '-H', 'User-Agent: Mozilla/5.0',
+        URL_DECKY_FRAMEGEN_API], Response, CurlError);
 
-      // Read response
-      OutputList.LoadFromStream(Process.Output);
-      Response := OutputList.Text;
-
-      WriteLn('[DEBUG] GetLatestReleaseTag: Curl exit status: ', Process.ExitStatus);
+      WriteLn('[DEBUG] GetLatestReleaseTag: Curl succeeded: ', CurlOk);
       WriteLn('[DEBUG] GetLatestReleaseTag: Response length: ', Length(Response), ' bytes');
 
-      if (Process.ExitStatus = 0) and (Response <> '') then
+      if CurlOk and (Response <> '') then
       begin
         WriteLn('[DEBUG] GetLatestReleaseTag: Parsing JSON response...');
 
@@ -1236,7 +977,7 @@ begin
       end
       else
       begin
-        WriteLn('[ERROR] GetLatestReleaseTag: Failed to get response (exit: ', Process.ExitStatus, ', response empty: ', Response = '', ')');
+        WriteLn('[ERROR] GetLatestReleaseTag: Failed to get response (succeeded: ', CurlOk, ', response empty: ', Response = '', ')');
         if Response <> '' then
           WriteLn('[ERROR] GetLatestReleaseTag: Response content: ', Copy(Response, 1, 200));
       end;
@@ -1251,10 +992,6 @@ begin
           ShowMessage(Format(rsReleaseFetchFailed, [E.Message]));
       end;
     end;
-  finally
-    OutputList.Free;
-    Process.Free;
-  end;
 end;
 
 function ParseOptiScalerManifestJson(const AJsonText: string;
@@ -1319,9 +1056,8 @@ end;
 
 function TOptiscalerTab.FetchManifest(ASilent: Boolean; out AStableVer, AStableURL, AEdgeVer, AEdgeURL: string): Boolean;
 var
-  Process: TProcess;
-  OutputList: TStringList;
-  Response: string;
+  Response, CurlError: string;
+  CurlOk: Boolean;
 begin
   Result := False;
   AStableVer := '';
@@ -1332,22 +1068,15 @@ begin
   FDlssStableURL := '';
   FDlssEdgeVersion := '';
   FDlssEdgeURL := '';
-  Process := TProcess.Create(nil);
-  OutputList := TStringList.Create;
   try
-    try
       WriteLn('[DEBUG] FetchManifest: Fetching from ', URL_OPTISCALER_MANIFEST);
-      Process.Executable := 'curl';
-      Process.Parameters.Add('-s');
-      Process.Parameters.Add('-L');
-      Process.Parameters.Add('-H');
-      Process.Parameters.Add('Cache-Control: no-cache');
-      Process.Parameters.Add(URL_OPTISCALER_MANIFEST);
-      Process.Options := [poWaitOnExit, poUsePipes];
-      Process.Execute;
-      OutputList.LoadFromStream(Process.Output);
-      Response := OutputList.Text;
-      if (Process.ExitStatus = 0) and (Response <> '') then
+      CurlOk := CaptureCommandOutput('curl', [
+        '-s', '-L',
+        '--connect-timeout', '2',
+        '--max-time', '4',
+        '-H', 'Cache-Control: no-cache',
+        URL_OPTISCALER_MANIFEST], Response, CurlError);
+      if CurlOk and (Response <> '') then
       begin
         Result := ParseOptiScalerManifestJson(
           Response,
@@ -1363,10 +1092,6 @@ begin
           ShowMessage(Format(rsManifestFetchFailed, [E.Message]));
       end;
     end;
-  finally
-    OutputList.Free;
-    Process.Free;
-  end;
 end;
 
 function NormalizeOptiScalerTagForCompare(const ATag: string): string;
@@ -1845,6 +1570,7 @@ var
   Process: TProcess;
   OutputLines: TStringList;
   StdoutOutput, StderrOutput: string;
+  ExitCode: Integer;
   FileInfo: TSearchRec;
   FullCommand: string;
 begin
@@ -1904,48 +1630,43 @@ begin
       end;
       
       Process.Parameters.Add(A7zFile);
-      Process.Options := [poWaitOnExit, poUsePipes];
 
       // Build full command string for debugging
       FullCommand := '7z x -y -o' + ADestPath + ' ' + A7zFile;
       WriteLn('[DEBUG] Extract7z: Full command = ', FullCommand);
       WriteLn('[DEBUG] Extract7z: Executing...');
 
-      Process.Execute;
+      // RunCommandLoop drains stdout/stderr while waiting; the previous
+      // poWaitOnExit + read-after-exit deadlocked on verbose extractions
+      // once the output exceeded the pipe buffer.
+      Process.RunCommandLoop(StdoutOutput, StderrOutput, ExitCode);
 
       WriteLn('[DEBUG] Extract7z: Process completed');
-      WriteLn('[DEBUG] Extract7z: Exit status = ', Process.ExitStatus);
+      WriteLn('[DEBUG] Extract7z: Exit status = ', ExitCode);
 
-      // Capture stdout output
-      if Process.Output.NumBytesAvailable > 0 then
+      if StdoutOutput <> '' then
       begin
-        OutputLines.LoadFromStream(Process.Output);
-        StdoutOutput := OutputLines.Text;
         WriteLn('[DEBUG] Extract7z: stdout output:');
         WriteLn(StdoutOutput);
       end
       else
         WriteLn('[DEBUG] Extract7z: No stdout output');
 
-      // Capture stderr output
-      if Process.Stderr.NumBytesAvailable > 0 then
+      if StderrOutput <> '' then
       begin
-        OutputLines.Clear;
-        OutputLines.LoadFromStream(Process.Stderr);
-        StderrOutput := OutputLines.Text;
         WriteLn('[ERROR] Extract7z: stderr output:');
         WriteLn(StderrOutput);
       end
       else
         WriteLn('[DEBUG] Extract7z: No stderr output');
 
-      Result := Process.ExitStatus = 0;
+      Result := ExitCode = 0;
 
       if not Result then
       begin
-        WriteLn('[ERROR] Extract7z: Extraction failed with exit code ', Process.ExitStatus);
+        WriteLn('[ERROR] Extract7z: Extraction failed with exit code ', ExitCode);
         WriteLn('[ERROR] Extract7z: 7z exit code 2 typically means: fatal error, file not found, or invalid archive');
-        ShowMessage(Format(rsSevenZipFailed, [Process.ExitStatus, A7zFile]));
+        ShowMessage(Format(rsSevenZipFailed, [ExitCode, A7zFile]));
       end
       else
         WriteLn('[DEBUG] Extract7z: Extraction completed successfully');
@@ -2011,9 +1732,8 @@ end;
 
 function TOptiscalerTab.FetchFakeNvapiLatest(out ATag, AURL: string): Boolean;
 var
-  Process: TProcess;
-  OutputList: TStringList;
-  Response: string;
+  Response, CurlError: string;
+  CurlOk: Boolean;
   JSONData: TJSONData;
   JSONObject, AssetObj: TJSONObject;
   AssetsArray: TJSONArray;
@@ -2022,21 +1742,15 @@ begin
   Result := False;
   ATag := '';
   AURL := '';
-  Process := TProcess.Create(nil);
-  OutputList := TStringList.Create;
   try
-    try
       WriteLn('[DEBUG] FetchFakeNvapiLatest: Fetching from ', URL_FAKENVAPI_API);
-      Process.Executable := 'curl';
-      Process.Parameters.Add('-fsL');
-      Process.Parameters.Add('-A');
-      Process.Parameters.Add(HTTP_USER_AGENT);
-      Process.Parameters.Add(URL_FAKENVAPI_API);
-      Process.Options := [poWaitOnExit, poUsePipes];
-      Process.Execute;
-      OutputList.LoadFromStream(Process.Output);
-      Response := OutputList.Text;
-      if (Process.ExitStatus = 0) and (Response <> '') then
+      CurlOk := CaptureCommandOutput('curl', [
+        '-fsL',
+        '--connect-timeout', '2',
+        '--max-time', '4',
+        '-A', HTTP_USER_AGENT,
+        URL_FAKENVAPI_API], Response, CurlError);
+      if CurlOk and (Response <> '') then
       begin
         if (Length(Response) > 0) and (Response[1] = '{') then
         begin
@@ -2078,15 +1792,12 @@ begin
       AURL := 'https://github.com/optiscaler/fakenvapi/releases/download/v1.4.1/fakenvapi-v1.4.1.7z';
       Result := True;
     end;
-  finally
-    OutputList.Free;
-    Process.Free;
-  end;
 end;
 
 function TOptiscalerTab.FetchVarsTxt(out AFsrStable, AFsrEdge, AXessStable, AXessEdge: string): Boolean;
 var
-  Process: TProcess;
+  Response, CurlError: string;
+  CurlOk: Boolean;
   OutputList: TStringList;
   i: Integer;
   Line: string;
@@ -2098,20 +1809,18 @@ begin
   AFsrEdge := '';
   AXessStable := '';
   AXessEdge := '';
-  Process := TProcess.Create(nil);
   OutputList := TStringList.Create;
   try
     try
-      Process.Executable := 'curl';
-      Process.Parameters.Add('-s');
-      Process.Parameters.Add('-L');
-      Process.Parameters.Add('-A');
-      Process.Parameters.Add('Goverlay/1.6 (Linux; Flatpak-compatible)');
-      Process.Parameters.Add('https://raw.githubusercontent.com/benjamimgois/OptiScaler-builds/nightly-action/vars.txt');
-      Process.Options := [poWaitOnExit, poUsePipes];
-      Process.Execute;
-      OutputList.LoadFromStream(Process.Output);
-      if Process.ExitStatus = 0 then
+      CurlOk := CaptureCommandOutput('curl', [
+        '-s', '-L',
+        '--connect-timeout', '2',
+        '--max-time', '4',
+        '-A', 'Goverlay/1.6 (Linux; Flatpak-compatible)',
+        'https://raw.githubusercontent.com/benjamimgois/OptiScaler-builds/nightly-action/vars.txt'],
+        Response, CurlError);
+      OutputList.Text := Response;
+      if CurlOk then
       begin
         for i := 0 to OutputList.Count - 1 do
         begin
@@ -2139,7 +1848,6 @@ begin
     end;
   finally
     OutputList.Free;
-    Process.Free;
   end;
 end;
 
@@ -4561,7 +4269,8 @@ end;
 function CheckAndInstallStreamlineSDK(AIsStable: Boolean = True; AForce: Boolean = False): Boolean;
 var
   DestDir, VarsFilePath, DownloadUrl, TagName, ZipFile, TmpDir, Response: string;
-  Process: TProcess;
+  CurlError: string;
+  Process: TProcess;  // download-to-file below: no pipes, nothing to drain
   VarsList: TStringList;
   AlreadyExtracted: Boolean;
   StartPos, EndPos, AssetPos, TagPos: Integer;
@@ -4583,21 +4292,13 @@ begin
 
   WriteLn('[STREAMLINE-SDK] Checking latest release from NVIDIA-RTX/Streamline...');
 
-  Process := TProcess.Create(nil);
-  try
-    Process.Executable := 'curl';
-    Process.Parameters.Add('-sL');
-    Process.Parameters.Add('-H');
-    Process.Parameters.Add('User-Agent: ' + HTTP_USER_AGENT);
-    Process.Parameters.Add('https://api.github.com/repos/NVIDIA-RTX/Streamline/releases/latest');
-    Process.Options := [poWaitOnExit, poUsePipes];
-    Process.Execute;
-    SetLength(Response, Process.Output.NumBytesAvailable);
-    if Length(Response) > 0 then
-      Process.Output.Read(Response[1], Length(Response));
-  finally
-    Process.Free;
-  end;
+  CaptureCommandOutput('curl', [
+    '-sL',
+    '--connect-timeout', '2',
+    '--max-time', '4',
+    '-H', 'User-Agent: ' + HTTP_USER_AGENT,
+    'https://api.github.com/repos/NVIDIA-RTX/Streamline/releases/latest'],
+    Response, CurlError);
 
   TagPos := Pos('"tag_name"', Response);
   if TagPos > 0 then
@@ -5761,8 +5462,7 @@ end;
 // for the user-space runtime installed by GOverlay itself.
 function IsVkSumiUpdateAvailable: Boolean;
 var
-  Process: TProcess;
-  Response, LocalVer, RemoteTag: string;
+  Response, CurlError, LocalVer, RemoteTag: string;
 begin
   Result := False;
 
@@ -5780,26 +5480,13 @@ begin
   if LocalVer = '' then Exit(True);
 
   Response := '';
-  Process := TProcess.Create(nil);
-  try
-    Process.Executable := 'curl';
-    Process.Parameters.Add('-sL');
-    Process.Parameters.Add('--connect-timeout');
-    Process.Parameters.Add('2');
-    Process.Parameters.Add('--max-time');
-    Process.Parameters.Add('4');
-    Process.Parameters.Add('-H');
-    Process.Parameters.Add('User-Agent: ' + HTTP_USER_AGENT);
-    Process.Parameters.Add('https://api.github.com/repos/reakjra/vkSumi/releases/latest');
-    Process.Options := [poWaitOnExit, poUsePipes];
-    Process.Execute;
-
-    SetLength(Response, Process.Output.NumBytesAvailable);
-    if Length(Response) > 0 then
-      Process.Output.Read(Response[1], Length(Response));
-  finally
-    Process.Free;
-  end;
+  CaptureCommandOutput('curl', [
+    '-sL',
+    '--connect-timeout', '2',
+    '--max-time', '4',
+    '-H', 'User-Agent: ' + HTTP_USER_AGENT,
+    'https://api.github.com/repos/reakjra/vkSumi/releases/latest'],
+    Response, CurlError);
 
   if Response = '' then Exit(False);
 
@@ -5906,8 +5593,7 @@ end;
 // for the user-space runtime installed by GOverlay itself.
 function IsVkNemuUpdateAvailable: Boolean;
 var
-  Process: TProcess;
-  Response, LocalVer, RemoteTag: string;
+  Response, CurlError, LocalVer, RemoteTag: string;
 begin
   Result := False;
 
@@ -5925,26 +5611,13 @@ begin
   if LocalVer = '' then Exit(True);
 
   Response := '';
-  Process := TProcess.Create(nil);
-  try
-    Process.Executable := 'curl';
-    Process.Parameters.Add('-sL');
-    Process.Parameters.Add('--connect-timeout');
-    Process.Parameters.Add('2');
-    Process.Parameters.Add('--max-time');
-    Process.Parameters.Add('4');
-    Process.Parameters.Add('-H');
-    Process.Parameters.Add('User-Agent: ' + HTTP_USER_AGENT);
-    Process.Parameters.Add('https://api.github.com/repos/reakjra/vkNemu/releases/latest');
-    Process.Options := [poWaitOnExit, poUsePipes];
-    Process.Execute;
-
-    SetLength(Response, Process.Output.NumBytesAvailable);
-    if Length(Response) > 0 then
-      Process.Output.Read(Response[1], Length(Response));
-  finally
-    Process.Free;
-  end;
+  CaptureCommandOutput('curl', [
+    '-sL',
+    '--connect-timeout', '2',
+    '--max-time', '4',
+    '-H', 'User-Agent: ' + HTTP_USER_AGENT,
+    'https://api.github.com/repos/reakjra/vkNemu/releases/latest'],
+    Response, CurlError);
 
   if Response = '' then Exit(False);
 
@@ -6146,8 +5819,7 @@ end;
 
 function IsOptiPatcherUpdateAvailable: Boolean;
 var
-  Process: TProcess;
-  Response, RemoteVerStr, LocalVerStr, TargetAsiFile: string;
+  Response, CurlError, RemoteVerStr, LocalVerStr, TargetAsiFile: string;
 begin
   Result := False;
 
@@ -6160,26 +5832,13 @@ begin
     Exit(True);
 
   Response := '';
-  Process := TProcess.Create(nil);
-  try
-    Process.Executable := 'curl';
-    Process.Parameters.Add('-sL');
-    Process.Parameters.Add('--connect-timeout');
-    Process.Parameters.Add('2');
-    Process.Parameters.Add('--max-time');
-    Process.Parameters.Add('4');
-    Process.Parameters.Add('-H');
-    Process.Parameters.Add('User-Agent: ' + HTTP_USER_AGENT);
-    Process.Parameters.Add('https://api.github.com/repos/optiscaler/OptiPatcher/releases/latest');
-    Process.Options := [poWaitOnExit, poUsePipes];
-    Process.Execute;
-
-    SetLength(Response, Process.Output.NumBytesAvailable);
-    if Length(Response) > 0 then
-      Process.Output.Read(Response[1], Length(Response));
-  finally
-    Process.Free;
-  end;
+  CaptureCommandOutput('curl', [
+    '-sL',
+    '--connect-timeout', '2',
+    '--max-time', '4',
+    '-H', 'User-Agent: ' + HTTP_USER_AGENT,
+    'https://api.github.com/repos/optiscaler/OptiPatcher/releases/latest'],
+    Response, CurlError);
 
   if Response = '' then Exit;
 
@@ -6191,8 +5850,7 @@ end;
 
 function CheckAndInstallOptiPatcher(AForce: Boolean = False; AOnProgress: TDownloadProgressProc = nil; AFailedFiles: TStrings = nil): Boolean;
 var
-  Process: TProcess;
-  Response, RemoteVerStr, LocalVerStr, VarsFilePath: string;
+  Response, CurlError, RemoteVerStr, LocalVerStr, VarsFilePath: string;
   VarsList: TStringList;
   PathsToUpdate: TStringList;
   TargetAsiFile, OrigPluginsDir, EdgePluginsDir, GlobalBgModPlugins, TmpAsiFile: string;
@@ -6212,26 +5870,13 @@ begin
 
   // Query the latest rolling release metadata (updated_at date).
   Response := '';
-  Process := TProcess.Create(nil);
-  try
-    Process.Executable := 'curl';
-    Process.Parameters.Add('-sL');
-    Process.Parameters.Add('--connect-timeout');
-    Process.Parameters.Add('3');
-    Process.Parameters.Add('--max-time');
-    Process.Parameters.Add('6');
-    Process.Parameters.Add('-H');
-    Process.Parameters.Add('User-Agent: ' + HTTP_USER_AGENT);
-    Process.Parameters.Add('https://api.github.com/repos/optiscaler/OptiPatcher/releases/latest');
-    Process.Options := [poWaitOnExit, poUsePipes];
-    Process.Execute;
-
-    SetLength(Response, Process.Output.NumBytesAvailable);
-    if Length(Response) > 0 then
-      Process.Output.Read(Response[1], Length(Response));
-  finally
-    Process.Free;
-  end;
+  CaptureCommandOutput('curl', [
+    '-sL',
+    '--connect-timeout', '3',
+    '--max-time', '6',
+    '-H', 'User-Agent: ' + HTTP_USER_AGENT,
+    'https://api.github.com/repos/optiscaler/OptiPatcher/releases/latest'],
+    Response, CurlError);
 
   RemoteVerStr := ParseOptiPatcherRollingVersion(Response);
 

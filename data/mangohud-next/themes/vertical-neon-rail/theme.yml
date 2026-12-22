@@ -1,0 +1,165 @@
+hud:
+  windows:
+  - position:
+    - 32
+    - 32
+    background: false
+    table:
+      padding: 0
+      col_gap: 0
+      row_gap: 8
+      rows:
+      - - table:
+            rows: []
+          background_color: 22C55EFF
+          padding: 2
+        - table:
+            padding: 0
+            col_gap: 12
+            row_gap: 4
+            rows:
+            - - value: ENGINE_NAME
+                color: 4ADE80
+                font_size: 16
+              - value: RESOLUTION
+                color: 94A3B8
+                font_size: 15
+            - - value: FPS
+                precision: 0
+                unit: FPS
+                color: FFFFFF
+                font_size: 38
+                align: left
+                value_reserve: 0
+              - value: FRAMETIME
+                precision: 2
+                color: 4ADE80
+                font_size: 20
+            - - graph: FRAMETIMES
+                colspan: 2
+            - - format: 'MIN %.1f ms'
+                values:
+                - FRAMETIME_MIN
+                color: 94A3B8
+                font_size: 14
+                align: left
+                value_reserve: 0
+              - format: 'MAX %.1f ms'
+                values:
+                - FRAMETIME_MAX
+                color: 94A3B8
+                font_size: 14
+                align: right
+                value_reserve: 0
+          padding: 10
+          background_color: 11141CE8
+      - - table:
+            rows: []
+          background_color: 38BDF8FF
+          padding: 2
+        - table:
+            padding: 0
+            col_gap: 12
+            row_gap: 4
+            rows:
+            - - value:
+                - GPU
+                - 0
+                - NAME
+                color: 38BDF8
+                font_size: 16
+                truncate: 24
+                colspan: 2
+            - - text: Load / Temp
+                color: 94A3B8
+                font_size: 16
+              - format: '%d%%  %d °C'
+                values:
+                - - GPU
+                  - 0
+                  - LOAD
+                - - GPU
+                  - 0
+                  - TEMP
+                color: F1F5F9
+                font_size: 17
+                value_reserve: 0
+            - - text: Clock / Power
+                color: 94A3B8
+                font_size: 16
+              - format: '%d MHz  %d W'
+                values:
+                - - GPU
+                  - 0
+                  - CORE_CLOCK
+                - - GPU
+                  - 0
+                  - POWER
+                color: F1F5F9
+                font_size: 16
+                value_reserve: 0
+            - - text: VRAM
+                color: 94A3B8
+                font_size: 16
+              - format: '%.1f / %.1f'
+                unit: GiB
+                values:
+                - - GPU
+                  - 0
+                  - VRAM_USED
+                - - GPU
+                  - 0
+                  - VRAM_TOTAL
+                color: E2E8F0
+                font_size: 17
+                value_reserve: 0
+          padding: 10
+          background_color: 11141CE8
+      - - table:
+            rows: []
+          background_color: A855F7FF
+          padding: 2
+        - table:
+            padding: 0
+            col_gap: 12
+            row_gap: 4
+            rows:
+            - - text: CPU
+                color: C084FC
+                font_size: 16
+              - format: '%d%%  %d °C'
+                values:
+                - - CPU
+                  - LOAD
+                - - CPU
+                  - TEMP
+                color: F1F5F9
+                font_size: 17
+                value_reserve: 0
+            - - text: Freq / Power
+                color: 94A3B8
+                font_size: 16
+              - format: '%d MHz  %d W'
+                values:
+                - - CPU
+                  - FREQ
+                - - CPU
+                  - POWER
+                color: F1F5F9
+                font_size: 16
+                value_reserve: 0
+            - - text: RAM
+                color: 94A3B8
+                font_size: 16
+              - format: '%.1f / %.1f'
+                unit: GiB
+                values:
+                - - RAM
+                  - USED
+                - - RAM
+                  - TOTAL
+                color: E2E8F0
+                font_size: 17
+                value_reserve: 0
+          padding: 10
+          background_color: 11141CE8

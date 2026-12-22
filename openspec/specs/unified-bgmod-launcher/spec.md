@@ -168,7 +168,7 @@ The `bgmod` runtime path matching SHALL ignore `games.index` directory candidate
 - **THEN** that entry is not used to resolve the game's profile
 
 ### Requirement: Harmonized segmented game profile pill
-GOverlay SHALL render the active game profile mode using a compact segmented `Global | Custom` pill in the top-right header that matches Goverlay's rounded pill design language and adapts to both Dark and Light themes.
+GOverlay SHALL render the active game profile mode using a compact segmented `Global | Custom` pill in the top-right header that matches Goverlay's rounded pill design language and adapts to both Dark and Light themes, and SHALL lock `Custom` selection with an explanatory tooltip on MangoHud tabs when MangoHud `Next` is active.
 
 #### Scenario: Pill adapts to Dark and Light themes without clobbering
 - **WHEN** GOverlay is in Dark or Light theme or the user switches themes while a game is selected
@@ -179,8 +179,12 @@ GOverlay SHALL render the active game profile mode using a compact segmented `Gl
 - **THEN** the segmented profile pill is visible on tool configuration tabs and hidden on the Games tab and the Status/Home tab
 
 #### Scenario: Compact pill avoids tab bar crowding
-- **WHEN** MangoHud's six configuration tabs are displayed at minimum window width
-- **THEN** the segmented profile pill occupies a compact top-right footprint without overlapping the `PasPlot` tab
+- **WHEN** MangoHud's six configuration tabs are displayed at minimum window width alongside the `Next | Classic` engine pill
+- **THEN** the segmented profile pill and engine pill occupy a compact top-right footprint without overlapping the `PasPlot` or `YAML` tab
+
+#### Scenario: Profile pill locks to Global on MangoHud tabs in Next mode
+- **WHEN** a game is selected and the user is on a MangoHud tab with the `Next` engine active
+- **THEN** the segmented profile pill displays `Global` active, disables `Custom` clicks with a tooltip explaining that `mangohud-next` currently uses a single global `MangoHud.yml`, and restores normal `Global | Custom` behavior when switching to `Classic` or another tool section
 
 ### Requirement: Bidirectional profile switching via segmented pill
 The segmented `Global | Custom` pill SHALL allow 1-click switching in both directions between Global settings and the selected game's custom profile.
@@ -196,3 +200,18 @@ The segmented `Global | Custom` pill SHALL allow 1-click switching in both direc
 #### Scenario: Switching from unconfigured Global to Custom clones Global settings
 - **WHEN** the user clicks `Custom` on the pill while no custom profile exists (`bgmod.conf` is absent)
 - **THEN** GOverlay clones Global configuration into `gameconfig/<Game>/` (excluding `TARGET_EXE`/`GAME_DIR`), writes `goverlay-profile.conf` with `ENABLED=1`, updates `games.index` and the card badge, reloads the active profile UI, and displays `Custom` active
+
+### Requirement: Engine-aware MangoHud backend selection in bgmod
+`bgmod` SHALL read `GOVERLAY_MANGOHUD_BACKEND` (`classic` or `next`, defaulting to `classic` when absent) from `[Config]` in `bgmod.conf` and configure MangoHud environment variables (`MANGOHUD=1` + `DISABLE_MANGOHUD_NEXT=1` + `MANGOHUD_CONFIGFILE` for `classic`; `MANGOHUD_NEXT=1` + `DISABLE_MANGOHUD=1` + `LD_PRELOAD` `libMangoHud-next.so` for `next`) with mutual layer suppression.
+
+#### Scenario: bgmod launches game with MangoHud Next backend
+- **WHEN** `bgmod.conf` has `GOVERLAY_MANGOHUD=1` and `GOVERLAY_MANGOHUD_BACKEND=next`
+- **THEN** `bgmod` exports `MANGOHUD_NEXT=1` and `DISABLE_MANGOHUD=1`, does not export `MANGOHUD=1` or `MANGOHUD_CONFIGFILE`, and appends `libMangoHud-next.so` to `LD_PRELOAD` for OpenGL/Vulkan compatibility
+
+#### Scenario: bgmod launches game with MangoHud Classic backend or legacy config
+- **WHEN** `bgmod.conf` has `GOVERLAY_MANGOHUD=1` and `GOVERLAY_MANGOHUD_BACKEND=classic` (or the key is absent)
+- **THEN** `bgmod` exports `MANGOHUD=1`, `DISABLE_MANGOHUD_NEXT=1`, and `MANGOHUD_CONFIGFILE` as before
+
+#### Scenario: bgmod launches game with MangoHud disabled
+- **WHEN** `bgmod.conf` has `GOVERLAY_MANGOHUD=0`
+- **THEN** `bgmod` exports `MANGOHUD=0`, `DISABLE_MANGOHUD=1`, and `DISABLE_MANGOHUD_NEXT=1`

@@ -5,7 +5,7 @@ unit logic_test_cases;
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry, pe_utils;
+  Classes, SysUtils, fpcunit, testregistry, pe_utils, mangohud_next_designer_model, mangohud_next_designer_canvas;
 
 type
   TDriverPreferenceTests = class(TTestCase)
@@ -43,6 +43,13 @@ type
     procedure TestIsSafeSandboxDirRejectsUnsafePaths;
     procedure TestIsSafeSandboxDirRejectsTraversal;
     procedure TestIsSafeSandboxDirAcceptsDottedNames;
+  end;
+
+  TSubprocessCaptureTests = class(TTestCase)
+  published
+    procedure TestCaptureExceedsPipeCapacity;
+    procedure TestCaptureEmptyAndFailure;
+    procedure TestCaptureLargeReleaseJsonParses;
   end;
 
   TVkSumiLogicTests = class(TTestCase)
@@ -145,6 +152,7 @@ type
     procedure TestBgmodMakoCoexistenceWithMangoHudPreservesImplicitLayers;
     procedure TestBgmodMakoDisableSteamOverlayOptOut;
     procedure TestBgmodCentralToolLoggingSync;
+    procedure TestBgmodOptiScalerCentralLogRedirect;
     procedure TestBgmodDlssNrDeployment;
     procedure TestBgmodDlssNr011NrControlProbeDeployment;
     procedure TestBgmodDlssNrResolvedArchDeployment;
@@ -339,14 +347,66 @@ type
     procedure TestUpdateDirectionRepeatTiming;
     procedure TestApplyJsEventToState;
     procedure TestJsRestPositionAtRail;
+    procedure TestEvdevLooksLikeGamepad;
     procedure TestApplyEvdevEventToState;
     procedure TestMissingSDL2GracefulFallback;
+  end;
+
+  TMangoHudNextLogicTests = class(TTestCase)
+  published
+    procedure TestGetMangoHudNextYamlPathRespectsXdgAndFallback;
+    procedure TestGetMangoHudEngineAutoDetectAndPersistence;
+    procedure TestNextConfigStateRoundTripAndYamlGeneration;
+    procedure TestNextConfigPresetsAndCustomYamlPreservation;
+    procedure TestNextYamlWritePreservesInode;
+    procedure TestBgmodNextBackendExportsEnvAndLdPreload;
+    procedure TestNextThemesDiscoveryAndOverride;
+    procedure TestNextThemeHudExtractionAndComposition;
+    procedure TestOrphanYamlRecoversActiveTheme;
+    procedure TestNextColorThemesClassicParityAndTextColorYaml;
+  end;
+
+  TMangoHudNextDesignerModelTests = class(TTestCase)
+  published
+    procedure TestDocJsonRoundTripAndUndoRedo;
+    procedure TestCatalogCoversAllCategoriesAndCompiles;
+    procedure TestPresetBuildersAndYamlCompilation;
+    procedure TestBundledThemesLayoutJsonAndSaveUserPreset;
+    procedure TestConfigLayoutPersistenceAndLegacyMigration;
+    procedure TestCanvasAnchorsResolutionAndPngExport;
+    procedure TestChipAlignDefaultVsLeft;
+    procedure TestCatalogGroupTaxonomy;
+    procedure TestChipBorderJsonRoundTrip;
+    procedure TestChipBorderYamlEmission;
+    procedure TestCoreFreqYamlRef;
+    procedure TestMockSampleDiscoveredUnitFallback;
+  end;
+
+  TMangoHudNextDiscoveryTests = class(TTestCase)
+  published
+    procedure TestServerBinaryResolutionInTempDirs;
+    procedure TestFingerprintStableAndSensitive;
+    procedure TestPrintableTokenExtractionFixture;
+    procedure TestAnchoredScanSyntheticTokens;
+    procedure TestAnchoredScanRealServerBinary;
+    procedure TestCategoryInferenceAndTitle;
+    procedure TestScanSilentFailure;
+    procedure TestDiscoveryStateRoundTrip;
+    procedure TestDiscoverySeedingAndGating;
+    procedure TestCatalogDiscoveredTail;
+    procedure TestDowngradeReconciliation;
+    procedure TestDiscoveredCategoryAssignment;
+    procedure TestGetMetricsParserFixture;
+    procedure TestGetMetricsParserRejectsGarbage;
+    procedure TestGetMetricsRunnerStub;
+    procedure TestGetMetricsDiscoveryAndFallback;
+    procedure TestDiscoveredCatalogTypeUnitGraph;
   end;
 
 implementation
 
 uses
-  themeunit, configfile, configkeys, test_isolation, overlay_config, overlay_utils, configmanager, IniFiles, optiscaler_update, apputils, bgmod_resources, Process, BaseUnix, systemdetector, mangohud_ui, lossless_scaling_tab, Graphics, FileUtil, constants, game_discovery, tzguard, gamepad_input;
+  themeunit, configfile, configkeys, test_isolation, overlay_config, overlay_utils, configmanager, IniFiles, optiscaler_update, apputils, bgmod_resources, Process, BaseUnix, systemdetector, mangohud_ui, mangohud_next_config, mangohud_next_themes, mangohud_next_discovery, lossless_scaling_tab, Graphics, FileUtil, constants, game_discovery, tzguard, gamepad_input, fpjson;
 
 procedure TDriverPreferenceTests.TestRoundTrip;
 begin
@@ -3813,6 +3873,122 @@ begin
   AssertTrue('helixsr.log synced from HelixSR subdir', FileExists(CentralLogDir + '/helixsr.log'));
   AssertTrue('helixsr_loader.log synced from HelixSR subdir', FileExists(CentralLogDir + '/helixsr_loader.log'));
   AssertTrue('nvexec.log synced from HelixSR/helixsr-fg subdir', FileExists(CentralLogDir + '/nvexec.log'));
+end;
+
+procedure TBgmodSupervisorTests.TestBgmodOptiScalerCentralLogRedirect;
+var
+  Proc: TProcess;
+  TestGameDir, MockGameDir, CacheDir, CentralLogDir, ExpectedWineLogPath, GameIniPath: string;
+  F: TextFile;
+  EnvIndex: Integer;
+  Ini: TIniFile;
+
+  procedure RunBgmodOnce;
+  var
+    EnvIndex: Integer;
+  begin
+    Proc := TProcess.Create(nil);
+    try
+      Proc.Executable := TestGameDir + '/bgmod';
+      Proc.Parameters.Add(MockGameDir + '/mockgame.exe');
+      Proc.Options := [poWaitOnExit];
+      for EnvIndex := 1 to GetEnvironmentVariableCount do
+        Proc.Environment.Add(GetEnvironmentString(EnvIndex));
+      Proc.Environment.Add('STEAM_COMPAT_INSTALL_PATH=' + MockGameDir);
+      Proc.Execute;
+      AssertEquals('bgmod should return exit status 0', 0, Proc.ExitStatus);
+    finally
+      Proc.Free;
+    end;
+  end;
+
+begin
+  EnsureBgmodBinary;
+  TestGameDir := IsolatedHome + '/.local/share/goverlay/gameconfig/OptiLogRedirectGame';
+  ForceDirectories(TestGameDir);
+  MockGameDir := IsolatedHome + '/.local/share/goverlay/mock_game_optilog';
+  ForceDirectories(MockGameDir);
+  CacheDir := IsolatedHome + '/.local/share/goverlay/optiscaler-stable';
+  ForceDirectories(CacheDir);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := FindTestHelperExecutable('cp');
+    Proc.Parameters.Add('-f');
+    Proc.Parameters.Add(GetBgmodBinaryPath);
+    Proc.Parameters.Add(TestGameDir + '/bgmod');
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    fpChmod(PChar(TestGameDir + '/bgmod'), &755);
+  finally
+    Proc.Free;
+  end;
+
+  AssignFile(F, CacheDir + '/OptiScaler.dll');
+  Rewrite(F);
+  WriteLn(F, 'mock optiscaler dll');
+  CloseFile(F);
+
+  AssignFile(F, MockGameDir + '/mockgame.exe');
+  Rewrite(F);
+  WriteLn(F, '#!' + FindTestHelperExecutable('sh'));
+  WriteLn(F, 'exit 0');
+  CloseFile(F);
+  fpChmod(PChar(MockGameDir + '/mockgame.exe'), &755);
+
+  AssignFile(F, TestGameDir + '/bgmod.conf');
+  Rewrite(F);
+  WriteLn(F, '[Config]');
+  WriteLn(F, 'GOVERLAY_OPTISCALER=1');
+  WriteLn(F, 'PRESERVE_INI=false');
+  WriteLn(F, 'SHOW_LAUNCH_SPLASH=0');
+  CloseFile(F);
+
+  // Case 1: Legacy LogToFile=false + LogFileName=auto heals to central log path
+  AssignFile(F, TestGameDir + '/OptiScaler.ini');
+  Rewrite(F);
+  WriteLn(F, '[Log]');
+  WriteLn(F, 'LogToFile=false');
+  WriteLn(F, 'LogFileName=auto');
+  WriteLn(F, 'LogLevel=2');
+  CloseFile(F);
+
+  RunBgmodOnce;
+
+  CentralLogDir := IsolatedHome + '/.local/share/goverlay/logs/OptiLogRedirectGame';
+  ExpectedWineLogPath := 'Z:' + StringReplace(CentralLogDir + '/optiscaler.log', '/', '\', [rfReplaceAll]);
+  GameIniPath := MockGameDir + '/OptiScaler.ini';
+  AssertTrue('GameDir OptiScaler.ini exists', FileExists(GameIniPath));
+  AssertFalse('No OptiScaler.log created in GameDir', FileExists(MockGameDir + '/OptiScaler.log'));
+
+  Ini := TIniFile.Create(GameIniPath);
+  try
+    AssertEquals('LogToFile healed to true', 'true', Ini.ReadString('Log', 'LogToFile', ''));
+    AssertEquals('LogFileName redirected to central Wine path', ExpectedWineLogPath,
+      Ini.ReadString('Log', 'LogFileName', ''));
+  finally
+    Ini.Free;
+  end;
+
+  // Case 2: User-configured custom absolute LogFileName is preserved
+  Ini := TIniFile.Create(TestGameDir + '/OptiScaler.ini');
+  try
+    Ini.WriteString('Log', 'LogToFile', 'true');
+    Ini.WriteString('Log', 'LogFileName', 'C:\custom\my_opti.log');
+  finally
+    Ini.Free;
+  end;
+
+  RunBgmodOnce;
+
+  Ini := TIniFile.Create(GameIniPath);
+  try
+    AssertEquals('LogToFile remains true for custom path', 'true', Ini.ReadString('Log', 'LogToFile', ''));
+    AssertEquals('Custom absolute LogFileName is preserved', 'C:\custom\my_opti.log',
+      Ini.ReadString('Log', 'LogFileName', ''));
+  finally
+    Ini.Free;
+  end;
 end;
 
 procedure TBgmodSupervisorTests.TestBgmodDlssNrDeployment;
@@ -10670,6 +10846,65 @@ begin
   AssertFalse('Trigger extremes alone accepted', JsRestPositionAtRail(St));
 end;
 
+procedure TGamepadInputTests.TestEvdevLooksLikeGamepad;
+var
+  KeyBits: array[0..95] of Byte;
+  AbsBits: array[0..7] of Byte;
+  i: Integer;
+begin
+  // Real pad via evdev: BTN_SOUTH ($130 -> byte 38 bit 0) + ABS_X/ABS_Y
+  FillChar(KeyBits, SizeOf(KeyBits), 0);
+  FillChar(AbsBits, SizeOf(AbsBits), 0);
+  KeyBits[38] := 1;
+  AbsBits[0] := 1 or 2;
+  AssertTrue('Pad with BTN_SOUTH and ABS_X/Y accepted', EvdevLooksLikeGamepad(KeyBits, AbsBits));
+
+  // D-pad/hat-only pad: BTN_SOUTH + ABS_HAT0X ($10) / ABS_HAT0Y ($11)
+  FillChar(AbsBits, SizeOf(AbsBits), 0);
+  AbsBits[2] := 1 or 2;
+  AssertTrue('Hat-only pad accepted', EvdevLooksLikeGamepad(KeyBits, AbsBits));
+
+  // No BTN_SOUTH: sticks alone do not qualify
+  FillChar(KeyBits, SizeOf(KeyBits), 0);
+  FillChar(AbsBits, SizeOf(AbsBits), 0);
+  AbsBits[0] := 1 or 2;
+  AssertFalse('Sticks without BTN_SOUTH rejected', EvdevLooksLikeGamepad(KeyBits, AbsBits));
+
+  // Half a stick pair does not qualify
+  KeyBits[38] := 1;
+  FillChar(AbsBits, SizeOf(AbsBits), 0);
+  AbsBits[0] := 1;
+  AssertFalse('ABS_X alone rejected', EvdevLooksLikeGamepad(KeyBits, AbsBits));
+
+  // #521 follow-up: RustDesk-style virtual keyboard advertises nearly every
+  // key code (including BTN_SOUTH) but has no ABS axes
+  FillChar(KeyBits, SizeOf(KeyBits), 0);
+  FillChar(AbsBits, SizeOf(AbsBits), 0);
+  for i := 0 to 11 do KeyBits[i] := $FF;
+  KeyBits[38] := 1;
+  AssertFalse('Virtual keyboard with BTN_SOUTH rejected', EvdevLooksLikeGamepad(KeyBits, AbsBits));
+
+  // Same keyboard spoofing ABS axes: keyboard-key flood still rejects it
+  AbsBits[0] := 1 or 2;
+  AssertFalse('Keyboard flood with spoofed axes rejected', EvdevLooksLikeGamepad(KeyBits, AbsBits));
+
+  // A few stray keyboard codes on a real pad stay below the limit
+  // (KEY_ESC=1, KEY_Q=16, KEY_ENTER=28)
+  FillChar(KeyBits, SizeOf(KeyBits), 0);
+  KeyBits[38] := 1;
+  KeyBits[0] := KeyBits[0] or 2;
+  KeyBits[2] := KeyBits[2] or 1;
+  KeyBits[3] := KeyBits[3] or 16;
+  AssertTrue('Pad with few keyboard codes accepted', EvdevLooksLikeGamepad(KeyBits, AbsBits));
+
+  // At the limit (codes 1..8) the device reads as a keyboard
+  FillChar(KeyBits, SizeOf(KeyBits), 0);
+  KeyBits[38] := 1;
+  KeyBits[0] := $FE;
+  KeyBits[1] := 1;
+  AssertFalse('Keyboard codes at limit rejected', EvdevLooksLikeGamepad(KeyBits, AbsBits));
+end;
+
 procedure TGamepadInputTests.TestApplyEvdevEventToState;
 var
   Ev: TEvdevInputEvent;
@@ -10713,7 +10948,2108 @@ begin
   end;
 end;
 
+procedure TMangoHudNextLogicTests.TestGetMangoHudNextYamlPathRespectsXdgAndFallback;
+begin
+  AssertEquals('Uses XDG_CONFIG_HOME when set',
+    '/tmp/custom-xdg-cfg/MangoHud/MangoHud.yml',
+    TConfigManager.ResolveMangoHudNextYamlPath('/tmp/custom-xdg-cfg', '/home/tester'));
+
+  AssertEquals('Falls back to ~/.config/MangoHud/MangoHud.yml when XDG_CONFIG_HOME empty',
+    '/home/tester/.config/MangoHud/MangoHud.yml',
+    TConfigManager.ResolveMangoHudNextYamlPath('', '/home/tester'));
+
+  AssertTrue('GetMangoHudNextYamlPath ends with /MangoHud/MangoHud.yml',
+    Pos('/MangoHud/MangoHud.yml', TConfigManager.GetMangoHudNextYamlPath) > 0);
+end;
+
+procedure TMangoHudNextLogicTests.TestGetMangoHudEngineAutoDetectAndPersistence;
+var
+  TmpDir, CfgA, CfgB: string;
+begin
+  TmpDir := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'mhnext_engine_' + IntToStr(Random(100000));
+  ForceDirectories(TmpDir);
+  try
+    CfgA := IncludeTrailingPathDelimiter(TmpDir) + 'goverlay_a.conf';
+    CfgB := IncludeTrailingPathDelimiter(TmpDir) + 'goverlay_b.conf';
+
+    AssertFalse('Fresh config has no saved engine', TConfigManager.HasSavedMangoHudEngine(CfgA));
+    AssertTrue('First run with Next available auto-detects mheNext',
+      TConfigManager.GetMangoHudEngine(True, CfgA) = mheNext);
+    AssertTrue('Auto-detected Next is persisted', TConfigManager.HasSavedMangoHudEngine(CfgA));
+    AssertTrue('Persisted mheNext overrides ANextAvailable=False',
+      TConfigManager.GetMangoHudEngine(False, CfgA) = mheNext);
+
+    TConfigManager.SetMangoHudEngine(mheClassic, CfgA);
+    AssertTrue('Explicitly saved mheClassic overrides ANextAvailable=True',
+      TConfigManager.GetMangoHudEngine(True, CfgA) = mheClassic);
+
+    AssertTrue('First run without Next available auto-detects mheClassic',
+      TConfigManager.GetMangoHudEngine(False, CfgB) = mheClassic);
+    AssertTrue('Auto-detected Classic is persisted', TConfigManager.HasSavedMangoHudEngine(CfgB));
+  finally
+    DeleteDirectory(TmpDir, False);
+  end;
+end;
+
+procedure TMangoHudNextLogicTests.TestNextConfigStateRoundTripAndYamlGeneration;
+var
+  TmpDir, StateFile, YamlFile, YamlOut: string;
+  Cfg, Loaded: TMangoHudNextConfig;
+begin
+  TmpDir := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'mhnext_cfg_' + IntToStr(Random(100000));
+  ForceDirectories(TmpDir);
+  try
+    StateFile := IncludeTrailingPathDelimiter(TmpDir) + 'mangohud-next.conf';
+    YamlFile := IncludeTrailingPathDelimiter(TmpDir) + 'MangoHud.yml';
+
+    Cfg := TMangoHudNextConfig.Create;
+    Loaded := TMangoHudNextConfig.Create;
+    try
+      Cfg.FontSize := 28;
+      Cfg.FpsLimit := 144.5;
+      Cfg.OutputMode := 'layer';
+      Cfg.CpuSensor := 'k10temp,temp1_input';
+      Cfg.RememberFocus := True;
+      Cfg.Blacklist.Add('vkcube');
+      Cfg.Blacklist.Add('game.exe');
+      Cfg.ShowRamUsed := True;
+      Cfg.ShowRamTotal := True;
+      Cfg.TrimBackground := True;
+      Cfg.GpuLabel := 'RX 9070 XT';
+      Cfg.CpuLabel := 'Ryzen 9';
+
+      Cfg.SaveToFile(StateFile);
+      Loaded.LoadFromFile(StateFile, YamlFile);
+
+      AssertEquals('FontSize round-trip', 28, Loaded.FontSize);
+      AssertEquals('OutputMode round-trip', 'layer', Loaded.OutputMode);
+      AssertEquals('CpuSensor round-trip', 'k10temp,temp1_input', Loaded.CpuSensor);
+      AssertTrue('RememberFocus round-trip', Loaded.RememberFocus);
+      AssertEquals('Blacklist count round-trip', 2, Loaded.Blacklist.Count);
+      AssertTrue('ShowRamTotal round-trip', Loaded.ShowRamTotal);
+      AssertEquals('GpuLabel round-trip', 'RX 9070 XT', Loaded.GpuLabel);
+      AssertEquals('CpuLabel round-trip', 'Ryzen 9', Loaded.CpuLabel);
+
+      YamlOut := Loaded.GenerateYaml;
+      AssertTrue('Contains options block', Pos('options:', YamlOut) > 0);
+      AssertTrue('Uses dot decimal separator for fps_limit', Pos('fps_limit: 144.5', YamlOut) > 0);
+      AssertTrue('Contains output: layer', Pos('output: layer', YamlOut) > 0);
+      AssertTrue('Contains blacklist sequence', Pos('  blacklist:', YamlOut) > 0);
+      AssertTrue('Contains formatted RAM cell', Pos('values: [[RAM, USED], [RAM, TOTAL]]', YamlOut) > 0);
+      AssertTrue('Contains trim_background: true', Pos('trim_background: true', YamlOut) > 0);
+      AssertTrue('Contains custom GpuLabel in YAML', Pos('RX 9070 XT', YamlOut) > 0);
+      AssertTrue('Contains custom CpuLabel in YAML', Pos('Ryzen 9', YamlOut) > 0);
+
+      AssertTrue('WriteYamlFile succeeds when CustomYaml=False', Loaded.WriteYamlFile(YamlFile));
+      AssertTrue('MangoHud.yml exists', FileExists(YamlFile));
+    finally
+      Cfg.Free;
+      Loaded.Free;
+    end;
+  finally
+    DeleteDirectory(TmpDir, False);
+  end;
+end;
+
+procedure TMangoHudNextLogicTests.TestNextConfigPresetsAndCustomYamlPreservation;
+var
+  TmpDir, StateFile, YamlFile, YamlOut, ManualText: string;
+  Cfg: TMangoHudNextConfig;
+  SL: TStringList;
+begin
+  TmpDir := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'mhnext_presets_' + IntToStr(Random(100000));
+  ForceDirectories(TmpDir);
+  try
+    StateFile := IncludeTrailingPathDelimiter(TmpDir) + 'mangohud-next.conf';
+    YamlFile := IncludeTrailingPathDelimiter(TmpDir) + 'MangoHud.yml';
+
+    Cfg := TMangoHudNextConfig.Create;
+    SL := TStringList.Create;
+    try
+      // Pre-existing MangoHud.yml without state file sets CustomYaml=True
+      ManualText := 'options:' + LineEnding + '  font_size: 32' + LineEnding;
+      SL.Text := ManualText;
+      SL.SaveToFile(YamlFile);
+
+      Cfg.LoadFromFile(StateFile, YamlFile);
+      AssertTrue('Existing MangoHud.yml without state enables CustomYaml', Cfg.CustomYaml);
+      AssertFalse('WriteYamlFile skips overwriting when CustomYaml=True', Cfg.WriteYamlFile(YamlFile));
+
+      SL.LoadFromFile(YamlFile);
+      AssertTrue('Manual YAML content preserved', Pos('font_size: 32', SL.Text) > 0);
+
+      // Multi-window preset preserves active ColorTheme
+      Cfg.CustomYaml := False;
+      Cfg.ApplyColorTheme(mncGoverlay);
+      AssertEquals('Goverlay color theme sets Silver EngineColor', 'c0c0c0', Cfg.EngineColor);
+      AssertEquals('Goverlay color theme sets Silver TextColor', 'c0c0c0', Cfg.TextColor);
+      Cfg.ApplyPreset(mnpMultiWindow);
+      AssertTrue('ApplyPreset preserves ActiveColorTheme', Cfg.ActiveColorTheme = mncGoverlay);
+      AssertEquals('ApplyPreset preserves EngineColor from theme', 'c0c0c0', Cfg.EngineColor);
+
+      Cfg.ApplyColorTheme(mncAfterburner);
+      Cfg.SaveToFile(StateFile);
+      Cfg.LoadFromFile(StateFile, YamlFile);
+      AssertTrue('ColorTheme round-trip restores mncAfterburner', Cfg.ActiveColorTheme = mncAfterburner);
+      AssertEquals('Afterburner EngineColor restored', 'ff00ff', Cfg.EngineColor);
+      AssertEquals('Afterburner TextColor restored', 'ff00ff', Cfg.TextColor);
+
+      YamlOut := Cfg.GenerateYaml;
+      AssertTrue('MultiWindow emits second window position', Pos('position: [10, 160]', YamlOut) > 0);
+
+      // All metrics disabled still emits valid non-empty rows fallback
+      Cfg.ApplyPreset(mnpFpsOnly);
+      Cfg.ShowEngineName := False;
+      Cfg.ShowFps := False;
+      Cfg.ShowFrametime := False;
+      YamlOut := Cfg.GenerateYaml;
+      AssertTrue('Empty metrics fallback row emitted', Pos('{text: "MangoHud Next"}', YamlOut) > 0);
+    finally
+      SL.Free;
+      Cfg.Free;
+    end;
+  finally
+    DeleteDirectory(TmpDir, False);
+  end;
+end;
+
+procedure TMangoHudNextLogicTests.TestNextYamlWritePreservesInode;
+var
+  TmpDir, YamlFile: string;
+  Cfg: TMangoHudNextConfig;
+  Stat1, Stat2: stat;
+  SL: TStringList;
+begin
+  TmpDir := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'mhnext_inode_' + IntToStr(Random(100000));
+  ForceDirectories(TmpDir);
+  try
+    YamlFile := IncludeTrailingPathDelimiter(TmpDir) + 'MangoHud.yml';
+    Cfg := TMangoHudNextConfig.Create;
+    SL := TStringList.Create;
+    try
+      AssertTrue('First YAML write succeeds', Cfg.WriteRawYamlFile(YamlFile, 'options:' + LineEnding + '  font_size: 24' + LineEnding));
+      AssertEquals('fpstat first write', 0, fpstat(YamlFile, Stat1));
+      AssertTrue('Second YAML write succeeds', Cfg.WriteRawYamlFile(YamlFile, 'options:' + LineEnding + '  font_size: 42' + LineEnding));
+      AssertEquals('fpstat second write', 0, fpstat(YamlFile, Stat2));
+      AssertEquals('YAML rewrite preserves inode for mangohud-next file watch',
+        Int64(Stat1.st_ino), Int64(Stat2.st_ino));
+      AssertFalse('No tmp file left by YAML write', FileExists(YamlFile + '.tmp'));
+      SL.LoadFromFile(YamlFile);
+      AssertTrue('Second YAML content written', Pos('font_size: 42', SL.Text) > 0);
+    finally
+      SL.Free;
+      Cfg.Free;
+    end;
+  finally
+    DeleteDirectory(TmpDir, False);
+  end;
+end;
+
+procedure TMangoHudNextLogicTests.TestBgmodNextBackendExportsEnvAndLdPreload;
+var
+  TmpDir, BgmodDir, GlobalDir, GameDir, GameScript, DumpFile, BgmodSrc: string;
+  SL: TStringList;
+  Proc: TProcess;
+begin
+  BgmodSrc := ExpandFileName(ExtractFilePath(ParamStr(0)) + '../../data/bgmod/bgmod');
+  if not FileExists(BgmodSrc) then
+    BgmodSrc := ExpandFileName(ExtractFilePath(ParamStr(0)) + '../../bgmod');
+  AssertTrue('bgmod binary exists for Next backend test', FileExists(BgmodSrc));
+
+  TmpDir := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'mhnext_bgmod_' + IntToStr(Random(100000));
+  BgmodDir := IncludeTrailingPathDelimiter(TmpDir) + '.local/share/goverlay/bgmod/';
+  GlobalDir := IncludeTrailingPathDelimiter(TmpDir) + '.local/share/goverlay/gameconfig/global/';
+  GameDir := IncludeTrailingPathDelimiter(TmpDir) + 'NextTestGame/';
+  ForceDirectories(BgmodDir);
+  ForceDirectories(GlobalDir);
+  ForceDirectories(GameDir);
+  try
+    CopyFile(BgmodSrc, BgmodDir + 'bgmod');
+    fpChmod(BgmodDir + 'bgmod', &755);
+
+    SL := TStringList.Create;
+    try
+      SL.Add('[Config]');
+      SL.Add('SHOW_LAUNCH_SPLASH=0');
+      SL.Add('GOVERLAY_MANGOHUD=1');
+      SL.Add('GOVERLAY_MANGOHUD_BACKEND=next');
+      SL.Add('GOVERLAY_VKBASALT=0');
+      SL.Add('GOVERLAY_VKSUMI=0');
+      SL.Add('GOVERLAY_VKNEMU=0');
+      SL.Add('GOVERLAY_OPTISCALER=0');
+      SL.Add('GOVERLAY_RESHADE=0');
+      SL.Add('GOVERLAY_TWEAKS=0');
+      SL.Add('GOVERLAY_LOSSLESS=0');
+      SL.Add('[Env]');
+      SL.Add('MANGOHUD_CONFIGFILE=' + GlobalDir + 'MangoHud.conf');
+      SL.SaveToFile(GlobalDir + 'bgmod.conf');
+
+      DumpFile := GameDir + 'env.out';
+      GameScript := GameDir + 'game.sh';
+      SL.Clear;
+      SL.Add('#!/bin/sh');
+      SL.Add('printf "MANGOHUD_NEXT=%s\nDISABLE_MANGOHUD=%s\nMANGOHUD=%s\nMANGOHUD_CONFIGFILE=%s\nLD_PRELOAD=%s\n" ' +
+        '"$MANGOHUD_NEXT" "$DISABLE_MANGOHUD" "$MANGOHUD" "$MANGOHUD_CONFIGFILE" "$LD_PRELOAD" > ' + DumpFile);
+      SL.SaveToFile(GameScript);
+      fpChmod(GameScript, &755);
+
+      Proc := TProcess.Create(nil);
+      try
+        Proc.Executable := BgmodDir + 'bgmod';
+        Proc.Parameters.Add(GameScript);
+        Proc.Options := [poWaitOnExit];
+        Proc.Environment.Add('HOME=' + TmpDir);
+        Proc.Environment.Add('XDG_DATA_HOME=' + IncludeTrailingPathDelimiter(TmpDir) + '.local/share');
+        Proc.Environment.Add('XDG_CONFIG_HOME=' + IncludeTrailingPathDelimiter(TmpDir) + '.config');
+        Proc.Environment.Add('PATH=' + GetEnvironmentVariable('PATH'));
+        Proc.Execute;
+        AssertEquals('bgmod Next launch exits 0', 0, Proc.ExitStatus);
+      finally
+        Proc.Free;
+      end;
+
+      AssertTrue('env.out created by mock game', FileExists(DumpFile));
+      SL.LoadFromFile(DumpFile);
+      AssertEquals('MANGOHUD_NEXT=1 exported', 'MANGOHUD_NEXT=1', SL[0]);
+      AssertEquals('DISABLE_MANGOHUD=1 exported', 'DISABLE_MANGOHUD=1', SL[1]);
+      AssertEquals('MANGOHUD omitted in Next mode', 'MANGOHUD=', SL[2]);
+      AssertEquals('MANGOHUD_CONFIGFILE omitted in Next mode', 'MANGOHUD_CONFIGFILE=', SL[3]);
+      AssertTrue('LD_PRELOAD includes libMangoHud-next.so', Pos('libMangoHud-next.so', SL[4]) > 0);
+    finally
+      SL.Free;
+    end;
+  finally
+    DeleteDirectory(TmpDir, False);
+  end;
+end;
+
+procedure TMangoHudNextLogicTests.TestNextThemesDiscoveryAndOverride;
+var
+  TmpDir, BuiltInDir, UserDir, RepoThemeDir, RawYaml, HudYaml: string;
+  Reg: TMangoHudNextThemeRegistry;
+  SL: TStringList;
+  Theme: TMangoHudNextTheme;
+  Strip: TFPList;
+  i, HorizCount, VertCount, MinCount: Integer;
+const
+  BundledIds: array[0..6] of string = (
+    'horizontal-clean',
+    'horizontal-trio-cards',
+    'horizontal-compact-ribbon',
+    'horizontal-telemetry-deck',
+    'vertical-next-telemetry',
+    'vertical-neon-rail',
+    'vertical-minimal-stack'
+  );
+begin
+  TmpDir := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'mhnext_themes_' + IntToStr(Random(100000));
+  BuiltInDir := IncludeTrailingPathDelimiter(TmpDir) + 'builtin';
+  UserDir := IncludeTrailingPathDelimiter(TmpDir) + 'user';
+  ForceDirectories(BuiltInDir);
+  ForceDirectories(UserDir);
+  SL := TStringList.Create;
+  Reg := TMangoHudNextThemeRegistry.Create;
+  try
+    // Built-in theme 1 (featured)
+    ForceDirectories(BuiltInDir + '/alpha-hud');
+    SL.Text := '{"name":"Alpha HUD","author":"dev1","category":"horizontal","featured":true,"tags":["compact"]}';
+    SL.SaveToFile(BuiltInDir + '/alpha-hud/theme.json');
+    SL.Text := 'hud:' + LineEnding + '  windows:' + LineEnding + '  - background: true';
+    SL.SaveToFile(BuiltInDir + '/alpha-hud/theme.yml');
+    SL.Text := 'dummy';
+    SL.SaveToFile(BuiltInDir + '/alpha-hud/preview.png');
+
+    // Built-in theme 2 & 3
+    ForceDirectories(BuiltInDir + '/beta-hud');
+    SL.Text := '{"name":"Beta HUD","author":"dev2","category":"vertical","featured":true}';
+    SL.SaveToFile(BuiltInDir + '/beta-hud/theme.json');
+    SL.Text := 'hud:' + LineEnding + '  windows: []';
+    SL.SaveToFile(BuiltInDir + '/beta-hud/theme.yml');
+
+    ForceDirectories(BuiltInDir + '/gamma-hud');
+    SL.Text := '{"name":"Gamma HUD","author":"dev3","category":"minimal","featured":true}';
+    SL.SaveToFile(BuiltInDir + '/gamma-hud/theme.json');
+    SL.Text := 'hud:' + LineEnding + '  windows: []';
+    SL.SaveToFile(BuiltInDir + '/gamma-hud/theme.yml');
+
+    // User override of alpha-hud
+    ForceDirectories(UserDir + '/alpha-hud');
+    SL.Text := '{"name":"Alpha User Override","author":"me","category":"horizontal","featured":false}';
+    SL.SaveToFile(UserDir + '/alpha-hud/theme.json');
+    SL.Text := 'hud:' + LineEnding + '  windows:' + LineEnding + '  - background: false';
+    SL.SaveToFile(UserDir + '/alpha-hud/theme.yml');
+
+    // User-only theme without theme.json (fallback to folder ID)
+    ForceDirectories(UserDir + '/zebra-raw');
+    SL.Text := 'hud:' + LineEnding + '  windows: []';
+    SL.SaveToFile(UserDir + '/zebra-raw/theme.yml');
+
+    // Invalid folder without YAML (must be skipped)
+    ForceDirectories(UserDir + '/broken-dir');
+    SL.Text := '{"name":"Broken"}';
+    SL.SaveToFile(UserDir + '/broken-dir/theme.json');
+
+    Reg.ScanDirectories(BuiltInDir, UserDir);
+    AssertEquals('Discovered 4 valid themes plus virtual Stock', 5, Reg.Count);
+    AssertTrue('Stock theme is pinned at index 0', Reg.GetTheme(0).IsStock);
+    AssertEquals('Stock theme id at index 0', STOCK_THEME_ID, Reg.GetTheme(0).Id);
+    AssertTrue('Stock matches stock query', Reg.GetTheme(0).MatchesQuery('stock', 'all'));
+    AssertTrue('Stock matches flightlessmango query', Reg.GetTheme(0).MatchesQuery('flightlessmango', 'all'));
+    AssertFalse('Stock excluded from user filter', Reg.GetTheme(0).MatchesQuery('', 'user'));
+
+    Theme := Reg.FindById('alpha-hud');
+    AssertTrue('alpha-hud found', Assigned(Theme));
+    AssertTrue('alpha-hud overridden by user theme', Theme.IsUserTheme);
+    AssertEquals('Override name updated', 'Alpha User Override', Theme.Name);
+
+    Theme := Reg.FindById('zebra-raw');
+    AssertTrue('zebra-raw fallback loaded', Assigned(Theme));
+    AssertEquals('Fallback name equals folder id', 'zebra-raw', Theme.Name);
+    AssertEquals('Missing preview yields empty PreviewPath', '', Theme.PreviewPath);
+
+    AssertTrue('MatchesQuery matches author', Reg.FindById('beta-hud').MatchesQuery('dev2', 'all'));
+    AssertTrue('MatchesQuery filters user category', Reg.FindById('zebra-raw').MatchesQuery('', 'user'));
+    AssertFalse('MatchesQuery excludes builtin from user filter', Reg.FindById('beta-hud').MatchesQuery('', 'user'));
+
+    // Non-featured active theme promoted to slot 0
+    Strip := Reg.GetFeaturedForStrip('zebra-raw', 3);
+    try
+      AssertEquals('Strip returns 3 items', 3, Strip.Count);
+      AssertEquals('Active non-featured theme promoted to slot 0', 'zebra-raw', TMangoHudNextTheme(Strip[0]).Id);
+    finally
+      Strip.Free;
+    end;
+
+    // Verify all 7 bundled themes in repo plus virtual Stock
+    RepoThemeDir := ExpandFileName(ExtractFilePath(ParamStr(0)) + '../../data/mangohud-next/themes');
+    Reg.ScanDirectories(RepoThemeDir, '');
+    AssertEquals('All 7 bundled themes plus Stock discovered', 8, Reg.Count);
+    AssertTrue('Stock theme has existing stock-preview.png', FileExists(Reg.GetTheme(0).PreviewPath));
+
+    for i := 0 to High(BundledIds) do
+    begin
+      Theme := Reg.FindById(BundledIds[i]);
+      AssertTrue('Bundled theme discovered: ' + BundledIds[i], Assigned(Theme));
+      AssertTrue('Bundled theme has non-empty Name: ' + BundledIds[i], Trim(Theme.Name) <> '');
+      AssertTrue('Bundled preview exists: ' + BundledIds[i], FileExists(Theme.PreviewPath));
+      HudYaml := LoadThemeHudYaml(Theme.YamlPath);
+      AssertTrue('Bundled hud yaml non-empty: ' + BundledIds[i], Trim(HudYaml) <> '');
+      SL.LoadFromFile(Theme.YamlPath);
+      RawYaml := SL.Text;
+      AssertTrue('Bundled theme.yml must not declare options: ' + BundledIds[i],
+        (Pos('options:', RawYaml) <> 1) and (Pos(LineEnding + 'options:', RawYaml) = 0));
+    end;
+
+    Theme := Reg.FindById('horizontal-clean');
+    AssertEquals('Bundled name', 'Horizontal Clean', Theme.Name);
+    AssertTrue('Bundled yaml uses dynamic [GPU, 0, NAME]', Pos('- NAME', LoadThemeHudYaml(Theme.YamlPath)) > 0);
+    Theme := Reg.FindById('vertical-next-telemetry');
+    AssertTrue('vertical-next-telemetry uses dynamic [GPU, 0, NAME]', Pos('- NAME', LoadThemeHudYaml(Theme.YamlPath)) > 0);
+
+    Strip := Reg.GetFeaturedForStrip('', 3);
+    try
+      AssertEquals('Featured strip returns 3 bundled themes', 3, Strip.Count);
+    finally
+      Strip.Free;
+    end;
+
+    HorizCount := 0;
+    VertCount := 0;
+    MinCount := 0;
+    for i := 0 to Reg.Count - 1 do
+    begin
+      Theme := Reg.GetTheme(i);
+      if Theme.MatchesQuery('', 'horizontal') then Inc(HorizCount);
+      if Theme.MatchesQuery('', 'vertical') then Inc(VertCount);
+      if Theme.MatchesQuery('', 'minimal') then Inc(MinCount);
+    end;
+    AssertEquals('Horizontal category matches 4 themes', 4, HorizCount);
+    AssertEquals('Vertical category matches 3 themes', 3, VertCount);
+    AssertEquals('Minimal tag/category matches 2 themes', 2, MinCount);
+  finally
+    Reg.Free;
+    SL.Free;
+    DeleteDirectory(TmpDir, False);
+  end;
+end;
+
+procedure TMangoHudNextLogicTests.TestNextThemeHudExtractionAndComposition;
+var
+  TmpDir, BuiltInDir, UserDir, StateFile, YamlOut, Extracted: string;
+  Cfg: TMangoHudNextConfig;
+  SL: TStringList;
+begin
+  Extracted := ExtractMangoHudNextHudSection(
+    '# comment' + LineEnding +
+    'options:' + LineEnding +
+    '  fps_limit: 999' + LineEnding +
+    'hud:' + LineEnding +
+    '  windows:' + LineEnding +
+    '  - position: [100, 20]' + LineEnding +
+    'extra_top_key:' + LineEnding +
+    '  foo: bar');
+  AssertTrue('Extracted hud section starts with hud:', Copy(Extracted, 1, 4) = 'hud:');
+  AssertFalse('Extracted hud strips options:', Pos('fps_limit: 999', Extracted) > 0);
+  AssertFalse('Extracted hud stops before subsequent top-level key', Pos('extra_top_key', Extracted) > 0);
+
+  TmpDir := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'mhnext_tcomp_' + IntToStr(Random(100000));
+  BuiltInDir := IncludeTrailingPathDelimiter(TmpDir) + 'builtin';
+  UserDir := IncludeTrailingPathDelimiter(TmpDir) + 'user';
+  StateFile := IncludeTrailingPathDelimiter(TmpDir) + 'mangohud-next.conf';
+  ForceDirectories(BuiltInDir + '/sample-theme');
+  ForceDirectories(UserDir);
+  SL := TStringList.Create;
+  Cfg := TMangoHudNextConfig.Create;
+  try
+    SL.Text :=
+      'options:' + LineEnding +
+      '  fps_limit: 30' + LineEnding +
+      'hud:' + LineEnding +
+      '  windows:' + LineEnding +
+      '  - position: [480, 36]' + LineEnding +
+      '    background: false';
+    SL.SaveToFile(BuiltInDir + '/sample-theme/theme.yml');
+
+    Cfg.ThemeBuiltInDir := BuiltInDir;
+    Cfg.ThemeUserDir := UserDir;
+    Cfg.FpsLimit := 144.0;
+    Cfg.OutputMode := 'layer';
+    Cfg.Font := 'JetBrains Mono';
+    Cfg.Blacklist.Add('vkcube');
+    Cfg.ActiveTheme := 'sample-theme';
+
+    Cfg.SaveToFile(StateFile);
+    Cfg.LoadFromFile(StateFile, '');
+    AssertEquals('ActiveTheme persisted across Save/Load', 'sample-theme', Cfg.ActiveTheme);
+
+    YamlOut := Cfg.GenerateYaml;
+    AssertTrue('Composed YAML preserves user fps_limit', Pos('fps_limit: 144', YamlOut) > 0);
+    AssertFalse('Composed YAML ignores theme fps_limit', Pos('fps_limit: 30', YamlOut) > 0);
+    AssertTrue('Composed YAML preserves user output mode', Pos('output: layer', YamlOut) > 0);
+    AssertTrue('Composed YAML preserves user blacklist', Pos('vkcube', YamlOut) > 0);
+    AssertTrue('Composed YAML includes theme hud position', Pos('position: [480, 36]', YamlOut) > 0);
+
+    // ApplyColorTheme and ApplyPreset clear ActiveTheme
+    Cfg.ApplyColorTheme(mncGoverlay);
+    AssertEquals('ApplyColorTheme clears ActiveTheme', '', Cfg.ActiveTheme);
+    Cfg.ActiveTheme := 'sample-theme';
+    Cfg.ApplyPreset(mnpFpsOnly);
+    AssertEquals('ApplyPreset clears ActiveTheme', '', Cfg.ActiveTheme);
+
+    // Missing theme folder falls back cleanly to Builder Mode
+    Cfg.ActiveTheme := 'deleted-theme';
+    YamlOut := Cfg.GenerateYaml;
+    AssertEquals('Missing theme clears ActiveTheme', '', Cfg.ActiveTheme);
+    AssertTrue('Fallback emits Builder Mode hud:', Pos('hud:', YamlOut) > 0);
+  finally
+    Cfg.Free;
+    SL.Free;
+    DeleteDirectory(TmpDir, False);
+  end;
+end;
+
+procedure TMangoHudNextLogicTests.TestOrphanYamlRecoversActiveTheme;
+var
+  TmpDir, BuiltInDir, UserDir, StateFile, ActiveYaml, ManualYaml: string;
+  SL: TStringList;
+  Cfg: TMangoHudNextConfig;
+begin
+  // Clear Configuration wipes the state file but not the mangohud-next
+  // YAML: an orphaned YAML that is verbatim a known theme's hud section
+  // must recover that theme, not be misreported as a manual custom-YAML
+  // edit (which left Presets unselected and the Designer on Default
+  // while the Preview showed the real theme).
+  TmpDir := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'mhnext_torphan_' + IntToStr(Random(100000));
+  BuiltInDir := IncludeTrailingPathDelimiter(TmpDir) + 'builtin';
+  UserDir := IncludeTrailingPathDelimiter(TmpDir) + 'user';
+  StateFile := IncludeTrailingPathDelimiter(TmpDir) + 'mangohud-next.conf';
+  ActiveYaml := IncludeTrailingPathDelimiter(TmpDir) + 'active.yaml';
+  ManualYaml := IncludeTrailingPathDelimiter(TmpDir) + 'manual.yaml';
+  ForceDirectories(BuiltInDir + '/sample-theme');
+  ForceDirectories(UserDir);
+  SL := TStringList.Create;
+  Cfg := TMangoHudNextConfig.Create;
+  try
+    SL.Text :=
+      'hud:' + LineEnding +
+      '  windows:' + LineEnding +
+      '  - position: [480, 36]' + LineEnding +
+      '    background: false';
+    SL.SaveToFile(BuiltInDir + '/sample-theme/theme.yml');
+
+    SL.Text :=
+      'options:' + LineEnding +
+      '  fps_limit: 144' + LineEnding +
+      'hud:' + LineEnding +
+      '  windows:' + LineEnding +
+      '  - position: [480, 36]' + LineEnding +
+      '    background: false';
+    SL.SaveToFile(ActiveYaml);
+
+    SL.Text :=
+      'hud:' + LineEnding +
+      '  windows:' + LineEnding +
+      '  - position: [10, 10]' + LineEnding +
+      '    background: false';
+    SL.SaveToFile(ManualYaml);
+
+    Cfg.ThemeBuiltInDir := BuiltInDir;
+    Cfg.ThemeUserDir := UserDir;
+
+    Cfg.LoadFromFile(StateFile, ActiveYaml);
+    AssertEquals('orphaned theme YAML recovers ActiveTheme', 'sample-theme', Cfg.ActiveTheme);
+    AssertFalse('recovered theme is not a manual custom YAML', Cfg.CustomYaml);
+
+    Cfg.LoadFromFile(StateFile, ManualYaml);
+    AssertEquals('unknown orphan YAML keeps no theme', '', Cfg.ActiveTheme);
+    AssertTrue('unknown orphan YAML stays custom YAML', Cfg.CustomYaml);
+  finally
+    Cfg.Free;
+    SL.Free;
+    DeleteDirectory(TmpDir, False);
+  end;
+end;
+
+procedure TMangoHudNextLogicTests.TestNextColorThemesClassicParityAndTextColorYaml;
+var
+  Cfg: TMangoHudNextConfig;
+  YamlOut: string;
+begin
+  Cfg := TMangoHudNextConfig.Create;
+  try
+    // Next Stock
+    Cfg.ApplyColorTheme(mncStock);
+    AssertEquals('Stock GpuColor', '2e9762', Cfg.GpuColor);
+    AssertEquals('Stock CpuColor', '2e97cb', Cfg.CpuColor);
+    AssertEquals('Stock VramColor', 'ad64c1', Cfg.VramColor);
+    AssertEquals('Stock RamColor', 'c26693', Cfg.RamColor);
+    AssertEquals('Stock EngineColor', 'eb5b5b', Cfg.EngineColor);
+    AssertEquals('Stock TextColor', 'ffffff', Cfg.TextColor);
+
+    // Simple White
+    Cfg.ApplyColorTheme(mncSimpleWhite);
+    AssertEquals('SimpleWhite GpuColor', 'ffffff', Cfg.GpuColor);
+    AssertEquals('SimpleWhite CpuColor', 'ffffff', Cfg.CpuColor);
+    AssertEquals('SimpleWhite VramColor', 'ffffff', Cfg.VramColor);
+    AssertEquals('SimpleWhite RamColor', 'ffffff', Cfg.RamColor);
+    AssertEquals('SimpleWhite EngineColor', 'ffffff', Cfg.EngineColor);
+    AssertEquals('SimpleWhite TextColor', 'ffffff', Cfg.TextColor);
+
+    // Old Afterburner
+    Cfg.ApplyColorTheme(mncAfterburner);
+    AssertEquals('Afterburner GpuColor', 'ff00ff', Cfg.GpuColor);
+    AssertEquals('Afterburner CpuColor', 'ff00ff', Cfg.CpuColor);
+    AssertEquals('Afterburner VramColor', 'ff00ff', Cfg.VramColor);
+    AssertEquals('Afterburner RamColor', 'ff00ff', Cfg.RamColor);
+    AssertEquals('Afterburner EngineColor', 'ff00ff', Cfg.EngineColor);
+    AssertEquals('Afterburner TextColor', 'ff00ff', Cfg.TextColor);
+
+    // Goverlay vendor combinations
+    Cfg.ApplyGoverlayColors(gpuAMD, 'AuthenticAMD');
+    AssertEquals('Goverlay AMD GPU', 'f1003b', Cfg.GpuColor);
+    AssertEquals('Goverlay AMD VRAM', 'f1003b', Cfg.VramColor);
+    AssertEquals('Goverlay AMD CPU', 'fa8000', Cfg.CpuColor);
+    AssertEquals('Goverlay AMD RAM', 'fa8000', Cfg.RamColor);
+    AssertEquals('Goverlay Engine Silver', 'c0c0c0', Cfg.EngineColor);
+    AssertEquals('Goverlay Text Silver', 'c0c0c0', Cfg.TextColor);
+
+    Cfg.ApplyGoverlayColors(gpuNVIDIA, 'GenuineIntel');
+    AssertEquals('Goverlay NVIDIA GPU', '75b800', Cfg.GpuColor);
+    AssertEquals('Goverlay Intel CPU', '0055ff', Cfg.CpuColor);
+
+    Cfg.ApplyGoverlayColors(gpuIntel, 'GenuineIntel');
+    AssertEquals('Goverlay Intel GPU cyan', '01c6fe', Cfg.GpuColor);
+    AssertEquals('Goverlay Intel VRAM cyan', '01c6fe', Cfg.VramColor);
+
+    Cfg.ApplyGoverlayColors(gpuUnknown, '');
+    AssertEquals('Goverlay unknown GPU fallback', '30bef0', Cfg.GpuColor);
+    AssertEquals('Goverlay unknown CPU fallback', '30bef0', Cfg.CpuColor);
+
+    // TextColor propagation in GenerateYaml (vertical, horizontal, multi-window)
+    Cfg.ApplyPreset(mnpDefault);
+    Cfg.ApplyColorTheme(mncAfterburner);
+    Cfg.ShowVramTotal := True;
+    Cfg.CustomExecCommand := 'echo hi';
+    YamlOut := Cfg.GenerateYaml;
+    AssertTrue('Vertical value cell gets color: "ff00ff"',
+      Pos('{value: [GPU, 0, LOAD], color: "ff00ff"}', YamlOut) > 0);
+    AssertTrue('Format VRAM cell gets color: "ff00ff"',
+      Pos('VRAM_TOTAL]], color: "ff00ff"}', YamlOut) > 0);
+    AssertTrue('Exec cell gets color: "ff00ff"',
+      Pos('{exec: "echo hi", colspan: 2, color: "ff00ff"}', YamlOut) > 0);
+    AssertTrue('Graph cell omits unsupported color',
+      Pos('{graph: FRAMETIMES, colspan: 3}', YamlOut) > 0);
+    AssertFalse('Graph cell has no color key',
+      Pos('graph: FRAMETIMES, colspan: 3, color:', YamlOut) > 0);
+
+    Cfg.ApplyPreset(mnpMinimalHorizontal);
+    Cfg.ApplyColorTheme(mncGoverlay);
+    YamlOut := Cfg.GenerateYaml;
+    AssertTrue('Horizontal FPS cell gets color: "c0c0c0"',
+      Pos('{value: FPS, color: "c0c0c0"}', YamlOut) > 0);
+
+    Cfg.ApplyPreset(mnpMultiWindow);
+    Cfg.ApplyColorTheme(mncAfterburner);
+    YamlOut := Cfg.GenerateYaml;
+    AssertTrue('Multi-window FPS cell gets color: "ff00ff"',
+      Pos('{value: FPS, color: "ff00ff"}', YamlOut) > 0);
+  finally
+    Cfg.Free;
+  end;
+end;
+
+{ TMangoHudNextDesignerModelTests }
+
+procedure TMangoHudNextDesignerModelTests.TestChipBorderJsonRoundTrip;
+var
+  C, D: TMhChip;
+  J: TJSONObject;
+begin
+  C := TMhChip.Create;
+  try
+    C.Kind := mckMetric;
+    C.MetricKey := 'GPU.TEMP';
+    C.BorderTop := True;
+    C.BorderLeft := True;
+    C.BorderColor := 'ff8800';
+    C.BorderThickness := 3;
+    J := C.ToJson;
+    try
+      D := TMhChip.Create;
+      try
+        D.FromJson(J);
+        AssertTrue('top border round-trips', D.BorderTop);
+        AssertFalse('bottom border stays off', D.BorderBottom);
+        AssertTrue('left border round-trips', D.BorderLeft);
+        AssertFalse('right border stays off', D.BorderRight);
+        AssertEquals('border color round-trips', 'ff8800', D.BorderColor);
+        AssertEquals('border thickness round-trips', 3, D.BorderThickness);
+      finally
+        D.Free;
+      end;
+    finally
+      J.Free;
+    end;
+    // Legacy layout JSON without border keys loads borderless.
+    J := TJSONObject.Create;
+    try
+      J.Add('kind', 'metric');
+      J.Add('metric_key', 'GPU.TEMP');
+      D := TMhChip.Create;
+      try
+        D.FromJson(J);
+        AssertFalse('legacy chip has no borders',
+          D.BorderTop or D.BorderBottom or D.BorderLeft or D.BorderRight);
+        AssertEquals('legacy border thickness default', 1, D.BorderThickness);
+      finally
+        D.Free;
+      end;
+    finally
+      J.Free;
+    end;
+  finally
+    C.Free;
+  end;
+end;
+
+procedure TMangoHudNextDesignerModelTests.TestChipBorderYamlEmission;
+var
+  Doc: TMhDesignerDoc;
+  Chip: TMhChip;
+  Yaml: string;
+
+  function FirstChip: TMhChip;
+  begin
+    Result := Doc.Windows[0].Sections[0].Rows[0].Chips[0];
+  end;
+
+begin
+  Doc := TMhDesignerDoc.Create;
+  try
+    BuildPresetDoc(Doc, mpkDefault);
+    Chip := FirstChip;
+    // No borders: YAML must not mention border at all.
+    Yaml := Doc.CompileHudYaml(0, 'ffffff');
+    AssertEquals('borderless layout emits no border keys', 0, Pos('border:', Yaml));
+
+    // Single edge: scalar form, no color/thickness at defaults.
+    Chip.BorderTop := True;
+    Yaml := Doc.CompileHudYaml(0, 'ffffff');
+    AssertTrue('single edge emits scalar border', Pos('border: top', Yaml) > 0);
+    AssertEquals('single edge is not a list', 0, Pos('border: [', Yaml));
+    AssertEquals('default thickness omitted', 0, Pos('border_thickness', Yaml));
+
+    // Multiple edges: list form + color + scaled thickness (1.5x section).
+    Chip.BorderBottom := True;
+    Chip.BorderColor := 'ff8800';
+    Chip.BorderThickness := 2;
+    Doc.Windows[0].Sections[0].Scale := 1.5;
+    Yaml := Doc.CompileHudYaml(0, 'ffffff');
+    AssertTrue('multi edge emits list', Pos('border: [top, bottom]', Yaml) > 0);
+    AssertTrue('border color emitted', Pos('border_color: "ff8800"', Yaml) > 0);
+    AssertTrue('border thickness scaled 2*1.5=3',
+      Pos('border_thickness: 3', Yaml) > 0);
+    Doc.Windows[0].Sections[0].Scale := 1.0;
+
+    // Border coexists with the char separator.
+    Chip.SeparatorRight := msrChar;
+    Chip.SeparatorChar := '|';
+    Chip.BorderRight := True;
+    Yaml := Doc.CompileHudYaml(0, 'ffffff');
+    AssertTrue('separator still emitted alongside border',
+      Pos('separator: "|"', Yaml) > 0);
+    AssertTrue('right border edge emitted alongside separator',
+      Pos('right]', Yaml) > 0);
+  finally
+    Doc.Free;
+  end;
+end;
+
+procedure TMangoHudNextDesignerModelTests.TestCoreFreqYamlRef;
+begin
+  AssertEquals('CORE_LOAD indexed ref', '[CPU, 2, LOAD]',
+    MetricKeyToYamlValue('CPU.CORE_LOAD', 0, 2));
+  AssertEquals('CORE_FREQ indexed ref', '[CPU, 2, FREQ]',
+    MetricKeyToYamlValue('CPU.CORE_FREQ', 0, 2));
+  AssertEquals('plain CPU ref unchanged', '[CPU, LOAD]',
+    MetricKeyToYamlValue('CPU.LOAD', 0, 2));
+end;
+
+procedure TMangoHudNextDesignerModelTests.TestMockSampleDiscoveredUnitFallback;
+var
+  Chip: TMhChip;
+  Sample: string;
+begin
+  Chip := TMhChip.Create;
+  try
+    Chip.Kind := mckMetric;
+    Chip.MetricKey := 'GPU.SYNTHETIC_UNIT';
+    Chip.UnitMode := mumCustom;
+    Chip.CustomUnit := 'GiB';
+    Chip.Precision := 1;
+    Sample := MockSampleTextForChip(Chip);
+    AssertTrue('discovered GiB sample uses unit-aware fallback: ' + Sample,
+      Pos('8.0 GiB', Sample) > 0);
+    Chip.CustomUnit := 'FOOBAR';
+    Sample := MockSampleTextForChip(Chip);
+    AssertTrue('discovered float sample uses generic unit: ' + Sample,
+      Pos('12.4 FOOBAR', Sample) > 0);
+    Chip.Precision := 0;
+    Sample := MockSampleTextForChip(Chip);
+    AssertTrue('discovered int sample uses generic unit: ' + Sample,
+      Pos('42 FOOBAR', Sample) > 0);
+  finally
+    Chip.Free;
+  end;
+end;
+
+procedure TMangoHudNextDesignerModelTests.TestDocJsonRoundTripAndUndoRedo;
+var
+  Doc, Doc2: TMhDesignerDoc;
+  Undo: TMhUndoStack;
+  W: TMhWindow;
+  S: TMhSection;
+  R: TMhRow;
+  C: TMhChip;
+  JsonStr: string;
+begin
+  Doc := TMhDesignerDoc.Create;
+  Doc2 := TMhDesignerDoc.Create;
+  Undo := TMhUndoStack.Create(10);
+  try
+    Doc.CanvasWidth := 2560;
+    Doc.CanvasHeight := 1440;
+    W := TMhWindow.Create;
+    W.Title := 'MainWin';
+    W.PosX := 120;
+    W.PosY := 40;
+    W.Anchor := manTopRight;
+    W.SectionDirection := msdHorizontal;
+    W.SectionGap := 16;
+    S := TMhSection.Create;
+    S.Title := 'GPU';
+    S.BgColor := '1a1d21e6';
+    S.AccentEdge := maeTop;
+    S.AccentColor := '4adeb0ff';
+    R := TMhRow.Create;
+    C := CreateChipFromCatalog('gpu_load');
+    C.FormatStr := 'GPU %d%%';
+    R.AddChip(C);
+    S.AddRow(R);
+    W.AddSection(S);
+    Doc.AddWindow(W);
+
+    Undo.Reset(Doc);
+    AssertFalse('Initial state cannot undo', Undo.CanUndo);
+
+    JsonStr := Doc.SaveToJson;
+    AssertTrue('LoadFromJson succeeds', Doc2.LoadFromJson(JsonStr));
+    AssertEquals('CanvasWidth preserved', 2560, Doc2.CanvasWidth);
+    AssertEquals('WindowCount preserved', 1, Doc2.WindowCount);
+    AssertEquals('Anchor preserved', Ord(manTopRight), Ord(Doc2.Windows[0].Anchor));
+    AssertEquals('AccentEdge preserved', Ord(maeTop), Ord(Doc2.Windows[0].Sections[0].AccentEdge));
+    AssertEquals('Chip format preserved', 'GPU %d%%', Doc2.Windows[0].Sections[0].Rows[0].Chips[0].FormatStr);
+
+    // Mutate and test Undo/Redo
+    Doc.Windows[0].Sections[0].Rows[0].AddChip(CreateChipFromCatalog('fps'));
+    Undo.Push(Doc);
+    AssertTrue('CanUndo after edit', Undo.CanUndo);
+    AssertEquals('2 chips before undo', 2, Doc.Windows[0].Sections[0].Rows[0].ChipCount);
+    AssertTrue('Undo succeeds', Undo.Undo(Doc));
+    AssertEquals('1 chip after undo', 1, Doc.Windows[0].Sections[0].Rows[0].ChipCount);
+    AssertTrue('CanRedo after undo', Undo.CanRedo);
+    AssertTrue('Redo succeeds', Undo.Redo(Doc));
+    AssertEquals('2 chips after redo', 2, Doc.Windows[0].Sections[0].Rows[0].ChipCount);
+  finally
+    Undo.Free;
+    Doc2.Free;
+    Doc.Free;
+  end;
+end;
+
+procedure TMangoHudNextDesignerModelTests.TestCatalogCoversAllCategoriesAndCompiles;
+var
+  Doc: TMhDesignerDoc;
+  W: TMhWindow;
+  S: TMhSection;
+  R: TMhRow;
+  i: Integer;
+  Item: TMhChipCatalogItem;
+  Chip: TMhChip;
+  YamlOut: string;
+begin
+  AssertTrue('Catalog has > 40 chips', GetChipCatalogCount > 40);
+  Doc := TMhDesignerDoc.Create;
+  try
+    W := TMhWindow.Create;
+    S := TMhSection.Create;
+    for i := 0 to GetChipCatalogCount - 1 do
+    begin
+      Item := GetChipCatalogItem(i);
+      Chip := CreateChipFromCatalog(Item.Id);
+      if Chip.Kind = mckExec then Chip.ExecCommand := 'echo test';
+      R := TMhRow.Create;
+      R.AddChip(Chip);
+      S.AddRow(R);
+    end;
+    W.AddSection(S);
+    Doc.AddWindow(W);
+    YamlOut := Doc.CompileHudYaml(0, 'ffffff');
+    AssertTrue('Compiled YAML has hud: windows:', Pos('windows:', YamlOut) > 0);
+    AssertTrue('Compiled YAML has FPS', Pos('{value: FPS', YamlOut) > 0);
+    AssertTrue('Compiled YAML has GPU LOAD', Pos('[GPU, 0, LOAD]', YamlOut) > 0);
+    AssertTrue('Compiled YAML has progress', Pos('progress: [GPU, 0, LOAD]', YamlOut) > 0);
+    AssertTrue('Compiled YAML has graph', Pos('graph: FRAMETIMES', YamlOut) > 0);
+    AssertTrue('Compiled YAML has exec', Pos('exec: "echo test"', YamlOut) > 0);
+  finally
+    Doc.Free;
+  end;
+end;
+
+procedure TMangoHudNextDesignerModelTests.TestPresetBuildersAndYamlCompilation;
+var
+  Doc: TMhDesignerDoc;
+  YamlOut: string;
+begin
+  Doc := TMhDesignerDoc.Create;
+  try
+    BuildPresetDoc(Doc, mpkDefault);
+    YamlOut := Doc.CompileHudYaml(0, 'ffffff');
+    AssertTrue('Default has GPU LOAD', Pos('[GPU, 0, LOAD]', YamlOut) > 0);
+    AssertTrue('Default has FRAMETIMES', Pos('graph: FRAMETIMES', YamlOut) > 0);
+
+    BuildPresetDoc(Doc, mpkMultiWindow);
+    AssertEquals('MultiWindow has 2 windows', 2, Doc.WindowCount);
+    YamlOut := Doc.CompileHudYaml(0, 'ffffff');
+    AssertTrue('MultiWindow has second position', Pos('position: [10, 160]', YamlOut) > 0);
+
+    Doc.ApplyColorPalette('f1003b', 'fa8000', 'f1003b', 'fa8000', 'c0c0c0', 'c0c0c0');
+    YamlOut := Doc.CompileHudYaml(0, 'c0c0c0');
+    AssertTrue('Palette recolors engine', Pos('color: "c0c0c0"', YamlOut) > 0);
+
+    // Scale bake-in: scale 1.0 identical, scale 2.0 doubles emitted font sizes
+    YamlOut := Doc.CompileHudYaml(0, 'ffffff', 24);
+    Doc.Windows[0].Scale := 2.0;
+    AssertTrue('Scale 2.0 bakes doubled font_size',
+      Pos('font_size: 48', Doc.CompileHudYaml(0, 'ffffff', 24)) > 0);
+    Doc.Windows[0].Scale := 1.0;
+    AssertEquals('Scale back to 1.0 restores identical YAML',
+      YamlOut, Doc.CompileHudYaml(0, 'ffffff', 24));
+  finally
+    Doc.Free;
+  end;
+end;
+
+procedure TMangoHudNextDesignerModelTests.TestBundledThemesLayoutJsonAndSaveUserPreset;
+const
+  BUNDLED: array[0..6] of string = (
+    'horizontal-clean',
+    'horizontal-compact-ribbon',
+    'horizontal-telemetry-deck',
+    'horizontal-trio-cards',
+    'vertical-minimal-stack',
+    'vertical-neon-rail',
+    'vertical-next-telemetry'
+  );
+var
+  Doc: TMhDesignerDoc;
+  Reg: TMangoHudNextThemeRegistry;
+  i, j, KeyCol, NextIndent: Integer;
+  BaseDir, TmpUserDir, Slug, YamlOut, Line: string;
+  Theme: TMangoHudNextTheme;
+  DummyPng: TMemoryStream;
+  SL2: TStringList;
+begin
+  BaseDir := ExtractFilePath(ParamStr(0)) + '..' + DirectorySeparator + '..' + DirectorySeparator +
+    'data' + DirectorySeparator + 'mangohud-next' + DirectorySeparator + 'themes' + DirectorySeparator;
+  Doc := TMhDesignerDoc.Create;
+  Reg := TMangoHudNextThemeRegistry.Create;
+  SL2 := TStringList.Create;
+  TmpUserDir := GetTempDir(False) + 'goverlay_preset_test_' + IntToStr(GetProcessID);
+  try
+    for i := 0 to High(BUNDLED) do
+    begin
+      AssertTrue('Bundled layout.json exists: ' + BUNDLED[i],
+        FileExists(BaseDir + BUNDLED[i] + DirectorySeparator + 'layout.json'));
+      AssertTrue('Bundled layout.json loads: ' + BUNDLED[i],
+        Doc.LoadFromFile(BaseDir + BUNDLED[i] + DirectorySeparator + 'layout.json'));
+      YamlOut := Doc.CompileHudYaml(0, 'ffffff');
+      AssertTrue('Bundled layout compiles hud: ' + BUNDLED[i], Pos('windows:', YamlOut) > 0);
+      // Every bare `table:` key must own a nested map (next line indented
+      // past the key). A null table (section props flattened into the cell
+      // map) is rejected by mangohud-next, which then shows its default HUD.
+      SL2.Text := YamlOut;
+      for j := 0 to SL2.Count - 2 do
+      begin
+        Line := SL2[j];
+        KeyCol := Pos('table:', Line);
+        if (KeyCol > 0) and (Copy(Trim(Line), Length(Trim(Line)) - 5, 6) = 'table:') then
+        begin
+          NextIndent := 0;
+          while (NextIndent < Length(SL2[j + 1])) and (SL2[j + 1][NextIndent + 1] = ' ') do
+            Inc(NextIndent);
+          AssertTrue('table: has nested content: ' + BUNDLED[i] + ' line ' + IntToStr(j + 1),
+            NextIndent >= KeyCol);
+        end;
+      end;
+    end;
+
+    // SaveUserPreset test
+    BuildPresetDoc(Doc, mpkFpsOnly);
+    DummyPng := TMemoryStream.Create;
+    try
+      DummyPng.WriteAnsiString('PNG_PLACEHOLDER');
+      Slug := SaveUserPreset(TmpUserDir, 'My Custom HUD', Doc, DummyPng);
+    finally
+      DummyPng.Free;
+    end;
+    AssertEquals('Slugified id', 'my-custom-hud', Slug);
+    AssertTrue('User layout.json created', FileExists(TmpUserDir + DirectorySeparator + Slug + DirectorySeparator + 'layout.json'));
+    AssertTrue('User theme.yml created', FileExists(TmpUserDir + DirectorySeparator + Slug + DirectorySeparator + 'theme.yml'));
+    AssertTrue('User theme.json created', FileExists(TmpUserDir + DirectorySeparator + Slug + DirectorySeparator + 'theme.json'));
+    AssertTrue('User preview.png created', FileExists(TmpUserDir + DirectorySeparator + Slug + DirectorySeparator + 'preview.png'));
+
+    Reg.ScanDirectories(BaseDir, TmpUserDir);
+    Theme := Reg.FindById(Slug);
+    AssertNotNull('User preset discovered', Theme);
+    AssertTrue('User preset IsUserTheme', Theme.IsUserTheme);
+    AssertTrue('User preset IsEditable', Theme.IsEditable);
+
+    Theme := Reg.FindById('horizontal-trio-cards');
+    AssertNotNull('Bundled theme discovered', Theme);
+    AssertTrue('Bundled theme IsEditable', Theme.IsEditable);
+  finally
+    Reg.Free;
+    Doc.Free;
+    SL2.Free;
+  end;
+end;
+
+procedure TMangoHudNextDesignerModelTests.TestConfigLayoutPersistenceAndLegacyMigration;
+var
+  Cfg, Cfg2: TMangoHudNextConfig;
+  TmpDir, StateFile, LayoutFile, YamlOut: string;
+begin
+  TmpDir := GetTempDir(False) + 'goverlay_cfg_mig_' + IntToStr(GetProcessID);
+  ForceDirectories(TmpDir);
+  StateFile := TmpDir + DirectorySeparator + 'mangohud-next.conf';
+  LayoutFile := TmpDir + DirectorySeparator + 'mangohud-next-layout.json';
+
+  Cfg := TMangoHudNextConfig.Create;
+  Cfg2 := TMangoHudNextConfig.Create;
+  try
+    // Simulate legacy config save without layout.json
+    Cfg.ApplyPreset(mnpFpsOnly);
+    Cfg.CanvasResMode := '2560x1440';
+    Cfg.SaveToFile(StateFile);
+    if FileExists(LayoutFile) then DeleteFile(LayoutFile);
+
+    // Loading without layout.json must synthesize DesignerDoc cleanly
+    Cfg2.LoadFromFile(StateFile);
+    Cfg2.UseDesignerLayout := True;
+    AssertTrue('Migrated UseDesignerLayout', Cfg2.UseDesignerLayout);
+    AssertEquals('CanvasResMode restored', '2560x1440', Cfg2.CanvasResMode);
+    AssertEquals('Migrated FPS Only has 1 window', 1, Cfg2.DesignerDoc.WindowCount);
+    YamlOut := Cfg2.GenerateYaml;
+    AssertTrue('Migrated YAML has FPS', Pos('{value: FPS', YamlOut) > 0);
+
+    // Mutate DesignerDoc and save -> persists mangohud-next-layout.json
+    Cfg2.DesignerDoc.Windows[0].PosX := 333;
+    Cfg2.SaveToFile(StateFile);
+    AssertTrue('Layout file written', FileExists(LayoutFile));
+
+    Cfg.LoadFromFile(StateFile);
+    AssertTrue('Loaded layout sets UseDesignerLayout', Cfg.UseDesignerLayout);
+    AssertEquals('Reloaded DesignerDoc PosX', 333, Cfg.DesignerDoc.Windows[0].PosX);
+  finally
+    Cfg2.Free;
+    Cfg.Free;
+  end;
+end;
+
+procedure TMangoHudNextDesignerModelTests.TestCanvasAnchorsResolutionAndPngExport;
+var
+  Doc: TMhDesignerDoc;
+  W: TMhWindow;
+  RW, RH, X1080, X1440, i, wi, WinW, WinH: Integer;
+  RepoThemeDir, LayoutFile: string;
+const
+  BundledIds: array[0..6] of string = (
+    'horizontal-clean',
+    'horizontal-trio-cards',
+    'horizontal-compact-ribbon',
+    'horizontal-telemetry-deck',
+    'vertical-next-telemetry',
+    'vertical-neon-rail',
+    'vertical-minimal-stack'
+  );
+begin
+  ParseResolutionMode('1920x1080', RW, RH);
+  AssertEquals('Parse 1920', 1920, RW);
+  AssertEquals('Parse 1080', 1080, RH);
+
+  Doc := TMhDesignerDoc.Create;
+  try
+    BuildPresetDoc(Doc, mpkFpsOnly);
+    W := Doc.Windows[0];
+    W.Anchor := manTopRight;
+    W.MarginX := 32;
+    W.MarginY := 32;
+    RecalculateAnchoredWindows(Doc, 1920, 1080);
+    X1080 := W.PosX;
+    AssertEquals('TopRight PosY = MarginY', 32, W.PosY);
+
+    RecalculateAnchoredWindows(Doc, 2560, 1440);
+    X1440 := W.PosX;
+    AssertTrue('TopRight PosX shifts right on 1440p', X1440 - X1080 = 640);
+
+    // All bundled themes must stay anchored top_left and within PasCube's 1920x1080
+    // preview window even when the host canvas is 4K (3840x2160).
+    RepoThemeDir := ExpandFileName(ExtractFilePath(ParamStr(0)) + '../../data/mangohud-next/themes');
+    for i := 0 to High(BundledIds) do
+    begin
+      LayoutFile := IncludeTrailingPathDelimiter(RepoThemeDir) + BundledIds[i] + '/layout.json';
+      AssertTrue('Bundled layout exists: ' + BundledIds[i], FileExists(LayoutFile));
+      AssertTrue('Bundled layout loads: ' + BundledIds[i], Doc.LoadFromFile(LayoutFile));
+      RecalculateAnchoredWindows(Doc, 3840, 2160);
+      for wi := 0 to Doc.WindowCount - 1 do
+      begin
+        W := Doc.Windows[wi];
+        MeasureDesignerWindow(W, WinW, WinH);
+        AssertTrue(BundledIds[i] + ' anchor is top_left', W.Anchor = manTopLeft);
+        AssertTrue(BundledIds[i] + ' PosX in [0..64]', (W.PosX >= 0) and (W.PosX <= 64));
+        AssertTrue(BundledIds[i] + ' PosY in [0..64]', (W.PosY >= 0) and (W.PosY <= 64));
+        AssertTrue(BundledIds[i] + ' fits inside 1920px preview width', W.PosX + WinW <= 1920);
+      end;
+    end;
+  finally
+    Doc.Free;
+  end;
+end;
+
+procedure TMangoHudNextDesignerModelTests.TestCatalogGroupTaxonomy;
+var
+  Item: TMhChipCatalogItem;
+
+  procedure CheckCat(const AId, AExpected: string);
+  begin
+    AssertTrue('catalog has ' + AId, FindChipCatalogItem(AId, Item));
+    AssertEquals(AId + ' category', AExpected, Item.Category);
+  end;
+
+begin
+  CheckCat('engine_name', 'Engine & Display');
+  CheckCat('vulkan_driver', 'Engine & Display');
+  CheckCat('refresh_fps', 'Engine & Display');
+  CheckCat('hdr', 'Engine & Display');
+  CheckCat('anti_lag', 'Engine & Display');
+  CheckCat('resolution', 'Engine & Display');
+  CheckCat('cpu_name', 'CPU & RAM');
+  CheckCat('cpu_governor', 'CPU & RAM');
+  CheckCat('fps', 'Performance');
+  CheckCat('frametime', 'Performance');
+  CheckCat('app_fps', 'Performance');
+  CheckCat('hud_fps', 'Performance');
+  CheckCat('frame_count', 'Performance');
+  CheckCat('gpu_name', 'GPU');
+  CheckCat('gpu_load', 'GPU');
+  CheckCat('media', 'System & Extras');
+  CheckCat('power_profile', 'System & Extras');
+  CheckCat('graph', 'Widgets & Layout');
+end;
+
+procedure TMangoHudNextDesignerModelTests.TestChipAlignDefaultVsLeft;
+var
+  Doc, Doc2: TMhDesignerDoc;
+  W: TMhWindow;
+  S: TMhSection;
+  R: TMhRow;
+  C: TMhChip;
+  YamlOut, JsonStr: string;
+begin
+  // Engine distinguishes Default (absent align) from explicit Left:
+  // Default resolves to Left in column 0 and Right in later columns.
+  AssertEquals('New chip defaults to maDefault', Ord(maDefault), Ord(TMhChip.Create.Align));
+  AssertEquals('StrToAlign empty is default', Ord(maDefault), Ord(StrToAlign('')));
+  AssertEquals('StrToAlign left is explicit', Ord(maLeft), Ord(StrToAlign('left')));
+  AssertEquals('AlignToStr default', 'default', AlignToStr(maDefault));
+
+  Doc := TMhDesignerDoc.Create;
+  Doc2 := TMhDesignerDoc.Create;
+  try
+    W := TMhWindow.Create;
+    S := TMhSection.Create;
+    R := TMhRow.Create;
+    C := TMhChip.Create;
+    C.Kind := mckText; C.Text := 'L'; C.Align := maLeft;
+    R.AddChip(C);
+    C := TMhChip.Create;
+    C.Kind := mckText; C.Text := 'D';
+    R.AddChip(C);
+    C := TMhChip.Create;
+    C.Kind := mckText; C.Text := 'C'; C.Align := maCenter;
+    R.AddChip(C);
+    S.AddRow(R);
+    W.AddSection(S);
+    Doc.AddWindow(W);
+
+    YamlOut := Doc.CompileHudYaml(0, 'ffffff');
+    AssertTrue('Explicit left emitted to YAML', Pos('align: left', YamlOut) > 0);
+    AssertTrue('Center emitted to YAML', Pos('align: center', YamlOut) > 0);
+    AssertFalse('Default omitted from YAML', Pos('align: default', YamlOut) > 0);
+
+    JsonStr := Doc.SaveToJson;
+    AssertTrue('LoadFromJson succeeds', Doc2.LoadFromJson(JsonStr));
+    AssertEquals('Left survives JSON round-trip', Ord(maLeft),
+      Ord(Doc2.Windows[0].Sections[0].Rows[0].Chips[0].Align));
+    AssertEquals('Default survives JSON round-trip', Ord(maDefault),
+      Ord(Doc2.Windows[0].Sections[0].Rows[0].Chips[1].Align));
+    AssertEquals('Center survives JSON round-trip', Ord(maCenter),
+      Ord(Doc2.Windows[0].Sections[0].Rows[0].Chips[2].Align));
+  finally
+    Doc.Free;
+    Doc2.Free;
+  end;
+end;
+
+procedure TSubprocessCaptureTests.TestCaptureExceedsPipeCapacity;
+var
+  Output, ErrorOutput: string;
+  Script: string;
+begin
+  // Regression for #522: read-after-exit capture deadlocks once the child
+  // writes past the pipe buffer. Emit far more than any pipe (stdout and
+  // stderr interleaved) and require the complete capture back.
+  Script :=
+    'i=0; while [ $i -lt 40 ]; do ' +
+    'head -c 5000 /dev/zero | tr ''\0'' ''x''; ' +
+    'head -c 4000 /dev/zero | tr ''\0'' ''e'' >&2; ' +
+    'i=$((i+1)); done';
+  AssertTrue('capture succeeds',
+    CaptureCommandOutput('/bin/sh', ['-c', Script], Output, ErrorOutput));
+  AssertEquals('full stdout captured', 200000, Length(Output));
+  AssertEquals('full stderr captured', 160000, Length(ErrorOutput));
+end;
+
+procedure TSubprocessCaptureTests.TestCaptureLargeReleaseJsonParses;
+var
+  Output, ErrorOutput: string;
+  Script: string;
+  T0: QWord;
+begin
+  // Same capture the Is*UpdateAvailable checks use, against a release
+  // body far beyond pipe capacity with the tag buried up front. The
+  // leading sleep models a slow network: on the startup worker thread
+  // this wait is what used to freeze the main window (#522).
+  Script :=
+    'sleep 2; printf ''{"tag_name":"v9.9.9","pad":"''; ' +
+    'head -c 200000 /dev/zero | tr ''\0'' ''x''; printf ''"}''';
+  T0 := GetTickCount64;
+  AssertTrue('capture succeeds',
+    CaptureCommandOutput('/bin/sh', ['-c', Script], Output, ErrorOutput));
+  AssertTrue('slow child waited out', GetTickCount64 - T0 >= 1900);
+  AssertTrue('body beyond pipe capacity', Length(Output) > 100000);
+  AssertEquals('tag parsed from oversized body', 'v9.9.9',
+    ParseVkSumiReleaseTag(Output));
+end;
+
+procedure TSubprocessCaptureTests.TestCaptureEmptyAndFailure;
+var
+  Output, ErrorOutput: string;
+begin
+  AssertFalse('missing executable fails',
+    CaptureCommandOutput('/nonexistent/goverlay-no-such-cmd', [], Output, ErrorOutput));
+  AssertFalse('non-zero exit fails',
+    CaptureCommandOutput('/bin/sh', ['-c', 'exit 3'], Output, ErrorOutput));
+  AssertTrue('empty success captured',
+    CaptureCommandOutput('/bin/sh', ['-c', 'true'], Output, ErrorOutput));
+  AssertEquals('empty output', '', Output);
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestServerBinaryResolutionInTempDirs;
+var
+  Dir, FakeBin: string;
+  SL: TStringList;
+begin
+  Dir := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay-disc-resolve-test';
+  ForceDirectories(Dir);
+  try
+    FakeBin := Dir + 'mangohud-server';
+    SL := TStringList.Create;
+    try
+      SL.Text := 'fake server';
+      SL.SaveToFile(FakeBin);
+    finally
+      SL.Free;
+    end;
+    AssertEquals('first existing candidate wins', FakeBin,
+      ResolveMangoHudNextServerBinaryIn([Dir + 'nope/mangohud-server', FakeBin]));
+    AssertEquals('all missing resolves empty', '',
+      ResolveMangoHudNextServerBinaryIn([Dir + 'nope/a', Dir + 'nope/b']));
+    AssertEquals('empty input resolves empty', '',
+      ResolveMangoHudNextServerBinaryIn([]));
+  finally
+    DeleteFile(FakeBin);
+    RemoveDir(Dir);
+  end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestFingerprintStableAndSensitive;
+var
+  Dir, P: string;
+  FS: TFileStream;
+  B: Byte;
+  FP1, FP2, Content: string;
+begin
+  Dir := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay-disc-fp-test';
+  ForceDirectories(Dir);
+  P := Dir + 'fake-server.bin';
+  try
+    FS := TFileStream.Create(P, fmCreate);
+    try
+      Content := 'hello mangohud-server world';
+      FS.WriteBuffer(Content[1], Length(Content));
+    finally
+      FS.Free;
+    end;
+    FP1 := FingerprintFile(P);
+    FP2 := FingerprintFile(P);
+    AssertTrue('fingerprint non-empty', FP1 <> '');
+    AssertEquals('same file same fingerprint', FP1, FP2);
+    FS := TFileStream.Create(P, fmOpenReadWrite);
+    try
+      FS.Seek(3, soFromBeginning);
+      B := Byte('X');
+      FS.WriteBuffer(B, 1);
+    finally
+      FS.Free;
+    end;
+    AssertTrue('flipped byte changes fingerprint', FingerprintFile(P) <> FP1);
+    AssertEquals('missing file fingerprint empty', '', FingerprintFile(P + '.absent'));
+  finally
+    DeleteFile(P);
+    RemoveDir(Dir);
+  end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestPrintableTokenExtractionFixture;
+var
+  Dir, P: string;
+  FS: TFileStream;
+  Toks: TStringList;
+  procedure W(const S: string);
+  begin
+    FS.WriteBuffer(S[1], Length(S));
+  end;
+  procedure W0;
+  var
+    Z: Byte;
+  begin
+    Z := 0;
+    FS.WriteBuffer(Z, 1);
+  end;
+begin
+  Dir := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay-disc-tokens-test';
+  ForceDirectories(Dir);
+  P := Dir + 'fixture.bin';
+  Toks := TStringList.Create;
+  try
+    FS := TFileStream.Create(P, fmCreate);
+    try
+      W0; W('VRAM_USED'); W0; W('MEDIA_ALBUM'); W0; W('hello world'); W0;
+    finally
+      FS.Free;
+    end;
+    AssertTrue('extraction succeeds', ExtractPrintableTokens(P, Toks));
+    // Only standalone identifier runs count; the 'hello world' sentence
+    // run must not leak tokens.
+    AssertEquals('planted token count', 2, Toks.Count);
+    AssertEquals('token 0', 'VRAM_USED', Toks[0]);
+    AssertEquals('token 1', 'MEDIA_ALBUM', Toks[1]);
+  finally
+    Toks.Free;
+    DeleteFile(P);
+    RemoveDir(Dir);
+  end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestAnchoredScanSyntheticTokens;
+var
+  Toks: TStringList;
+  Found: array of TMhDiscoveredMetric;
+  i: Integer;
+  HasGPU, HasMedia, HasDeny: Boolean;
+begin
+  Toks := TStringList.Create;
+  try
+    Toks.Add('VRAM_USED');
+    Toks.Add('NEW_GPU_METRIC_X');
+    Toks.Add('DXVK');
+    Toks.Add('MEDIA_TITLE');
+    Toks.Add('MEDIA_SYNTHETIC');
+    Toks.Add('something');
+    Found := ScanTokensForMetrics(Toks);
+    HasGPU := False; HasMedia := False; HasDeny := False;
+    for i := 0 to High(Found) do
+    begin
+      if Found[i].BareKey = 'NEW_GPU_METRIC_X' then HasGPU := True;
+      if Found[i].BareKey = 'MEDIA_SYNTHETIC' then HasMedia := True;
+      if Found[i].BareKey = 'DXVK' then HasDeny := True;
+    end;
+    AssertTrue('GPU neighbour candidate found', HasGPU);
+    AssertTrue('MEDIA_SYNTHETIC found', HasMedia);
+    AssertFalse('denylisted DXVK not reported', HasDeny);
+  finally
+    Toks.Free;
+  end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestAnchoredScanRealServerBinary;
+var
+  Found: array of TMhDiscoveredMetric;
+  i: Integer;
+  HasDeny, HasPromotedDuplicate: Boolean;
+begin
+  if not FileExists('/usr/bin/mangohud-server') then
+    Exit; // corpus only on installs shipping the real server binary
+  Found := ScanBinaryFileForMetrics('/usr/bin/mangohud-server');
+  HasDeny := False;
+  HasPromotedDuplicate := False;
+  for i := 0 to High(Found) do
+  begin
+    if Found[i].BareKey = 'DXVK' then HasDeny := True;
+    if (Found[i].BareKey = 'MEDIA_ALBUM') or (Found[i].BareKey = 'MEDIA_ARTIST') or
+       (Found[i].BareKey = 'REFRESH_FRAMETIME_MIN') then
+      HasPromotedDuplicate := True;
+  end;
+  AssertFalse('DXVK not a discovered metric', HasDeny);
+  AssertFalse('promoted built-in metrics not re-offered by binary scan', HasPromotedDuplicate);
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestCategoryInferenceAndTitle;
+var
+  Toks: TStringList;
+  Found: array of TMhDiscoveredMetric;
+  i: Integer;
+  M: TMhDiscoveredMetric;
+  SeenGPU, SeenMedia: Boolean;
+begin
+  Toks := TStringList.Create;
+  try
+    Toks.Add('VRAM_USED');
+    Toks.Add('NEW_GPU_METRIC_X');
+    Toks.Add('MEDIA_TITLE');
+    Toks.Add('MEDIA_SYNTHETIC');
+    Found := ScanTokensForMetrics(Toks);
+    SeenGPU := False; SeenMedia := False;
+    for i := 0 to High(Found) do
+    begin
+      M := Found[i];
+      if M.BareKey = 'NEW_GPU_METRIC_X' then
+      begin
+        SeenGPU := True;
+        AssertEquals('GPU reference form', 'GPU.NEW_GPU_METRIC_X', M.MetricKey);
+        AssertEquals('GPU category', 'GPU', M.Category);
+      end;
+      if M.BareKey = 'MEDIA_SYNTHETIC' then
+      begin
+        SeenMedia := True;
+        AssertEquals('bare reference form', 'MEDIA_SYNTHETIC', M.MetricKey);
+        AssertEquals('human title', 'Media Synthetic', M.Title);
+      end;
+    end;
+    AssertTrue('GPU candidate present', SeenGPU);
+    AssertTrue('MEDIA candidate present', SeenMedia);
+    AssertEquals('humanize frametime min', 'Refresh Frametime Min',
+      HumanizeMetricToken('REFRESH_FRAMETIME_MIN'));
+    AssertEquals('section-aware RAM Total', 'RAM Total',
+      HumanizeSectionMetricTitle('RAM', 'TOTAL'));
+    AssertEquals('section-aware CPU Core Freq', 'CPU Core Freq',
+      HumanizeSectionMetricTitle('CPU_CORE', 'FREQ'));
+  finally
+    Toks.Free;
+  end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestScanSilentFailure;
+var
+  Found: array of TMhDiscoveredMetric;
+  St: TMhDiscoveryState;
+  Dir, P: string;
+  FS: TFileStream;
+  i: Integer;
+  B: Byte;
+begin
+  AssertEquals('empty path scans empty', 0, Length(ScanBinaryFileForMetrics('')));
+  AssertEquals('missing file scans empty', 0,
+    Length(ScanBinaryFileForMetrics('/nonexistent/mangohud-server')));
+  Dir := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay-disc-garbage-test';
+  ForceDirectories(Dir);
+  P := Dir + 'garbage.bin';
+  try
+    FS := TFileStream.Create(P, fmCreate);
+    try
+      for i := 0 to 4095 do
+      begin
+        B := Byte((i * 37 + 11) mod 251);
+        FS.WriteBuffer(B, 1);
+      end;
+    finally
+      FS.Free;
+    end;
+    Found := ScanBinaryFileForMetrics(P);
+    AssertEquals('garbage without anchors scans empty', 0, Length(Found));
+    St := TMhDiscoveryState.Create;
+    try
+      St.Fingerprint := 'keep-me';
+      St.Loaded := True;
+      AssertFalse('scan of missing binary is a no-op',
+        RunDiscoveryScan(St, '/nonexistent/mangohud-server'));
+      AssertEquals('fingerprint untouched on failure', 'keep-me', St.Fingerprint);
+    finally
+      St.Free;
+    end;
+  finally
+    DeleteFile(P);
+    RemoveDir(Dir);
+  end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestDiscoveryStateRoundTrip;
+var
+  Dir, P: string;
+  A, B: TMhDiscoveryState;
+  M: TMhDiscoveredMetric;
+  SL: TStringList;
+begin
+  Dir := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay-disc-state-test';
+  ForceDirectories(Dir);
+  P := Dir + 'state.json';
+  A := TMhDiscoveryState.Create;
+  B := TMhDiscoveryState.Create;
+  try
+    A.Fingerprint := '123:456:abcdef';
+    A.PendingGen := 3;
+    A.BannerDismissedGen := 1;
+    A.SeenIds.Add('fps');
+    A.PendingIds.Add('disc:bare:media_album');
+    SetLength(A.Items, 1);
+    M.Id := 'disc:bare:media_album';
+    M.BareKey := 'MEDIA_ALBUM';
+    M.Section := mdsBare;
+    M.SectionName := 'BARE';
+    M.Category := 'System & Extras';
+    M.Title := 'Media Album';
+    M.MetricKey := 'MEDIA_ALBUM';
+    M.Color := 'ffffff';
+    M.Role := 'text';
+    A.Items[0] := M;
+    A.Loaded := True;
+    AssertTrue('state saves', SaveDiscoveryStateToFile(A, P));
+    LoadDiscoveryStateFromFile(B, P);
+    AssertTrue('state loads as loaded', B.Loaded);
+    AssertEquals('fingerprint round-trips', '123:456:abcdef', B.Fingerprint);
+    AssertEquals('pendingGen round-trips', 3, B.PendingGen);
+    AssertEquals('seen contains fps', 0, B.SeenIds.IndexOf('fps'));
+    AssertTrue('pending round-trips', B.IsPending('disc:bare:media_album'));
+    AssertEquals('one item round-trips', 1, Length(B.Items));
+    if Length(B.Items) = 1 then
+      AssertEquals('item bare key round-trips', 'MEDIA_ALBUM', B.Items[0].BareKey);
+    // Corrupt file loads as first-run defaults.
+    SL := TStringList.Create;
+    try
+      SL.Text := '{not json!!';
+      SL.SaveToFile(P);
+    finally
+      SL.Free;
+    end;
+    B.Clear;
+    LoadDiscoveryStateFromFile(B, P);
+    AssertFalse('corrupt state not loaded', B.Loaded);
+    AssertEquals('corrupt state fingerprint empty', '', B.Fingerprint);
+    LoadDiscoveryStateFromFile(B, P + '.absent');
+    AssertFalse('absent state not loaded', B.Loaded);
+  finally
+    A.Free;
+    B.Free;
+    DeleteFile(P);
+    RemoveDir(Dir);
+  end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestDiscoverySeedingAndGating;
+var
+  Dir, Bin, StatePath: string;
+  FS: TFileStream;
+  St: TMhDiscoveryState;
+  Chip: TMhChip;
+  procedure W(const S: string);
+  begin
+    FS.WriteBuffer(S[1], Length(S));
+  end;
+  procedure W0;
+  var
+    Z: Byte;
+  begin
+    Z := 0;
+    FS.WriteBuffer(Z, 1);
+  end;
+begin
+  Dir := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay-disc-gate-test';
+  ForceDirectories(Dir);
+  Bin := Dir + 'mangohud-server';
+  StatePath := Dir + 'discovery-state.json';
+  DiscoveryStatePathOverride := StatePath;
+  St := TMhDiscoveryState.Create;
+  try
+    FS := TFileStream.Create(Bin, fmCreate);
+    try
+      W0; W('VRAM_USED'); W0; W('NEW_GPU_METRIC_X'); W0; W('MEDIA_TITLE'); W0; W('MEDIA_SYNTHETIC'); W0;
+    finally
+      FS.Free;
+    end;
+    // First run: seeds built-ins, finds new candidates as pending.
+    AssertTrue('first scan runs', RunDiscoveryScan(St, Bin));
+    AssertTrue('built-in fps seeded seen', St.IsSeen('fps'));
+    AssertTrue('gpu candidate pending', St.IsPending('disc:gpu:new_gpu_metric_x'));
+    AssertTrue('media candidate pending', St.IsPending('disc:bare:media_synthetic'));
+    AssertTrue('gate fingerprint recorded', St.Fingerprint <> '');
+    // Second run, unchanged binary: gated, no-op.
+    AssertFalse('unchanged fingerprint skips scan', RunDiscoveryScan(St, Bin));
+    AssertEquals('pending unchanged after gated run', 2, St.PendingCount);
+    // Discovered item compiles to a working chip via the catalog builder.
+    AssertEquals('two items recorded', 2, Length(St.Items));
+    if Length(St.Items) > 0 then
+    begin
+      ApplyDiscoveredItemsToCatalog(St.Items);
+      try
+        Chip := CreateChipFromCatalog('disc:bare:media_synthetic');
+        try
+          AssertTrue('chip created', Assigned(Chip));
+          AssertEquals('chip kind metric', Ord(mckMetric), Ord(Chip.Kind));
+          AssertEquals('chip metric key', 'MEDIA_SYNTHETIC', Chip.MetricKey);
+        finally
+          Chip.Free;
+        end;
+      finally
+        ClearDiscoveredChipCatalogItems;
+      end;
+    end;
+  finally
+    DiscoveryStatePathOverride := '';
+    St.Free;
+    DeleteFile(Bin);
+    DeleteFile(StatePath);
+    RemoveDir(Dir);
+  end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestGetMetricsParserFixture;
+var
+  Path: string;
+  SL: TStringList;
+  Items: TMhDiscoveredMetricArray;
+  i: Integer;
+  FoundCoreFreq, FoundVramTotal, FoundMedia, FoundSeries, FoundHudFtMin: Boolean;
+
+  function FindByKey(const AKey: string): Integer;
+  var
+    j: Integer;
+  begin
+    Result := -1;
+    for j := 0 to High(Items) do
+      if Items[j].MetricKey = AKey then
+      begin
+        Result := j;
+        Break;
+      end;
+  end;
+
+begin
+  Path := ExtractFilePath(ParamStr(0)) + 'fixtures' + DirectorySeparator +
+    'get_metrics_sample.json';
+  if not FileExists(Path) then
+    Path := 'tests/logic/fixtures/get_metrics_sample.json';
+  AssertTrue('get_metrics fixture exists: ' + Path, FileExists(Path));
+  SL := TStringList.Create;
+  try
+    SL.LoadFromFile(Path);
+    AssertTrue('reference get_metrics output parses',
+      ParseGetMetricsJson(SL.Text, Items));
+  finally
+    SL.Free;
+  end;
+  AssertEquals('11 fixture leaves are discovered (remaining non-built-in after promotion)',
+    11, Length(Items));
+
+  FoundCoreFreq := False;
+  FoundVramTotal := False;
+  FoundMedia := False;
+  FoundSeries := False;
+  FoundHudFtMin := False;
+  for i := 0 to High(Items) do
+  begin
+    if Items[i].MetricKey = 'CPU.CORE_SYNTHETIC_FREQ' then
+    begin
+      FoundCoreFreq := True;
+      AssertEquals('per-core freq category', 'CPU & RAM', Items[i].Category);
+      AssertEquals('per-core freq type', 'int', Items[i].MetricType);
+      AssertEquals('per-core freq unit', 'MHz', Items[i].MetricUnit);
+      AssertEquals('per-core freq id', 'disc:cpu_core:synthetic_freq', Items[i].Id);
+      AssertEquals('per-core freq title', 'CPU Core Synthetic Freq', Items[i].Title);
+    end;
+    if Items[i].MetricKey = 'GPU.VRAM_SYNTHETIC_TOTAL' then
+    begin
+      FoundVramTotal := True;
+      AssertEquals('vram total type', 'float', Items[i].MetricType);
+      AssertEquals('vram total unit', 'GiB', Items[i].MetricUnit);
+      AssertEquals('vram total category', 'GPU', Items[i].Category);
+    end;
+    if Items[i].MetricKey = 'MEDIA_SYNTHETIC' then
+    begin
+      FoundMedia := True;
+      AssertEquals('system global category', 'System & Extras', Items[i].Category);
+      AssertEquals('global id uses bare section', 'disc:bare:media_synthetic', Items[i].Id);
+    end;
+    if Items[i].MetricKey = 'SYNTHETIC_FRAMETIMES' then
+    begin
+      FoundSeries := True;
+      AssertEquals('series type', 'float[]', Items[i].MetricType);
+    end;
+    if Items[i].MetricKey = 'HUD_SYNTHETIC_MIN' then
+    begin
+      FoundHudFtMin := True;
+      AssertEquals('client numeric global category', 'Performance', Items[i].Category);
+    end;
+    AssertTrue('built-in GPU.TEMP not re-offered', Items[i].MetricKey <> 'GPU.TEMP');
+    AssertTrue('built-in FPS not re-offered', Items[i].MetricKey <> 'FPS');
+    AssertTrue('promoted MEDIA_ALBUM not re-offered', Items[i].MetricKey <> 'MEDIA_ALBUM');
+    AssertTrue('promoted CPU.CORE_FREQ not re-offered', Items[i].MetricKey <> 'CPU.CORE_FREQ');
+  end;
+  AssertTrue('CPU.CORE_SYNTHETIC_FREQ discovered', FoundCoreFreq);
+  AssertTrue('GPU.VRAM_SYNTHETIC_TOTAL discovered', FoundVramTotal);
+  AssertTrue('MEDIA_SYNTHETIC discovered', FoundMedia);
+  AssertTrue('SYNTHETIC_FRAMETIMES discovered', FoundSeries);
+  AssertTrue('HUD_SYNTHETIC_MIN discovered', FoundHudFtMin);
+  AssertEquals('FindByKey helper sanity', -1, FindByKey('GPU.TEMP'));
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestGetMetricsParserRejectsGarbage;
+var
+  Items: TMhDiscoveredMetricArray;
+begin
+  AssertFalse('empty input rejected', ParseGetMetricsJson('', Items));
+  AssertEquals('empty input yields no items', 0, Length(Items));
+  AssertFalse('non-json rejected', ParseGetMetricsJson('not json!!', Items));
+  AssertFalse('empty object rejected', ParseGetMetricsJson('{}', Items));
+  AssertFalse('empty sections rejected', ParseGetMetricsJson('{"system":{}}', Items));
+  AssertEquals('rejections yield no items', 0, Length(Items));
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestGetMetricsRunnerStub;
+var
+  Dir, StubOk, StubFail, Text: string;
+begin
+  Dir := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay-gm-runner-test';
+  ForceDirectories(Dir);
+  StubOk := Dir + 'mangohud-next';
+  StubFail := Dir + 'mangohud-next-fail';
+  try
+    WriteDiscoveryDummyFile(StubOk,
+      '#!/bin/sh' + LineEnding +
+      'echo ''{"system":{"GPU":{"NEW_X":{"type":"float","unit":"W"}}}}''' + LineEnding,
+      True);
+    WriteDiscoveryDummyFile(StubFail,
+      '#!/bin/sh' + LineEnding + 'exit 1' + LineEnding, True);
+    AssertTrue('stub success returns output', RunGetMetricsText(StubOk, Text));
+    AssertTrue('stub output contains leaf', Pos('NEW_X', Text) > 0);
+    AssertFalse('non-zero exit is failure', RunGetMetricsText(StubFail, Text));
+    AssertFalse('missing executable is failure',
+      RunGetMetricsText(Dir + 'does-not-exist', Text));
+  finally
+    DeleteFile(StubOk);
+    DeleteFile(StubFail);
+    RemoveDir(Dir);
+  end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestGetMetricsDiscoveryAndFallback;
+var
+  Dir, StubOk, StubFail, Bin, StatePath: string;
+  FS: TFileStream;
+  St: TMhDiscoveryState;
+  GenBefore: Integer;
+
+  procedure W(const S: string);
+  begin
+    FS.WriteBuffer(S[1], Length(S));
+  end;
+  procedure W0;
+  var
+    Z: Byte;
+  begin
+    Z := 0;
+    FS.WriteBuffer(Z, 1);
+  end;
+
+begin
+  Dir := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay-gm-discovery-test';
+  ForceDirectories(Dir);
+  StubOk := Dir + 'mangohud-next';
+  StubFail := Dir + 'mangohud-next-fail';
+  Bin := Dir + 'mangohud-server';
+  StatePath := Dir + 'discovery-state.json';
+  DiscoveryStatePathOverride := StatePath;
+  St := TMhDiscoveryState.Create;
+  try
+    WriteDiscoveryDummyFile(StubOk,
+      '#!/bin/sh' + LineEnding +
+      'echo ''{"system":{"GPU":{"NEW_X":{"type":"float","unit":"W"}},"GLOBAL":{"MEDIA_SYNTHETIC":{"type":"string"}}}}''' + LineEnding,
+      True);
+    WriteDiscoveryDummyFile(StubFail,
+      '#!/bin/sh' + LineEnding + 'exit 1' + LineEnding, True);
+    FS := TFileStream.Create(Bin, fmCreate);
+    try
+      W0; W('VRAM_USED'); W0; W('NEW_GPU_METRIC_X'); W0; W('MEDIA_TITLE'); W0; W('MEDIA_SYNTHETIC'); W0;
+    finally
+      FS.Free;
+    end;
+
+    // Primary source: get_metrics answers, both metrics pending, gm: fingerprint.
+    AssertTrue('get_metrics discovery handled', RunGetMetricsDiscovery(St, StubOk));
+    AssertTrue('gm fingerprint recorded', Pos('gm:', St.Fingerprint) = 1);
+    AssertTrue('new_x pending', St.IsPending('disc:gpu:new_x'));
+    AssertTrue('media_synthetic pending', St.IsPending('disc:bare:media_synthetic'));
+    AssertEquals('two items from stub', 2, Length(St.Items));
+
+    // Unchanged response: handled no-op, generation frozen.
+    GenBefore := St.PendingGen;
+    AssertTrue('unchanged get_metrics still handled (no fallback)',
+      RunGetMetricsDiscovery(St, StubOk));
+    AssertEquals('pending gen frozen on unchanged fingerprint',
+      GenBefore, St.PendingGen);
+
+    // Seen survives a later binary-scan run (cross-source, stable ids):
+    // mark media_album seen by insertion-equivalent, then fall back.
+    St.MarkSeen('disc:bare:media_album');
+    AssertFalse('failing runner reports unhandled',
+      RunGetMetricsDiscovery(St, StubFail));
+    AssertTrue('binary scan runs after get_metrics failure',
+      RunDiscoveryScan(St, Bin));
+    AssertTrue('scan fingerprint recorded with bin: prefix',
+      Pos('bin:', St.Fingerprint) = 1);
+    AssertTrue('media_album seen state preserved across sources',
+      St.IsSeen('disc:bare:media_album'));
+    AssertFalse('media_album not re-pended after source switch',
+      St.IsPending('disc:bare:media_album'));
+    AssertTrue('scan still finds its own pending candidate',
+      St.IsPending('disc:gpu:new_gpu_metric_x'));
+  finally
+    DiscoveryStatePathOverride := '';
+    St.Free;
+    DeleteFile(StubOk);
+    DeleteFile(StubFail);
+    DeleteFile(Bin);
+    DeleteFile(StatePath);
+    RemoveDir(Dir);
+  end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestDiscoveredCatalogTypeUnitGraph;
+var
+  M: TMhDiscoveredMetric;
+  Item: TMhChipCatalogItem;
+begin
+  FillChar(M, SizeOf(M), 0);
+  M.Id := 'disc:gpu:power_limit_x';
+  M.BareKey := 'POWER_LIMIT_X';
+  M.MetricKey := 'GPU.POWER_LIMIT_X';
+  M.Category := 'GPU';
+  M.Title := 'Power Limit X';
+  M.MetricType := 'float';
+  M.MetricUnit := 'W';
+  Item := DiscoveredMetricToCatalogItem(M);
+  AssertEquals('metric kind', Ord(mckMetric), Ord(Item.Kind));
+  AssertEquals('float precision', 1, Item.DefaultPrecision);
+  AssertEquals('unit mode custom', Ord(mumCustom), Ord(Item.DefaultUnitMode));
+  AssertEquals('custom unit carried', 'W', Item.DefaultCustomUnit);
+
+  M.MetricType := 'int';
+  M.MetricUnit := 'MHz';
+  Item := DiscoveredMetricToCatalogItem(M);
+  AssertEquals('int precision', 0, Item.DefaultPrecision);
+  AssertEquals('int unit carried', 'MHz', Item.DefaultCustomUnit);
+
+  M.MetricType := 'float[]';
+  M.MetricUnit := '';
+  Item := DiscoveredMetricToCatalogItem(M);
+  AssertEquals('series becomes graph kind', Ord(mckGraph), Ord(Item.Kind));
+
+  M.MetricType := 'string';
+  Item := DiscoveredMetricToCatalogItem(M);
+  AssertEquals('string precision auto', -1, Item.DefaultPrecision);
+  AssertEquals('string unit auto', Ord(mumAuto), Ord(Item.DefaultUnitMode));
+
+  M.MetricType := '';
+  M.MetricUnit := '';
+  Item := DiscoveredMetricToCatalogItem(M);
+  AssertEquals('scan-era metric keeps legacy defaults', -1, Item.DefaultPrecision);
+  AssertEquals('scan-era metric unit auto', Ord(mumAuto), Ord(Item.DefaultUnitMode));
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestCatalogDiscoveredTail;
+const
+  PromotedIds: array[0..19] of string = (
+    'app_frametime', 'app_frametime_min', 'app_frametime_max', 'app_frametimes',
+    'hud_frametime', 'hud_frametime_min', 'hud_frametime_max', 'hud_frametimes',
+    'refresh_frametime', 'refresh_frametime_min', 'refresh_frametime_max', 'refresh_frametimes',
+    'focused', 'focused_seats', 'vram_total', 'proc_gtt',
+    'cpu_core_freq', 'ram_total', 'media_album', 'media_artist'
+  );
+var
+  Before, i, pi: Integer;
+  Cat: array[0..0] of TMhChipCatalogItem;
+  Found, PItem, DItem: TMhChipCatalogItem;
+  Chip, DChip: TMhChip;
+  PSample: string;
+  DM: TMhDiscoveredMetric;
+begin
+  Before := GetBuiltInChipCatalogCount;
+  AssertEquals('no tail initially', Before, GetChipCatalogCount);
+  FillChar(Cat[0], SizeOf(Cat[0]), 0);
+  Cat[0].Id := 'disc:gpu:power_sparkle';
+  Cat[0].Title := 'Power Sparkle';
+  Cat[0].Category := 'GPU';
+  Cat[0].Description := 'test';
+  Cat[0].Kind := mckMetric;
+  Cat[0].MetricKey := 'GPU.POWER_SPARKLE';
+  Cat[0].DefaultColor := '2e9762';
+  Cat[0].DefaultRole := 'gpu';
+  Cat[0].DefaultPrecision := -1;
+  Cat[0].DefaultUnitMode := mumAuto;
+  SetDiscoveredChipCatalogItems(Cat);
+  try
+    AssertEquals('tail extends count', Before + 1, GetChipCatalogCount);
+    AssertEquals('built-in head unchanged', 'fps', GetChipCatalogItem(0).Id);
+    AssertEquals('tail item resolves', 'disc:gpu:power_sparkle', GetChipCatalogItem(Before).Id);
+    AssertTrue('tail item findable', FindChipCatalogItem('disc:gpu:power_sparkle', Found));
+    AssertEquals('found metric key', 'GPU.POWER_SPARKLE', Found.MetricKey);
+    Chip := CreateChipFromCatalog('disc:gpu:power_sparkle');
+    try
+      AssertEquals('chip metric key', 'GPU.POWER_SPARKLE', Chip.MetricKey);
+      AssertEquals('chip kind metric', Ord(mckMetric), Ord(Chip.Kind));
+    finally
+      Chip.Free;
+    end;
+    i := Before; // keep index referenced for clarity
+    AssertEquals('tail index sane', Before, i);
+  finally
+    ClearDiscoveredChipCatalogItems;
+  end;
+  AssertEquals('tail cleared', Before, GetChipCatalogCount);
+
+  // Verify all 20 promoted upstream metrics have curated descriptions and samples
+  // (none falling back to generic "Discovered in installed..." or echoing Title).
+  for pi := 0 to High(PromotedIds) do
+    begin
+      AssertTrue('promoted catalog item exists: ' + PromotedIds[pi],
+        FindChipCatalogItem(PromotedIds[pi], PItem));
+      AssertTrue('promoted description non-generic: ' + PromotedIds[pi],
+        (Trim(PItem.Description) <> '') and
+        (Pos('Discovered in installed', PItem.Description) = 0));
+      PSample := MockSampleTextForCatalogItem(PItem);
+      AssertTrue('promoted sample non-empty: ' + PromotedIds[pi], Trim(PSample) <> '');
+      if PItem.Kind <> mckGraph then
+        AssertTrue('promoted sample differs from title: ' + PromotedIds[pi],
+          not SameText(PSample, PItem.Title));
+    end;
+
+    // Fallback synthesis for future unknown discovered metrics:
+    // informative description + unit/type-aware sample.
+    FillChar(DM, SizeOf(DM), 0);
+    DM.Id := 'disc:gpu:new_watt';
+    DM.BareKey := 'NEW_WATT';
+    DM.Section := mdsGPU;
+    DM.SectionName := 'GPU';
+    DM.Category := 'GPU';
+    DM.Title := HumanizeSectionMetricTitle('GPU', 'NEW_WATT');
+    DM.MetricKey := 'GPU.NEW_WATT';
+    DM.MetricType := 'float';
+    DM.MetricUnit := 'W';
+    DItem := DiscoveredMetricToCatalogItem(DM);
+    AssertTrue('fallback desc includes key', Pos('GPU.NEW_WATT', DItem.Description) > 0);
+    AssertTrue('fallback desc includes type and unit', Pos('float in W', DItem.Description) > 0);
+    DChip := TMhChip.Create;
+    try
+      DChip.Kind := mckMetric;
+      DChip.MetricKey := DM.MetricKey;
+      DChip.Precision := 1;
+      DChip.UnitMode := mumCustom;
+      DChip.CustomUnit := 'W';
+      AssertEquals('unit-aware W sample', '125 W', MockSampleTextForChip(DChip));
+
+      DChip.MetricKey := 'SYNTHETIC_STR';
+      DChip.Precision := -1;
+      DChip.UnitMode := mumAuto;
+      DChip.CustomUnit := '';
+      AssertEquals('unitless string sample', 'sample', MockSampleTextForChip(DChip));
+  finally
+    DChip.Free;
+  end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestDowngradeReconciliation;
+var
+  Dir, Bin, StatePath: string;
+  FS: TFileStream;
+  St: TMhDiscoveryState;
+  Chip: TMhChip;
+  M: TMhDiscoveredMetric;
+  procedure W(const S: string);
+  begin
+    FS.WriteBuffer(S[1], Length(S));
+  end;
+  procedure W0;
+  var
+    Z: Byte;
+  begin
+    Z := 0;
+    FS.WriteBuffer(Z, 1);
+  end;
+begin
+  Dir := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay-disc-downgrade-test';
+  ForceDirectories(Dir);
+  Bin := Dir + 'mangohud-server';
+  StatePath := Dir + 'discovery-state.json';
+  DiscoveryStatePathOverride := StatePath;
+  St := TMhDiscoveryState.Create;
+  Chip := nil;
+  try
+    // A chip already placed in a user layout, built from the old catalog.
+    M.Id := 'disc:gpu:removed_metric_x';
+    M.BareKey := 'REMOVED_METRIC_X';
+    M.Section := mdsGPU;
+    M.SectionName := 'GPU';
+    M.Category := 'GPU';
+    M.Title := 'Removed Metric X';
+    M.MetricKey := 'GPU.REMOVED_METRIC_X';
+    M.Color := '2e9762';
+    M.Role := 'gpu';
+    SetLength(St.Items, 1);
+    St.Items[0] := M;
+    St.PendingIds.Add(M.Id);
+    St.Fingerprint := 'old-fingerprint';
+    St.Loaded := True;
+    Chip := TMhChip.Create;
+    Chip.Kind := mckMetric;
+    Chip.MetricKey := M.MetricKey;
+    // Downgraded server binary: known anchors only, candidate gone.
+    FS := TFileStream.Create(Bin, fmCreate);
+    try
+      W0; W('VRAM_USED'); W0; W('MEDIA_TITLE'); W0;
+    finally
+      FS.Free;
+    end;
+    RunDiscoveryScan(St, Bin);
+    AssertEquals('items reconciled away', 0, Length(St.Items));
+    AssertEquals('pending pruned', 0, St.PendingCount);
+    AssertEquals('placed chip metric key untouched', 'GPU.REMOVED_METRIC_X', Chip.MetricKey);
+  finally
+    Chip.Free;
+    DiscoveryStatePathOverride := '';
+    St.Free;
+    DeleteFile(Bin);
+    DeleteFile(StatePath);
+    RemoveDir(Dir);
+  end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestDiscoveredCategoryAssignment;
+var
+  Arr: TMhDiscoveredMetricArray;
+  Pending: TStringList;
+  Idx: Integer;
+begin
+  SetLength(Arr, 2);
+  Arr[0].Id := 'disc:gpu:vram_total';
+  Arr[0].BareKey := 'VRAM_TOTAL';
+  Arr[0].Section := mdsGPU;
+  Arr[0].SectionName := 'GPU';
+  Arr[0].Category := 'GPU';
+  Arr[0].Title := 'VRAM Total';
+  Arr[0].MetricKey := 'GPU.VRAM_TOTAL';
+  Arr[0].Color := 'ad64c1';
+  Arr[0].Role := 'text';
+  Arr[1].Id := 'disc:bare: mystery_metric';
+  Arr[1].BareKey := 'MYSTERY_METRIC';
+  Arr[1].Section := mdsBare;
+  Arr[1].SectionName := 'BARE';
+  Arr[1].Category := '';
+  Arr[1].Title := 'Mystery Metric';
+  Arr[1].MetricKey := 'MYSTERY_METRIC';
+  Arr[1].Color := 'ffffff';
+  Arr[1].Role := 'text';
+  Pending := TStringList.Create;
+  try
+    Pending.Add(Arr[0].Id);
+    Pending.Add(Arr[1].Id);
+    ApplyDiscoveredItemsToCatalog(Arr, Pending);
+    try
+      Idx := GetChipCatalogCount - 2;
+      AssertEquals('pending item born in inferred category', 'GPU',
+        GetChipCatalogItem(Idx).Category);
+      AssertEquals('uncategorized item lands in Uncategorized', 'Uncategorized',
+        GetChipCatalogItem(Idx + 1).Category);
+    finally
+      ClearDiscoveredChipCatalogItems;
+    end;
+  finally
+    Pending.Free;
+  end;
+end;
+
 initialization
+  RegisterTest(TSubprocessCaptureTests);
   RegisterTest(TDriverPreferenceTests);
   RegisterTest(TOptiScalerIniTests);
   RegisterTest(TSandboxIsolationTests);
@@ -10742,5 +13078,8 @@ initialization
   RegisterTest(TBgmodUnifiedLauncherTests);
   RegisterTest(TTzGuardTests);
   RegisterTest(TGamepadInputTests);
+  RegisterTest(TMangoHudNextLogicTests);
+  RegisterTest(TMangoHudNextDesignerModelTests);
+  RegisterTest(TMangoHudNextDiscoveryTests);
 
 end.

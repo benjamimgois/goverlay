@@ -364,17 +364,31 @@ begin
 end;
 
 function GetModernScrollBarStylesheet: WideString;
+var
+  HandleNormal, HandleHover, HandlePressed: string;
 begin
+  if CurrentTheme = tmLight then
+  begin
+    HandleNormal  := 'rgba(15, 23, 42, 0.25)';
+    HandleHover   := 'rgba(15, 23, 42, 0.45)';
+    HandlePressed := 'rgba(15, 23, 42, 0.65)';
+  end
+  else
+  begin
+    HandleNormal  := 'rgba(255, 255, 255, 0.25)';
+    HandleHover   := 'rgba(255, 255, 255, 0.5)';
+    HandlePressed := 'rgba(255, 255, 255, 0.75)';
+  end;
   Result :=
     'QScrollBar:vertical { border: none; background: transparent; width: 6px; margin: 0px; } ' +
-    'QScrollBar::handle:vertical { background: rgba(255, 255, 255, 0.25); min-height: 20px; border-radius: 3px; } ' +
-    'QScrollBar::handle:vertical:hover { background: rgba(255, 255, 255, 0.5); } ' +
-    'QScrollBar::handle:vertical:pressed { background: rgba(255, 255, 255, 0.75); } ' +
+    'QScrollBar::handle:vertical { background: ' + HandleNormal + '; min-height: 20px; border-radius: 3px; } ' +
+    'QScrollBar::handle:vertical:hover { background: ' + HandleHover + '; } ' +
+    'QScrollBar::handle:vertical:pressed { background: ' + HandlePressed + '; } ' +
     'QScrollBar::sub-line:vertical, QScrollBar::add-line:vertical { border: none; background: none; height: 0px; } ' +
     'QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: none; } ' +
     'QScrollBar:horizontal { border: none; background: transparent; height: 6px; margin: 0px; } ' +
-    'QScrollBar::handle:horizontal { background: rgba(255, 255, 255, 0.25); min-width: 20px; border-radius: 3px; } ' +
-    'QScrollBar::handle:horizontal:hover { background: rgba(255, 255, 255, 0.5); } ' +
+    'QScrollBar::handle:horizontal { background: ' + HandleNormal + '; min-width: 20px; border-radius: 3px; } ' +
+    'QScrollBar::handle:horizontal:hover { background: ' + HandleHover + '; } ' +
     'QScrollBar::sub-line:horizontal, QScrollBar::add-line:horizontal { border: none; background: none; width: 0px; } ' +
     'QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: none; } ' +
     'QScrollBar::corner { background: transparent; border: none; }';
@@ -962,10 +976,12 @@ begin
   if IsLight then
     SS := 'QPushButton, QToolButton { background-color: rgb(240,240,240); color: rgb(0,0,0); border: 1px solid rgb(210,210,210); border-radius: 6px; padding: 2px 8px; font-weight: 500; } ' +
           'QPushButton:hover, QToolButton:hover { background-color: rgb(225,225,225); } ' +
+          'QPushButton:focus { border: 1px solid rgb(14,165,233); } ' +
           'QPushButton:pressed, QToolButton:pressed { background-color: rgb(210,210,210); }'
   else
     SS := 'QPushButton, QToolButton { background-color: rgb(38,46,72); color: rgb(255,255,255); border: 1px solid rgb(55,70,108); border-radius: 6px; padding: 2px 8px; font-weight: 500; } ' +
           'QPushButton:hover, QToolButton:hover { background-color: rgb(50,62,96); border: 1px solid rgb(80,110,170); } ' +
+          'QPushButton:focus { border: 1px solid rgb(48,190,240); } ' +
           'QPushButton:pressed, QToolButton:pressed { background-color: rgb(28,34,54); } ' +
           'QPushButton:disabled, QToolButton:disabled { background-color: rgb(28,34,54); color: rgb(100,110,130); border: 1px solid rgb(40,48,70); }';
 

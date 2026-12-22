@@ -755,6 +755,10 @@ begin
     Exit;
   if not ACtrl.Visible or not ACtrl.Enabled then Exit;
   if (ACtrl.Width <= 0) or (ACtrl.Height <= 0) then Exit;
+  // Graphic children (image/label) of an already-focusable panel are part
+  // of that panel's target, not separate stops (e.g. mural theme cards).
+  if (ACtrl is TGraphicControl) and (ACtrl.Parent is TWinControl) and
+     IsFocusableControl(TControl(ACtrl.Parent)) then Exit;
 
   if (ACtrl is TCustomButton) or
      (ACtrl is TSpeedButton) or

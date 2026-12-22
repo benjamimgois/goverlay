@@ -19,8 +19,8 @@ function GetGOverlayConfigDir(): String;
 function GetGOverlayDataDir(): String;
 function GetEnvironmentDConfigDir(): String;
 
-function IsMangoHudGloballyEnabled(): Boolean;
-procedure EnableMangoHudGlobally();
+function IsMangoHudGloballyEnabled(AUseNext: Boolean = False): Boolean;
+procedure EnableMangoHudGlobally(AUseNext: Boolean = False);
 procedure DisableMangoHudGlobally();
 
 function LoadFont(const Parametro: string; out Valor: TStringList): Boolean;
@@ -127,13 +127,17 @@ begin
   Result := IncludeTrailingPathDelimiter(ConfigHome) + 'environment.d';
 end;
 
-function IsMangoHudGloballyEnabled(): Boolean;
+function IsMangoHudGloballyEnabled(AUseNext: Boolean = False): Boolean;
 var
-  ConfigFile: String;
+  ConfigFile, TargetLine: String;
   FileContent: TStringList;
   i: Integer;
 begin
   Result := False;
+  if AUseNext then
+    TargetLine := 'MANGOHUD_NEXT=1'
+  else
+    TargetLine := 'MANGOHUD=1';
   ConfigFile := IncludeTrailingPathDelimiter(GetEnvironmentDConfigDir()) + 'mangohud.conf';
   if not FileExists(ConfigFile) then
     Exit;
@@ -143,7 +147,7 @@ begin
       FileContent.LoadFromFile(ConfigFile);
       for i := 0 to FileContent.Count - 1 do
       begin
-        if Trim(FileContent[i]) = 'MANGOHUD=1' then
+        if Trim(FileContent[i]) = TargetLine then
         begin
           Result := True;
           Break;
@@ -157,7 +161,7 @@ begin
   end;
 end;
 
-procedure EnableMangoHudGlobally();
+procedure EnableMangoHudGlobally(AUseNext: Boolean = False);
 var
   ConfigDir, ConfigFile: String;
   FileContent: TStringList;
@@ -168,7 +172,10 @@ begin
     ForceDirectories(ConfigDir);
   FileContent := TStringList.Create;
   try
-    FileContent.Add('MANGOHUD=1');
+    if AUseNext then
+      FileContent.Add('MANGOHUD_NEXT=1')
+    else
+      FileContent.Add('MANGOHUD=1');
     FileContent.SaveToFile(ConfigFile);
   finally
     FileContent.Free;

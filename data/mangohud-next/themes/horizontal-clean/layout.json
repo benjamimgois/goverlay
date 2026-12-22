@@ -1,0 +1,112 @@
+{
+  "version": 1,
+  "canvas_width": 1920,
+  "canvas_height": 1080,
+  "windows": [
+    {
+      "title": "Horizontal Clean",
+      "pos_x": 32,
+      "pos_y": 32,
+      "anchor": "top_left",
+      "margin_x": 32,
+      "margin_y": 32,
+      "background": false,
+      "section_direction": "horizontal",
+      "section_gap": 0,
+      "sections": [
+        {
+          "title": "GPU Info",
+          "bg_color": "171a17e0",
+          "padding": 12,
+          "col_gap": 8,
+          "row_gap": 3,
+          "rows": [
+            {
+              "chips": [
+                { "kind": "metric", "metric_key": "GPU.NAME", "color": "88c700", "font_size": 21, "role": "gpu" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "metric", "metric_key": "GPU.VRAM_USED", "format": "VRAM: %.1f GiB", "color": "86969f", "font_size": 15, "value_reserve": 0, "role": "vram" },
+                { "kind": "metric", "metric_key": "GPU.CORE_CLOCK", "format": "%d MHz", "color": "86969f", "font_size": 15, "value_reserve": 0, "role": "text" }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "GPU Telemetry",
+          "bg_color": "171a17e0",
+          "padding": 12,
+          "col_gap": 8,
+          "row_gap": 3,
+          "rows": [
+            {
+              "chips": [
+                { "kind": "metric", "metric_key": "GPU.LOAD", "format": "GPU: %d%%", "color": "dbe3e7", "font_size": 21, "value_reserve": 0, "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "metric", "metric_key": "GPU.TEMP", "format": "%d °C", "color": "86969f", "font_size": 15, "value_reserve": 0, "role": "text" },
+                { "kind": "metric", "metric_key": "GPU.POWER", "format": "%d W", "color": "86969f", "font_size": 15, "value_reserve": 0, "role": "text" }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "CPU & RAM",
+          "bg_color": "171a17e0",
+          "padding": 12,
+          "col_gap": 8,
+          "row_gap": 3,
+          "rows": [
+            {
+              "chips": [
+                { "kind": "metric", "metric_key": "CPU.LOAD", "format": "CPU: %d%%", "color": "dbe3e7", "font_size": 21, "value_reserve": 0, "role": "cpu" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "metric", "metric_key": "RAM.USED", "format": "RAM: %.1f GiB", "color": "86969f", "font_size": 15, "value_reserve": 0, "role": "ram" }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Frametime Graph",
+          "bg_color": "171a17e0",
+          "padding": 12,
+          "col_gap": 8,
+          "row_gap": 3,
+          "rows": [
+            {
+              "chips": [
+                { "kind": "graph", "metric_key": "FRAMETIMES" }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "FPS",
+          "bg_color": "171a17e0",
+          "padding": 12,
+          "col_gap": 8,
+          "row_gap": 3,
+          "rows": [
+            {
+              "chips": [
+                { "kind": "metric", "metric_key": "FRAMETIME", "precision": 2, "color": "86969f", "font_size": 14, "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "metric", "metric_key": "FPS", "format": "%.0f FPS", "color": "88c700", "font_size": 28, "value_reserve": 0, "role": "engine" }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

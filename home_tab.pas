@@ -424,6 +424,8 @@ begin
     gamesTabSheet.TabVisible     := False;
     FHomeTabSheet.TabVisible     := True;
     goverlayPageControl.ActivePage := FHomeTabSheet;
+    HideMangoHudNextTabs;
+    UpdateMangoHudEnginePillUI;
 
     notificationLabel.Visible := False;
     commandPanel.Visible       := False;

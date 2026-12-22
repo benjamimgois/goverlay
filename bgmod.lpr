@@ -546,33 +546,74 @@ begin
   end;
 end;
 
-procedure EnsureOptiScalerLogging(const AIniPath: string; AUpscalerType: Integer = 0);
+function UnixPathToWinePath(const AUnixPath: string): string; forward;
+
+function IsAbsoluteLogPath(const APath: string): Boolean;
+var
+  S: string;
+begin
+  S := Trim(APath);
+  Result := ((Length(S) >= 2) and (S[2] = ':')) or
+            ((Length(S) >= 1) and ((S[1] = '/') or (S[1] = '\')));
+end;
+
+function IsGoverlayCentralOptiLogPath(const APath: string): Boolean;
+var
+  LowPath: string;
+begin
+  LowPath := LowerCase(Trim(APath));
+  Result := ((Pos('\goverlay\logs\', LowPath) > 0) or (Pos('/goverlay/logs/', LowPath) > 0)) and
+            (Copy(LowPath, Length(LowPath) - Length('optiscaler.log') + 1, MaxInt) = 'optiscaler.log');
+end;
+
+procedure EnsureOptiScalerLogging(const AIniPath: string; AUpscalerType: Integer = 0; const ACentralLogDir: string = '');
 var
   Ini: TIniFile;
+  CentralOptiLogPath, CurLogFile, CurLogToFile, CurLogLevel: string;
 begin
   if not FileExists(AIniPath) then Exit;
+  CentralOptiLogPath := '';
+  if Trim(ACentralLogDir) <> '' then
+  begin
+    try
+      if not DirectoryExists(ACentralLogDir) then
+        ForceDirectories(ACentralLogDir);
+    except
+    end;
+    CentralOptiLogPath := UnixPathToWinePath(IncludeTrailingPathDelimiter(ACentralLogDir) + 'optiscaler.log');
+  end;
   try
     Ini := TIniFile.Create(AIniPath);
     try
+      CurLogFile := Trim(Ini.ReadString('Log', 'LogFileName', 'auto'));
+      CurLogToFile := LowerCase(Trim(Ini.ReadString('Log', 'LogToFile', 'auto')));
+      CurLogLevel := LowerCase(Trim(Ini.ReadString('Log', 'LogLevel', 'auto')));
+
+      if (CentralOptiLogPath <> '') or (AUpscalerType = 4) then
+        Ini.WriteString('Log', 'LogToFile', 'true')
+      else if (CurLogToFile = 'auto') or (CurLogToFile = 'true') then
+        Ini.WriteString('Log', 'LogToFile', 'false');
+
+      if CentralOptiLogPath <> '' then
+      begin
+        if (not IsAbsoluteLogPath(CurLogFile)) or IsGoverlayCentralOptiLogPath(CurLogFile) then
+          Ini.WriteString('Log', 'LogFileName', CentralOptiLogPath);
+      end
+      else if SameText(CurLogFile, 'auto') then
+        Ini.WriteString('Log', 'LogFileName', 'OptiScaler.log');
+
       if AUpscalerType = 4 then
       begin
-        Ini.WriteString('Log', 'LogToFile', 'true');
         Ini.WriteString('Log', 'LogToConsole', 'true');
-        if (Ini.ReadString('Log', 'LogLevel', 'auto') = 'auto') or (Ini.ReadString('Log', 'LogLevel', '') = '') then
+        if (CurLogLevel = 'auto') or (CurLogLevel = '') then
           Ini.WriteString('Log', 'LogLevel', '0');
-        if Ini.ReadString('Log', 'LogFileName', 'auto') = 'auto' then
-          Ini.WriteString('Log', 'LogFileName', 'OptiScaler.log');
       end
       else
       begin
-        if (Ini.ReadString('Log', 'LogToFile', 'auto') = 'auto') or (Ini.ReadString('Log', 'LogToFile', '') = 'true') then
-          Ini.WriteString('Log', 'LogToFile', 'false');
-        if Ini.ReadString('Log', 'LogToConsole', 'auto') = 'auto' then
+        if SameText(Trim(Ini.ReadString('Log', 'LogToConsole', 'auto')), 'auto') then
           Ini.WriteString('Log', 'LogToConsole', 'true');
-        if Ini.ReadString('Log', 'LogLevel', 'auto') = 'auto' then
+        if CurLogLevel = 'auto' then
           Ini.WriteString('Log', 'LogLevel', '2');
-        if Ini.ReadString('Log', 'LogFileName', 'auto') = 'auto' then
-          Ini.WriteString('Log', 'LogFileName', 'OptiScaler.log');
       end;
     finally
       Ini.Free;
@@ -1060,27 +1101,17 @@ begin
 end;
 
 function GetCommandOutput(const Cmd: string): string;
-var
-  Proc: TProcess;
-  List: TStringList;
 begin
   Result := '';
-  Proc := TProcess.Create(nil);
-  List := TStringList.Create;
   try
-    Proc.Executable := '/bin/sh';
-    Proc.Parameters.Add('-c');
-    Proc.Parameters.Add(Cmd);
-    Proc.Options := [poUsePipes, poWaitOnExit];
-    Proc.Execute;
-    List.LoadFromStream(Proc.Output);
-    Result := Trim(List.Text);
+    // RunCommand drains stdout/stderr while waiting; poWaitOnExit with
+    // read-after-exit deadlocked once output exceeded the pipe buffer.
+    RunCommand('/bin/sh', ['-c', Cmd], Result);
+    Result := Trim(Result);
   except
     on E: Exception do
       Log('Error running shell command: ' + E.Message);
   end;
-  List.Free;
-  Proc.Free;
 end;
 
 function IsElfBinary(const AFilePath: string): Boolean;
@@ -2256,7 +2287,7 @@ begin
   end;
 end;
 
-procedure SyncOptiScalerIni(const AConfigDir, AGameDir: string; APreserveIni: Boolean; AUnmanagedIni: Boolean = False; AUpscalerType: Integer = 0);
+procedure SyncOptiScalerIni(const AConfigDir, AGameDir: string; APreserveIni: Boolean; AUnmanagedIni: Boolean = False; AUpscalerType: Integer = 0; const ACentralLogDir: string = '');
 var
   ConfigIni, GameIni: string;
   AgeConfig, AgeGame: TDateTime;
@@ -2274,7 +2305,7 @@ begin
   if AUnmanagedIni and GameExists then
   begin
     Log('Unmanaged INI mode enabled: preserving GameDir/OptiScaler.ini untouched.');
-    EnsureOptiScalerLogging(GameIni, AUpscalerType);
+    EnsureOptiScalerLogging(GameIni, AUpscalerType, ACentralLogDir);
     Exit;
   end;
 
@@ -2282,7 +2313,7 @@ begin
   begin
     Log('OptiScaler.ini found only in game directory. Syncing to config directory...');
     SafeCopyFile(GameIni, ConfigIni, True);
-    EnsureOptiScalerLogging(GameIni, AUpscalerType);
+    EnsureOptiScalerLogging(GameIni, AUpscalerType, ACentralLogDir);
     Exit;
   end;
 
@@ -2290,7 +2321,7 @@ begin
   begin
     Log('OptiScaler.ini not found in game directory. Initializing from config directory...');
     SafeCopyFile(ConfigIni, GameIni, True);
-    EnsureOptiScalerLogging(GameIni, AUpscalerType);
+    EnsureOptiScalerLogging(GameIni, AUpscalerType, ACentralLogDir);
     Exit;
   end;
 
@@ -2298,7 +2329,7 @@ begin
   begin
     Log('PreserveIni is false. Overwriting OptiScaler.ini in game directory...');
     SafeCopyFile(ConfigIni, GameIni, True);
-    EnsureOptiScalerLogging(GameIni, AUpscalerType);
+    EnsureOptiScalerLogging(GameIni, AUpscalerType, ACentralLogDir);
     Exit;
   end;
 
@@ -2317,7 +2348,7 @@ begin
     else
       Log('OptiScaler.ini is up to date.');
   end;
-  EnsureOptiScalerLogging(GameIni, AUpscalerType);
+  EnsureOptiScalerLogging(GameIni, AUpscalerType, ACentralLogDir);
 end;
 
 procedure SyncFakeNvapiIni(const AConfigDir, AGameDir: string);
@@ -5349,6 +5380,8 @@ var
   LsfgMult: Integer;
   TomlLines: TStringList;
   GOverlayMangoHud, GOverlayVkBasalt, GOverlayVkSumi, GOverlayVkNemu, GOverlayOptiscaler, GOverlayTweaks, GOverlayLossless, PreserveIni, UnmanagedIni: Boolean;
+  GOverlayMangoHudBackend: string;
+  PreloadVal: string;
   InstalledUpscaler: Integer;
   Ini: TIniFile;
   EnvList, EnvStrings, OrigEnvStrings, ActiveArgsList, ArgsConfigList: TStringList;
@@ -5749,6 +5782,7 @@ begin
   
   // Default values
   GOverlayMangoHud := False;
+  GOverlayMangoHudBackend := 'classic';
   GOverlayVkBasalt := False;
   GOverlayVkSumi := False;
   GOverlayVkNemu := False;
@@ -5792,6 +5826,8 @@ begin
       HasGameModeConfig := Ini.ReadString('Config', 'gamemode', '0') = '1';
       HasWineDetectDisable := Ini.ReadString('Config', 'winedetectionenable', '1') = '0';
       GOverlayMangoHud := Ini.ReadString('Config', 'GOVERLAY_MANGOHUD', '0') = '1';
+      GOverlayMangoHudBackend := LowerCase(Trim(Ini.ReadString('Config', 'GOVERLAY_MANGOHUD_BACKEND', 'classic')));
+      if GOverlayMangoHudBackend <> 'next' then GOverlayMangoHudBackend := 'classic';
       GOverlayVkBasalt := Ini.ReadString('Config', 'GOVERLAY_VKBASALT', '0') = '1';
       GOverlayVkSumi := Ini.ReadString('Config', 'GOVERLAY_VKSUMI', '0') = '1';
       GOverlayVkNemu := Ini.ReadString('Config', 'GOVERLAY_VKNEMU', '0') = '1';
@@ -6171,7 +6207,7 @@ begin
           if UpscalerType = 4 then
             SyncDlssNrNetworks(GameDir, IncludeTrailingPathDelimiter(GetGOverlayBaseDataPath(BgmodPath)) + 'dlss-nr-models',
                                DlssNrInt4Runtime(SourceDir, ConfigDir), False);
-          SyncOptiScalerIni(ConfigDir, GameDir, PreserveIni, UnmanagedIni);
+          SyncOptiScalerIni(ConfigDir, GameDir, PreserveIni, UnmanagedIni, UpscalerType, CentralLogDir);
           SyncFakeNvapiIni(ConfigDir, GameDir);
           if ReadVarFromFile(IncludeTrailingPathDelimiter(GameDir) + 'goverlay.vars', 'proxydll') = '' then
             WriteVarToFile(IncludeTrailingPathDelimiter(GameDir) + 'goverlay.vars', 'proxydll', DllName);
@@ -6362,7 +6398,7 @@ begin
               end;
 
               // OptiScaler.ini & fakenvapi.ini handling
-              SyncOptiScalerIni(ConfigDir, GameDir, PreserveIni, UnmanagedIni);
+              SyncOptiScalerIni(ConfigDir, GameDir, PreserveIni, UnmanagedIni, UpscalerType, CentralLogDir);
               SyncFakeNvapiIni(ConfigDir, GameDir);
 
               // Update OptiScaler.ini with HelixSR backend configuration
@@ -6587,7 +6623,7 @@ begin
               else if FileExists(SourceDir + 'OptiScaler.ini') then
                 SafeCopyFile(SourceDir + 'OptiScaler.ini', IncludeTrailingPathDelimiter(GameDir) + 'OptiScaler.ini');
             end;
-            SyncOptiScalerIni(ConfigDir, GameDir, PreserveIni, UnmanagedIni, UpscalerType);
+            SyncOptiScalerIni(ConfigDir, GameDir, PreserveIni, UnmanagedIni, UpscalerType, CentralLogDir);
             if FileExists(IncludeTrailingPathDelimiter(GameDir) + 'OptiScaler.ini') then
             begin
               OptiIni := TIniFile.Create(IncludeTrailingPathDelimiter(GameDir) + 'OptiScaler.ini');
@@ -6654,7 +6690,7 @@ begin
           
           // 6. OptiScaler.ini & fakenvapi.ini Handling
           if UpscalerType <> 4 then
-            SyncOptiScalerIni(ConfigDir, GameDir, PreserveIni, UnmanagedIni, UpscalerType);
+            SyncOptiScalerIni(ConfigDir, GameDir, PreserveIni, UnmanagedIni, UpscalerType, CentralLogDir);
           SyncFakeNvapiIni(ConfigDir, GameDir);
             
           // 7. Copy plugins/ folder if it exists
@@ -7063,7 +7099,7 @@ begin
       // Always export DXIL_SPIRV_CONFIG and MANGOHUD_CONFIGFILE.
       // Export LSFG_* / LSFGVK_* environment variables if GOverlayLossless is enabled.
       // Other environment variables are exported if GOverlayTweaks is enabled.
-      if (Key = 'MANGOHUD_CONFIGFILE') or (Key = 'DXIL_SPIRV_CONFIG') or
+      if ((Key = 'MANGOHUD_CONFIGFILE') and (GOverlayMangoHudBackend <> 'next')) or (Key = 'DXIL_SPIRV_CONFIG') or
          (GOverlayLossless and ((Pos('LSFG_', Key) = 1) or (Pos('LSFGVK_', Key) = 1))) or
          GOverlayTweaks then
       begin
@@ -7076,25 +7112,57 @@ begin
   // Export explicit config flags
   if GOverlayMangoHud then
   begin
-    SetEnvVarInList(EnvStrings, 'MANGOHUD', '1');
-    Log('Export: MANGOHUD=1');
-    if (not IsPerGameProfile) and (GameKey <> '') and (not SameText(GameKey, 'global')) then
+    if GOverlayMangoHudBackend = 'next' then
     begin
-      if (RedirectedMangoPath = '') or (not FileExists(RedirectedMangoPath)) then
+      SetEnvVarInList(EnvStrings, 'MANGOHUD_NEXT', '1');
+      SetEnvVarInList(EnvStrings, 'DISABLE_MANGOHUD', '1');
+      RemoveEnvVarFromList(EnvStrings, 'MANGOHUD');
+      RemoveEnvVarFromList(EnvStrings, 'MANGOHUD_CONFIGFILE');
+      Log('Export: MANGOHUD_NEXT=1, DISABLE_MANGOHUD=1');
+      if (Pos('cs2.sh', ParamStr(StartArgIdx)) = 0) and (Pos('RiseOfTheTombRaider.sh', ParamStr(StartArgIdx)) = 0) and
+         ((InsertAfter <= 0) or ((Pos('cs2.sh', ParamStr(InsertAfter)) = 0) and (Pos('RiseOfTheTombRaider.sh', ParamStr(InsertAfter)) = 0))) then
       begin
-        if StateDir <> '' then
+        PreloadVal := GetEnvVarFromList(EnvStrings, 'LD_PRELOAD');
+        if Pos('libMangoHud-next.so', PreloadVal) = 0 then
         begin
-          RedirectedMangoPath := StateDir + 'MangoHud.conf';
-          RedirectGlobalMangoHudConfig(ProfileDir + 'MangoHud.conf',
-            RedirectedMangoPath, CentralLogDir, BaseDataDir);
+          if PreloadVal <> '' then
+            PreloadVal := PreloadVal + ':libMangoHud-next.so'
+          else
+            PreloadVal := 'libMangoHud-next.so';
+          SetEnvVarInList(EnvStrings, 'LD_PRELOAD', PreloadVal);
+          Log('Export: LD_PRELOAD=' + PreloadVal);
         end;
       end;
-      if (RedirectedMangoPath <> '') and FileExists(RedirectedMangoPath) then
+    end
+    else
+    begin
+      SetEnvVarInList(EnvStrings, 'MANGOHUD', '1');
+      SetEnvVarInList(EnvStrings, 'DISABLE_MANGOHUD_NEXT', '1');
+      Log('Export: MANGOHUD=1, DISABLE_MANGOHUD_NEXT=1');
+      if (not IsPerGameProfile) and (GameKey <> '') and (not SameText(GameKey, 'global')) then
       begin
-        SetEnvVarInList(EnvStrings, 'MANGOHUD_CONFIGFILE', RedirectedMangoPath);
-        Log('Export (redirected global): MANGOHUD_CONFIGFILE=' + RedirectedMangoPath);
+        if (RedirectedMangoPath = '') or (not FileExists(RedirectedMangoPath)) then
+        begin
+          if StateDir <> '' then
+          begin
+            RedirectedMangoPath := StateDir + 'MangoHud.conf';
+            RedirectGlobalMangoHudConfig(ProfileDir + 'MangoHud.conf',
+              RedirectedMangoPath, CentralLogDir, BaseDataDir);
+          end;
+        end;
+        if (RedirectedMangoPath <> '') and FileExists(RedirectedMangoPath) then
+        begin
+          SetEnvVarInList(EnvStrings, 'MANGOHUD_CONFIGFILE', RedirectedMangoPath);
+          Log('Export (redirected global): MANGOHUD_CONFIGFILE=' + RedirectedMangoPath);
+        end;
       end;
     end;
+  end
+  else
+  begin
+    SetEnvVarInList(EnvStrings, 'MANGOHUD', '0');
+    SetEnvVarInList(EnvStrings, 'DISABLE_MANGOHUD', '1');
+    SetEnvVarInList(EnvStrings, 'DISABLE_MANGOHUD_NEXT', '1');
   end;
   if GOverlayVkBasalt then
   begin

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 70 70" width="70" height="70">
+  <defs>
+    <linearGradient id="g-det" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#818cf8"/>
+      <stop offset="55%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#22d3ee"/>
+    </linearGradient>
+    <linearGradient id="g-det-area" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.06"/>
+    </linearGradient>
+  </defs>
+  <!-- Telemetry bars (dense multi-row HUD layout) -->
+  <rect x="6" y="7" width="32" height="7.5" rx="3.5" fill="url(#g-det)"/>
+  <rect x="43" y="7" width="21" height="7.5" rx="3.5" fill="#818cf8" opacity="0.85"/>
+  <rect x="6" y="19" width="22" height="7.5" rx="3.5" fill="#38bdf8"/>
+  <rect x="33" y="19" width="31" height="7.5" rx="3.5" fill="url(#g-det)" opacity="0.9"/>
+  <rect x="6" y="31" width="38" height="7.5" rx="3.5" fill="url(#g-det)"/>
+  <rect x="49" y="31" width="15" height="7.5" rx="3.5" fill="#22d3ee"/>
+  <!-- Frametime area graph at bottom -->
+  <path d="M6,62 L6,52 L17,47 L28,55 L41,44 L53,51 L64,45 L64,62 Z" fill="url(#g-det-area)"/>
+  <polyline points="6,52 17,47 28,55 41,44 53,51 64,45" fill="none" stroke="url(#g-det)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="6" y="61" width="58" height="2.5" rx="1.25" fill="url(#g-det)" opacity="0.6"/>
+</svg>

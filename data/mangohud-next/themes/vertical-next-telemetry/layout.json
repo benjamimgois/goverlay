@@ -1,0 +1,121 @@
+{
+  "version": 1,
+  "canvas_width": 1920,
+  "canvas_height": 1080,
+  "windows": [
+    {
+      "title": "Next Telemetry",
+      "pos_x": 32,
+      "pos_y": 32,
+      "anchor": "top_left",
+      "margin_x": 32,
+      "margin_y": 32,
+      "background": false,
+      "section_direction": "vertical",
+      "section_gap": 0,
+      "sections": [
+        {
+          "title": "Telemetry",
+          "bg_color": "07354d99",
+          "padding": 9,
+          "col_gap": 0,
+          "row_gap": 0,
+          "rows": [
+            {
+              "chips": [
+                { "kind": "text", "text": "MANGOHUD NEXT", "color": "22d5ea", "font_size": 30, "colspan": 2, "role": "engine" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "metric", "metric_key": "GPU.NAME", "color": "22d5ea", "font_size": 19, "truncate": 30, "colspan": 2, "role": "gpu" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "divider", "color": "286c80" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "text", "text": "FPS", "color": "ffc25b", "font_size": 30, "role": "engine" },
+                { "kind": "metric", "metric_key": "FPS", "color": "ffc25b", "font_size": 48, "precision": 0, "unit_mode": "none", "role": "engine" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "text", "text": "Frametime", "color": "829aad", "font_size": 21, "role": "text" },
+                { "kind": "metric", "metric_key": "FRAMETIME", "color": "e6eff5", "precision": 2, "font_size": 23, "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "graph", "metric_key": "FRAMETIMES", "colspan": 2 }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "divider", "color": "286c80" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "text", "text": "GPU LOAD", "color": "22d5ea", "role": "gpu" },
+                { "kind": "metric", "metric_key": "GPU.LOAD", "color": "e6eff5", "precision": 0, "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "progress", "metric_key": "GPU.LOAD", "color": "20bdcf", "bg_color": "1a3b4a", "colspan": 2, "font_size": 10, "padding": 5, "role": "gpu" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "text", "text": "VRAM", "color": "829aad", "font_size": 21, "role": "vram" },
+                { "kind": "metric", "metric_key": "GPU.VRAM_USED_TOTAL", "format": "%.1f / %.1f", "unit_mode": "custom", "custom_unit": "GiB", "font_size": 21, "color": "e6eff5", "value_reserve": 0, "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "progress", "metric_key": "GPU.VRAM_USED", "progress_max_key": "GPU.VRAM_TOTAL", "color": "448db7", "bg_color": "1a3b4a", "colspan": 2, "font_size": 10, "padding": 5, "role": "vram" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "divider", "color": "286c80" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "text", "text": "CPU LOAD", "color": "64c6c2", "role": "cpu" },
+                { "kind": "metric", "metric_key": "CPU.LOAD", "color": "e6eff5", "precision": 0, "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "text", "text": "System RAM", "color": "829aad", "font_size": 21, "role": "ram" },
+                { "kind": "metric", "metric_key": "RAM.USED_TOTAL", "format": "%.1f / %.1f", "unit_mode": "custom", "custom_unit": "GiB", "font_size": 21, "color": "e6eff5", "value_reserve": 0, "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "progress", "metric_key": "RAM.USED", "progress_max_key": "RAM.TOTAL", "color": "55b7aa", "bg_color": "1a3b4a", "colspan": 2, "font_size": 10, "padding": 5, "role": "ram" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "divider", "color": "286c80" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "metric", "metric_key": "ENGINE_NAME", "color": "829aad", "font_size": 17, "role": "engine" },
+                { "kind": "metric", "metric_key": "RESOLUTION", "color": "829aad", "font_size": 17, "role": "text" }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
