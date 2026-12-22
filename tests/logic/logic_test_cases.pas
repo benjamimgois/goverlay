@@ -152,6 +152,7 @@ type
     procedure TestBgmodMakoCoexistenceWithMangoHudPreservesImplicitLayers;
     procedure TestBgmodMakoDisableSteamOverlayOptOut;
     procedure TestBgmodCentralToolLoggingSync;
+    procedure TestBgmodOptiScalerCentralLogRedirect;
     procedure TestBgmodDlssNrDeployment;
     procedure TestBgmodDlssNr011NrControlProbeDeployment;
     procedure TestBgmodDlssNrResolvedArchDeployment;
@@ -3871,6 +3872,122 @@ begin
   AssertTrue('helixsr.log synced from HelixSR subdir', FileExists(CentralLogDir + '/helixsr.log'));
   AssertTrue('helixsr_loader.log synced from HelixSR subdir', FileExists(CentralLogDir + '/helixsr_loader.log'));
   AssertTrue('nvexec.log synced from HelixSR/helixsr-fg subdir', FileExists(CentralLogDir + '/nvexec.log'));
+end;
+
+procedure TBgmodSupervisorTests.TestBgmodOptiScalerCentralLogRedirect;
+var
+  Proc: TProcess;
+  TestGameDir, MockGameDir, CacheDir, CentralLogDir, ExpectedWineLogPath, GameIniPath: string;
+  F: TextFile;
+  EnvIndex: Integer;
+  Ini: TIniFile;
+
+  procedure RunBgmodOnce;
+  var
+    EnvIndex: Integer;
+  begin
+    Proc := TProcess.Create(nil);
+    try
+      Proc.Executable := TestGameDir + '/bgmod';
+      Proc.Parameters.Add(MockGameDir + '/mockgame.exe');
+      Proc.Options := [poWaitOnExit];
+      for EnvIndex := 1 to GetEnvironmentVariableCount do
+        Proc.Environment.Add(GetEnvironmentString(EnvIndex));
+      Proc.Environment.Add('STEAM_COMPAT_INSTALL_PATH=' + MockGameDir);
+      Proc.Execute;
+      AssertEquals('bgmod should return exit status 0', 0, Proc.ExitStatus);
+    finally
+      Proc.Free;
+    end;
+  end;
+
+begin
+  EnsureBgmodBinary;
+  TestGameDir := IsolatedHome + '/.local/share/goverlay/gameconfig/OptiLogRedirectGame';
+  ForceDirectories(TestGameDir);
+  MockGameDir := IsolatedHome + '/.local/share/goverlay/mock_game_optilog';
+  ForceDirectories(MockGameDir);
+  CacheDir := IsolatedHome + '/.local/share/goverlay/optiscaler-stable';
+  ForceDirectories(CacheDir);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := FindTestHelperExecutable('cp');
+    Proc.Parameters.Add('-f');
+    Proc.Parameters.Add(GetBgmodBinaryPath);
+    Proc.Parameters.Add(TestGameDir + '/bgmod');
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    fpChmod(PChar(TestGameDir + '/bgmod'), &755);
+  finally
+    Proc.Free;
+  end;
+
+  AssignFile(F, CacheDir + '/OptiScaler.dll');
+  Rewrite(F);
+  WriteLn(F, 'mock optiscaler dll');
+  CloseFile(F);
+
+  AssignFile(F, MockGameDir + '/mockgame.exe');
+  Rewrite(F);
+  WriteLn(F, '#!' + FindTestHelperExecutable('sh'));
+  WriteLn(F, 'exit 0');
+  CloseFile(F);
+  fpChmod(PChar(MockGameDir + '/mockgame.exe'), &755);
+
+  AssignFile(F, TestGameDir + '/bgmod.conf');
+  Rewrite(F);
+  WriteLn(F, '[Config]');
+  WriteLn(F, 'GOVERLAY_OPTISCALER=1');
+  WriteLn(F, 'PRESERVE_INI=false');
+  WriteLn(F, 'SHOW_LAUNCH_SPLASH=0');
+  CloseFile(F);
+
+  // Case 1: Legacy LogToFile=false + LogFileName=auto heals to central log path
+  AssignFile(F, TestGameDir + '/OptiScaler.ini');
+  Rewrite(F);
+  WriteLn(F, '[Log]');
+  WriteLn(F, 'LogToFile=false');
+  WriteLn(F, 'LogFileName=auto');
+  WriteLn(F, 'LogLevel=2');
+  CloseFile(F);
+
+  RunBgmodOnce;
+
+  CentralLogDir := IsolatedHome + '/.local/share/goverlay/logs/OptiLogRedirectGame';
+  ExpectedWineLogPath := 'Z:' + StringReplace(CentralLogDir + '/optiscaler.log', '/', '\', [rfReplaceAll]);
+  GameIniPath := MockGameDir + '/OptiScaler.ini';
+  AssertTrue('GameDir OptiScaler.ini exists', FileExists(GameIniPath));
+  AssertFalse('No OptiScaler.log created in GameDir', FileExists(MockGameDir + '/OptiScaler.log'));
+
+  Ini := TIniFile.Create(GameIniPath);
+  try
+    AssertEquals('LogToFile healed to true', 'true', Ini.ReadString('Log', 'LogToFile', ''));
+    AssertEquals('LogFileName redirected to central Wine path', ExpectedWineLogPath,
+      Ini.ReadString('Log', 'LogFileName', ''));
+  finally
+    Ini.Free;
+  end;
+
+  // Case 2: User-configured custom absolute LogFileName is preserved
+  Ini := TIniFile.Create(TestGameDir + '/OptiScaler.ini');
+  try
+    Ini.WriteString('Log', 'LogToFile', 'true');
+    Ini.WriteString('Log', 'LogFileName', 'C:\custom\my_opti.log');
+  finally
+    Ini.Free;
+  end;
+
+  RunBgmodOnce;
+
+  Ini := TIniFile.Create(GameIniPath);
+  try
+    AssertEquals('LogToFile remains true for custom path', 'true', Ini.ReadString('Log', 'LogToFile', ''));
+    AssertEquals('Custom absolute LogFileName is preserved', 'C:\custom\my_opti.log',
+      Ini.ReadString('Log', 'LogFileName', ''));
+  finally
+    Ini.Free;
+  end;
 end;
 
 procedure TBgmodSupervisorTests.TestBgmodDlssNrDeployment;
