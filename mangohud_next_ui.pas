@@ -10,7 +10,8 @@ uses
   themeunit, constants, configmanager, toggle_switch,
   mangohud_next_config, mangohud_next_themes, goverlay_strings,
   mangohud_next_designer_model, mangohud_next_designer_canvas,
-  mangohud_next_designer_tokens, mangohud_next_discovery;
+  mangohud_next_designer_tokens, mangohud_next_discovery,
+  mangohud_next_yaml_editor, systemdetector;
 
 type
   { TMangoHudNextUiHelper }
@@ -271,20 +272,31 @@ type
     FSettingsScroll: TScrollBox;
     FSettingsBg: TPanel;
     FSetEngineCard, FSetHwCard, FSetYamlCard: TPanel;
+    FSetEngineHeaderLbl, FSetHwHeaderLbl, FSetYamlHeaderLbl: TLabel;
+    FSetOutLbl, FSetFpsLbl, FSetFontLbl, FSetFontSizeLbl, FSetScaleLbl: TLabel;
+    FSetPosXLbl, FSetPosYLbl, FSetLiveLbl: TLabel;
+    FSetGpuLbl, FSetCpuSensorLbl, FSetBlacklistLbl: TLabel;
     FOutputCombo: TComboBox;
-    FFpsLimitSpin: TFloatSpinEdit;
-    FFontEdit: TEdit;
+    FFpsLimitSpin: TSpinEdit;
+    FFpsHintLbl: TLabel;
+    FFontCombo: TComboBox;
+    FFontPaths: TStringList;
     FFontSizeSpin: TSpinEdit;
+    FGlobalScaleTrack: TTrackBar;
+    FGlobalScaleValLbl: TLabel;
+    FOverridePosToggle: TToggleSwitch;
+    FGlobalPosXSpin, FGlobalPosYSpin: TSpinEdit;
     FNoDisplayToggle, FRememberFocusToggle: TToggleSwitch;
-    FGpuIdxSpin: TSpinEdit;
-    FCpuSensorEdit: TEdit;
+    FLiveToggleBtn, FLiveShowBtn, FLiveHideBtn: TBitBtn;
+    FGpuModeCombo: TComboBox;
+    FCpuSensorCombo: TComboBox;
     FBlacklistMemo: TMemo;
+    FBlacklistResetBtn: TBitBtn;
 
-    // Custom YAML inside Settings
-    FCustomYamlToggle: TToggleSwitch;
+    // Advanced YAML summary + standalone modal editor
     FYamlStatusLabel: TLabel;
-    FYamlMemo: TMemo;
-    FApplyYamlBtn, FResetYamlBtn, FOpenYamlBtn: TBitBtn;
+    FOpenYamlEditorBtn, FOpenYamlBtn: TBitBtn;
+    FYamlEditorForm: TMangoHudNextYamlEditorForm;
 
     function CreateTab(const ACaption: string; AIdx: Integer): TTabSheet;
     function GetBuiltInThemesDir: string;
@@ -472,10 +484,18 @@ type
     procedure ApplyInspectorLabelTheme(AParent: TWinControl; ACol, AAccentCol: TColor);
 
     procedure SettingsControlChanged(Sender: TObject);
-    procedure CustomYamlToggleChanged(Sender: TObject);
-    procedure ApplyYamlBtnClick(Sender: TObject);
-    procedure ResetYamlBtnClick(Sender: TObject);
+    procedure SettingsCardPaint(Sender: TObject);
+    procedure BlacklistResetBtnClick(Sender: TObject);
+    procedure GlobalScaleTrackChanged(Sender: TObject);
+    procedure OverridePosToggleChanged(Sender: TObject);
+    procedure LiveHudControlClick(Sender: TObject);
+    procedure OpenYamlEditorBtnClick(Sender: TObject);
+    procedure ModalApplyYaml(Sender: TObject);
+    procedure ModalResetYaml(Sender: TObject);
     procedure OpenYamlBtnClick(Sender: TObject);
+    procedure RunMangoHudNextDbusCommand(const ASubCmd: string);
+    procedure PopulateSettingsHardwareCombos;
+    procedure PopulateSettingsFontCombo;
     procedure SettingsScrollResize(Sender: TObject);
     procedure ReflowSettingsTab(AW: Integer);
   public
@@ -494,6 +514,7 @@ type
     procedure SelectTheme(const AThemeId: string);
     procedure ClearTheme;
     procedure EditThemeInYaml(const AThemeId: string);
+    procedure OpenYamlEditor(AEnableCustomYaml: Boolean = False; AShowModal: Boolean = True);
     procedure SetCustomYamlMode(AEnabled: Boolean);
     procedure InsertPaletteChip(const ACatalogId: string);
     function PaletteChipCount(const ACatalogId: string): Integer;
@@ -534,8 +555,17 @@ type
     property ClearThemeBtn: TBitBtn read FClearThemeBtn;
     property ActiveThemeCard: TPanel read FActiveThemeCard;
     property VisibleThemeCardCount: Integer read FVisibleThemeCardCount;
-    property YamlMemo: TMemo read FYamlMemo;
-    property CustomYamlToggle: TToggleSwitch read FCustomYamlToggle;
+    property YamlEditorForm: TMangoHudNextYamlEditorForm read FYamlEditorForm;
+    property GlobalScaleTrack: TTrackBar read FGlobalScaleTrack;
+    property OverridePosToggle: TToggleSwitch read FOverridePosToggle;
+    property GlobalPosXSpin: TSpinEdit read FGlobalPosXSpin;
+    property GlobalPosYSpin: TSpinEdit read FGlobalPosYSpin;
+    property GpuModeCombo: TComboBox read FGpuModeCombo;
+    property CpuSensorCombo: TComboBox read FCpuSensorCombo;
+    property SettingsEngineHeaderLbl: TLabel read FSetEngineHeaderLbl;
+    property SettingsHwHeaderLbl: TLabel read FSetHwHeaderLbl;
+    property FpsLimitSpin: TSpinEdit read FFpsLimitSpin;
+    property FontCombo: TComboBox read FFontCombo;
     property OnConfigSaved: TNotifyEvent read FOnConfigSaved write FOnConfigSaved;
     property DiscoveryState: TMhDiscoveryState read FDiscoveryState;
     function PaletteCategoryHeaderCount(const ACategory: string): Integer;
@@ -557,7 +587,9 @@ uses
   qt5,
   {$ENDIF}
   qtwidgets,
-  overlayunit;
+  overlayunit,
+  overlay_utils,
+  FileUtil;
 
 const
   ANCHOR_VALUES: array[0..8] of TMhAnchor = (
@@ -666,6 +698,7 @@ begin
   FOwnerForm := AOwnerForm;
   FPageControl := APageControl;
   FConfig := TMangoHudNextConfig.Create;
+  FFontPaths := TStringList.Create;
   FDiscoveryState := TMhDiscoveryState.Create;
   FDiscoveryThread := nil;
   FDiscoveryPopupShown := False;
@@ -782,6 +815,7 @@ begin
   FAdvAnimTimer.Enabled := False;
   FAdvAnimTimer.Free;
   FPaletteCollapsed.Free;
+  FFontPaths.Free;
   FCanvasCtrl.Free;
   FUndoStack.Free;
   FActiveThemePreview.Free;
@@ -1955,9 +1989,107 @@ begin
   UpdateStatusFooter;
 end;
 
-procedure TMangoHudNextUiHelper.BuildSettingsTab;
+procedure TMangoHudNextUiHelper.PopulateSettingsHardwareCombos;
 var
-  Lbl: TLabel;
+  Sensors: TStringList;
+  GpuModel: string;
+  i: Integer;
+begin
+  if Assigned(FGpuModeCombo) then
+  begin
+    FGpuModeCombo.Items.Clear;
+    FGpuModeCombo.Items.Add('ACTIVE (Auto — follows app)');
+    GpuModel := Trim(GetSysGPUModel);
+    if GpuModel <> '' then
+      FGpuModeCombo.Items.Add('0 — ' + GpuModel)
+    else
+      FGpuModeCombo.Items.Add('0');
+    for i := 1 to 9 do
+      FGpuModeCombo.Items.Add(IntToStr(i));
+  end;
+
+  if Assigned(FCpuSensorCombo) then
+  begin
+    FCpuSensorCombo.Items.Clear;
+    FCpuSensorCombo.Items.Add('Auto');
+    Sensors := TStringList.Create;
+    try
+      DiscoverCpuHwmonSensors(Sensors);
+      for i := 0 to Sensors.Count - 1 do
+        FCpuSensorCombo.Items.Add(Sensors[i]);
+    finally
+      Sensors.Free;
+    end;
+  end;
+end;
+
+procedure TMangoHudNextUiHelper.PopulateSettingsFontCombo;
+var
+  FontDirs, FoundFiles, SortedEntries: TStringList;
+  FontDir, FilePath, DispName, KeyName: string;
+  SeenNames: TStringList;
+  i, SepPos: Integer;
+begin
+  if not (Assigned(FFontCombo) and Assigned(FFontPaths)) then Exit;
+  FFontCombo.Items.Clear;
+  FFontPaths.Clear;
+  FFontCombo.Items.Add('default');
+  FFontPaths.Add('default');
+
+  SortedEntries := TStringList.Create;
+  SeenNames := TStringList.Create;
+  try
+    SortedEntries.Sorted := True;
+    SortedEntries.Duplicates := dupIgnore;
+    SeenNames.Sorted := True;
+    SeenNames.CaseSensitive := False;
+    SeenNames.Duplicates := dupIgnore;
+
+    FontDirs := GetStandardFontDirectories;
+    try
+      for FontDir in FontDirs do
+      begin
+        if not DirectoryExists(FontDir) then Continue;
+        FoundFiles := FindAllFiles(FontDir, '*.ttf;*.otf', True);
+        try
+          for FilePath in FoundFiles do
+          begin
+            DispName := ChangeFileExt(ExtractFileName(FilePath), '');
+            if DispName = '' then Continue;
+            if SeenNames.IndexOf(DispName) >= 0 then Continue;
+            SeenNames.Add(DispName);
+            SortedEntries.Add(LowerCase(DispName) + #9 + DispName + #9 + FilePath);
+          end;
+        finally
+          FoundFiles.Free;
+        end;
+      end;
+    finally
+      FontDirs.Free;
+    end;
+
+    for i := 0 to SortedEntries.Count - 1 do
+    begin
+      KeyName := SortedEntries[i];
+      SepPos := Pos(#9, KeyName);
+      if SepPos > 0 then Delete(KeyName, 1, SepPos);
+      SepPos := Pos(#9, KeyName);
+      if SepPos > 0 then
+      begin
+        DispName := Copy(KeyName, 1, SepPos - 1);
+        FilePath := Copy(KeyName, SepPos + 1, Length(KeyName));
+        FFontCombo.Items.Add(DispName);
+        FFontPaths.Add(FilePath);
+      end;
+    end;
+  finally
+    SeenNames.Free;
+    SortedEntries.Free;
+  end;
+  FFontCombo.ItemIndex := 0;
+end;
+
+procedure TMangoHudNextUiHelper.BuildSettingsTab;
 begin
   FSettingsScroll := TScrollBox.Create(FSettingsTab);
   FSettingsScroll.Parent := FSettingsTab;
@@ -1968,162 +2100,256 @@ begin
 
   FSettingsBg := TPanel.Create(FSettingsScroll);
   FSettingsBg.Parent := FSettingsScroll;
-  FSettingsBg.SetBounds(0, 0, 800, 760);
+  FSettingsBg.SetBounds(0, 0, 920, 780);
   FSettingsBg.BevelOuter := bvNone;
 
   // Card 1: Engine & Global Options
   FSetEngineCard := TPanel.Create(FSettingsBg);
   FSetEngineCard.Parent := FSettingsBg;
   FSetEngineCard.BevelOuter := bvNone;
+  FSetEngineCard.Tag := 9999;
+  FSetEngineCard.OnPaint := @SettingsCardPaint;
 
-  Lbl := TLabel.Create(FSetEngineCard);
-  Lbl.Parent := FSetEngineCard;
-  Lbl.Caption := 'Engine & Global Options';
-  Lbl.Font.Style := [fsBold];
-  Lbl.Font.Size := 11;
-  Lbl.SetBounds(14, 12, 260, 22);
+  FSetEngineHeaderLbl := TLabel.Create(FSetEngineCard);
+  FSetEngineHeaderLbl.Parent := FSetEngineCard;
+  FSetEngineHeaderLbl.Caption := 'Engine & Global Options';
+  FSetEngineHeaderLbl.ShowAccelChar := False;
+  FSetEngineHeaderLbl.Transparent := True;
+  FSetEngineHeaderLbl.Font.Style := [fsBold];
+  FSetEngineHeaderLbl.Font.Size := 11;
+  FSetEngineHeaderLbl.SetBounds(20, 14, 280, 22);
 
-  Lbl := TLabel.Create(FSetEngineCard);
-  Lbl.Parent := FSetEngineCard;
-  Lbl.Caption := 'Output Mode';
-  Lbl.SetBounds(14, 44, 100, 20);
+  FSetOutLbl := TLabel.Create(FSetEngineCard);
+  FSetOutLbl.Parent := FSetEngineCard;
+  FSetOutLbl.Caption := 'Output Mode';
+  FSetOutLbl.ShowAccelChar := False;
+  FSetOutLbl.Transparent := True;
   FOutputCombo := TComboBox.Create(FSetEngineCard);
   FOutputCombo.Parent := FSetEngineCard;
   FOutputCombo.Style := csDropDownList;
   FOutputCombo.Items.Add('app');
   FOutputCombo.Items.Add('layer');
   FOutputCombo.Items.Add('inject');
-  FOutputCombo.SetBounds(120, 40, 120, 26);
+  FOutputCombo.ShowHint := True;
+  FOutputCombo.Hint := 'app: Wayland subsurface | layer: Wayland layer-shell | inject: OpenGL/Vulkan hook';
   FOutputCombo.OnChange := @SettingsControlChanged;
 
-  Lbl := TLabel.Create(FSetEngineCard);
-  Lbl.Parent := FSetEngineCard;
-  Lbl.Caption := 'FPS Limit';
-  Lbl.SetBounds(260, 44, 80, 20);
-  FFpsLimitSpin := TFloatSpinEdit.Create(FSetEngineCard);
+  FSetFpsLbl := TLabel.Create(FSetEngineCard);
+  FSetFpsLbl.Parent := FSetEngineCard;
+  FSetFpsLbl.Caption := 'FPS Limit';
+  FSetFpsLbl.ShowAccelChar := False;
+  FSetFpsLbl.Transparent := True;
+  FFpsLimitSpin := TSpinEdit.Create(FSetEngineCard);
   FFpsLimitSpin.Parent := FSetEngineCard;
   FFpsLimitSpin.MinValue := 0; FFpsLimitSpin.MaxValue := 1000;
-  FFpsLimitSpin.DecimalPlaces := 1;
-  FFpsLimitSpin.SetBounds(340, 40, 90, 26);
   FFpsLimitSpin.OnChange := @SettingsControlChanged;
 
-  Lbl := TLabel.Create(FSetEngineCard);
-  Lbl.Parent := FSetEngineCard;
-  Lbl.Caption := 'Font';
-  Lbl.SetBounds(14, 78, 100, 20);
-  FFontEdit := TEdit.Create(FSetEngineCard);
-  FFontEdit.Parent := FSetEngineCard;
-  FFontEdit.SetBounds(120, 74, 160, 26);
-  FFontEdit.OnChange := @SettingsControlChanged;
+  FFpsHintLbl := TLabel.Create(FSetEngineCard);
+  FFpsHintLbl.Parent := FSetEngineCard;
+  FFpsHintLbl.Caption := '0 = disabled';
+  FFpsHintLbl.ShowAccelChar := False;
+  FFpsHintLbl.Transparent := True;
+  FFpsHintLbl.Font.Size := 8;
 
-  Lbl := TLabel.Create(FSetEngineCard);
-  Lbl.Parent := FSetEngineCard;
-  Lbl.Caption := 'Font Size';
-  Lbl.SetBounds(295, 78, 70, 20);
+  FSetFontLbl := TLabel.Create(FSetEngineCard);
+  FSetFontLbl.Parent := FSetEngineCard;
+  FSetFontLbl.Caption := 'Font';
+  FSetFontLbl.ShowAccelChar := False;
+  FSetFontLbl.Transparent := True;
+  FFontCombo := TComboBox.Create(FSetEngineCard);
+  FFontCombo.Parent := FSetEngineCard;
+  FFontCombo.Style := csDropDownList;
+  FFontCombo.OnChange := @SettingsControlChanged;
+  PopulateSettingsFontCombo;
+
+  FSetFontSizeLbl := TLabel.Create(FSetEngineCard);
+  FSetFontSizeLbl.Parent := FSetEngineCard;
+  FSetFontSizeLbl.Caption := 'Font Size';
+  FSetFontSizeLbl.ShowAccelChar := False;
+  FSetFontSizeLbl.Transparent := True;
   FFontSizeSpin := TSpinEdit.Create(FSetEngineCard);
   FFontSizeSpin.Parent := FSetEngineCard;
   FFontSizeSpin.MinValue := 8; FFontSizeSpin.MaxValue := 72;
-  FFontSizeSpin.SetBounds(370, 74, 70, 26);
+  FFontSizeSpin.ShowHint := True;
+  FFontSizeSpin.Hint := 'Default font size for cells without an explicit font_size. Use Global Scale to resize an entire theme.';
   FFontSizeSpin.OnChange := @SettingsControlChanged;
+
+  FSetScaleLbl := TLabel.Create(FSetEngineCard);
+  FSetScaleLbl.Parent := FSetEngineCard;
+  FSetScaleLbl.Caption := 'Global Scale';
+  FSetScaleLbl.ShowAccelChar := False;
+  FSetScaleLbl.Transparent := True;
+  FGlobalScaleTrack := TTrackBar.Create(FSetEngineCard);
+  FGlobalScaleTrack.Parent := FSetEngineCard;
+  FGlobalScaleTrack.Min := 50;
+  FGlobalScaleTrack.Max := 200;
+  FGlobalScaleTrack.Position := 100;
+  FGlobalScaleTrack.Frequency := 10;
+  FGlobalScaleTrack.TickStyle := tsAuto;
+  FGlobalScaleTrack.ShowSelRange := False;
+  FGlobalScaleTrack.OnChange := @GlobalScaleTrackChanged;
+
+  FGlobalScaleValLbl := TLabel.Create(FSetEngineCard);
+  FGlobalScaleValLbl.Parent := FSetEngineCard;
+  FGlobalScaleValLbl.Caption := '100%';
+  FGlobalScaleValLbl.ShowAccelChar := False;
+  FGlobalScaleValLbl.Transparent := True;
+  FGlobalScaleValLbl.Alignment := taRightJustify;
+  FGlobalScaleValLbl.Font.Style := [fsBold];
+
+  FOverridePosToggle := TToggleSwitch.Create(FSetEngineCard);
+  FOverridePosToggle.Parent := FSetEngineCard;
+  FOverridePosToggle.Caption := 'Override Position';
+  FOverridePosToggle.OnChange := @OverridePosToggleChanged;
+
+  FSetPosXLbl := TLabel.Create(FSetEngineCard);
+  FSetPosXLbl.Parent := FSetEngineCard;
+  FSetPosXLbl.Caption := 'X';
+  FSetPosXLbl.ShowAccelChar := False;
+  FSetPosXLbl.Transparent := True;
+  FGlobalPosXSpin := TSpinEdit.Create(FSetEngineCard);
+  FGlobalPosXSpin.Parent := FSetEngineCard;
+  FGlobalPosXSpin.MinValue := -4096;
+  FGlobalPosXSpin.MaxValue := 8192;
+  FGlobalPosXSpin.OnChange := @SettingsControlChanged;
+
+  FSetPosYLbl := TLabel.Create(FSetEngineCard);
+  FSetPosYLbl.Parent := FSetEngineCard;
+  FSetPosYLbl.Caption := 'Y';
+  FSetPosYLbl.ShowAccelChar := False;
+  FSetPosYLbl.Transparent := True;
+  FGlobalPosYSpin := TSpinEdit.Create(FSetEngineCard);
+  FGlobalPosYSpin.Parent := FSetEngineCard;
+  FGlobalPosYSpin.MinValue := -4096;
+  FGlobalPosYSpin.MaxValue := 8192;
+  FGlobalPosYSpin.OnChange := @SettingsControlChanged;
 
   FNoDisplayToggle := TToggleSwitch.Create(FSetEngineCard);
   FNoDisplayToggle.Parent := FSetEngineCard;
   FNoDisplayToggle.Caption := 'Start Hidden (no_display)';
-  FNoDisplayToggle.SetBounds(14, 112, 220, 24);
   FNoDisplayToggle.OnChange := @SettingsControlChanged;
 
   FRememberFocusToggle := TToggleSwitch.Create(FSetEngineCard);
   FRememberFocusToggle.Parent := FSetEngineCard;
   FRememberFocusToggle.Caption := 'Remember Focus';
-  FRememberFocusToggle.SetBounds(260, 112, 200, 24);
   FRememberFocusToggle.OnChange := @SettingsControlChanged;
+
+  FSetLiveLbl := TLabel.Create(FSetEngineCard);
+  FSetLiveLbl.Parent := FSetEngineCard;
+  FSetLiveLbl.Caption := 'Live HUD Control';
+  FSetLiveLbl.ShowAccelChar := False;
+  FSetLiveLbl.Transparent := True;
+
+  FLiveToggleBtn := TBitBtn.Create(FSetEngineCard);
+  FLiveToggleBtn.Parent := FSetEngineCard;
+  FLiveToggleBtn.Caption := 'Toggle HUD';
+  FLiveToggleBtn.Cursor := crHandPoint;
+  FLiveToggleBtn.Tag := 0;
+  FLiveToggleBtn.OnClick := @LiveHudControlClick;
+
+  FLiveShowBtn := TBitBtn.Create(FSetEngineCard);
+  FLiveShowBtn.Parent := FSetEngineCard;
+  FLiveShowBtn.Caption := 'Show';
+  FLiveShowBtn.Cursor := crHandPoint;
+  FLiveShowBtn.Tag := 1;
+  FLiveShowBtn.OnClick := @LiveHudControlClick;
+
+  FLiveHideBtn := TBitBtn.Create(FSetEngineCard);
+  FLiveHideBtn.Parent := FSetEngineCard;
+  FLiveHideBtn.Caption := 'Hide';
+  FLiveHideBtn.Cursor := crHandPoint;
+  FLiveHideBtn.Tag := 2;
+  FLiveHideBtn.OnClick := @LiveHudControlClick;
 
   // Card 2: Hardware & Blacklist
   FSetHwCard := TPanel.Create(FSettingsBg);
   FSetHwCard.Parent := FSettingsBg;
   FSetHwCard.BevelOuter := bvNone;
+  FSetHwCard.Tag := 9999;
+  FSetHwCard.OnPaint := @SettingsCardPaint;
 
-  Lbl := TLabel.Create(FSetHwCard);
-  Lbl.Parent := FSetHwCard;
-  Lbl.Caption := 'Hardware & Blacklist';
-  Lbl.Font.Style := [fsBold];
-  Lbl.Font.Size := 11;
-  Lbl.SetBounds(14, 12, 260, 22);
+  FSetHwHeaderLbl := TLabel.Create(FSetHwCard);
+  FSetHwHeaderLbl.Parent := FSetHwCard;
+  FSetHwHeaderLbl.Caption := 'Hardware & Blacklist';
+  FSetHwHeaderLbl.ShowAccelChar := False;
+  FSetHwHeaderLbl.Transparent := True;
+  FSetHwHeaderLbl.Font.Style := [fsBold];
+  FSetHwHeaderLbl.Font.Size := 11;
+  FSetHwHeaderLbl.SetBounds(20, 14, 280, 22);
 
-  Lbl := TLabel.Create(FSetHwCard);
-  Lbl.Parent := FSetHwCard;
-  Lbl.Caption := 'GPU Index';
-  Lbl.SetBounds(14, 44, 80, 20);
-  FGpuIdxSpin := TSpinEdit.Create(FSetHwCard);
-  FGpuIdxSpin.Parent := FSetHwCard;
-  FGpuIdxSpin.MinValue := 0; FGpuIdxSpin.MaxValue := 8;
-  FGpuIdxSpin.SetBounds(100, 40, 70, 26);
-  FGpuIdxSpin.OnChange := @SettingsControlChanged;
+  FSetGpuLbl := TLabel.Create(FSetHwCard);
+  FSetGpuLbl.Parent := FSetHwCard;
+  FSetGpuLbl.Caption := 'Active GPU';
+  FSetGpuLbl.ShowAccelChar := False;
+  FSetGpuLbl.Transparent := True;
+  FGpuModeCombo := TComboBox.Create(FSetHwCard);
+  FGpuModeCombo.Parent := FSetHwCard;
+  FGpuModeCombo.Style := csDropDownList;
+  FGpuModeCombo.OnChange := @SettingsControlChanged;
 
-  Lbl := TLabel.Create(FSetHwCard);
-  Lbl.Parent := FSetHwCard;
-  Lbl.Caption := 'CPU Sensor';
-  Lbl.SetBounds(190, 44, 85, 20);
-  FCpuSensorEdit := TEdit.Create(FSetHwCard);
-  FCpuSensorEdit.Parent := FSetHwCard;
-  FCpuSensorEdit.SetBounds(280, 40, 160, 26);
-  FCpuSensorEdit.OnChange := @SettingsControlChanged;
+  FSetCpuSensorLbl := TLabel.Create(FSetHwCard);
+  FSetCpuSensorLbl.Parent := FSetHwCard;
+  FSetCpuSensorLbl.Caption := 'CPU Sensor';
+  FSetCpuSensorLbl.ShowAccelChar := False;
+  FSetCpuSensorLbl.Transparent := True;
+  FCpuSensorCombo := TComboBox.Create(FSetHwCard);
+  FCpuSensorCombo.Parent := FSetHwCard;
+  FCpuSensorCombo.Style := csDropDown;
+  FCpuSensorCombo.OnChange := @SettingsControlChanged;
 
-  Lbl := TLabel.Create(FSetHwCard);
-  Lbl.Parent := FSetHwCard;
-  Lbl.Caption := 'Blacklist (one executable per line)';
-  Lbl.SetBounds(14, 76, 260, 20);
+  PopulateSettingsHardwareCombos;
+
+  FSetBlacklistLbl := TLabel.Create(FSetHwCard);
+  FSetBlacklistLbl.Parent := FSetHwCard;
+  FSetBlacklistLbl.Caption := 'Blacklist (one executable per line — "gamescope" is built-in)';
+  FSetBlacklistLbl.ShowAccelChar := False;
+  FSetBlacklistLbl.Transparent := True;
+
+  FBlacklistResetBtn := TBitBtn.Create(FSetHwCard);
+  FBlacklistResetBtn.Parent := FSetHwCard;
+  FBlacklistResetBtn.Caption := 'Restore Classic Defaults';
+  FBlacklistResetBtn.Cursor := crHandPoint;
+  FBlacklistResetBtn.OnClick := @BlacklistResetBtnClick;
+
   FBlacklistMemo := TMemo.Create(FSetHwCard);
   FBlacklistMemo.Parent := FSetHwCard;
-  FBlacklistMemo.SetBounds(14, 98, 426, 70);
+  FBlacklistMemo.ScrollBars := ssAutoVertical;
   FBlacklistMemo.OnChange := @SettingsControlChanged;
 
-  // Card 3: Advanced Custom YAML
+  // Card 3: Compact Advanced YAML launcher
   FSetYamlCard := TPanel.Create(FSettingsBg);
   FSetYamlCard.Parent := FSettingsBg;
   FSetYamlCard.BevelOuter := bvNone;
+  FSetYamlCard.Tag := 9999;
+  FSetYamlCard.OnPaint := @SettingsCardPaint;
 
-  Lbl := TLabel.Create(FSetYamlCard);
-  Lbl.Parent := FSetYamlCard;
-  Lbl.Caption := 'Advanced YAML (Opt-in Override)';
-  Lbl.Font.Style := [fsBold];
-  Lbl.Font.Size := 11;
-  Lbl.SetBounds(14, 12, 280, 22);
-
-  FCustomYamlToggle := TToggleSwitch.Create(FSetYamlCard);
-  FCustomYamlToggle.Parent := FSetYamlCard;
-  FCustomYamlToggle.Caption := 'Custom YAML Mode (manual edit)';
-  FCustomYamlToggle.SetBounds(14, 40, 260, 24);
-  FCustomYamlToggle.OnChange := @CustomYamlToggleChanged;
+  FSetYamlHeaderLbl := TLabel.Create(FSetYamlCard);
+  FSetYamlHeaderLbl.Parent := FSetYamlCard;
+  FSetYamlHeaderLbl.Caption := 'Advanced YAML';
+  FSetYamlHeaderLbl.ShowAccelChar := False;
+  FSetYamlHeaderLbl.Transparent := True;
+  FSetYamlHeaderLbl.Font.Style := [fsBold];
+  FSetYamlHeaderLbl.Font.Size := 11;
+  FSetYamlHeaderLbl.SetBounds(20, 14, 180, 22);
 
   FYamlStatusLabel := TLabel.Create(FSetYamlCard);
   FYamlStatusLabel.Parent := FSetYamlCard;
-  FYamlStatusLabel.SetBounds(284, 44, 340, 20);
+  FYamlStatusLabel.ShowAccelChar := False;
+  FYamlStatusLabel.Transparent := True;
+  FYamlStatusLabel.SetBounds(20, 46, 420, 20);
 
-  FYamlMemo := TMemo.Create(FSetYamlCard);
-  FYamlMemo.Parent := FSetYamlCard;
-  FYamlMemo.ScrollBars := ssAutoBoth;
-  FYamlMemo.WordWrap := False;
-  FYamlMemo.Font.Name := 'Monospace';
-  FYamlMemo.Font.Size := 9;
-  FYamlMemo.SetBounds(14, 72, 600, 220);
-
-  FApplyYamlBtn := TBitBtn.Create(FSetYamlCard);
-  FApplyYamlBtn.Parent := FSetYamlCard;
-  FApplyYamlBtn.Caption := 'Apply YAML';
-  FApplyYamlBtn.SetBounds(14, 300, 110, 28);
-  FApplyYamlBtn.OnClick := @ApplyYamlBtnClick;
-
-  FResetYamlBtn := TBitBtn.Create(FSetYamlCard);
-  FResetYamlBtn.Parent := FSetYamlCard;
-  FResetYamlBtn.Caption := 'Reset to Default';
-  FResetYamlBtn.SetBounds(132, 300, 130, 28);
-  FResetYamlBtn.OnClick := @ResetYamlBtnClick;
+  FOpenYamlEditorBtn := TBitBtn.Create(FSetYamlCard);
+  FOpenYamlEditorBtn.Parent := FSetYamlCard;
+  FOpenYamlEditorBtn.Caption := 'Open YAML Editor...';
+  FOpenYamlEditorBtn.Cursor := crHandPoint;
+  FOpenYamlEditorBtn.SetBounds(420, 26, 168, 32);
+  FOpenYamlEditorBtn.OnClick := @OpenYamlEditorBtnClick;
 
   FOpenYamlBtn := TBitBtn.Create(FSetYamlCard);
   FOpenYamlBtn.Parent := FSetYamlCard;
   FOpenYamlBtn.Caption := 'Open File';
-  FOpenYamlBtn.SetBounds(270, 300, 100, 28);
+  FOpenYamlBtn.Cursor := crHandPoint;
+  FOpenYamlBtn.SetBounds(598, 26, 100, 32);
   FOpenYamlBtn.OnClick := @OpenYamlBtnClick;
 end;
 
@@ -3222,22 +3448,79 @@ end;
 
 procedure TMangoHudNextUiHelper.SyncSettingsFromConfig;
 var
-  i: Integer;
+  i, GpuIdx, FontIdx: Integer;
+  FontVal, FontDisp: string;
 begin
   FUpdating := True;
   try
     i := FOutputCombo.Items.IndexOf(FConfig.OutputMode);
     if i < 0 then i := 0;
     FOutputCombo.ItemIndex := i;
-    FFpsLimitSpin.Value := FConfig.FpsLimit;
-    FFontEdit.Text := FConfig.Font;
+    FFpsLimitSpin.Value := Round(FConfig.FpsLimit);
+
+    FontVal := Trim(FConfig.Font);
+    if (FontVal = '') or SameText(FontVal, 'default') then
+      FFontCombo.ItemIndex := 0
+    else
+    begin
+      FontIdx := -1;
+      for i := 0 to FFontPaths.Count - 1 do
+      begin
+        if SameText(FFontPaths[i], FontVal) or
+           SameText(ExtractFileName(FFontPaths[i]), ExtractFileName(FontVal)) then
+        begin
+          FontIdx := i;
+          Break;
+        end;
+      end;
+      if FontIdx < 0 then
+      begin
+        FontDisp := ChangeFileExt(ExtractFileName(FontVal), '');
+        if FontDisp = '' then FontDisp := FontVal;
+        FFontCombo.Items.Add(FontDisp);
+        FFontPaths.Add(FontVal);
+        FontIdx := FFontCombo.Items.Count - 1;
+      end;
+      FFontCombo.ItemIndex := FontIdx;
+    end;
+
     FFontSizeSpin.Value := FConfig.FontSize;
+    FGlobalScaleTrack.Position := FConfig.GlobalScalePercent;
+    FGlobalScaleValLbl.Caption := IntToStr(FGlobalScaleTrack.Position) + '%';
+    FOverridePosToggle.Checked := FConfig.OverridePosition;
+    FGlobalPosXSpin.Value := FConfig.GlobalPosX;
+    FGlobalPosYSpin.Value := FConfig.GlobalPosY;
+    FGlobalPosXSpin.Enabled := FConfig.OverridePosition;
+    FGlobalPosYSpin.Enabled := FConfig.OverridePosition;
     FNoDisplayToggle.Checked := FConfig.NoDisplay;
     FRememberFocusToggle.Checked := FConfig.RememberFocus;
-    FGpuIdxSpin.Value := FConfig.GpuIndex;
-    FCpuSensorEdit.Text := FConfig.CpuSensor;
+
+    if SameText(Trim(FConfig.GpuMode), 'ACTIVE') then
+      FGpuModeCombo.ItemIndex := 0
+    else
+    begin
+      GpuIdx := StrToIntDef(Trim(FConfig.GpuMode), FConfig.GpuIndex);
+      if (GpuIdx >= 0) and (GpuIdx + 1 < FGpuModeCombo.Items.Count) then
+        FGpuModeCombo.ItemIndex := GpuIdx + 1
+      else
+        FGpuModeCombo.ItemIndex := 1;
+    end;
+
+    if Trim(FConfig.CpuSensor) = '' then
+    begin
+      FCpuSensorCombo.ItemIndex := 0;
+      FCpuSensorCombo.Text := 'Auto';
+    end
+    else
+    begin
+      i := FCpuSensorCombo.Items.IndexOf(Trim(FConfig.CpuSensor));
+      if i >= 0 then
+        FCpuSensorCombo.ItemIndex := i
+      else
+        FCpuSensorCombo.Text := Trim(FConfig.CpuSensor);
+    end;
+
     FBlacklistMemo.Lines.Assign(FConfig.Blacklist);
-    FCustomYamlToggle.Checked := FConfig.CustomYaml;
     UpdateYamlEditorState;
   finally
     FUpdating := False;
@@ -3247,18 +3530,41 @@ end;
 procedure TMangoHudNextUiHelper.SyncConfigFromSettings;
 var
   i: Integer;
-  Line: string;
+  Line, SensorVal: string;
 begin
   if FOutputCombo.ItemIndex >= 0 then
     FConfig.OutputMode := FOutputCombo.Items[FOutputCombo.ItemIndex];
   FConfig.FpsLimit := FFpsLimitSpin.Value;
-  FConfig.Font := Trim(FFontEdit.Text);
-  if FConfig.Font = '' then FConfig.Font := 'default';
+  if (FFontCombo.ItemIndex >= 0) and (FFontCombo.ItemIndex < FFontPaths.Count) then
+    FConfig.Font := FFontPaths[FFontCombo.ItemIndex]
+  else
+    FConfig.Font := 'default';
+  if Trim(FConfig.Font) = '' then FConfig.Font := 'default';
   FConfig.FontSize := FFontSizeSpin.Value;
+  FConfig.GlobalScalePercent := FGlobalScaleTrack.Position;
+  FConfig.OverridePosition := FOverridePosToggle.Checked;
+  FConfig.GlobalPosX := FGlobalPosXSpin.Value;
+  FConfig.GlobalPosY := FGlobalPosYSpin.Value;
   FConfig.NoDisplay := FNoDisplayToggle.Checked;
   FConfig.RememberFocus := FRememberFocusToggle.Checked;
-  FConfig.GpuIndex := FGpuIdxSpin.Value;
-  FConfig.CpuSensor := Trim(FCpuSensorEdit.Text);
+
+  if FGpuModeCombo.ItemIndex <= 0 then
+  begin
+    FConfig.GpuMode := 'ACTIVE';
+    FConfig.GpuIndex := 0;
+  end
+  else
+  begin
+    FConfig.GpuIndex := FGpuModeCombo.ItemIndex - 1;
+    FConfig.GpuMode := IntToStr(FConfig.GpuIndex);
+  end;
+
+  SensorVal := Trim(FCpuSensorCombo.Text);
+  if SameText(SensorVal, 'Auto') then
+    SensorVal := '';
+  FConfig.CpuSensor := SensorVal;
+
+  FConfig.BlacklistCustomized := True;
   FConfig.Blacklist.Clear;
   for i := 0 to FBlacklistMemo.Lines.Count - 1 do
   begin
@@ -3493,13 +3799,25 @@ begin
 end;
 
 procedure TMangoHudNextUiHelper.UpdateYamlEditorState;
+var
+  IsLight: Boolean;
+  Tok: TMhDesignerTokens;
 begin
-  FYamlMemo.ReadOnly := not FConfig.CustomYaml;
-  FApplyYamlBtn.Enabled := FConfig.CustomYaml;
-  if FConfig.CustomYaml then
-    FYamlStatusLabel.Caption := '⚠ Custom YAML — edits not saved to HUD'
-  else
-    FYamlStatusLabel.Caption := 'Auto-compiled from Designer & Settings';
+  IsLight := CurrentTheme = tmLight;
+  Tok := DesignerTokens(IsLight);
+  if Assigned(FYamlStatusLabel) then
+  begin
+    if FConfig.CustomYaml then
+    begin
+      FYamlStatusLabel.Caption := 'Manual YAML active — editing Settings will switch back to auto-compiled YAML';
+      FYamlStatusLabel.Font.Color := IfThen(IsLight, RGBToColor(154, 103, 0), RGBToColor(240, 180, 64));
+    end
+    else
+    begin
+      FYamlStatusLabel.Caption := 'Auto-compiled from Settings & active theme';
+      FYamlStatusLabel.Font.Color := Tok.Muted;
+    end;
+  end;
   RefreshYamlPreview;
 end;
 
@@ -3670,6 +3988,9 @@ var
   BgCol, CardCol, TxtCol: TColor;
   Tok: TMhDesignerTokens;
   i: Integer;
+  {$IFDEF LCLqt6}
+  BtnStyle: WideString;
+  {$ENDIF}
 begin
   IsLight := CurrentTheme = tmLight;
   Tok := DesignerTokens(IsLight);
@@ -3726,21 +4047,156 @@ begin
     FPresetsWrapper.Invalidate;
   RefreshThemeStrip;
   UpdatePresetCardStyles;
+  if Assigned(FFpsHintLbl) then
+    FFpsHintLbl.Font.Color := Tok.Muted;
+  if Assigned(FGlobalScaleValLbl) then
+    FGlobalScaleValLbl.Font.Color := TxtCol;
+  if Assigned(FYamlStatusLabel) then
+  begin
+    if FConfig.CustomYaml then
+      FYamlStatusLabel.Font.Color := IfThen(IsLight, RGBToColor(154, 103, 0), RGBToColor(240, 180, 64))
+    else
+      FYamlStatusLabel.Font.Color := Tok.Muted;
+  end;
+  if Assigned(FBlacklistMemo) then
+  begin
+    if IsLight then
+    begin
+      FBlacklistMemo.Color := RGBToColor(255, 255, 255);
+      FBlacklistMemo.Font.Color := RGBToColor(30, 34, 45);
+    end
+    else
+    begin
+      FBlacklistMemo.Color := RGBToColor(22, 25, 34);
+      FBlacklistMemo.Font.Color := RGBToColor(230, 237, 243);
+    end;
+  end;
+  if Assigned(FOpenYamlEditorBtn) then
+  begin
+    StyleBitBtnTheme(FOpenYamlEditorBtn, RGBToColor(255, 255, 255), Tok.Accent);
+    {$IFDEF LCLqt6}
+    BtnStyle :=
+      'QPushButton { background-color: #2b82d9; color: #ffffff; border: 1px solid #3c94eb; border-radius: 6px; font-weight: 600; padding: 4px 12px; }' +
+      'QPushButton:hover { background-color: #358fe8; }' +
+      'QPushButton:pressed { background-color: #226eb8; }';
+    QWidget_setStyleSheet(TQtWidget(FOpenYamlEditorBtn.Handle).Widget, @BtnStyle);
+    {$ENDIF}
+  end;
+  if Assigned(FOpenYamlBtn) then StyleBitBtnTheme(FOpenYamlBtn, TxtCol, CardCol);
+  if Assigned(FBlacklistResetBtn) then StyleBitBtnTheme(FBlacklistResetBtn, TxtCol, CardCol);
+  if Assigned(FLiveToggleBtn) then StyleBitBtnTheme(FLiveToggleBtn, TxtCol, CardCol);
+  if Assigned(FLiveShowBtn) then StyleBitBtnTheme(FLiveShowBtn, TxtCol, CardCol);
+  if Assigned(FLiveHideBtn) then StyleBitBtnTheme(FLiveHideBtn, TxtCol, CardCol);
+  if Assigned(FSetEngineCard) then FSetEngineCard.Invalidate;
+  if Assigned(FSetHwCard) then FSetHwCard.Invalidate;
+  if Assigned(FSetYamlCard) then FSetYamlCard.Invalidate;
+  if Assigned(FYamlEditorForm) then
+    FYamlEditorForm.ApplyTheme;
   StyleActiveThemeButtons;
+end;
+
+procedure TMangoHudNextUiHelper.SettingsCardPaint(Sender: TObject);
+const
+  CORNER_R = 8;
+var
+  P: TPanel;
+  Tok: TMhDesignerTokens;
+  IsLight: Boolean;
+begin
+  if not (Sender is TPanel) then Exit;
+  P := TPanel(Sender);
+  IsLight := CurrentTheme = tmLight;
+  Tok := DesignerTokens(IsLight);
+
+  P.Canvas.Brush.Color := Tok.Bg;
+  P.Canvas.Brush.Style := bsSolid;
+  P.Canvas.Pen.Color := Tok.Bg;
+  P.Canvas.Pen.Width := 1;
+  P.Canvas.FillRect(P.ClientRect);
+
+  {$IFDEF LCLqt6}
+  if P.Canvas.Handle <> 0 then
+    TQtDeviceContext(P.Canvas.Handle).setRenderHint(QPainterAntialiasing, True);
+  {$ENDIF}
+
+  P.Canvas.Brush.Color := Tok.Panel;
+  P.Canvas.Brush.Style := bsSolid;
+  P.Canvas.Pen.Color := Tok.Border;
+  P.Canvas.Pen.Width := 1;
+  P.Canvas.RoundRect(0, 0, P.Width - 1, P.Height - 1, CORNER_R * 2, CORNER_R * 2);
+
+  if P = FSetEngineCard then
+  begin
+    P.Canvas.Pen.Color := Tok.Border;
+    P.Canvas.MoveTo(20, 262);
+    P.Canvas.LineTo(P.Width - 20, 262);
+  end;
 end;
 
 procedure TMangoHudNextUiHelper.ReflowSettingsTab(AW: Integer);
 var
-  W, Pad: Integer;
+  CardW, Pad, ColGap, ColW, LeftX, RightX, LblW: Integer;
 begin
-  Pad := 16;
-  W := Max(480, AW - Pad * 2);
-  FSettingsBg.Width := Max(AW, 520);
-  FSetEngineCard.SetBounds(Pad, 12, W, 150);
-  FSetHwCard.SetBounds(Pad, 174, W, 180);
-  FSetYamlCard.SetBounds(Pad, 366, W, 344);
-  FYamlMemo.Width := Max(280, W - 28);
-  FBlacklistMemo.Width := Max(280, W - 28);
+  Pad := 20;
+  CardW := Max(680, AW - Pad * 2);
+  FSettingsBg.Width := Max(AW, CardW + Pad * 2);
+  ColGap := 28;
+  ColW := (CardW - 40 - ColGap) div 2;
+  LeftX := 20;
+  RightX := LeftX + ColW + ColGap;
+  LblW := 104;
+
+  // Card 1: Engine & Global Options
+  FSetEngineCard.SetBounds(Pad, 14, CardW, 324);
+  FSetOutLbl.SetBounds(LeftX, 54, LblW, 20);
+  FOutputCombo.SetBounds(LeftX + LblW, 50, Max(140, ColW - LblW), 28);
+
+  FSetFpsLbl.SetBounds(RightX, 54, LblW, 20);
+  FFpsLimitSpin.SetBounds(RightX + LblW, 50, 100, 28);
+  FFpsHintLbl.SetBounds(RightX + LblW + 108, 56, 96, 18);
+
+  FSetFontLbl.SetBounds(LeftX, 96, LblW, 20);
+  FFontCombo.SetBounds(LeftX + LblW, 92, Max(140, ColW - LblW), 28);
+
+  FSetFontSizeLbl.SetBounds(RightX, 96, LblW, 20);
+  FFontSizeSpin.SetBounds(RightX + LblW, 92, 100, 28);
+
+  FSetScaleLbl.SetBounds(LeftX, 140, LblW, 20);
+  FGlobalScaleTrack.SetBounds(LeftX + LblW, 134, Max(220, CardW - 40 - LblW - 64), 30);
+  FGlobalScaleValLbl.SetBounds(CardW - 20 - 52, 140, 52, 20);
+
+  FOverridePosToggle.SetBounds(LeftX, 184, 176, 24);
+  FSetPosXLbl.SetBounds(LeftX + 190, 186, 16, 20);
+  FGlobalPosXSpin.SetBounds(LeftX + 210, 182, 92, 28);
+  FSetPosYLbl.SetBounds(LeftX + 316, 186, 16, 20);
+  FGlobalPosYSpin.SetBounds(LeftX + 336, 182, 92, 28);
+
+  FNoDisplayToggle.SetBounds(LeftX, 224, 240, 24);
+  FRememberFocusToggle.SetBounds(RightX, 224, 220, 24);
+
+  FSetLiveLbl.SetBounds(LeftX, 282, 118, 20);
+  FLiveToggleBtn.SetBounds(LeftX + 124, 277, 106, 30);
+  FLiveShowBtn.SetBounds(LeftX + 238, 277, 76, 30);
+  FLiveHideBtn.SetBounds(LeftX + 322, 277, 76, 30);
+
+  // Card 2: Hardware & Blacklist
+  FSetHwCard.SetBounds(Pad, FSetEngineCard.Top + FSetEngineCard.Height + 14, CardW, 266);
+  FSetGpuLbl.SetBounds(LeftX, 54, 92, 20);
+  FGpuModeCombo.SetBounds(LeftX + 96, 50, Max(180, ColW - 96), 28);
+  FSetCpuSensorLbl.SetBounds(RightX, 54, 92, 20);
+  FCpuSensorCombo.SetBounds(RightX + 96, 50, Max(180, ColW - 96), 28);
+
+  FSetBlacklistLbl.SetBounds(LeftX, 96, Max(260, CardW - 240), 20);
+  FBlacklistResetBtn.SetBounds(CardW - 20 - 172, 92, 172, 26);
+  FBlacklistMemo.SetBounds(LeftX, 124, CardW - 40, 124);
+
+  // Card 3: Compact Advanced YAML launcher
+  FSetYamlCard.SetBounds(Pad, FSetHwCard.Top + FSetHwCard.Height + 14, CardW, 84);
+  FYamlStatusLabel.SetBounds(LeftX, 46, Max(240, CardW - 320), 20);
+  FOpenYamlBtn.SetBounds(CardW - 20 - 104, 26, 104, 32);
+  FOpenYamlEditorBtn.SetBounds(FOpenYamlBtn.Left - 172 - 10, 26, 172, 32);
+
+  FSettingsBg.Height := FSetYamlCard.Top + FSetYamlCard.Height + 80;
 end;
 
 procedure TMangoHudNextUiHelper.SettingsScrollResize(Sender: TObject);
@@ -3821,25 +4277,25 @@ end;
 
 procedure TMangoHudNextUiHelper.RefreshYamlPreview;
 var
-  YamlFile: string;
+  YamlFile, YamlText: string;
   SL: TStringList;
 begin
-  if FConfig.CustomYaml then
+  if not Assigned(FYamlEditorForm) then Exit;
+  YamlFile := TConfigManager.GetMangoHudNextYamlPath;
+  YamlText := '';
+  if FConfig.CustomYaml and FileExists(YamlFile) then
   begin
-    YamlFile := TConfigManager.GetMangoHudNextYamlPath;
-    if FileExists(YamlFile) then
-    begin
-      SL := TStringList.Create;
-      try
-        SL.LoadFromFile(YamlFile);
-        FYamlMemo.Lines.Text := SL.Text;
-      finally
-        SL.Free;
-      end;
-      Exit;
+    SL := TStringList.Create;
+    try
+      SL.LoadFromFile(YamlFile);
+      YamlText := SL.Text;
+    finally
+      SL.Free;
     end;
-  end;
-  FYamlMemo.Lines.Text := FConfig.GenerateYaml;
+  end
+  else
+    YamlText := FConfig.GenerateYaml;
+  FYamlEditorForm.SetContent(YamlText, YamlFile, FConfig.CustomYaml);
 end;
 
 procedure TMangoHudNextUiHelper.ReloadThemes;
@@ -3925,6 +4381,24 @@ begin
   SelectTheme(STOCK_THEME_ID);
 end;
 
+procedure TMangoHudNextUiHelper.OpenYamlEditor(AEnableCustomYaml: Boolean; AShowModal: Boolean);
+begin
+  if not Assigned(FYamlEditorForm) then
+  begin
+    FYamlEditorForm := TMangoHudNextYamlEditorForm.Create(FOwnerForm);
+    FYamlEditorForm.OnApplyYaml := @ModalApplyYaml;
+    FYamlEditorForm.OnResetYaml := @ModalResetYaml;
+    FYamlEditorForm.OnOpenExternal := @OpenYamlBtnClick;
+  end;
+  if AEnableCustomYaml and (not FConfig.CustomYaml) then
+    SetCustomYamlMode(True)
+  else
+    RefreshYamlPreview;
+  FYamlEditorForm.ApplyTheme;
+  if AShowModal and (GetEnvironmentVariable('GOVERLAY_TEST') <> '1') then
+    FYamlEditorForm.ShowModal;
+end;
+
 procedure TMangoHudNextUiHelper.EditThemeInYaml(const AThemeId: string);
 var
   YamlFile: string;
@@ -3933,19 +4407,12 @@ begin
   FlushPendingAutosave;
   YamlFile := TConfigManager.GetMangoHudNextYamlPath;
   FConfig.WriteYamlFile(YamlFile, True);
-  SetCustomYamlMode(True);
-  FPageControl.ActivePage := FSettingsTab;
+  OpenYamlEditor(True, GetEnvironmentVariable('GOVERLAY_TEST') <> '1');
 end;
 
 procedure TMangoHudNextUiHelper.SetCustomYamlMode(AEnabled: Boolean);
 begin
   FConfig.CustomYaml := AEnabled;
-  FUpdating := True;
-  try
-    FCustomYamlToggle.Checked := AEnabled;
-  finally
-    FUpdating := False;
-  end;
   UpdateYamlEditorState;
   RefreshThemeStrip;
   UpdatePresetCardStyles;
@@ -7750,29 +8217,100 @@ end;
 procedure TMangoHudNextUiHelper.SettingsControlChanged(Sender: TObject);
 begin
   if FUpdating then Exit;
+  if FConfig.CustomYaml then
+  begin
+    FConfig.CustomYaml := False;
+    UpdateYamlEditorState;
+    UpdateStatusLiveLabel;
+  end;
   ScheduleAutosave;
 end;
 
-procedure TMangoHudNextUiHelper.CustomYamlToggleChanged(Sender: TObject);
+procedure TMangoHudNextUiHelper.BlacklistResetBtnClick(Sender: TObject);
 begin
-  if FUpdating then Exit;
-  SetCustomYamlMode(FCustomYamlToggle.Checked);
+  PopulateDefaultNextBlacklist(FConfig.Blacklist);
+  FConfig.BlacklistCustomized := True;
+  if FConfig.CustomYaml then
+  begin
+    FConfig.CustomYaml := False;
+    UpdateYamlEditorState;
+    UpdateStatusLiveLabel;
+  end;
+  FUpdating := True;
+  try
+    FBlacklistMemo.Lines.Assign(FConfig.Blacklist);
+  finally
+    FUpdating := False;
+  end;
+  ScheduleAutosave;
 end;
 
-procedure TMangoHudNextUiHelper.ApplyYamlBtnClick(Sender: TObject);
+procedure TMangoHudNextUiHelper.GlobalScaleTrackChanged(Sender: TObject);
+begin
+  if Assigned(FGlobalScaleValLbl) and Assigned(FGlobalScaleTrack) then
+    FGlobalScaleValLbl.Caption := IntToStr(FGlobalScaleTrack.Position) + '%';
+  SettingsControlChanged(Sender);
+end;
+
+procedure TMangoHudNextUiHelper.OverridePosToggleChanged(Sender: TObject);
+begin
+  if Assigned(FGlobalPosXSpin) then FGlobalPosXSpin.Enabled := FOverridePosToggle.Checked;
+  if Assigned(FGlobalPosYSpin) then FGlobalPosYSpin.Enabled := FOverridePosToggle.Checked;
+  SettingsControlChanged(Sender);
+end;
+
+procedure TMangoHudNextUiHelper.RunMangoHudNextDbusCommand(const ASubCmd: string);
+var
+  Proc: TProcess;
+begin
+  if GetEnvironmentVariable('GOVERLAY_TEST') = '1' then Exit;
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := 'sh';
+    Proc.Parameters.Add('-c');
+    Proc.Parameters.Add('mangohud-next ' + ASubCmd + ' 2>/dev/null || true');
+    Proc.Options := [poNoConsole];
+    try
+      Proc.Execute;
+    except
+    end;
+  finally
+    Proc.Free;
+  end;
+end;
+
+procedure TMangoHudNextUiHelper.LiveHudControlClick(Sender: TObject);
+begin
+  if not (Sender is TComponent) then Exit;
+  case TComponent(Sender).Tag of
+    0: RunMangoHudNextDbusCommand('toggle_hud');
+    1: RunMangoHudNextDbusCommand('show_hud');
+    2: RunMangoHudNextDbusCommand('hide_hud');
+  end;
+end;
+
+procedure TMangoHudNextUiHelper.OpenYamlEditorBtnClick(Sender: TObject);
+begin
+  OpenYamlEditor(False, True);
+end;
+
+procedure TMangoHudNextUiHelper.ModalApplyYaml(Sender: TObject);
 var
   YamlFile: string;
 begin
+  if not Assigned(FYamlEditorForm) then Exit;
   YamlFile := TConfigManager.GetMangoHudNextYamlPath;
   FConfig.CustomYaml := True;
-  if FConfig.WriteRawYamlFile(YamlFile, FYamlMemo.Lines.Text) then
+  if FConfig.WriteRawYamlFile(YamlFile, FYamlEditorForm.GetContent) then
     ReloadLiveConfig;
   FConfig.SaveToFile(TConfigManager.GetMangoHudNextStatePath);
+  UpdateYamlEditorState;
+  UpdateStatusLiveLabel;
   if Assigned(FOnConfigSaved) then
     FOnConfigSaved(Self);
 end;
 
-procedure TMangoHudNextUiHelper.ResetYamlBtnClick(Sender: TObject);
+procedure TMangoHudNextUiHelper.ModalResetYaml(Sender: TObject);
 begin
   FConfig.CustomYaml := False;
   FConfig.ApplyPreset(mnpDefault);

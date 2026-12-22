@@ -364,6 +364,8 @@ type
     procedure TestNextThemeHudExtractionAndComposition;
     procedure TestOrphanYamlRecoversActiveTheme;
     procedure TestNextColorThemesClassicParityAndTextColorYaml;
+    procedure TestGlobalSettingsPersistenceAndTransforms;
+    procedure TestDiscoverCpuHwmonSensors;
   end;
 
   TMangoHudNextDesignerModelTests = class(TTestCase)
@@ -11440,7 +11442,8 @@ begin
     Cfg.ActiveTheme := 'deleted-theme';
     YamlOut := Cfg.GenerateYaml;
     AssertEquals('Missing theme clears ActiveTheme', '', Cfg.ActiveTheme);
-    AssertTrue('Fallback emits Builder Mode hud:', Pos('hud:', YamlOut) > 0);
+    AssertTrue('Fallback emits Builder Mode windows:', Pos('windows:', YamlOut) > 0);
+    AssertFalse('Fallback omits deprecated hud:', Pos(LineEnding + 'hud:', YamlOut) > 0);
   finally
     Cfg.Free;
     SL.Free;
@@ -11595,6 +11598,147 @@ begin
       Pos('{value: FPS, color: "ff00ff"}', YamlOut) > 0);
   finally
     Cfg.Free;
+  end;
+end;
+
+procedure TMangoHudNextLogicTests.TestGlobalSettingsPersistenceAndTransforms;
+var
+  TmpDir, BuiltInDir, UserDir, StateFile, YamlOut, NormOut: string;
+  Cfg: TMangoHudNextConfig;
+  SL: TStringList;
+begin
+  TmpDir := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'mhnext_gset_' + IntToStr(Random(100000));
+  BuiltInDir := IncludeTrailingPathDelimiter(TmpDir) + 'builtin';
+  UserDir := IncludeTrailingPathDelimiter(TmpDir) + 'user';
+  StateFile := IncludeTrailingPathDelimiter(TmpDir) + 'mangohud-next.conf';
+  ForceDirectories(BuiltInDir + '/sample-yaml-theme');
+  ForceDirectories(UserDir);
+  SL := TStringList.Create;
+  Cfg := TMangoHudNextConfig.Create;
+  try
+    // 1. Round-trip persistence and clamping + default classic blacklist
+    AssertTrue('Default Next blacklist includes zenity', Cfg.Blacklist.IndexOf('zenity') >= 0);
+    AssertTrue('Default Next blacklist includes protonplus', Cfg.Blacklist.IndexOf('protonplus') >= 0);
+    AssertTrue('Default Next blacklist includes sunshine', Cfg.Blacklist.IndexOf('sunshine') >= 0);
+    AssertTrue('Default Next blacklist includes lact', Cfg.Blacklist.IndexOf('lact') >= 0);
+    Cfg.ThemeBuiltInDir := BuiltInDir;
+    Cfg.ThemeUserDir := UserDir;
+    Cfg.GlobalScalePercent := 150;
+    Cfg.OverridePosition := True;
+    Cfg.GlobalPosX := 120;
+    Cfg.GlobalPosY := 48;
+    Cfg.GpuMode := 'ACTIVE';
+    Cfg.SaveToFile(StateFile);
+
+    Cfg.SetDefaults;
+    Cfg.LoadFromFile(StateFile, '');
+    AssertEquals('GlobalScalePercent persisted', 150, Cfg.GlobalScalePercent);
+    AssertTrue('OverridePosition persisted', Cfg.OverridePosition);
+    AssertEquals('GlobalPosX persisted', 120, Cfg.GlobalPosX);
+    AssertEquals('GlobalPosY persisted', 48, Cfg.GlobalPosY);
+    AssertEquals('GpuMode ACTIVE persisted', 'ACTIVE', Cfg.GpuMode);
+
+    // 2. Normalization + Scale + Multi-window Position + GPU ACTIVE transforms
+    NormOut := NormalizeHudYamlToTopLevelWindows(
+      'hud:' + LineEnding +
+      '  windows:' + LineEnding +
+      '  - position: [10, 10]' + LineEnding +
+      '    table:' + LineEnding +
+      '      padding: 8' + LineEnding +
+      '      row_gap: -2' + LineEnding +
+      '      rows:' + LineEnding +
+      '      - [ {value: [GPU, 0, LOAD], font_size: 20}, {graph: FRAMETIMES, width: 100, height: 30} ]' + LineEnding +
+      '  - position:' + LineEnding +
+      '      - 10' + LineEnding +
+      '      - 160' + LineEnding +
+      '    table:' + LineEnding +
+      '      rows: []');
+    AssertTrue('Normalized starts with windows:', Pos('windows:', NormOut) = 1);
+    AssertFalse('Normalized removes hud:', Pos('hud:', NormOut) > 0);
+
+    YamlOut := ApplyGlobalScaleToHudYaml(NormOut, 150);
+    AssertTrue('Scaled font_size 20 -> 30', Pos('font_size: 30', YamlOut) > 0);
+    AssertTrue('Scaled padding 8 -> 12', Pos('padding: 12', YamlOut) > 0);
+    AssertTrue('Scaled row_gap -2 -> -3', Pos('row_gap: -3', YamlOut) > 0);
+    AssertTrue('Scaled width 100 -> 150', Pos('width: 150', YamlOut) > 0);
+    AssertTrue('Scaled height 30 -> 45', Pos('height: 45', YamlOut) > 0);
+
+    YamlOut := ApplyGlobalPositionToHudYaml(YamlOut, 120, 48);
+    AssertTrue('Window 0 shifted to [120, 48]', Pos('position: [120, 48]', YamlOut) > 0);
+    AssertTrue('Window 1 X preserved offset (120)', Pos('- 120', YamlOut) > 0);
+    AssertTrue('Window 1 Y preserved offset (48 + 150 = 198)', Pos('- 198', YamlOut) > 0);
+
+    YamlOut := ApplyGpuModeToHudYaml(YamlOut, 'ACTIVE');
+    AssertTrue('GPU 0 rewritten to ACTIVE', Pos('[GPU, ACTIVE, LOAD]', YamlOut) > 0);
+    AssertFalse('No [GPU, 0, remains', Pos('[GPU, 0,', YamlOut) > 0);
+
+    // 3. YAML-only theme receives global Scale, Position, ACTIVE GPU without mutating disk file
+    SL.Text :=
+      'hud:' + LineEnding +
+      '  windows:' + LineEnding +
+      '  - position: [10, 10]' + LineEnding +
+      '    table:' + LineEnding +
+      '      padding: 10' + LineEnding +
+      '      rows:' + LineEnding +
+      '      - [ {value: [GPU, 0, TEMP], font_size: 20} ]';
+    SL.SaveToFile(BuiltInDir + '/sample-yaml-theme/theme.yml');
+    Cfg.ActiveTheme := 'sample-yaml-theme';
+    Cfg.FontSize := 24;
+    Cfg.GlobalScalePercent := 150;
+    Cfg.OverridePosition := True;
+    Cfg.GlobalPosX := 200;
+    Cfg.GlobalPosY := 80;
+    Cfg.GpuMode := 'ACTIVE';
+
+    YamlOut := Cfg.GenerateYaml;
+    AssertTrue('Theme compiled with top-level windows:', Pos(LineEnding + 'windows:', YamlOut) > 0);
+    AssertFalse('Theme compiled without deprecated hud:', Pos(LineEnding + 'hud:', YamlOut) > 0);
+    AssertTrue('Options font_size scaled 24 -> 36', Pos('font_size: 36', YamlOut) > 0);
+    AssertTrue('Theme cell font_size scaled 20 -> 30', Pos('font_size: 30', YamlOut) > 0);
+    AssertTrue('Theme position overridden to [200, 80]', Pos('position: [200, 80]', YamlOut) > 0);
+    AssertTrue('Theme GPU rewritten to ACTIVE', Pos('[GPU, ACTIVE, TEMP]', YamlOut) > 0);
+
+    // Source theme file remains untouched on disk
+    SL.LoadFromFile(BuiltInDir + '/sample-yaml-theme/theme.yml');
+    AssertTrue('Source theme.yml untouched on disk', Pos('position: [10, 10]', SL.Text) > 0);
+  finally
+    Cfg.Free;
+    SL.Free;
+    DeleteDirectory(TmpDir, False);
+  end;
+end;
+
+procedure TMangoHudNextLogicTests.TestDiscoverCpuHwmonSensors;
+var
+  TmpDir: string;
+  SL, Sensors: TStringList;
+begin
+  TmpDir := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'mhnext_hwmon_' + IntToStr(Random(100000));
+  ForceDirectories(TmpDir + '/hwmon0');
+  ForceDirectories(TmpDir + '/hwmon1');
+  SL := TStringList.Create;
+  Sensors := TStringList.Create;
+  try
+    SL.Text := 'k10temp';
+    SL.SaveToFile(TmpDir + '/hwmon0/name');
+    SL.Text := '45000';
+    SL.SaveToFile(TmpDir + '/hwmon0/temp1_input');
+    SL.SaveToFile(TmpDir + '/hwmon0/temp3_input');
+
+    SL.Text := 'amdgpu';
+    SL.SaveToFile(TmpDir + '/hwmon1/name');
+    SL.Text := '38000';
+    SL.SaveToFile(TmpDir + '/hwmon1/temp1_input');
+
+    DiscoverCpuHwmonSensors(Sensors, TmpDir);
+    AssertEquals('Discovered 3 hwmon temp entries', 3, Sensors.Count);
+    AssertTrue('Contains k10temp,temp1_input', Sensors.IndexOf('k10temp,temp1_input') >= 0);
+    AssertTrue('Contains k10temp,temp3_input', Sensors.IndexOf('k10temp,temp3_input') >= 0);
+    AssertTrue('Contains amdgpu,temp1_input', Sensors.IndexOf('amdgpu,temp1_input') >= 0);
+  finally
+    Sensors.Free;
+    SL.Free;
+    DeleteDirectory(TmpDir, False);
   end;
 end;
 

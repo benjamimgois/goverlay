@@ -5,7 +5,7 @@ unit mangohud_next_config;
 interface
 
 uses
-  Classes, SysUtils, IniFiles, StrUtils, constants, configmanager, systemdetector,
+  Classes, SysUtils, IniFiles, StrUtils, Math, constants, configmanager, systemdetector,
   mangohud_next_themes, mangohud_next_designer_model;
 
 type
@@ -46,11 +46,17 @@ type
     // Options (mangohud-next server/config.h)
     Font: string;
     FontSize: Integer;
+    GlobalScalePercent: Integer;
+    OverridePosition: Boolean;
+    GlobalPosX: Integer;
+    GlobalPosY: Integer;
     FpsLimit: Double;
     OutputMode: string; // 'app', 'layer', 'inject'
     NoDisplay: Boolean;
     CpuSensor: string;
     RememberFocus: Boolean;
+    GpuMode: string; // 'ACTIVE' or '0'..'9'
+    BlacklistCustomized: Boolean;
     Blacklist: TStringList;
 
     // Visual / Window / Table
@@ -167,6 +173,12 @@ function StringToColorTheme(const S: string): TMangoHudNextColorTheme;
 function DetectCpuVendor: string;
 function YamlQuote(const S: string): string;
 function SanitizeHexColor(const S, AFallback: string): string;
+function NormalizeHudYamlToTopLevelWindows(const AYaml: string): string;
+function ApplyGlobalScaleToHudYaml(const AYaml: string; AScalePercent: Integer): string;
+function ApplyGlobalPositionToHudYaml(const AYaml: string; AX, AY: Integer): string;
+function ApplyGpuModeToHudYaml(const AYaml: string; const AGpuMode: string): string;
+procedure DiscoverCpuHwmonSensors(ASensors: TStrings; const AHwmonRoot: string = '/sys/class/hwmon');
+procedure PopulateDefaultNextBlacklist(ATarget: TStrings);
 
 implementation
 
@@ -308,12 +320,18 @@ begin
 
   Font := 'default';
   FontSize := 24;
+  GlobalScalePercent := 100;
+  OverridePosition := False;
+  GlobalPosX := 32;
+  GlobalPosY := 32;
   FpsLimit := 0.0;
   OutputMode := 'app';
   NoDisplay := False;
   CpuSensor := '';
   RememberFocus := False;
-  Blacklist.Clear;
+  GpuMode := '0';
+  BlacklistCustomized := False;
+  PopulateDefaultNextBlacklist(Blacklist);
 
   PositionX := 10;
   PositionY := 10;
@@ -679,11 +697,17 @@ begin
   CustomYaml := ASource.CustomYaml;
   Font := ASource.Font;
   FontSize := ASource.FontSize;
+  GlobalScalePercent := ASource.GlobalScalePercent;
+  OverridePosition := ASource.OverridePosition;
+  GlobalPosX := ASource.GlobalPosX;
+  GlobalPosY := ASource.GlobalPosY;
   FpsLimit := ASource.FpsLimit;
   OutputMode := ASource.OutputMode;
   NoDisplay := ASource.NoDisplay;
   CpuSensor := ASource.CpuSensor;
   RememberFocus := ASource.RememberFocus;
+  GpuMode := ASource.GpuMode;
+  BlacklistCustomized := ASource.BlacklistCustomized;
   Blacklist.Assign(ASource.Blacklist);
 
   PositionX := ASource.PositionX;
@@ -814,6 +838,12 @@ begin
 
     Font := Ini.ReadString('Options', 'Font', Font);
     FontSize := Ini.ReadInteger('Options', 'FontSize', FontSize);
+    GlobalScalePercent := Ini.ReadInteger('Options', 'GlobalScalePercent', GlobalScalePercent);
+    if GlobalScalePercent < 50 then GlobalScalePercent := 50
+    else if GlobalScalePercent > 200 then GlobalScalePercent := 200;
+    OverridePosition := Ini.ReadBool('Options', 'OverridePosition', OverridePosition);
+    GlobalPosX := Ini.ReadInteger('Options', 'GlobalPosX', GlobalPosX);
+    GlobalPosY := Ini.ReadInteger('Options', 'GlobalPosY', GlobalPosY);
     FpsLimit := StrToFloatDef(StringReplace(Ini.ReadString('Options', 'FpsLimit', '0'), ',', '.', [rfReplaceAll]), 0.0, FS);
     OutputMode := LowerCase(Trim(Ini.ReadString('Options', 'OutputMode', OutputMode)));
     if (OutputMode <> 'app') and (OutputMode <> 'layer') and (OutputMode <> 'inject') then
@@ -821,10 +851,14 @@ begin
     NoDisplay := Ini.ReadBool('Options', 'NoDisplay', NoDisplay);
     CpuSensor := Ini.ReadString('Options', 'CpuSensor', CpuSensor);
     RememberFocus := Ini.ReadBool('Options', 'RememberFocus', RememberFocus);
+    BlacklistCustomized := Ini.ReadBool('Options', 'BlacklistCustomized', False);
     RawBlacklist := Ini.ReadString('Options', 'Blacklist', '');
-    Blacklist.Clear;
-    if RawBlacklist <> '' then
-      Blacklist.CommaText := RawBlacklist;
+    if (RawBlacklist <> '') or BlacklistCustomized then
+    begin
+      Blacklist.Clear;
+      if RawBlacklist <> '' then
+        Blacklist.CommaText := RawBlacklist;
+    end;
 
     PositionX := Ini.ReadInteger('Visual', 'PositionX', PositionX);
     PositionY := Ini.ReadInteger('Visual', 'PositionY', PositionY);
@@ -860,6 +894,22 @@ begin
     ShowResolution := Ini.ReadBool('Performance', 'ShowResolution', ShowResolution);
 
     GpuIndex := Ini.ReadInteger('Metrics', 'GpuIndex', GpuIndex);
+    GpuMode := Trim(Ini.ReadString('Options', 'GpuMode', ''));
+    if GpuMode = '' then
+    begin
+      if GpuIndex < 0 then GpuIndex := 0;
+      if GpuIndex > 9 then GpuIndex := 9;
+      GpuMode := IntToStr(GpuIndex);
+    end
+    else if SameText(GpuMode, 'ACTIVE') then
+      GpuMode := 'ACTIVE'
+    else
+    begin
+      GpuIndex := StrToIntDef(GpuMode, 0);
+      if GpuIndex < 0 then GpuIndex := 0;
+      if GpuIndex > 9 then GpuIndex := 9;
+      GpuMode := IntToStr(GpuIndex);
+    end;
     GpuLabel := Ini.ReadString('Metrics', 'GpuLabel', GpuLabel);
     ShowGpuName := Ini.ReadBool('Metrics', 'ShowGpuName', ShowGpuName);
     ShowGpuLoad := Ini.ReadBool('Metrics', 'ShowGpuLoad', ShowGpuLoad);
@@ -943,11 +993,17 @@ begin
 
     Ini.WriteString('Options', 'Font', Font);
     Ini.WriteInteger('Options', 'FontSize', FontSize);
+    Ini.WriteInteger('Options', 'GlobalScalePercent', GlobalScalePercent);
+    Ini.WriteBool('Options', 'OverridePosition', OverridePosition);
+    Ini.WriteInteger('Options', 'GlobalPosX', GlobalPosX);
+    Ini.WriteInteger('Options', 'GlobalPosY', GlobalPosY);
+    Ini.WriteString('Options', 'GpuMode', GpuMode);
     Ini.WriteString('Options', 'FpsLimit', FormatFloat('0.##', FpsLimit, FS));
     Ini.WriteString('Options', 'OutputMode', OutputMode);
     Ini.WriteBool('Options', 'NoDisplay', NoDisplay);
     Ini.WriteString('Options', 'CpuSensor', CpuSensor);
     Ini.WriteBool('Options', 'RememberFocus', RememberFocus);
+    Ini.WriteBool('Options', 'BlacklistCustomized', BlacklistCustomized);
     Ini.WriteString('Options', 'Blacklist', Blacklist.CommaText);
 
     Ini.WriteInteger('Visual', 'PositionX', PositionX);
@@ -1143,13 +1199,24 @@ end;
 function TMangoHudNextConfig.GenerateYaml: string;
 var
   SL: TStringList;
-  ThemeHud: string;
+  ThemeHud, HudBlock: string;
   FS: TFormatSettings;
   GpuCol, CpuCol, VramCol, RamCol, EngCol, TxtCol, ValColSuffix: string;
   GpuText, CpuText: string;
-  GpuIdxStr, OutMode, FontVal: string;
+  GpuIdxStr, OutMode, FontVal, NormGpuMode: string;
+  ScaledFontSize, HudStartIdx: Integer;
   i: Integer;
   BlackItem: string;
+
+  function FinalizeHudBlock(const ARawBlock: string): string;
+  begin
+    Result := NormalizeHudYamlToTopLevelWindows(ARawBlock);
+    if GlobalScalePercent <> 100 then
+      Result := ApplyGlobalScaleToHudYaml(Result, GlobalScalePercent);
+    if OverridePosition then
+      Result := ApplyGlobalPositionToHudYaml(Result, GlobalPosX, GlobalPosY);
+    Result := ApplyGpuModeToHudYaml(Result, NormGpuMode);
+  end;
 
   procedure AddTableHeader(const AIndent: string);
   begin
@@ -1446,6 +1513,12 @@ begin
   CpuText := Trim(CpuLabel);
   if CpuText = '' then CpuText := 'CPU';
   if GpuIndex < 0 then GpuIdxStr := '0' else GpuIdxStr := IntToStr(GpuIndex);
+  if SameText(Trim(GpuMode), 'ACTIVE') then
+    NormGpuMode := 'ACTIVE'
+  else if (Trim(GpuMode) <> '') and (StrToIntDef(Trim(GpuMode), -1) >= 0) and (StrToIntDef(Trim(GpuMode), -1) <= 9) then
+    NormGpuMode := IntToStr(StrToIntDef(Trim(GpuMode), 0))
+  else
+    NormGpuMode := GpuIdxStr;
 
   OutMode := LowerCase(Trim(OutputMode));
   if (OutMode <> 'app') and (OutMode <> 'layer') and (OutMode <> 'inject') then
@@ -1453,6 +1526,10 @@ begin
 
   FontVal := Trim(Font);
   if FontVal = '' then FontVal := 'default';
+
+  ScaledFontSize := Max(8, FontSize);
+  if GlobalScalePercent <> 100 then
+    ScaledFontSize := Max(8, Round(ScaledFontSize * GlobalScalePercent / 100.0));
 
   SL := TStringList.Create;
   try
@@ -1462,8 +1539,8 @@ begin
       SL.Add('  font: default')
     else
       SL.Add('  font: ' + YamlQuote(FontVal));
-    SL.Add('  font_size: ' + IntToStr(FontSize));
-    SL.Add('  fps_limit: ' + FormatFloat('0.0#', FpsLimit, FS));
+    SL.Add('  font_size: ' + IntToStr(ScaledFontSize));
+    SL.Add('  fps_limit: ' + FormatFloat('0.##', FpsLimit, FS));
     SL.Add('  output: ' + OutMode);
     if NoDisplay then
       SL.Add('  no_display: true');
@@ -1487,7 +1564,7 @@ begin
     if (Trim(ActiveTheme) <> '') and (not SameText(Trim(ActiveTheme), STOCK_THEME_ID)) and
        (not ActiveThemeIsEditable) and ResolveThemeHudYaml(ThemeHud) then
     begin
-      SL.Add(ThemeHud);
+      SL.Add(FinalizeHudBlock(ThemeHud));
       Result := SL.Text;
       Exit;
     end;
@@ -1497,11 +1574,12 @@ begin
 
     if UseDesignerLayout and Assigned(DesignerDoc) and (DesignerDoc.WindowCount > 0) then
     begin
-      SL.Add(DesignerDoc.CompileHudYaml(GpuIndex, TextColor, FontSize));
+      SL.Add(FinalizeHudBlock(DesignerDoc.CompileHudYaml(GpuIndex, TextColor, FontSize)));
       Result := SL.Text;
       Exit;
     end;
 
+    HudStartIdx := SL.Count;
     SL.Add('hud:');
     SL.Add('  windows:');
     SL.Add('    - position: [' + IntToStr(PositionX) + ', ' + IntToStr(PositionY) + ']');
@@ -1537,6 +1615,13 @@ begin
         AddRowCells('          ', ['{text: "MangoHud Next"}']);
     end;
 
+    HudBlock := '';
+    for i := HudStartIdx to SL.Count - 1 do
+      HudBlock := HudBlock + SL[i] + LineEnding;
+    while SL.Count > HudStartIdx do
+      SL.Delete(SL.Count - 1);
+    SL.Add(FinalizeHudBlock(TrimRight(HudBlock)));
+
     Result := SL.Text;
   finally
     SL.Free;
@@ -1571,6 +1656,376 @@ begin
     Result := FileExists(AYamlFile);
   finally
     SL.Free;
+  end;
+end;
+
+function NormalizeHudYamlToTopLevelWindows(const AYaml: string): string;
+var
+  SL, OutSL: TStringList;
+  i, FirstNonEmpty: Integer;
+  Line, Trimmed: string;
+begin
+  Result := AYaml;
+  if Trim(AYaml) = '' then Exit;
+  SL := TStringList.Create;
+  OutSL := TStringList.Create;
+  try
+    SL.Text := AYaml;
+    FirstNonEmpty := -1;
+    for i := 0 to SL.Count - 1 do
+      if Trim(SL[i]) <> '' then
+      begin
+        FirstNonEmpty := i;
+        Break;
+      end;
+    if FirstNonEmpty < 0 then Exit;
+
+    Trimmed := Trim(SL[FirstNonEmpty]);
+    if (Trimmed = 'hud:') and (FirstNonEmpty + 1 < SL.Count) and
+       (Pos('  windows:', SL[FirstNonEmpty + 1]) = 1) then
+    begin
+      for i := FirstNonEmpty + 1 to SL.Count - 1 do
+      begin
+        Line := SL[i];
+        if Copy(Line, 1, 2) = '  ' then
+          Delete(Line, 1, 2);
+        OutSL.Add(Line);
+      end;
+      Result := TrimRight(OutSL.Text);
+    end;
+  finally
+    OutSL.Free;
+    SL.Free;
+  end;
+end;
+
+function ScaleNumericTokenInLine(const ALine, AKey: string; AScalePercent: Integer; AMinVal: Integer; AAllowNegative: Boolean): string;
+var
+  SearchPos, KeyPos, ValStart, ValEnd, ValInt, ScaledInt: Integer;
+  ValStr, Prefix, Suffix: string;
+  FS: TFormatSettings;
+  ValFlt, ScaledFlt: Double;
+  IsFloat: Boolean;
+begin
+  Result := ALine;
+  FS := DefaultFormatSettings;
+  FS.DecimalSeparator := '.';
+  SearchPos := 1;
+  while SearchPos <= Length(Result) do
+  begin
+    KeyPos := PosEx(AKey, Result, SearchPos);
+    if KeyPos = 0 then Break;
+    // Ensure key boundary (start of line or preceded by space/brace/comma)
+    if (KeyPos > 1) and not (Result[KeyPos - 1] in [' ', #9, '{', ',']) then
+    begin
+      SearchPos := KeyPos + Length(AKey);
+      Continue;
+    end;
+    ValStart := KeyPos + Length(AKey);
+    while (ValStart <= Length(Result)) and (Result[ValStart] in [' ', #9]) do
+      Inc(ValStart);
+    ValEnd := ValStart;
+    IsFloat := False;
+    if (ValEnd <= Length(Result)) and (Result[ValEnd] = '-') then
+      Inc(ValEnd);
+    while (ValEnd <= Length(Result)) and (Result[ValEnd] in ['0'..'9', '.']) do
+    begin
+      if Result[ValEnd] = '.' then IsFloat := True;
+      Inc(ValEnd);
+    end;
+    ValStr := Copy(Result, ValStart, ValEnd - ValStart);
+    if (ValStr <> '') and (ValStr <> '-') then
+    begin
+      Prefix := Copy(Result, 1, ValStart - 1);
+      Suffix := Copy(Result, ValEnd, MaxInt);
+      if IsFloat then
+      begin
+        ValFlt := StrToFloatDef(ValStr, 0.0, FS);
+        ScaledFlt := ValFlt * AScalePercent / 100.0;
+        if not AAllowNegative then
+          ScaledFlt := Max(AMinVal, ScaledFlt);
+        ValStr := FormatFloat('0.##', ScaledFlt, FS);
+      end
+      else
+      begin
+        ValInt := StrToIntDef(ValStr, 0);
+        ScaledInt := Round(ValInt * AScalePercent / 100.0);
+        if (ValInt < 0) and AAllowNegative then
+        begin
+          if ScaledInt = 0 then ScaledInt := -1;
+        end
+        else if not AAllowNegative then
+          ScaledInt := Max(AMinVal, ScaledInt);
+        ValStr := IntToStr(ScaledInt);
+      end;
+      Result := Prefix + ValStr + Suffix;
+      SearchPos := Length(Prefix) + Length(ValStr) + 1;
+    end
+    else
+      SearchPos := ValEnd + 1;
+  end;
+end;
+
+function ApplyGlobalScaleToHudYaml(const AYaml: string; AScalePercent: Integer): string;
+var
+  SL: TStringList;
+  i: Integer;
+  Line: string;
+begin
+  if (AScalePercent = 100) or (Trim(AYaml) = '') then
+    Exit(AYaml);
+  if AScalePercent < 50 then AScalePercent := 50
+  else if AScalePercent > 200 then AScalePercent := 200;
+
+  SL := TStringList.Create;
+  try
+    SL.Text := AYaml;
+    for i := 0 to SL.Count - 1 do
+    begin
+      Line := SL[i];
+      if Trim(Line) = '' then Continue;
+      if Pos('#', TrimLeft(Line)) = 1 then Continue;
+      Line := ScaleNumericTokenInLine(Line, 'font_size:', AScalePercent, 8, False);
+      Line := ScaleNumericTokenInLine(Line, 'padding:', AScalePercent, 0, False);
+      Line := ScaleNumericTokenInLine(Line, 'col_gap:', AScalePercent, 0, False);
+      Line := ScaleNumericTokenInLine(Line, 'row_gap:', AScalePercent, -100, True);
+      Line := ScaleNumericTokenInLine(Line, 'width:', AScalePercent, 1, False);
+      Line := ScaleNumericTokenInLine(Line, 'height:', AScalePercent, 1, False);
+      SL[i] := Line;
+    end;
+    Result := TrimRight(SL.Text);
+  finally
+    SL.Free;
+  end;
+end;
+
+function ApplyGlobalPositionToHudYaml(const AYaml: string; AX, AY: Integer): string;
+var
+  SL: TStringList;
+  i, PosIdx, BrOpen, BrClose, CommaPos, FirstX, FirstY, CurX, CurY, NewX, NewY: Integer;
+  Line, Inner, XStr, YStr, Indent: string;
+  HasFirst: Boolean;
+begin
+  if Trim(AYaml) = '' then Exit(AYaml);
+  SL := TStringList.Create;
+  try
+    SL.Text := AYaml;
+    HasFirst := False;
+    FirstX := 0;
+    FirstY := 0;
+    i := 0;
+    while i < SL.Count do
+    begin
+      Line := SL[i];
+      PosIdx := Pos('position:', Line);
+      if PosIdx > 0 then
+      begin
+        BrOpen := PosEx('[', Line, PosIdx);
+        BrClose := PosEx(']', Line, BrOpen + 1);
+        if (BrOpen > 0) and (BrClose > BrOpen) then
+        begin
+          Inner := Copy(Line, BrOpen + 1, BrClose - BrOpen - 1);
+          CommaPos := Pos(',', Inner);
+          if CommaPos > 0 then
+          begin
+            CurX := Round(StrToFloatDef(Trim(Copy(Inner, 1, CommaPos - 1)), 0));
+            CurY := Round(StrToFloatDef(Trim(Copy(Inner, CommaPos + 1, MaxInt)), 0));
+            if not HasFirst then
+            begin
+              HasFirst := True;
+              FirstX := CurX;
+              FirstY := CurY;
+            end;
+            NewX := AX + (CurX - FirstX);
+            NewY := AY + (CurY - FirstY);
+            SL[i] := Copy(Line, 1, BrOpen - 1) + '[' + IntToStr(NewX) + ', ' + IntToStr(NewY) + ']' +
+                     Copy(Line, BrClose + 1, MaxInt);
+          end;
+        end
+        else if (Trim(Copy(Line, PosIdx + 9, MaxInt)) = '') and (i + 2 < SL.Count) then
+        begin
+          // Multi-line position:
+          //   - x
+          //   - y
+          XStr := Trim(SL[i + 1]);
+          YStr := Trim(SL[i + 2]);
+          if (Copy(XStr, 1, 2) = '- ') and (Copy(YStr, 1, 2) = '- ') then
+          begin
+            CurX := Round(StrToFloatDef(Trim(Copy(XStr, 3, MaxInt)), 0));
+            CurY := Round(StrToFloatDef(Trim(Copy(YStr, 3, MaxInt)), 0));
+            if not HasFirst then
+            begin
+              HasFirst := True;
+              FirstX := CurX;
+              FirstY := CurY;
+            end;
+            NewX := AX + (CurX - FirstX);
+            NewY := AY + (CurY - FirstY);
+            Indent := Copy(SL[i + 1], 1, Pos('-', SL[i + 1]) - 1);
+            SL[i + 1] := Indent + '- ' + IntToStr(NewX);
+            SL[i + 2] := Indent + '- ' + IntToStr(NewY);
+            Inc(i, 2);
+          end;
+        end;
+      end;
+      Inc(i);
+    end;
+    Result := TrimRight(SL.Text);
+  finally
+    SL.Free;
+  end;
+end;
+
+function ApplyGpuModeToHudYaml(const AYaml: string; const AGpuMode: string): string;
+var
+  NormMode, UpperLine, Token: string;
+  SL: TStringList;
+  i, SearchPos, GpuPos, CommaPos, EndIdx: Integer;
+begin
+  Result := AYaml;
+  if Trim(AYaml) = '' then Exit;
+  if SameText(Trim(AGpuMode), 'ACTIVE') then
+    NormMode := 'ACTIVE'
+  else
+  begin
+    EndIdx := StrToIntDef(Trim(AGpuMode), -1);
+    if (EndIdx < 0) or (EndIdx > 9) then Exit;
+    NormMode := IntToStr(EndIdx);
+  end;
+
+  SL := TStringList.Create;
+  try
+    SL.Text := AYaml;
+    for i := 0 to SL.Count - 1 do
+    begin
+      SearchPos := 1;
+      while SearchPos <= Length(SL[i]) do
+      begin
+        UpperLine := UpperCase(SL[i]);
+        GpuPos := PosEx('[GPU,', UpperLine, SearchPos);
+        if GpuPos = 0 then Break;
+        CommaPos := PosEx(',', SL[i], GpuPos + 5);
+        if CommaPos = 0 then Break;
+        Token := Trim(Copy(SL[i], GpuPos + 5, CommaPos - (GpuPos + 5)));
+        if SameText(Token, 'ACTIVE') or ((Length(Token) = 1) and (Token[1] in ['0'..'9'])) then
+        begin
+          SL[i] := Copy(SL[i], 1, GpuPos + 4) + ' ' + NormMode + Copy(SL[i], CommaPos, MaxInt);
+          SearchPos := GpuPos + 6 + Length(NormMode);
+        end
+        else
+          SearchPos := CommaPos + 1;
+      end;
+    end;
+    Result := TrimRight(SL.Text);
+  finally
+    SL.Free;
+  end;
+end;
+
+procedure DiscoverCpuHwmonSensors(ASensors: TStrings; const AHwmonRoot: string);
+var
+  Root, Dir, HwName, InputName, Entry: string;
+  SR, TempSR: TSearchRec;
+  SL: TStringList;
+begin
+  if not Assigned(ASensors) then Exit;
+  ASensors.Clear;
+  Root := ExcludeTrailingPathDelimiter(AHwmonRoot);
+  if (Root = '') or (not DirectoryExists(Root)) then Exit;
+
+  SL := TStringList.Create;
+  try
+    SL.Sorted := True;
+    SL.Duplicates := dupIgnore;
+    if FindFirst(Root + DirectorySeparator + 'hwmon*', faDirectory, SR) = 0 then
+    begin
+      try
+        repeat
+          if (SR.Name = '.') or (SR.Name = '..') then Continue;
+          Dir := Root + DirectorySeparator + SR.Name + DirectorySeparator;
+          if not FileExists(Dir + 'name') then Continue;
+          try
+            with TStringList.Create do
+            try
+              LoadFromFile(Dir + 'name');
+              if Count > 0 then HwName := Trim(Strings[0]) else HwName := '';
+            finally
+              Free;
+            end;
+          except
+            HwName := '';
+          end;
+          if HwName = '' then Continue;
+
+          if FindFirst(Dir + 'temp*_input', faAnyFile, TempSR) = 0 then
+          begin
+            try
+              repeat
+                if (TempSR.Attr and faDirectory) <> 0 then Continue;
+                InputName := TempSR.Name;
+                Entry := HwName + ',' + InputName;
+                SL.Add(Entry);
+              until FindNext(TempSR) <> 0;
+            finally
+              FindClose(TempSR);
+            end;
+          end;
+        until FindNext(SR) <> 0;
+      finally
+        FindClose(SR);
+      end;
+    end;
+    ASensors.Assign(SL);
+  finally
+    SL.Free;
+  end;
+end;
+
+procedure PopulateDefaultNextBlacklist(ATarget: TStrings);
+const
+  CLASSIC_DEFAULTS: array[0..11] of string = (
+    'zenity',
+    'protonplus',
+    'lsfg-vk-ui',
+    'bazzar',
+    'gnome-calculator',
+    'pamac-manager',
+    'lact',
+    'ghb',
+    'bitwig-studio',
+    'ptyxis',
+    'yumex',
+    'sunshine'
+  );
+var
+  i: Integer;
+  BlacklistFile, Item: string;
+  FileSL: TStringList;
+begin
+  if not Assigned(ATarget) then Exit;
+  ATarget.Clear;
+  for i := Low(CLASSIC_DEFAULTS) to High(CLASSIC_DEFAULTS) do
+    if ATarget.IndexOf(CLASSIC_DEFAULTS[i]) < 0 then
+      ATarget.Add(CLASSIC_DEFAULTS[i]);
+
+  BlacklistFile := TConfigManager.GetBlacklistFile;
+  if (BlacklistFile <> '') and FileExists(BlacklistFile) then
+  begin
+    FileSL := TStringList.Create;
+    try
+      try
+        FileSL.LoadFromFile(BlacklistFile);
+        for i := 0 to FileSL.Count - 1 do
+        begin
+          Item := Trim(FileSL[i]);
+          if (Item <> '') and (ATarget.IndexOf(Item) < 0) then
+            ATarget.Add(Item);
+        end;
+      except
+      end;
+    finally
+      FileSL.Free;
+    end;
   end;
 end;
 

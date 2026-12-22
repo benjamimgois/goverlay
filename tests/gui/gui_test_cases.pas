@@ -240,12 +240,13 @@ type
     procedure TestMangoHudNextDesignerKeyboardShortcuts;
     procedure TestFloatingDockVisibilityAcrossMangoHudNextAndSidebar;
     procedure TestCaptureKeyRightModifiers;
+    procedure TestMangoHudNextGlobalSettingsAndYamlEditor;
   end;
 
 implementation
 
 uses
-  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, mangohud_next_themes, mangohud_next_designer_canvas, mangohud_next_designer_model, mangohud_next_discovery, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys, profile_pill, Spin;
+  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, mangohud_next_themes, mangohud_next_yaml_editor, mangohud_next_designer_canvas, mangohud_next_designer_model, mangohud_next_discovery, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys, profile_pill, Spin;
 
 const
   // State the MangoHud toggle buttons already carry: the click handlers switch
@@ -13891,12 +13892,12 @@ begin
     goverlayform.goverlayPageControl.ActivePage := goverlayform.nextPresetTabSheet;
     Application.ProcessMessages;
 
-    // EditThemeInYaml enables CustomYaml and switches to Settings tab
+    // EditThemeInYaml enables CustomYaml and opens standalone YAML editor
     goverlayform.FMangoHudNextUi.EditThemeInYaml(STOCK_THEME_ID);
     Application.ProcessMessages;
     AssertTrue('EditThemeInYaml(STOCK_THEME_ID) enables CustomYaml', goverlayform.FMangoHudNextUi.Config.CustomYaml);
-    AssertTrue('EditThemeInYaml(STOCK_THEME_ID) switches to Settings tab',
-      goverlayform.goverlayPageControl.ActivePage = goverlayform.FMangoHudNextUi.SettingsTabSheet);
+    AssertTrue('EditThemeInYaml(STOCK_THEME_ID) opens standalone YAML editor',
+      Assigned(goverlayform.FMangoHudNextUi.YamlEditorForm));
     goverlayform.FMangoHudNextUi.SetCustomYamlMode(False);
     Application.ProcessMessages;
   finally
@@ -14042,6 +14043,95 @@ begin
     goverlayform.FCaptureBtn := OrigBtn;
     goverlayform.FLoadingConfig := OrigLoading;
     TestBtn.Free;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestMangoHudNextGlobalSettingsAndYamlEditor;
+var
+  OrigEngine: TMangoHudEngine;
+  Ui: TMangoHudNextUiHelper;
+  YamlOut: string;
+begin
+  OrigEngine := goverlayform.FMangoHudEngine;
+  Ui := goverlayform.FMangoHudNextUi;
+  try
+    goverlayform.FMangoHudEnginePill.SetEngine(mheNext, True);
+    goverlayform.mangohudLabelClick(nil);
+    goverlayform.goverlayPageControl.ActivePage := Ui.SettingsTabSheet;
+    Application.ProcessMessages;
+
+    AssertFalse('Engine & Global Options header has ShowAccelChar=False',
+      Ui.SettingsEngineHeaderLbl.ShowAccelChar);
+    AssertFalse('Hardware & Blacklist header has ShowAccelChar=False',
+      Ui.SettingsHwHeaderLbl.ShowAccelChar);
+
+    // Modify Global Scale, Override Position, FPS Limit (integer), and Active GPU = ACTIVE
+    Ui.FpsLimitSpin.Value := 60;
+    Ui.GlobalScaleTrack.Position := 150;
+    Ui.OverridePosToggle.Checked := True;
+    Ui.GlobalPosXSpin.Value := 140;
+    Ui.GlobalPosYSpin.Value := 60;
+    Ui.GpuModeCombo.ItemIndex := 0; // ACTIVE
+    Ui.FlushPendingAutosave;
+    Application.ProcessMessages;
+
+    AssertEquals('FpsLimit updated to 60', 60, Round(Ui.Config.FpsLimit));
+    AssertTrue('FontCombo populated with default first',
+      (Ui.FontCombo.Items.Count >= 1) and SameText(Ui.FontCombo.Items[0], 'default'));
+    AssertEquals('GlobalScalePercent updated to 150', 150, Ui.Config.GlobalScalePercent);
+    AssertTrue('OverridePosition enabled', Ui.Config.OverridePosition);
+    AssertEquals('GlobalPosX updated to 140', 140, Ui.Config.GlobalPosX);
+    AssertEquals('GlobalPosY updated to 60', 60, Ui.Config.GlobalPosY);
+    AssertEquals('GpuMode updated to ACTIVE', 'ACTIVE', Ui.Config.GpuMode);
+
+    YamlOut := Ui.Config.GenerateYaml;
+    AssertTrue('Compiled YAML emits integer fps_limit: 60', Pos('fps_limit: 60', YamlOut) > 0);
+    AssertFalse('Compiled YAML omits decimal .0 on integer fps_limit', Pos('fps_limit: 60.0', YamlOut) > 0);
+    AssertTrue('Compiled YAML uses top-level windows:', Pos(LineEnding + 'windows:', YamlOut) > 0);
+    AssertTrue('Compiled YAML overrides position [140, 60]', Pos('position: [140, 60]', YamlOut) > 0);
+    AssertTrue('Compiled YAML uses [GPU, ACTIVE,', Pos('[GPU, ACTIVE,', YamlOut) > 0);
+
+    // Open standalone syntax-highlighted YAML editor (always editable immediately)
+    Ui.OpenYamlEditor(False, False);
+    Application.ProcessMessages;
+    AssertTrue('Standalone YAML editor created', Assigned(Ui.YamlEditorForm));
+    AssertTrue('SynEdit has TSynYamlHighlighter attached',
+      Ui.YamlEditorForm.Editor.Highlighter is TSynYamlHighlighter);
+    AssertFalse('YAML editor is immediately editable without toggle',
+      Ui.YamlEditorForm.Editor.ReadOnly);
+    AssertTrue('ApplyBtn is immediately enabled',
+      Ui.YamlEditorForm.ApplyBtn.Enabled);
+    AssertTrue('YAML editor populated with windows:',
+      Pos('windows:', Ui.YamlEditorForm.GetContent) > 0);
+
+    // Apply manual YAML, then verify editing a Settings control auto-clears CustomYaml
+    Ui.YamlEditorForm.Editor.Lines.Text := 'options:' + LineEnding + '  fps_limit: 99' + LineEnding + 'windows: []';
+    Ui.YamlEditorForm.ApplyBtn.Click;
+    Application.ProcessMessages;
+    AssertTrue('Custom YAML saved via modal ApplyBtn', Ui.Config.CustomYaml);
+
+    Ui.FpsLimitSpin.Value := 75;
+    Ui.FlushPendingAutosave;
+    Application.ProcessMessages;
+    AssertFalse('Editing Settings automatically clears CustomYaml', Ui.Config.CustomYaml);
+    AssertTrue('MangoHud.yml updated with new fps_limit: 75',
+      Pos('fps_limit: 75', Ui.Config.GenerateYaml) > 0);
+
+    Ui.YamlEditorForm.ResetBtn.Click;
+    Application.ProcessMessages;
+    AssertFalse('ResetBtn clears CustomYaml', Ui.Config.CustomYaml);
+    AssertTrue('ResetBtn restores compiled windows:',
+      Pos('windows:', Ui.YamlEditorForm.GetContent) > 0);
+  finally
+    Ui.SetCustomYamlMode(False);
+    Ui.Config.FpsLimit := 0;
+    Ui.Config.GlobalScalePercent := 100;
+    Ui.Config.OverridePosition := False;
+    Ui.Config.GpuMode := '0';
+    Ui.SelectPreset(mnpDefault);
+    Ui.FlushPendingAutosave;
+    goverlayform.FMangoHudEnginePill.SetEngine(OrigEngine, True);
+    goverlayform.gamesLabelClick(nil);
   end;
 end;
 

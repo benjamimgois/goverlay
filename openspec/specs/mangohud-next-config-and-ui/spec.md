@@ -18,41 +18,45 @@ GOverlay SHALL persist structured MangoHud Next options in `mangohud-next.conf` 
 - **THEN** GOverlay loads `mangohud-next.conf` and `mangohud-next-layout.json` (or initializes defaults if absent) and synchronizes the `Designer` and `Settings` tabs without parsing arbitrary external YAML structures
 
 ### Requirement: Valid mangohud-next YAML schema output
-The YAML compiler SHALL emit a valid `mangohud-next` configuration containing `options:` (`font`, `font_size`, `fps_limit`, `output`, `no_display`, `cpu_sensor`, `remember_focus`, `blacklist`) and `hud.windows:` with `position`, `background`, nested section `table` entries, and `rows` of supported cells (`text`, `icon`, `value`, `format`, `graph`, `progress`, `exec`).
+The YAML compiler SHALL emit a valid `mangohud-next` configuration containing `options:` (`font`, `font_size`, `fps_limit`, `output`, `no_display`, `cpu_sensor`, `remember_focus`, `blacklist`) and top-level `windows:` with `position`, `background`, nested section `table` entries, and `rows` of supported cells (`text`, `icon`, `value`, `format`, `graph`, `progress`, `exec`).
 
 #### Scenario: Single-window layout emits hud_table or single window with options
 - **WHEN** a single-window sectioned layout is configured with GPU, CPU, RAM, and FPS metrics, progress bars, or graphs
-- **THEN** the generated YAML includes the `options` map and `hud.windows` with valid nested `table` structures, section styling (`padding`, `col_gap`, `row_gap`, `background_color`, `separator`), and metric cells with `color`, `font_size`, `align`, `colspan`, `truncate`, and `value_reserve`
+- **THEN** the generated YAML includes the `options` map and top-level `windows` (not deprecated `hud.windows`) with valid nested `table` structures, section styling (`padding`, `col_gap`, `row_gap`, `background_color`, `separator`), and metric cells with `color`, `font_size`, `align`, `colspan`, `truncate`, and `value_reserve`
 
 #### Scenario: Multi-Window preset emits hud.windows list
 - **WHEN** the Designer document contains two or more windows at different canvas coordinates
-- **THEN** the generated YAML emits `hud.windows` with multiple window entries each specifying `position`, `background`, and section `table` rows
+- **THEN** the generated YAML emits top-level `windows` with multiple window entries each specifying `position`, `background`, and section `table` rows
 
 #### Scenario: Blacklist entries are emitted as a YAML string list
 - **WHEN** the user configures one or more blacklisted executable names for MangoHud Next in `Settings`
 - **THEN** the generated YAML includes `options.blacklist` as a valid YAML sequence of non-empty executable strings
 
 ### Requirement: Opt-in Custom YAML manual editing mode
-The `Settings` tab SHALL provide an Advanced YAML section displaying the live contents of `MangoHud.yml` and an opt-in "Custom YAML" toggle that, when enabled, allows direct editing and saving of `MangoHud.yml` while preventing GOverlay's structured `Designer` and `Settings` saves from overwriting the manual YAML file.
+The `Settings` tab SHALL expose a compact `Advanced YAML` card with an `Open YAML Editor...` button that opens a dedicated syntax-highlighted YAML editor modal (`Custom YAML Mode` toggle, `Apply YAML`, `Reset to Default`, `Open in External Editor`, `Close`) to edit `MangoHud.yml` without structured saves overwriting manual edits.
+
+#### Scenario: Opening standalone YAML editor from Settings or Themes
+- **WHEN** the user clicks `Open YAML Editor...` in `Settings` or `Edit YAML` on a theme card in `Themes`
+- **THEN** GOverlay opens the standalone YAML editor modal populated with `MangoHud.yml` (or live compiler output), syntax-highlighted for the active Dark or Light theme
 
 #### Scenario: Enabling Custom YAML preserves manual edits
-- **WHEN** the user enables Custom YAML mode in `Settings`, edits `MangoHud.yml`, and saves
-- **THEN** GOverlay writes the editor text directly to `MangoHud.yml` and skips overwriting `MangoHud.yml` from Designer or Settings autosave until Custom YAML mode is disabled or reset
+- **WHEN** the user enables `Custom YAML Mode` in the YAML editor modal, edits `MangoHud.yml`, and clicks `Apply YAML`
+- **THEN** GOverlay writes the editor text directly to `MangoHud.yml` and skips overwriting `MangoHud.yml` from `Designer` or `Settings` autosave until `Custom YAML Mode` is disabled or reset
 
 #### Scenario: Disabling Custom YAML restores compiler output
-- **WHEN** the user disables Custom YAML mode (or clicks Reset to Default)
-- **THEN** GOverlay recompiles `MangoHud.yml` from `mangohud-next.conf` and `mangohud-next-layout.json`
+- **WHEN** the user disables `Custom YAML Mode` or clicks `Reset to Default` in the YAML editor modal
+- **THEN** GOverlay recompiles `MangoHud.yml` from `mangohud-next.conf` and `mangohud-next-layout.json` and refreshes the editor contents
 
 ### Requirement: Live D-Bus HUD visibility control and hot-reload preview
-While a `mangohud-next` preview or server is running, saving `MangoHud.yml` SHALL leverage `mangohud-next`'s automatic file-watch reload without restarting the preview process, and the Next UI SHALL provide a live `Toggle HUD` action invoking `mangohud-next toggle_hud` (via D-Bus `io.mangohud.socket`).
+While a `mangohud-next` preview or server is running, saving `MangoHud.yml` SHALL leverage `mangohud-next`'s automatic file-watch reload without restarting the preview process, and the `Settings` tab SHALL provide `Live HUD Control` buttons (`Toggle HUD`, `Show`, `Hide`) invoking `mangohud-next` D-Bus commands.
 
 #### Scenario: Saving Next config hot-reloads running preview
 - **WHEN** a preview cube is already running in `Next` mode and the user saves changes in the Next UI
 - **THEN** GOverlay writes the updated `MangoHud.yml` without killing or relaunching the preview cube
 
 #### Scenario: Live Toggle HUD invokes D-Bus control
-- **WHEN** the user clicks the live `Toggle HUD` button in the Next UI while `mangohud-next` is available
-- **THEN** GOverlay invokes `mangohud-next toggle_hud` (or `busctl --user call io.mangohud.socket /io/mangohud/socket io.mangohud.socket1 toggle_hud`) to toggle HUD visibility
+- **WHEN** the user clicks `Toggle HUD`, `Show`, or `Hide` in `Settings` while `mangohud-next` is available
+- **THEN** GOverlay invokes `mangohud-next toggle_hud`, `mangohud-next show_hud`, or `mangohud-next hide_hud` respectively
 
 ### Requirement: Drop-in MangoHud Next theme discovery
 GOverlay SHALL discover MangoHud Next themes from two directories using an identical per-theme folder structure: the bundled `data/mangohud-next/themes/<theme-id>/` directory and the user-local `<GoverlayConfigDir>/mangohud-next/themes/<theme-id>/` directory. Each theme folder SHALL contain `theme.yml` and/or `layout.json` and optional `theme.json` metadata and `preview.png` image, with user-local themes overriding bundled themes of the same ID.
@@ -66,15 +70,15 @@ GOverlay SHALL discover MangoHud Next themes from two directories using an ident
 - **THEN** GOverlay still loads the theme using the folder name as its display title and renders a placeholder preview
 
 ### Requirement: Theme Mode options-and-hud composition
-When a YAML-only MangoHud Next theme (without `layout.json`) is active and `CustomYaml` mode is disabled, GOverlay SHALL persist the selected theme ID in `mangohud-next.conf` and compose `MangoHud.yml` by generating the user's `options:` block from `Settings` and appending only the `hud:` section from that theme's `theme.yml`, ignoring any `options:` block inside the theme file.
+When a YAML-only MangoHud Next theme is active and `CustomYaml` mode is disabled, GOverlay SHALL compose `MangoHud.yml` from `Settings` `options:` and the theme's window layout emitted as top-level `windows:`, applying global Scale, Position, and Active GPU overrides non-destructively without mutating theme files on disk.
 
 #### Scenario: Applying a theme preserves user options
-- **WHEN** the user has configured personal `options:` values in `Settings` and applies a YAML-only theme without `layout.json`
-- **THEN** GOverlay writes `MangoHud.yml` containing the user's `options:` block followed by the theme's `hud:` block, and persists the active theme ID in `mangohud-next.conf`
+- **WHEN** the user has configured personal `options:` values in `Settings` and applies a YAML-only theme (whether written with `windows:` or legacy `hud.windows:`)
+- **THEN** GOverlay writes `MangoHud.yml` containing the user's `options:` block followed by top-level `windows:` from the theme, leaves the original theme file untouched on disk, and persists the active theme ID in `mangohud-next.conf`
 
 #### Scenario: Theme YAML containing an accidental options block is sanitized
-- **WHEN** a YAML-only theme file includes an `options:` section in addition to `hud:`
-- **THEN** GOverlay strips or ignores the theme's `options:` section and emits only the user-managed `options:` block alongside the theme's `hud:` block
+- **WHEN** a YAML-only theme file includes an `options:` section in addition to `hud:` or `windows:`
+- **THEN** GOverlay strips or ignores the theme's `options:` section and emits only the user-managed `options:` block alongside the theme's `windows:` block
 
 #### Scenario: Missing active theme falls back to Builder Mode
 - **WHEN** GOverlay loads `mangohud-next.conf` referencing an active YAML-only theme ID whose folder no longer exists on disk
@@ -92,7 +96,7 @@ GOverlay SHALL ship a built-in `horizontal-clean` theme under `data/mangohud-nex
 - **THEN** the `Designer` canvas loads the editable `horizontal-clean` sections and chips with its GPU label bound to `[GPU, 0, NAME]`
 
 ### Requirement: Three-tab MangoHud Next UI architecture
-GOverlay SHALL organize MangoHud Next configuration into three sub-tabs: `Themes` for browsing and selecting themes from a categorized mural; `Designer` for visual HUD layout composition and per-element color editing; and `Settings` for the full engine options, hardware overrides, blacklist, live HUD toggle, and opt-in manual YAML editing.
+GOverlay SHALL organize MangoHud Next configuration into `Themes` (categorized mural), `Designer` (visual HUD layout composition), and `Settings` (theme-independent global options, Global Scale, Global Position override, Active GPU & CPU Sensor, blacklist, Live HUD Control, and launching the standalone YAML Editor modal).
 
 #### Scenario: Entering MangoHud Next displays Presets, Designer and Settings tabs
 - **WHEN** the user activates the MangoHud Next engine
@@ -109,6 +113,10 @@ GOverlay SHALL organize MangoHud Next configuration into three sub-tabs: `Themes
 #### Scenario: Always a theme selected in the Themes field
 - **WHEN** no YAML-only theme is active, including after clicking `Clear` or selecting the `Stock` theme
 - **THEN** GOverlay displays the `Stock` card as the active (pinned) card in the mural, customizable in `Designer`
+
+#### Scenario: Settings card headers render ampersands literally
+- **WHEN** the user views the `Settings` sub-tab
+- **THEN** card headers display `Engine & Global Options` and `Hardware & Blacklist` without keyboard-accelerator underscores
 
 ### Requirement: Hierarchical Designer document model
 GOverlay SHALL represent editable MangoHud Next HUD layouts as a 3-level hierarchy of `Windows` (with free position, section direction, gap, and optional window background/accent), `Sections` (with RGBA background, padding, gaps, accent edges, and separator), `Rows` (with optional row background and padding), and atomic `Chips`, persisted as JSON in `mangohud-next-layout.json`.
@@ -781,3 +789,39 @@ small, expanding again at taller heights.
 - **WHEN** the window height is small (default size)
 - **THEN** the pinned Stock hero card is shorter than at tall window
   heights, with its preview still fully visible inside the matte frame
+
+### Requirement: Theme-independent Global Scale override
+The `Settings` tab SHALL provide a `Global Scale` control (`50%` to `200%`, default `100%`) persisted in `mangohud-next.conf` that scales `options.font_size`, per-cell `font_size`, `padding`, `col_gap`, `row_gap`, and `graph`/`progress` dimensions non-destructively during `MangoHud.yml` compilation across all themes without modifying theme files on disk.
+
+#### Scenario: Scaling applies to both Designer and YAML-only themes without mutating theme files
+- **WHEN** the user sets `Global Scale` to `150%` while any theme is active
+- **THEN** `MangoHud.yml` is compiled with scaled font sizes, spacing, and widget dimensions, while `theme.yml` and `layout.json` remain unmodified and resetting to `100%` restores original sizes
+
+### Requirement: Theme-independent Global Position override
+The `Settings` tab SHALL provide an `Override Position` toggle (default disabled) with `X` and `Y` pixel coordinates persisted in `mangohud-next.conf` that overrides window `position:` in the compiled `MangoHud.yml` across all themes while preserving relative offsets in multi-window themes.
+
+#### Scenario: Single-window and multi-window position override
+- **WHEN** `Override Position` is enabled with `[120, 48]` on a multi-window theme whose original positions are `[10, 10]` and `[10, 160]`
+- **THEN** the compiled `MangoHud.yml` emits `[120, 48]` for the first window and `[120, 198]` for the second window without modifying the theme on disk
+
+#### Scenario: Disabling Override Position restores theme positions
+- **WHEN** the user disables `Override Position`
+- **THEN** `MangoHud.yml` uses the active theme's or Designer document's original window positions
+
+### Requirement: Active GPU selector with ACTIVE and fixed indices
+The `Settings` tab SHALL provide an `Active GPU` selector offering `ACTIVE` (auto-follow the application's GPU) and detected GPU indices `0..9`, rewriting `[GPU, <index>, ...]` metric references in the compiled `MangoHud.yml` to the selected `ACTIVE` or numeric index across both Designer layouts and YAML-only themes.
+
+#### Scenario: Selecting ACTIVE rewrites GPU metric references non-destructively
+- **WHEN** `Active GPU` is set to `ACTIVE` and a theme using `[GPU, 0, LOAD]` is compiled
+- **THEN** the compiled `MangoHud.yml` emits `[GPU, ACTIVE, LOAD]` without mutating the source theme file
+
+### Requirement: Assisted Font and CPU Sensor pickers
+The `Settings` tab SHALL provide a file-browser picker (`.ttf`/`.otf`) and `Reset` button (returning to `default`) for `Font`, and a `CPU Sensor` selector populated with discovered `/sys/class/hwmon` temperature sensors (`<hwmon_name>,<tempN_input>`) alongside an `Auto` option and manual entry support.
+
+#### Scenario: Selecting a font file and resetting to default
+- **WHEN** the user picks a `.ttf` font file via `Browse...` and later clicks `Reset`
+- **THEN** `Font` updates to the chosen file path on selection and reverts to `default` on `Reset`
+
+#### Scenario: Discovering hwmon CPU temperature sensors
+- **WHEN** `/sys/class/hwmon/hwmon*` exposes readable `name` and `temp*_input` entries
+- **THEN** the `CPU Sensor` dropdown lists `Auto (empty)` plus discovered `<name>,<tempN_input>` candidates while allowing manual override

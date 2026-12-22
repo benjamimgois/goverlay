@@ -112,7 +112,7 @@ begin
           KeyPart := LowerCase(Trim(Copy(Line, 1, ColonPos - 1)));
           if not InHud then
           begin
-            if (KeyPart = 'hud') or (KeyPart = 'hud_table') then
+            if (KeyPart = 'hud') or (KeyPart = 'hud_table') or (KeyPart = 'windows') then
             begin
               InHud := True;
               OutSL.Add(Line);
@@ -121,7 +121,7 @@ begin
           end
           else
           begin
-            if (KeyPart <> 'hud') and (KeyPart <> 'hud_table') then
+            if (KeyPart <> 'hud') and (KeyPart <> 'hud_table') and (KeyPart <> 'windows') then
               Break;
           end;
         end;
