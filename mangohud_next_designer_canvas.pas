@@ -94,6 +94,7 @@ type
     // Zoom / pan (Fit keeps the legacy fit-scale; percent mode uses FZoomScale + pan offsets)
     FZoomFit: Boolean;
     FZoomScale: Double;
+    FGlobalScale: Double;
     FPanX: Integer;
     FPanY: Integer;
     FDraggingPan: Boolean;
@@ -159,6 +160,7 @@ type
     procedure SetPercentZoom;
     procedure SetZoomPercent(AValue: Double);
     procedure ZoomStep(ADirection: Integer);
+    procedure SetGlobalScale(AScalePercent: Integer);
     procedure SetCanvasTextMode(AMode: TCanvasTextMode);
     function HoverAt(X, Y: Integer): Boolean;
     function TakeContextDoc(out ADocX, ADocY: Integer): Boolean;
@@ -190,6 +192,7 @@ type
     property SelChip: Integer read FSelChip;
     property ZoomFit: Boolean read FZoomFit;
     property ZoomScale: Double read FZoomScale;
+    property GlobalScale: Double read FGlobalScale;
     property CanvasTextMode: TCanvasTextMode read FTextMode write SetCanvasTextMode;
     property HoverWin: Integer read FHoverWin;
     property HoverSec: Integer read FHoverSec;
@@ -213,7 +216,7 @@ procedure DetectPrimaryScreenResolution(out AW, AH: Integer);
 procedure ParseResolutionMode(const AMode: string; out AW, AH: Integer);
 procedure MeasureDesignerChip(AChip: TMhChip; out AW, AH: Integer; AMode: TCanvasTextMode = ctmValues; AScale: Double = 1.0);
 procedure MeasureDesignerSection(ASec: TMhSection; out AW, AH: Integer; AMode: TCanvasTextMode = ctmValues; AWinScale: Double = 1.0);
-procedure MeasureDesignerWindow(AWin: TMhWindow; out AW, AH: Integer; AMode: TCanvasTextMode = ctmValues);
+procedure MeasureDesignerWindow(AWin: TMhWindow; out AW, AH: Integer; AMode: TCanvasTextMode = ctmValues; AGlobalScale: Double = 1.0);
 procedure ApplyAnchorToWindow(AWin: TMhWindow; ACanvasW, ACanvasH: Integer);
 procedure RecalculateAnchoredWindows(ADoc: TMhDesignerDoc; ACanvasW, ACanvasH: Integer);
 function ParseHexToTColor(const AHex: string; AFallback: TColor; out AAlpha: Byte): TColor;
@@ -518,12 +521,14 @@ begin
   if EffScale1000 < 0 then AW := AW; // silence unused warning path
 end;
 
-procedure MeasureDesignerWindow(AWin: TMhWindow; out AW, AH: Integer; AMode: TCanvasTextMode = ctmValues);
+procedure MeasureDesignerWindow(AWin: TMhWindow; out AW, AH: Integer; AMode: TCanvasTextMode = ctmValues; AGlobalScale: Double = 1.0);
 var
   i, SW, SH: Integer;
+  EffWinScale: Double;
 begin
   AW := 0;
   AH := 0;
+  EffWinScale := IfThen(AWin.Scale > 0, AWin.Scale, 1.0) * IfThen(AGlobalScale > 0, AGlobalScale, 1.0);
   if AWin.SectionCount = 0 then
   begin
     AW := 140;
@@ -532,23 +537,22 @@ begin
   end;
   for i := 0 to AWin.SectionCount - 1 do
   begin
-    MeasureDesignerSection(AWin.Sections[i], SW, SH, AMode,
-      IfThen(AWin.Scale > 0, AWin.Scale, 1.0));
+    MeasureDesignerSection(AWin.Sections[i], SW, SH, AMode, EffWinScale);
     if AWin.SectionDirection = msdHorizontal then
     begin
-      if i > 0 then AW := AW + Max(0, Round(AWin.SectionGap * IfThen(AWin.Scale > 0, AWin.Scale, 1.0)));
+      if i > 0 then AW := AW + Max(0, Round(AWin.SectionGap * EffWinScale));
       AW := AW + SW;
       if SH > AH then AH := SH;
     end
     else
     begin
-      if i > 0 then AH := AH + Max(0, Round(AWin.SectionGap * IfThen(AWin.Scale > 0, AWin.Scale, 1.0)));
+      if i > 0 then AH := AH + Max(0, Round(AWin.SectionGap * EffWinScale));
       AH := AH + SH;
       if SW > AW then AW := SW;
     end;
   end;
   if AWin.WindowAccentEdge = maeTop then
-    AH := AH + Max(2, Round(AWin.WindowAccentThickness * 2 * IfThen(AWin.Scale > 0, AWin.Scale, 1.0)));
+    AH := AH + Max(2, Round(AWin.WindowAccentThickness * 2 * EffWinScale));
 end;
 
 procedure ApplyAnchorToWindow(AWin: TMhWindow; ACanvasW, ACanvasH: Integer);
@@ -606,6 +610,7 @@ begin
   FScale := 0.5;
   FZoomFit := True;
   FZoomScale := 1.0;
+  FGlobalScale := 1.0;
   FTextMode := ctmLabels;
   FHoverWin := -1; FHoverSec := -1; FHoverRow := -1; FHoverChip := -1;
   FContextDocX := 0; FContextDocY := 0; FContextDocValid := False;
@@ -701,6 +706,14 @@ begin
   FTextMode := AMode;
   Invalidate;
   if Assigned(FOnTextModeChanged) then FOnTextModeChanged(Self);
+end;
+
+procedure TMhDesignerCanvas.SetGlobalScale(AScalePercent: Integer);
+begin
+  if AScalePercent < 50 then AScalePercent := 50
+  else if AScalePercent > 200 then AScalePercent := 200;
+  FGlobalScale := AScalePercent / 100.0;
+  Invalidate;
 end;
 
 function TMhDesignerCanvas.HoverAt(X, Y: Integer): Boolean;
@@ -1047,8 +1060,8 @@ begin
   for wi := 0 to FDoc.WindowCount - 1 do
   begin
     Win := FDoc.Windows[wi];
-    WinScale := IfThen(Win.Scale > 0, Win.Scale, 1.0);
-    MeasureDesignerWindow(Win, WinW, WinH, AMode);
+    WinScale := IfThen(Win.Scale > 0, Win.Scale, 1.0) * IfThen(FGlobalScale > 0, FGlobalScale, 1.0);
+    MeasureDesignerWindow(Win, WinW, WinH, AMode, FGlobalScale);
     WinRealR := Rect(
       FViewportRect.Left + S(Win.PosX),
       FViewportRect.Top + S(Win.PosY),

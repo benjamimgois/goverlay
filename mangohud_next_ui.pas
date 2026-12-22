@@ -274,7 +274,7 @@ type
     FSetEngineCard, FSetHwCard, FSetYamlCard: TPanel;
     FSetEngineHeaderLbl, FSetHwHeaderLbl, FSetYamlHeaderLbl: TLabel;
     FSetOutLbl, FSetFpsLbl, FSetFontLbl, FSetFontSizeLbl, FSetScaleLbl: TLabel;
-    FSetPosXLbl, FSetPosYLbl, FSetLiveLbl: TLabel;
+    FSetLiveLbl: TLabel;
     FSetGpuLbl, FSetCpuSensorLbl, FSetBlacklistLbl: TLabel;
     FOutputCombo: TComboBox;
     FFpsLimitSpin: TSpinEdit;
@@ -284,8 +284,6 @@ type
     FFontSizeSpin: TSpinEdit;
     FGlobalScaleTrack: TTrackBar;
     FGlobalScaleValLbl: TLabel;
-    FOverridePosToggle: TToggleSwitch;
-    FGlobalPosXSpin, FGlobalPosYSpin: TSpinEdit;
     FNoDisplayToggle, FRememberFocusToggle: TToggleSwitch;
     FLiveToggleBtn, FLiveShowBtn, FLiveHideBtn: TBitBtn;
     FGpuModeCombo: TComboBox;
@@ -487,7 +485,6 @@ type
     procedure SettingsCardPaint(Sender: TObject);
     procedure BlacklistResetBtnClick(Sender: TObject);
     procedure GlobalScaleTrackChanged(Sender: TObject);
-    procedure OverridePosToggleChanged(Sender: TObject);
     procedure LiveHudControlClick(Sender: TObject);
     procedure OpenYamlEditorBtnClick(Sender: TObject);
     procedure ModalApplyYaml(Sender: TObject);
@@ -557,9 +554,7 @@ type
     property VisibleThemeCardCount: Integer read FVisibleThemeCardCount;
     property YamlEditorForm: TMangoHudNextYamlEditorForm read FYamlEditorForm;
     property GlobalScaleTrack: TTrackBar read FGlobalScaleTrack;
-    property OverridePosToggle: TToggleSwitch read FOverridePosToggle;
-    property GlobalPosXSpin: TSpinEdit read FGlobalPosXSpin;
-    property GlobalPosYSpin: TSpinEdit read FGlobalPosYSpin;
+    property DesignerToolbar: TPanel read FToolbarPanel;
     property GpuModeCombo: TComboBox read FGpuModeCombo;
     property CpuSensorCombo: TComboBox read FCpuSensorCombo;
     property SettingsEngineHeaderLbl: TLabel read FSetEngineHeaderLbl;
@@ -1149,6 +1144,39 @@ begin
   FSaveStateLbl.Transparent := True;
   FSaveStateLbl.SetBounds(0, 11, 150, 20);
   FSaveStateLbl.Visible := False; // superseded by the status footer indicator
+
+  FSetScaleLbl := TLabel.Create(FToolbarPanel);
+  FSetScaleLbl.Parent := FToolbarPanel;
+  FSetScaleLbl.Caption := 'Scale:';
+  FSetScaleLbl.AutoSize := False;
+  FSetScaleLbl.Layout := tlCenter;
+  FSetScaleLbl.Transparent := True;
+  FSetScaleLbl.ShowAccelChar := False;
+  FSetScaleLbl.SetBounds(0, 8, 42, 26);
+
+  FGlobalScaleTrack := TTrackBar.Create(FToolbarPanel);
+  FGlobalScaleTrack.Parent := FToolbarPanel;
+  FGlobalScaleTrack.Min := 50;
+  FGlobalScaleTrack.Max := 200;
+  FGlobalScaleTrack.Position := 100;
+  FGlobalScaleTrack.Frequency := 10;
+  FGlobalScaleTrack.TickStyle := tsNone;
+  FGlobalScaleTrack.ShowSelRange := False;
+  FGlobalScaleTrack.ShowHint := True;
+  FGlobalScaleTrack.Hint := 'Global HUD scale (50%–200%)';
+  FGlobalScaleTrack.OnChange := @GlobalScaleTrackChanged;
+  FGlobalScaleTrack.SetBounds(0, 7, 112, 28);
+
+  FGlobalScaleValLbl := TLabel.Create(FToolbarPanel);
+  FGlobalScaleValLbl.Parent := FToolbarPanel;
+  FGlobalScaleValLbl.Caption := '100%';
+  FGlobalScaleValLbl.AutoSize := False;
+  FGlobalScaleValLbl.Layout := tlCenter;
+  FGlobalScaleValLbl.Alignment := taRightJustify;
+  FGlobalScaleValLbl.Transparent := True;
+  FGlobalScaleValLbl.ShowAccelChar := False;
+  FGlobalScaleValLbl.Font.Style := [fsBold];
+  FGlobalScaleValLbl.SetBounds(0, 8, 42, 26);
 
 
   // Main 3-Pane Body
@@ -2171,58 +2199,30 @@ begin
   FFontSizeSpin.Parent := FSetEngineCard;
   FFontSizeSpin.MinValue := 8; FFontSizeSpin.MaxValue := 72;
   FFontSizeSpin.ShowHint := True;
-  FFontSizeSpin.Hint := 'Default font size for cells without an explicit font_size. Use Global Scale to resize an entire theme.';
+  FFontSizeSpin.Hint := 'Default font size for cells without an explicit font_size. Use Global Scale in Designer to resize an entire theme.';
   FFontSizeSpin.OnChange := @SettingsControlChanged;
 
-  FSetScaleLbl := TLabel.Create(FSetEngineCard);
-  FSetScaleLbl.Parent := FSetEngineCard;
-  FSetScaleLbl.Caption := 'Global Scale';
-  FSetScaleLbl.ShowAccelChar := False;
-  FSetScaleLbl.Transparent := True;
-  FGlobalScaleTrack := TTrackBar.Create(FSetEngineCard);
-  FGlobalScaleTrack.Parent := FSetEngineCard;
-  FGlobalScaleTrack.Min := 50;
-  FGlobalScaleTrack.Max := 200;
-  FGlobalScaleTrack.Position := 100;
-  FGlobalScaleTrack.Frequency := 10;
-  FGlobalScaleTrack.TickStyle := tsAuto;
-  FGlobalScaleTrack.ShowSelRange := False;
-  FGlobalScaleTrack.OnChange := @GlobalScaleTrackChanged;
+  FSetGpuLbl := TLabel.Create(FSetEngineCard);
+  FSetGpuLbl.Parent := FSetEngineCard;
+  FSetGpuLbl.Caption := 'Active GPU';
+  FSetGpuLbl.ShowAccelChar := False;
+  FSetGpuLbl.Transparent := True;
+  FGpuModeCombo := TComboBox.Create(FSetEngineCard);
+  FGpuModeCombo.Parent := FSetEngineCard;
+  FGpuModeCombo.Style := csDropDownList;
+  FGpuModeCombo.OnChange := @SettingsControlChanged;
 
-  FGlobalScaleValLbl := TLabel.Create(FSetEngineCard);
-  FGlobalScaleValLbl.Parent := FSetEngineCard;
-  FGlobalScaleValLbl.Caption := '100%';
-  FGlobalScaleValLbl.ShowAccelChar := False;
-  FGlobalScaleValLbl.Transparent := True;
-  FGlobalScaleValLbl.Alignment := taRightJustify;
-  FGlobalScaleValLbl.Font.Style := [fsBold];
+  FSetCpuSensorLbl := TLabel.Create(FSetEngineCard);
+  FSetCpuSensorLbl.Parent := FSetEngineCard;
+  FSetCpuSensorLbl.Caption := 'CPU Sensor';
+  FSetCpuSensorLbl.ShowAccelChar := False;
+  FSetCpuSensorLbl.Transparent := True;
+  FCpuSensorCombo := TComboBox.Create(FSetEngineCard);
+  FCpuSensorCombo.Parent := FSetEngineCard;
+  FCpuSensorCombo.Style := csDropDown;
+  FCpuSensorCombo.OnChange := @SettingsControlChanged;
 
-  FOverridePosToggle := TToggleSwitch.Create(FSetEngineCard);
-  FOverridePosToggle.Parent := FSetEngineCard;
-  FOverridePosToggle.Caption := 'Override Position';
-  FOverridePosToggle.OnChange := @OverridePosToggleChanged;
-
-  FSetPosXLbl := TLabel.Create(FSetEngineCard);
-  FSetPosXLbl.Parent := FSetEngineCard;
-  FSetPosXLbl.Caption := 'X';
-  FSetPosXLbl.ShowAccelChar := False;
-  FSetPosXLbl.Transparent := True;
-  FGlobalPosXSpin := TSpinEdit.Create(FSetEngineCard);
-  FGlobalPosXSpin.Parent := FSetEngineCard;
-  FGlobalPosXSpin.MinValue := -4096;
-  FGlobalPosXSpin.MaxValue := 8192;
-  FGlobalPosXSpin.OnChange := @SettingsControlChanged;
-
-  FSetPosYLbl := TLabel.Create(FSetEngineCard);
-  FSetPosYLbl.Parent := FSetEngineCard;
-  FSetPosYLbl.Caption := 'Y';
-  FSetPosYLbl.ShowAccelChar := False;
-  FSetPosYLbl.Transparent := True;
-  FGlobalPosYSpin := TSpinEdit.Create(FSetEngineCard);
-  FGlobalPosYSpin.Parent := FSetEngineCard;
-  FGlobalPosYSpin.MinValue := -4096;
-  FGlobalPosYSpin.MaxValue := 8192;
-  FGlobalPosYSpin.OnChange := @SettingsControlChanged;
+  PopulateSettingsHardwareCombos;
 
   FNoDisplayToggle := TToggleSwitch.Create(FSetEngineCard);
   FNoDisplayToggle.Parent := FSetEngineCard;
@@ -2261,7 +2261,7 @@ begin
   FLiveHideBtn.Tag := 2;
   FLiveHideBtn.OnClick := @LiveHudControlClick;
 
-  // Card 2: Hardware & Blacklist
+  // Card 2: Blacklist
   FSetHwCard := TPanel.Create(FSettingsBg);
   FSetHwCard.Parent := FSettingsBg;
   FSetHwCard.BevelOuter := bvNone;
@@ -2270,38 +2270,16 @@ begin
 
   FSetHwHeaderLbl := TLabel.Create(FSetHwCard);
   FSetHwHeaderLbl.Parent := FSetHwCard;
-  FSetHwHeaderLbl.Caption := 'Hardware & Blacklist';
+  FSetHwHeaderLbl.Caption := 'Blacklist';
   FSetHwHeaderLbl.ShowAccelChar := False;
   FSetHwHeaderLbl.Transparent := True;
   FSetHwHeaderLbl.Font.Style := [fsBold];
   FSetHwHeaderLbl.Font.Size := 11;
   FSetHwHeaderLbl.SetBounds(20, 14, 280, 22);
 
-  FSetGpuLbl := TLabel.Create(FSetHwCard);
-  FSetGpuLbl.Parent := FSetHwCard;
-  FSetGpuLbl.Caption := 'Active GPU';
-  FSetGpuLbl.ShowAccelChar := False;
-  FSetGpuLbl.Transparent := True;
-  FGpuModeCombo := TComboBox.Create(FSetHwCard);
-  FGpuModeCombo.Parent := FSetHwCard;
-  FGpuModeCombo.Style := csDropDownList;
-  FGpuModeCombo.OnChange := @SettingsControlChanged;
-
-  FSetCpuSensorLbl := TLabel.Create(FSetHwCard);
-  FSetCpuSensorLbl.Parent := FSetHwCard;
-  FSetCpuSensorLbl.Caption := 'CPU Sensor';
-  FSetCpuSensorLbl.ShowAccelChar := False;
-  FSetCpuSensorLbl.Transparent := True;
-  FCpuSensorCombo := TComboBox.Create(FSetHwCard);
-  FCpuSensorCombo.Parent := FSetHwCard;
-  FCpuSensorCombo.Style := csDropDown;
-  FCpuSensorCombo.OnChange := @SettingsControlChanged;
-
-  PopulateSettingsHardwareCombos;
-
   FSetBlacklistLbl := TLabel.Create(FSetHwCard);
   FSetBlacklistLbl.Parent := FSetHwCard;
-  FSetBlacklistLbl.Caption := 'Blacklist (one executable per line — "gamescope" is built-in)';
+  FSetBlacklistLbl.Caption := 'One executable per line ("gamescope" is built-in)';
   FSetBlacklistLbl.ShowAccelChar := False;
   FSetBlacklistLbl.Transparent := True;
 
@@ -3487,11 +3465,8 @@ begin
     FFontSizeSpin.Value := FConfig.FontSize;
     FGlobalScaleTrack.Position := FConfig.GlobalScalePercent;
     FGlobalScaleValLbl.Caption := IntToStr(FGlobalScaleTrack.Position) + '%';
-    FOverridePosToggle.Checked := FConfig.OverridePosition;
-    FGlobalPosXSpin.Value := FConfig.GlobalPosX;
-    FGlobalPosYSpin.Value := FConfig.GlobalPosY;
-    FGlobalPosXSpin.Enabled := FConfig.OverridePosition;
-    FGlobalPosYSpin.Enabled := FConfig.OverridePosition;
+    if Assigned(FCanvasCtrl) then
+      FCanvasCtrl.SetGlobalScale(FConfig.GlobalScalePercent);
     FNoDisplayToggle.Checked := FConfig.NoDisplay;
     FRememberFocusToggle.Checked := FConfig.RememberFocus;
 
@@ -3542,9 +3517,7 @@ begin
   if Trim(FConfig.Font) = '' then FConfig.Font := 'default';
   FConfig.FontSize := FFontSizeSpin.Value;
   FConfig.GlobalScalePercent := FGlobalScaleTrack.Position;
-  FConfig.OverridePosition := FOverridePosToggle.Checked;
-  FConfig.GlobalPosX := FGlobalPosXSpin.Value;
-  FConfig.GlobalPosY := FGlobalPosYSpin.Value;
+  FConfig.OverridePosition := False;
   FConfig.NoDisplay := FNoDisplayToggle.Checked;
   FConfig.RememberFocus := FRememberFocusToggle.Checked;
 
@@ -4049,6 +4022,8 @@ begin
   UpdatePresetCardStyles;
   if Assigned(FFpsHintLbl) then
     FFpsHintLbl.Font.Color := Tok.Muted;
+  if Assigned(FSetScaleLbl) then
+    FSetScaleLbl.Font.Color := Tok.Muted;
   if Assigned(FGlobalScaleValLbl) then
     FGlobalScaleValLbl.Font.Color := TxtCol;
   if Assigned(FYamlStatusLabel) then
@@ -4128,8 +4103,8 @@ begin
   if P = FSetEngineCard then
   begin
     P.Canvas.Pen.Color := Tok.Border;
-    P.Canvas.MoveTo(20, 262);
-    P.Canvas.LineTo(P.Width - 20, 262);
+    P.Canvas.MoveTo(20, 212);
+    P.Canvas.LineTo(P.Width - 20, 212);
   end;
 end;
 
@@ -4147,7 +4122,7 @@ begin
   LblW := 104;
 
   // Card 1: Engine & Global Options
-  FSetEngineCard.SetBounds(Pad, 14, CardW, 324);
+  FSetEngineCard.SetBounds(Pad, 14, CardW, 274);
   FSetOutLbl.SetBounds(LeftX, 54, LblW, 20);
   FOutputCombo.SetBounds(LeftX + LblW, 50, Max(140, ColW - LblW), 28);
 
@@ -4161,34 +4136,25 @@ begin
   FSetFontSizeLbl.SetBounds(RightX, 96, LblW, 20);
   FFontSizeSpin.SetBounds(RightX + LblW, 92, 100, 28);
 
-  FSetScaleLbl.SetBounds(LeftX, 140, LblW, 20);
-  FGlobalScaleTrack.SetBounds(LeftX + LblW, 134, Max(220, CardW - 40 - LblW - 64), 30);
-  FGlobalScaleValLbl.SetBounds(CardW - 20 - 52, 140, 52, 20);
+  FSetGpuLbl.SetBounds(LeftX, 138, LblW, 20);
+  FGpuModeCombo.SetBounds(LeftX + LblW, 134, Max(140, ColW - LblW), 28);
 
-  FOverridePosToggle.SetBounds(LeftX, 184, 176, 24);
-  FSetPosXLbl.SetBounds(LeftX + 190, 186, 16, 20);
-  FGlobalPosXSpin.SetBounds(LeftX + 210, 182, 92, 28);
-  FSetPosYLbl.SetBounds(LeftX + 316, 186, 16, 20);
-  FGlobalPosYSpin.SetBounds(LeftX + 336, 182, 92, 28);
+  FSetCpuSensorLbl.SetBounds(RightX, 138, LblW, 20);
+  FCpuSensorCombo.SetBounds(RightX + LblW, 134, Max(140, ColW - LblW), 28);
 
-  FNoDisplayToggle.SetBounds(LeftX, 224, 240, 24);
-  FRememberFocusToggle.SetBounds(RightX, 224, 220, 24);
+  FNoDisplayToggle.SetBounds(LeftX, 176, 240, 24);
+  FRememberFocusToggle.SetBounds(RightX, 176, 220, 24);
 
-  FSetLiveLbl.SetBounds(LeftX, 282, 118, 20);
-  FLiveToggleBtn.SetBounds(LeftX + 124, 277, 106, 30);
-  FLiveShowBtn.SetBounds(LeftX + 238, 277, 76, 30);
-  FLiveHideBtn.SetBounds(LeftX + 322, 277, 76, 30);
+  FSetLiveLbl.SetBounds(LeftX, 232, 118, 20);
+  FLiveToggleBtn.SetBounds(LeftX + 124, 227, 106, 30);
+  FLiveShowBtn.SetBounds(LeftX + 238, 227, 76, 30);
+  FLiveHideBtn.SetBounds(LeftX + 322, 227, 76, 30);
 
-  // Card 2: Hardware & Blacklist
-  FSetHwCard.SetBounds(Pad, FSetEngineCard.Top + FSetEngineCard.Height + 14, CardW, 266);
-  FSetGpuLbl.SetBounds(LeftX, 54, 92, 20);
-  FGpuModeCombo.SetBounds(LeftX + 96, 50, Max(180, ColW - 96), 28);
-  FSetCpuSensorLbl.SetBounds(RightX, 54, 92, 20);
-  FCpuSensorCombo.SetBounds(RightX + 96, 50, Max(180, ColW - 96), 28);
-
-  FSetBlacklistLbl.SetBounds(LeftX, 96, Max(260, CardW - 240), 20);
-  FBlacklistResetBtn.SetBounds(CardW - 20 - 172, 92, 172, 26);
-  FBlacklistMemo.SetBounds(LeftX, 124, CardW - 40, 124);
+  // Card 2: Blacklist
+  FSetHwCard.SetBounds(Pad, FSetEngineCard.Top + FSetEngineCard.Height + 14, CardW, 224);
+  FSetBlacklistLbl.SetBounds(LeftX, 54, Max(260, CardW - 240), 20);
+  FBlacklistResetBtn.SetBounds(CardW - 20 - 172, 50, 172, 26);
+  FBlacklistMemo.SetBounds(LeftX, 82, CardW - 40, 124);
 
   // Card 3: Compact Advanced YAML launcher
   FSetYamlCard.SetBounds(Pad, FSetHwCard.Top + FSetHwCard.Height + 14, CardW, 84);
@@ -6624,6 +6590,7 @@ end;
 procedure TMangoHudNextUiHelper.LayoutDesignerToolbar;
 var
   CW, X, LeftEnd, CenterW, CenterX, PalW, InspW, CanvasW: Integer;
+  TrackW, RightW, RightStart: Integer;
   Center: array[0..5] of TControl;
   i: Integer;
 
@@ -6641,14 +6608,14 @@ begin
   CW := FToolbarPanel.ClientWidth;
 
   // Responsive priorities: steppers first, then the Canvas: label, then the
-  // autosave status. Primary controls (Save, undo/redo, combo, zoom
-  // segment) never hide.
+  // Scale: label. Primary controls (Save, undo/redo, combo, zoom segment,
+  // Global Scale trackbar) stay visible.
   if CW > 0 then
   begin
     if Assigned(FZoomOutBtn) then FZoomOutBtn.Visible := CW >= 760;
     if Assigned(FZoomInBtn) then FZoomInBtn.Visible := CW >= 760;
     if Assigned(FCanvasResLbl) then FCanvasResLbl.Visible := CW >= 640;
-    // Autosave status lives in the status footer now (single source).
+    if Assigned(FSetScaleLbl) then FSetScaleLbl.Visible := CW >= 820;
   end;
 
   // Left zone: document + history.
@@ -6657,6 +6624,30 @@ begin
   if Assigned(FUndoBtn) then begin FUndoBtn.SetBounds(X, 8, FUndoBtn.Width, 26); Inc(X, FUndoBtn.Width + 6); end;
   if Assigned(FRedoBtn) then begin FRedoBtn.SetBounds(X, 8, FRedoBtn.Width, 26); Inc(X, FRedoBtn.Width + 6); end;
   LeftEnd := X - 6;
+
+  // Right zone: Global Scale slider + percentage readout.
+  TrackW := IfThen((CW = 0) or (CW >= 860), 112, 84);
+  RightW := TrackW + 4 + 42;
+  if Assigned(FSetScaleLbl) and FSetScaleLbl.Visible then
+    Inc(RightW, 42 + 4);
+  if CW > 0 then
+    RightStart := Max(LeftEnd + 12, CW - 10 - RightW)
+  else
+    RightStart := 680;
+
+  X := RightStart;
+  if Assigned(FSetScaleLbl) and FSetScaleLbl.Visible then
+  begin
+    FSetScaleLbl.SetBounds(X, 8, 42, 26);
+    Inc(X, 46);
+  end;
+  if Assigned(FGlobalScaleTrack) then
+  begin
+    FGlobalScaleTrack.SetBounds(X, 7, TrackW, 28);
+    Inc(X, TrackW + 4);
+  end;
+  if Assigned(FGlobalScaleValLbl) then
+    FGlobalScaleValLbl.SetBounds(X, 8, 42, 26);
 
   // Center zone: canvas reference + zoom, centered over the canvas area
   // (between palette and inspector; either may be hidden/animating).
@@ -6684,8 +6675,8 @@ begin
   if CanvasW < 0 then CanvasW := 0;
   CenterX := PalW + Max(0, (CanvasW - CenterW) div 2);
   if CenterX < LeftEnd + 12 then CenterX := LeftEnd + 12;
-  if (CW > 0) and (CenterX + CenterW > CW - 10) then
-    CenterX := Max(LeftEnd + 12, CW - 10 - CenterW);
+  if (CW > 0) and (CenterX + CenterW > RightStart - 12) then
+    CenterX := Max(LeftEnd + 12, RightStart - 12 - CenterW);
 
   X := CenterX;
   for i := 0 to 5 do
@@ -8249,13 +8240,8 @@ procedure TMangoHudNextUiHelper.GlobalScaleTrackChanged(Sender: TObject);
 begin
   if Assigned(FGlobalScaleValLbl) and Assigned(FGlobalScaleTrack) then
     FGlobalScaleValLbl.Caption := IntToStr(FGlobalScaleTrack.Position) + '%';
-  SettingsControlChanged(Sender);
-end;
-
-procedure TMangoHudNextUiHelper.OverridePosToggleChanged(Sender: TObject);
-begin
-  if Assigned(FGlobalPosXSpin) then FGlobalPosXSpin.Enabled := FOverridePosToggle.Checked;
-  if Assigned(FGlobalPosYSpin) then FGlobalPosYSpin.Enabled := FOverridePosToggle.Checked;
+  if Assigned(FCanvasCtrl) and Assigned(FGlobalScaleTrack) then
+    FCanvasCtrl.SetGlobalScale(FGlobalScaleTrack.Position);
   SettingsControlChanged(Sender);
 end;
 

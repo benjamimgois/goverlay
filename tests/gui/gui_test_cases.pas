@@ -14062,15 +14062,16 @@ begin
 
     AssertFalse('Engine & Global Options header has ShowAccelChar=False',
       Ui.SettingsEngineHeaderLbl.ShowAccelChar);
-    AssertFalse('Hardware & Blacklist header has ShowAccelChar=False',
+    AssertFalse('Blacklist header has ShowAccelChar=False',
       Ui.SettingsHwHeaderLbl.ShowAccelChar);
+    AssertEquals('Blacklist card header caption', 'Blacklist',
+      Ui.SettingsHwHeaderLbl.Caption);
+    AssertTrue('GlobalScaleTrack lives in Designer top toolbar',
+      Ui.GlobalScaleTrack.Parent = Ui.DesignerToolbar);
 
-    // Modify Global Scale, Override Position, FPS Limit (integer), and Active GPU = ACTIVE
+    // Modify Global Scale (on Designer toolbar), FPS Limit (integer), and Active GPU = ACTIVE
     Ui.FpsLimitSpin.Value := 60;
     Ui.GlobalScaleTrack.Position := 150;
-    Ui.OverridePosToggle.Checked := True;
-    Ui.GlobalPosXSpin.Value := 140;
-    Ui.GlobalPosYSpin.Value := 60;
     Ui.GpuModeCombo.ItemIndex := 0; // ACTIVE
     Ui.FlushPendingAutosave;
     Application.ProcessMessages;
@@ -14079,16 +14080,15 @@ begin
     AssertTrue('FontCombo populated with default first',
       (Ui.FontCombo.Items.Count >= 1) and SameText(Ui.FontCombo.Items[0], 'default'));
     AssertEquals('GlobalScalePercent updated to 150', 150, Ui.Config.GlobalScalePercent);
-    AssertTrue('OverridePosition enabled', Ui.Config.OverridePosition);
-    AssertEquals('GlobalPosX updated to 140', 140, Ui.Config.GlobalPosX);
-    AssertEquals('GlobalPosY updated to 60', 60, Ui.Config.GlobalPosY);
+    AssertTrue('CanvasCtrl GlobalScale synced to 1.5',
+      Abs(Ui.CanvasCtrl.GlobalScale - 1.5) < 0.01);
+    AssertFalse('OverridePosition remains disabled from Settings', Ui.Config.OverridePosition);
     AssertEquals('GpuMode updated to ACTIVE', 'ACTIVE', Ui.Config.GpuMode);
 
     YamlOut := Ui.Config.GenerateYaml;
     AssertTrue('Compiled YAML emits integer fps_limit: 60', Pos('fps_limit: 60', YamlOut) > 0);
     AssertFalse('Compiled YAML omits decimal .0 on integer fps_limit', Pos('fps_limit: 60.0', YamlOut) > 0);
     AssertTrue('Compiled YAML uses top-level windows:', Pos(LineEnding + 'windows:', YamlOut) > 0);
-    AssertTrue('Compiled YAML overrides position [140, 60]', Pos('position: [140, 60]', YamlOut) > 0);
     AssertTrue('Compiled YAML uses [GPU, ACTIVE,', Pos('[GPU, ACTIVE,', YamlOut) > 0);
 
     // Open standalone syntax-highlighted YAML editor (always editable immediately)
@@ -14126,6 +14126,7 @@ begin
     Ui.SetCustomYamlMode(False);
     Ui.Config.FpsLimit := 0;
     Ui.Config.GlobalScalePercent := 100;
+    Ui.CanvasCtrl.SetGlobalScale(100);
     Ui.Config.OverridePosition := False;
     Ui.Config.GpuMode := '0';
     Ui.SelectPreset(mnpDefault);
