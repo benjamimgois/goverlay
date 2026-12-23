@@ -6,6 +6,7 @@ uses
   {$IFDEF UNIX}
   cthreads,
   {$ENDIF}
+  Interfaces,
   SysUtils,
   fpcunit, testregistry, fpcunitreport, plaintestreport,
   test_isolation,

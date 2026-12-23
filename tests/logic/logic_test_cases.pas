@@ -171,6 +171,9 @@ type
     procedure TestBgmodReShadeD3D9ExportsD3DCompilerOverride;
     procedure TestBgmodReShadeProxyChangeRemovesOldProxy;
     procedure TestBgmodDisabledOptiscalerWithLeftoversPreservesGenuineDlls;
+    procedure TestBgmodDisabledOptiscalerWithReshadePreservesIdenticalSizeDlssAndStopsRetrigger;
+    procedure TestBgmodDisabledOptiscalerDeletesOnlyManifestTrackedDlls;
+    procedure TestBgmodInstallTracksNewlyAddedDllsAndPreservesPreExistingAfterReshade;
     procedure TestBgmodLauncherRuleSpacelessGameName;
     procedure TestBgmodLauncherRuleCaseInsensitive;
     procedure TestBgmodSmartLauncherResolutionAndCustomRulesMerge;
@@ -6491,6 +6494,303 @@ begin
   finally
     Lines.Free;
   end;
+end;
+
+procedure TBgmodSupervisorTests.TestBgmodDisabledOptiscalerWithReshadePreservesIdenticalSizeDlssAndStopsRetrigger;
+var
+  Proc: TProcess;
+  TestGameCfgDir, MockGameDir, MockExe, CacheDir, LogFile: string;
+  F: TextFile;
+  Lines: TStringList;
+begin
+  EnsureBgmodBinary;
+  MockGameDir := IsolatedHome + '/games/CyberpunkIdentical/bin/x64';
+  TestGameCfgDir := IsolatedHome + '/.local/share/goverlay/gameconfig/CyberpunkIdentical';
+  ForceDirectories(MockGameDir);
+  ForceDirectories(TestGameCfgDir);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := FindTestHelperExecutable('cp');
+    Proc.Parameters.Add('-f');
+    Proc.Parameters.Add(GetBgmodBinaryPath);
+    Proc.Parameters.Add(TestGameCfgDir + '/bgmod');
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    fpChmod(PChar(TestGameCfgDir + '/bgmod'), &755);
+  finally
+    Proc.Free;
+  end;
+
+  MockExe := MockGameDir + '/Cyberpunk2077.exe';
+  AssignFile(F, MockExe); Rewrite(F);
+  WriteLn(F, '#!' + FindTestHelperExecutable('sh'));
+  WriteLn(F, 'exit 0');
+  CloseFile(F);
+  fpChmod(PChar(MockExe), &755);
+
+  // Genuine game DLSS DLLs with the EXACT SAME bytes/size as optiscaler-stable cache
+  AssignFile(F, MockGameDir + '/nvngx_dlss.dll'); Rewrite(F); WriteLn(F, 'OFFICIAL_NVIDIA_DLSS_V3_7_PAYLOAD'); CloseFile(F);
+  AssignFile(F, MockGameDir + '/nvngx_dlssd.dll'); Rewrite(F); WriteLn(F, 'OFFICIAL_NVIDIA_DLSSD_V3_7_PAYLOAD'); CloseFile(F);
+
+  CacheDir := IsolatedHome + '/.local/share/goverlay/optiscaler-stable';
+  ForceDirectories(CacheDir);
+  AssignFile(F, CacheDir + '/nvngx_dlss.dll'); Rewrite(F); WriteLn(F, 'OFFICIAL_NVIDIA_DLSS_V3_7_PAYLOAD'); CloseFile(F);
+  AssignFile(F, CacheDir + '/nvngx_dlssd.dll'); Rewrite(F); WriteLn(F, 'OFFICIAL_NVIDIA_DLSSD_V3_7_PAYLOAD'); CloseFile(F);
+
+  // Seed ReShade payload
+  ForceDirectories(IsolatedHome + '/.local/share/goverlay/reshade/bin');
+  AssignFile(F, IsolatedHome + '/.local/share/goverlay/reshade/bin/ReShade64.dll'); Rewrite(F);
+  WriteLn(F, 'MOCK_RESHADE_64_PAYLOAD');
+  CloseFile(F);
+
+  // goverlay.vars has legacy OptiScaler keys plus ReShade marker
+  AssignFile(F, MockGameDir + '/goverlay.vars'); Rewrite(F);
+  WriteLn(F, 'optiscalerversion=0.7.2');
+  WriteLn(F, 'fsrversion=3.1');
+  WriteLn(F, 'dlssenablerversion=3.0');
+  WriteLn(F, 'proxydll=dxgi.dll');
+  WriteLn(F, 'upscalertype=0');
+  WriteLn(F, 'reshadeproxy=dxgi.dll');
+  CloseFile(F);
+
+  AssignFile(F, TestGameCfgDir + '/bgmod.conf'); Rewrite(F);
+  WriteLn(F, '[Config]');
+  WriteLn(F, 'SHOW_LAUNCH_SPLASH=0');
+  WriteLn(F, 'GOVERLAY_OPTISCALER=0');
+  WriteLn(F, 'GOVERLAY_RESHADE=1');
+  WriteLn(F, 'RESHADE_DLL=dxgi.dll');
+  CloseFile(F);
+
+  // Launch 1: cleans OptiScaler vars while preserving identical-size native DLSS DLLs and reshadeproxy
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := TestGameCfgDir + '/bgmod';
+    Proc.Parameters.Add(MockExe);
+    Proc.Options := [poWaitOnExit];
+    Proc.CurrentDirectory := MockGameDir;
+    Proc.Execute;
+    AssertEquals('Launch 1 should exit 0', 0, Proc.ExitStatus);
+  finally
+    Proc.Free;
+  end;
+
+  AssertTrue('nvngx_dlss.dll must survive Launch 1', FileExists(MockGameDir + '/nvngx_dlss.dll'));
+  AssertTrue('nvngx_dlssd.dll must survive Launch 1', FileExists(MockGameDir + '/nvngx_dlssd.dll'));
+  AssertTrue('goverlay.vars must still exist for ReShade', FileExists(MockGameDir + '/goverlay.vars'));
+
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(MockGameDir + '/goverlay.vars');
+    AssertTrue('reshadeproxy must remain in goverlay.vars', Pos('reshadeproxy=dxgi.dll', Lines.Text) > 0);
+    AssertEquals('optiscalerversion must be removed', 0, Pos('optiscalerversion=', Lines.Text));
+    AssertEquals('fsrversion must be removed', 0, Pos('fsrversion=', Lines.Text));
+    AssertEquals('dlssenablerversion must be removed', 0, Pos('dlssenablerversion=', Lines.Text));
+    AssertEquals('proxydll must be removed', 0, Pos('proxydll=', Lines.Text));
+    AssertEquals('upscalertype must be removed', 0, Pos('upscalertype=', Lines.Text));
+  finally
+    Lines.Free;
+  end;
+
+  LogFile := IsolatedHome + '/.local/share/goverlay/logs/CyberpunkIdentical/bgmod.log';
+  if FileExists(LogFile) then DeleteFile(LogFile);
+
+  // Launch 2: must NOT re-trigger OptiScaler leftovers cleanup
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := TestGameCfgDir + '/bgmod';
+    Proc.Parameters.Add(MockExe);
+    Proc.Options := [poWaitOnExit];
+    Proc.CurrentDirectory := MockGameDir;
+    Proc.Execute;
+    AssertEquals('Launch 2 should exit 0', 0, Proc.ExitStatus);
+  finally
+    Proc.Free;
+  end;
+
+  AssertTrue('nvngx_dlss.dll must survive Launch 2', FileExists(MockGameDir + '/nvngx_dlss.dll'));
+  AssertTrue('nvngx_dlssd.dll must survive Launch 2', FileExists(MockGameDir + '/nvngx_dlssd.dll'));
+  AssertTrue('Central bgmod.log must exist after Launch 2', FileExists(LogFile));
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(LogFile);
+    AssertTrue('Launch 2 must report no leftovers found', Pos('OptiScaler is disabled, no leftovers found.', Lines.Text) > 0);
+    AssertEquals('Launch 2 must not re-trigger OptiScaler leftovers cleanup', 0, Pos('OptiScaler leftovers detected', Lines.Text));
+  finally
+    Lines.Free;
+  end;
+end;
+
+procedure TBgmodSupervisorTests.TestBgmodDisabledOptiscalerDeletesOnlyManifestTrackedDlls;
+var
+  Proc: TProcess;
+  TestGameCfgDir, MockGameDir, MockExe, CacheDir: string;
+  F: TextFile;
+begin
+  EnsureBgmodBinary;
+  MockGameDir := IsolatedHome + '/games/ManifestTest/bin/x64';
+  TestGameCfgDir := IsolatedHome + '/.local/share/goverlay/gameconfig/ManifestTest';
+  ForceDirectories(MockGameDir);
+  ForceDirectories(TestGameCfgDir);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := FindTestHelperExecutable('cp');
+    Proc.Parameters.Add('-f');
+    Proc.Parameters.Add(GetBgmodBinaryPath);
+    Proc.Parameters.Add(TestGameCfgDir + '/bgmod');
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    fpChmod(PChar(TestGameCfgDir + '/bgmod'), &755);
+  finally
+    Proc.Free;
+  end;
+
+  MockExe := MockGameDir + '/Game.exe';
+  AssignFile(F, MockExe); Rewrite(F);
+  WriteLn(F, '#!' + FindTestHelperExecutable('sh'));
+  WriteLn(F, 'exit 0');
+  CloseFile(F);
+  fpChmod(PChar(MockExe), &755);
+
+  // Both DLLs have identical size to optiscaler-stable cache, but only nvngx_dlssd.dll is in installed_dlls
+  AssignFile(F, MockGameDir + '/nvngx_dlss.dll'); Rewrite(F); WriteLn(F, 'OFFICIAL_NVIDIA_DLSS_V3_7_PAYLOAD'); CloseFile(F);
+  AssignFile(F, MockGameDir + '/nvngx_dlssd.dll'); Rewrite(F); WriteLn(F, 'OFFICIAL_NVIDIA_DLSSD_V3_7_PAYLOAD'); CloseFile(F);
+
+  CacheDir := IsolatedHome + '/.local/share/goverlay/optiscaler-stable';
+  ForceDirectories(CacheDir);
+  AssignFile(F, CacheDir + '/nvngx_dlss.dll'); Rewrite(F); WriteLn(F, 'OFFICIAL_NVIDIA_DLSS_V3_7_PAYLOAD'); CloseFile(F);
+  AssignFile(F, CacheDir + '/nvngx_dlssd.dll'); Rewrite(F); WriteLn(F, 'OFFICIAL_NVIDIA_DLSSD_V3_7_PAYLOAD'); CloseFile(F);
+
+  AssignFile(F, MockGameDir + '/goverlay.vars'); Rewrite(F);
+  WriteLn(F, 'optiscalerversion=0.7.2');
+  WriteLn(F, 'installed_dlls=nvngx_dlssd.dll');
+  CloseFile(F);
+
+  AssignFile(F, TestGameCfgDir + '/bgmod.conf'); Rewrite(F);
+  WriteLn(F, '[Config]');
+  WriteLn(F, 'SHOW_LAUNCH_SPLASH=0');
+  WriteLn(F, 'GOVERLAY_OPTISCALER=0');
+  CloseFile(F);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := TestGameCfgDir + '/bgmod';
+    Proc.Parameters.Add(MockExe);
+    Proc.Options := [poWaitOnExit];
+    Proc.CurrentDirectory := MockGameDir;
+    Proc.Execute;
+    AssertEquals('bgmod should exit cleanly with 0', 0, Proc.ExitStatus);
+  finally
+    Proc.Free;
+  end;
+
+  AssertFalse('Manifest-tracked nvngx_dlssd.dll must be deleted', FileExists(MockGameDir + '/nvngx_dlssd.dll'));
+  AssertTrue('Untracked nvngx_dlss.dll must be preserved despite identical cache size', FileExists(MockGameDir + '/nvngx_dlss.dll'));
+end;
+
+procedure TBgmodSupervisorTests.TestBgmodInstallTracksNewlyAddedDllsAndPreservesPreExistingAfterReshade;
+var
+  Proc: TProcess;
+  TestGameCfgDir, MockGameDir, MockExe, CacheDir: string;
+  F: TextFile;
+  Lines: TStringList;
+  InstalledVal: string;
+begin
+  EnsureBgmodBinary;
+  MockGameDir := IsolatedHome + '/games/InstallTrackTest/bin/x64';
+  TestGameCfgDir := IsolatedHome + '/.local/share/goverlay/gameconfig/InstallTrackTest';
+  ForceDirectories(MockGameDir);
+  ForceDirectories(TestGameCfgDir);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := FindTestHelperExecutable('cp');
+    Proc.Parameters.Add('-f');
+    Proc.Parameters.Add(GetBgmodBinaryPath);
+    Proc.Parameters.Add(TestGameCfgDir + '/bgmod');
+    Proc.Options := [poWaitOnExit];
+    Proc.Execute;
+    fpChmod(PChar(TestGameCfgDir + '/bgmod'), &755);
+  finally
+    Proc.Free;
+  end;
+
+  MockExe := MockGameDir + '/Game.exe';
+  AssignFile(F, MockExe); Rewrite(F);
+  WriteLn(F, '#!' + FindTestHelperExecutable('sh'));
+  WriteLn(F, 'exit 0');
+  CloseFile(F);
+  fpChmod(PChar(MockExe), &755);
+
+  // Pre-existing native nvngx_dlss.dll (same size as SourceDir) + ReShade-only goverlay.vars
+  AssignFile(F, MockGameDir + '/nvngx_dlss.dll'); Rewrite(F); WriteLn(F, 'OFFICIAL_NVIDIA_DLSS_V3_7_PAYLOAD'); CloseFile(F);
+  AssignFile(F, MockGameDir + '/goverlay.vars'); Rewrite(F); WriteLn(F, 'reshadeproxy=dxgi.dll'); CloseFile(F);
+
+  // Seed optiscaler-stable SourceDir with OptiScaler.dll, nvngx_dlss.dll, and nvngx_dlssd.dll
+  CacheDir := IsolatedHome + '/.local/share/goverlay/optiscaler-stable';
+  ForceDirectories(CacheDir);
+  AssignFile(F, CacheDir + '/OptiScaler.dll'); Rewrite(F); WriteLn(F, 'MOCK_OPTISCALER_PROXY'); CloseFile(F);
+  AssignFile(F, CacheDir + '/OptiScaler.ini'); Rewrite(F); WriteLn(F, '[Config]'); CloseFile(F);
+  AssignFile(F, CacheDir + '/nvngx_dlss.dll'); Rewrite(F); WriteLn(F, 'OFFICIAL_NVIDIA_DLSS_V3_7_PAYLOAD'); CloseFile(F);
+  AssignFile(F, CacheDir + '/nvngx_dlssd.dll'); Rewrite(F); WriteLn(F, 'OFFICIAL_NVIDIA_DLSSD_V3_7_PAYLOAD'); CloseFile(F);
+  AssignFile(F, CacheDir + '/goverlay.vars'); Rewrite(F); WriteLn(F, 'optiscalerversion=0.7.2'); CloseFile(F);
+
+  // Launch 1: enable OptiScaler (using winmm.dll so it doesn't collide with dxgi.dll)
+  AssignFile(F, TestGameCfgDir + '/bgmod.conf'); Rewrite(F);
+  WriteLn(F, '[Config]');
+  WriteLn(F, 'SHOW_LAUNCH_SPLASH=0');
+  WriteLn(F, 'GOVERLAY_OPTISCALER=1');
+  WriteLn(F, 'DLL=winmm.dll');
+  CloseFile(F);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := TestGameCfgDir + '/bgmod';
+    Proc.Parameters.Add(MockExe);
+    Proc.Options := [poWaitOnExit];
+    Proc.CurrentDirectory := MockGameDir;
+    Proc.Execute;
+    AssertEquals('Launch 1 (install) should exit 0', 0, Proc.ExitStatus);
+  finally
+    Proc.Free;
+  end;
+
+  AssertTrue('nvngx_dlssd.dll must be installed', FileExists(MockGameDir + '/nvngx_dlssd.dll'));
+  AssertTrue('goverlay.vars must exist', FileExists(MockGameDir + '/goverlay.vars'));
+
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(MockGameDir + '/goverlay.vars');
+    InstalledVal := Lines.Values['installed_dlls'];
+    AssertTrue('installed_dlls must include newly added nvngx_dlssd.dll', Pos('nvngx_dlssd.dll', InstalledVal) > 0);
+    AssertEquals('installed_dlls must NOT include pre-existing nvngx_dlss.dll', 0, Pos('nvngx_dlss.dll', InstalledVal));
+  finally
+    Lines.Free;
+  end;
+
+  // Launch 2: disable OptiScaler -> pre-existing nvngx_dlss.dll restored/preserved, newly added nvngx_dlssd.dll removed
+  AssignFile(F, TestGameCfgDir + '/bgmod.conf'); Rewrite(F);
+  WriteLn(F, '[Config]');
+  WriteLn(F, 'SHOW_LAUNCH_SPLASH=0');
+  WriteLn(F, 'GOVERLAY_OPTISCALER=0');
+  WriteLn(F, 'DLL=winmm.dll');
+  CloseFile(F);
+
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := TestGameCfgDir + '/bgmod';
+    Proc.Parameters.Add(MockExe);
+    Proc.Options := [poWaitOnExit];
+    Proc.CurrentDirectory := MockGameDir;
+    Proc.Execute;
+    AssertEquals('Launch 2 (cleanup) should exit 0', 0, Proc.ExitStatus);
+  finally
+    Proc.Free;
+  end;
+
+  AssertTrue('Pre-existing nvngx_dlss.dll must be preserved after OptiScaler disable', FileExists(MockGameDir + '/nvngx_dlss.dll'));
+  AssertFalse('Newly added nvngx_dlssd.dll must be removed after OptiScaler disable', FileExists(MockGameDir + '/nvngx_dlssd.dll'));
 end;
 
 procedure TBgmodSupervisorTests.TestBgmodDisabledOptiscalerPurgesHelixSRLeftovers;

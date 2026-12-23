@@ -386,6 +386,9 @@ var
   GOverlayReshade: Boolean;
   ReshadeDllName: string;
   DllName: string;
+  OrigDllExistedBefore: array[0..25] of Boolean;
+  InstalledDllsList: TStringList;
+  PrevInstalledDlls, InstalledDllsCsv, EntryItem: string;
   OrigDlls: array[0..25] of string = (
     'd3dcompiler_47.dll',
     'amd_fidelityfx_dx12.dll',
@@ -1887,7 +1890,9 @@ end;
 //    sizes are preserved.
 function IsProxyDllName(const FileName: string): Boolean; forward;
 function ReadVarFromFile(const FilePath, Key: string): string; forward;
+procedure RemoveVarFromFile(const FilePath, Key: string); forward;
 function IsGOverlaySourcePayload(const AGameDir, ASourceDir, FileName: string): Boolean; forward;
+function IsGOverlayInstalledDll(const AGameDir, FileName: string): Boolean; forward;
 
 function IsGOverlayProxyFile(const TargetDir, FileName: string): Boolean;
 var
@@ -2041,34 +2046,68 @@ begin
       Exit(True);
 end;
 
+// Returns True when goverlay.vars in TargetDir contains any OptiScaler-specific
+// marker key. ReShade-only keys (e.g. reshadeproxy) are ignored.
+function HasOptiScalerVarsMarker(const TargetDir: string): Boolean;
+const
+  Keys: array[0..4] of string = (
+    'proxydll',
+    'upscalertype',
+    'dlssenablerversion',
+    'optiscalerversion',
+    'fsrversion'
+  );
+var
+  VarsFile: string;
+  i: Integer;
+begin
+  Result := False;
+  VarsFile := IncludeTrailingPathDelimiter(TargetDir) + 'goverlay.vars';
+  if not FileExists(VarsFile) then Exit;
+  for i := 0 to High(Keys) do
+  begin
+    if ReadVarFromFile(VarsFile, Keys[i]) <> '' then
+      Exit(True);
+  end;
+end;
+
+// Removes all OptiScaler-specific keys from goverlay.vars while preserving
+// unrelated keys such as reshadeproxy. Deletes goverlay.vars if empty.
+procedure RemoveOptiScalerVars(const TargetDir: string);
+const
+  Keys: array[0..5] of string = (
+    'proxydll',
+    'upscalertype',
+    'dlssenablerversion',
+    'optiscalerversion',
+    'fsrversion',
+    'installed_dlls'
+  );
+var
+  VarsFile: string;
+  i: Integer;
+begin
+  VarsFile := IncludeTrailingPathDelimiter(TargetDir) + 'goverlay.vars';
+  if not FileExists(VarsFile) then Exit;
+  for i := 0 to High(Keys) do
+    RemoveVarFromFile(VarsFile, Keys[i]);
+end;
+
 // Returns True only when actual OptiScaler/upscaler leftovers are present.
 // A goverlay.vars file containing only reshadeproxy (ReShade metadata) must
 // NOT trigger OptiScaler cleanup.
 function HasOptiScalerLeftovers(const TargetDir, ADllName: string): Boolean;
 var
   VarsFile, GamePath: string;
-  Keys: array[0..4] of string;
-  i: Integer;
 begin
   Result := False;
   GamePath := IncludeTrailingPathDelimiter(TargetDir);
   VarsFile := GamePath + 'goverlay.vars';
 
-  if FileExists(VarsFile) then
+  if HasOptiScalerVarsMarker(TargetDir) then
   begin
-    Keys[0] := 'proxydll';
-    Keys[1] := 'upscalertype';
-    Keys[2] := 'dlssenablerversion';
-    Keys[3] := 'optiscalerversion';
-    Keys[4] := 'fsrversion';
-    for i := 0 to High(Keys) do
-    begin
-      if ReadVarFromFile(VarsFile, Keys[i]) <> '' then
-      begin
-        Result := True;
-        Exit;
-      end;
-    end;
+    Result := True;
+    Exit;
   end;
 
   if FileExists(GamePath + 'OptiScaler.dll') or
@@ -2538,7 +2577,7 @@ begin
     end
     else if LowerCase(ExtractFileExt(FileName)) = '.dll' then
     begin
-      if IsGOverlaySourcePayload(TargetDir, SourceDir, FileName) then
+      if IsGOverlayInstalledDll(TargetDir, FileName) then
         SafeDeleteFile(FullFile)
       else
         Log('Skipping deletion of non-GOverlay DLL: ' + FullFile);
@@ -2631,9 +2670,15 @@ begin
     Exit;
   end;
 
-  if FileExists(IncludeTrailingPathDelimiter(GameDir) + 'goverlay.vars') then
+  if IsProxyDllName(DllFile) and IsReShadeBinary(FullSrc) then
   begin
-    // If goverlay.vars exists, this game folder previously had a GOverlay installation.
+    Log('Skipping backup of ReShade binary: ' + DllFile);
+    Exit;
+  end;
+
+  if HasOptiScalerVarsMarker(GameDir) then
+  begin
+    // If OptiScaler markers exist in goverlay.vars, this game folder previously had an OptiScaler installation.
     // For proxy DLLs (like dxgi.dll, version.dll) or mod files matching SourceDir,
     // do NOT back up as original.
     // However, if FullSrc is a native game file that was never backed up (e.g. newly supported
@@ -3718,6 +3763,36 @@ begin
   end;
 end;
 
+// Returns True only when FileName is explicitly recorded in goverlay.vars'
+// installed_dlls manifest (meaning GOverlay copied it into an empty slot).
+function IsGOverlayInstalledDll(const AGameDir, FileName: string): Boolean;
+var
+  VarsFile, RawList, Item: string;
+  P: Integer;
+begin
+  Result := False;
+  if (AGameDir = '') or (FileName = '') then Exit;
+  VarsFile := IncludeTrailingPathDelimiter(AGameDir) + 'goverlay.vars';
+  if not FileExists(VarsFile) then Exit;
+  RawList := ReadVarFromFile(VarsFile, 'installed_dlls');
+  while RawList <> '' do
+  begin
+    P := Pos(',', RawList);
+    if P > 0 then
+    begin
+      Item := Trim(Copy(RawList, 1, P - 1));
+      Delete(RawList, 1, P);
+    end
+    else
+    begin
+      Item := Trim(RawList);
+      RawList := '';
+    end;
+    if (Item <> '') and SameText(Item, FileName) then
+      Exit(True);
+  end;
+end;
+
 // True only when the game file exists and its size matches the payload
 // distributed by GOverlay in ASourceDir (or standard central cache folders).
 // When no source payload exists (or sizes differ), the file is treated as genuine
@@ -3856,10 +3931,7 @@ begin
   end;
 
   if GOverlayReshade then
-  begin
-    RemoveVarFromFile(IncludeTrailingPathDelimiter(AGameDir) + 'goverlay.vars', 'proxydll');
-    RemoveVarFromFile(IncludeTrailingPathDelimiter(AGameDir) + 'goverlay.vars', 'upscalertype');
-  end
+    RemoveOptiScalerVars(AGameDir)
   else
     SafeDeleteFile(IncludeTrailingPathDelimiter(AGameDir) + 'goverlay.vars');
 end;
@@ -6215,6 +6287,9 @@ begin
         else
         begin
           Log('Installing/Updating OptiScaler files in game directory...');
+          PrevInstalledDlls := ReadVarFromFile(IncludeTrailingPathDelimiter(GameDir) + 'goverlay.vars', 'installed_dlls');
+          for i := 0 to High(OrigDlls) do
+            OrigDllExistedBefore[i] := FileExists(IncludeTrailingPathDelimiter(GameDir) + OrigDlls[i]);
           // 1. Cleanup old injectors
           SafeDeleteFile(IncludeTrailingPathDelimiter(GameDir) + 'nvngx.dll');
           SafeDeleteFile(IncludeTrailingPathDelimiter(GameDir) + '_nvngx.dll');
@@ -6775,6 +6850,46 @@ begin
           SafeCopyFile(ConfigDir + 'goverlay.vars', IncludeTrailingPathDelimiter(GameDir) + 'goverlay.vars');
           WriteVarToFile(IncludeTrailingPathDelimiter(GameDir) + 'goverlay.vars', 'upscalertype', IntToStr(UpscalerType));
           WriteVarToFile(IncludeTrailingPathDelimiter(GameDir) + 'goverlay.vars', 'proxydll', DllName);
+
+          // Record newly-installed OrigDlls so cleanup only deletes DLLs GOverlay added.
+          InstalledDllsList := TStringList.Create;
+          try
+            InstalledDllsList.CaseSensitive := False;
+            InstalledDllsList.Duplicates := dupIgnore;
+            while PrevInstalledDlls <> '' do
+            begin
+              if Pos(',', PrevInstalledDlls) > 0 then
+              begin
+                EntryItem := Trim(Copy(PrevInstalledDlls, 1, Pos(',', PrevInstalledDlls) - 1));
+                Delete(PrevInstalledDlls, 1, Pos(',', PrevInstalledDlls));
+              end
+              else
+              begin
+                EntryItem := Trim(PrevInstalledDlls);
+                PrevInstalledDlls := '';
+              end;
+              if (EntryItem <> '') and (InstalledDllsList.IndexOf(EntryItem) < 0) then
+                InstalledDllsList.Add(EntryItem);
+            end;
+            for i := 0 to High(OrigDlls) do
+            begin
+              if (not OrigDllExistedBefore[i]) and
+                 FileExists(IncludeTrailingPathDelimiter(GameDir) + OrigDlls[i]) and
+                 (InstalledDllsList.IndexOf(OrigDlls[i]) < 0) then
+                InstalledDllsList.Add(OrigDlls[i]);
+            end;
+            InstalledDllsCsv := '';
+            for i := 0 to InstalledDllsList.Count - 1 do
+            begin
+              if InstalledDllsCsv <> '' then
+                InstalledDllsCsv := InstalledDllsCsv + ',';
+              InstalledDllsCsv := InstalledDllsCsv + InstalledDllsList[i];
+            end;
+            if InstalledDllsCsv <> '' then
+              WriteVarToFile(IncludeTrailingPathDelimiter(GameDir) + 'goverlay.vars', 'installed_dlls', InstalledDllsCsv);
+          finally
+            InstalledDllsList.Free;
+          end;
         end;
       end
       else
@@ -6804,10 +6919,7 @@ begin
           SafeDeleteFile(IncludeTrailingPathDelimiter(GameDir) + 'OptiScaler.log');
           SafeDeleteFile(IncludeTrailingPathDelimiter(GameDir) + 'OptiScaler.asi');
           if GOverlayReshade then
-          begin
-            RemoveVarFromFile(IncludeTrailingPathDelimiter(GameDir) + 'goverlay.vars', 'proxydll');
-            RemoveVarFromFile(IncludeTrailingPathDelimiter(GameDir) + 'goverlay.vars', 'upscalertype');
-          end
+            RemoveOptiScalerVars(GameDir)
           else
             SafeDeleteFile(IncludeTrailingPathDelimiter(GameDir) + 'goverlay.vars');
           SafeDeleteFile(IncludeTrailingPathDelimiter(GameDir) + 'nvapi64.dll');
@@ -6948,7 +7060,8 @@ begin
           begin
             TargetReShadeDll := ReshadeDllName;
             Log('Deploying ReShade runtime as ' + TargetReShadeDll + ' into game directory...');
-            SafeBackupFile(GameDir, BackupsDir, TargetReShadeDll);
+            if not SameText(TargetReShadeDll, PrevUpscalerProxy) then
+              SafeBackupFile(GameDir, BackupsDir, TargetReShadeDll);
             if not SameText(PrevReshadeProxy, TargetReShadeDll) then
               BackupBeforeNewReShadeName(GameDir, BackupsDir, TargetReShadeDll, PrevUpscalerProxy);
             SafeCopyFile(ReShadeSrcDll, IncludeTrailingPathDelimiter(GameDir) + TargetReShadeDll);

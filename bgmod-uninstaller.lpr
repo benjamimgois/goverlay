@@ -927,6 +927,36 @@ end;
 
 // True only when the game file exists and its size matches the payload
 // distributed by GOverlay in ASourceDir. When no source payload exists (or
+// Returns True only when FileName is explicitly recorded in goverlay.vars'
+// installed_dlls manifest (meaning GOverlay copied it into an empty slot).
+function IsGOverlayInstalledDll(const AGameDir, FileName: string): Boolean;
+var
+  VarsFile, RawList, Item: string;
+  P: Integer;
+begin
+  Result := False;
+  if (AGameDir = '') or (FileName = '') then Exit;
+  VarsFile := IncludeTrailingPathDelimiter(AGameDir) + 'goverlay.vars';
+  if not FileExists(VarsFile) then Exit;
+  RawList := ReadVarFromFile(VarsFile, 'installed_dlls');
+  while RawList <> '' do
+  begin
+    P := Pos(',', RawList);
+    if P > 0 then
+    begin
+      Item := Trim(Copy(RawList, 1, P - 1));
+      Delete(RawList, 1, P);
+    end
+    else
+    begin
+      Item := Trim(RawList);
+      RawList := '';
+    end;
+    if (Item <> '') and SameText(Item, FileName) then
+      Exit(True);
+  end;
+end;
+
 // sizes differ), the file is treated as genuine and must not be deleted.
 function IsGOverlaySourcePayload(const AGameDir, ASourceDir, FileName: string): Boolean;
 var
@@ -1381,7 +1411,7 @@ begin
       SafeCleanOrRestore(GameDir, BackupsDir, 'ReShade64.dll', False);
       SafeCleanOrRestore(GameDir, BackupsDir, 'ReShade32.dll', False);
       SafeCleanOrRestore(GameDir, BackupsDir, 'OptiScaler.ini', False);
-      SafeCleanOrRestore(GameDir, BackupsDir, 'amd_fidelityfx_loader_dx12.dll', False);
+      SafeCleanOrRestore(GameDir, BackupsDir, 'amd_fidelityfx_loader_dx12.dll', not IsGOverlayInstalledDll(GameDir, 'amd_fidelityfx_loader_dx12.dll'));
       SafeCleanOrRestore(GameDir, BackupsDir, 'OptiScaler.log', False);
       SafeCleanOrRestore(GameDir, BackupsDir, 'OptiScaler.asi', False);
       SafeCleanOrRestore(GameDir, BackupsDir, 'dlssg_to_fsr3_amd_is_better.dll', False);
@@ -1393,9 +1423,9 @@ begin
       SafeCleanOrRestore(GameDir, BackupsDir, 'fakenvapi.dll', False);
       SafeCleanOrRestore(GameDir, BackupsDir, 'nvngx.dll', True);
       SafeCleanOrRestore(GameDir, BackupsDir, 'nvngx.ini', False);
-      SafeCleanOrRestore(GameDir, BackupsDir, 'nvngx_dlss.dll', True);
-      SafeCleanOrRestore(GameDir, BackupsDir, 'nvngx_dlssd.dll', True);
-      SafeCleanOrRestore(GameDir, BackupsDir, 'nvngx_dlssg.dll', True);
+      SafeCleanOrRestore(GameDir, BackupsDir, 'nvngx_dlss.dll', not IsGOverlayInstalledDll(GameDir, 'nvngx_dlss.dll'));
+      SafeCleanOrRestore(GameDir, BackupsDir, 'nvngx_dlssd.dll', not IsGOverlayInstalledDll(GameDir, 'nvngx_dlssd.dll'));
+      SafeCleanOrRestore(GameDir, BackupsDir, 'nvngx_dlssg.dll', not IsGOverlayInstalledDll(GameDir, 'nvngx_dlssg.dll'));
       SafeCleanOrRestore(GameDir, BackupsDir, 'dlss-enabler.dll', False);
       SafeCleanOrRestore(GameDir, BackupsDir, 'dlss-enabler-upscaler.dll', False);
       SafeCleanOrRestore(GameDir, BackupsDir, 'dlss-enabler.log', False);
@@ -1413,18 +1443,19 @@ begin
       SafeCleanOrRestore(GameDir, BackupsDir, 'sl.interposer.dll', True);
       SafeCleanOrRestore(GameDir, BackupsDir, 'sl.pcl.dll', True);
 
-      // Optional Streamline plugin DLLs: restore if backup exists, otherwise safe to delete
-      SafeCleanOrRestore(GameDir, BackupsDir, 'sl.deepdvc.dll', False);
-      SafeCleanOrRestore(GameDir, BackupsDir, 'sl.directsr.dll', False);
-      SafeCleanOrRestore(GameDir, BackupsDir, 'sl.dlss.dll', False);
-      SafeCleanOrRestore(GameDir, BackupsDir, 'sl.dlss_d.dll', False);
-      SafeCleanOrRestore(GameDir, BackupsDir, 'sl.dlss_g.dll', False);
-      SafeCleanOrRestore(GameDir, BackupsDir, 'sl.imgui.dll', False);
-      SafeCleanOrRestore(GameDir, BackupsDir, 'sl.nis.dll', False);
-      SafeCleanOrRestore(GameDir, BackupsDir, 'sl.nvperf.dll', False);
-      SafeCleanOrRestore(GameDir, BackupsDir, 'sl.reflex.dll', False);
-      SafeCleanOrRestore(GameDir, BackupsDir, 'sl.template.dll', False);
-      SafeCleanOrRestore(GameDir, BackupsDir, 'sl.reflex_vk.dll', False);
+      // Optional Streamline plugin DLLs: restore if backup exists, delete only if
+      // explicitly recorded in installed_dlls manifest.
+      SafeCleanOrRestore(GameDir, BackupsDir, 'sl.deepdvc.dll', not IsGOverlayInstalledDll(GameDir, 'sl.deepdvc.dll'));
+      SafeCleanOrRestore(GameDir, BackupsDir, 'sl.directsr.dll', not IsGOverlayInstalledDll(GameDir, 'sl.directsr.dll'));
+      SafeCleanOrRestore(GameDir, BackupsDir, 'sl.dlss.dll', not IsGOverlayInstalledDll(GameDir, 'sl.dlss.dll'));
+      SafeCleanOrRestore(GameDir, BackupsDir, 'sl.dlss_d.dll', not IsGOverlayInstalledDll(GameDir, 'sl.dlss_d.dll'));
+      SafeCleanOrRestore(GameDir, BackupsDir, 'sl.dlss_g.dll', not IsGOverlayInstalledDll(GameDir, 'sl.dlss_g.dll'));
+      SafeCleanOrRestore(GameDir, BackupsDir, 'sl.imgui.dll', not IsGOverlayInstalledDll(GameDir, 'sl.imgui.dll'));
+      SafeCleanOrRestore(GameDir, BackupsDir, 'sl.nis.dll', not IsGOverlayInstalledDll(GameDir, 'sl.nis.dll'));
+      SafeCleanOrRestore(GameDir, BackupsDir, 'sl.nvperf.dll', not IsGOverlayInstalledDll(GameDir, 'sl.nvperf.dll'));
+      SafeCleanOrRestore(GameDir, BackupsDir, 'sl.reflex.dll', not IsGOverlayInstalledDll(GameDir, 'sl.reflex.dll'));
+      SafeCleanOrRestore(GameDir, BackupsDir, 'sl.template.dll', not IsGOverlayInstalledDll(GameDir, 'sl.template.dll'));
+      SafeCleanOrRestore(GameDir, BackupsDir, 'sl.reflex_vk.dll', not IsGOverlayInstalledDll(GameDir, 'sl.reflex_vk.dll'));
       SafeCleanOrRestore(GameDir, BackupsDir, 'sl.common.log', False);
       SafeCleanOrRestore(GameDir, BackupsDir, 'sl.interposer.log', False);
       SafeCleanOrRestore(GameDir, BackupsDir, 'MangoHud.conf', False);
