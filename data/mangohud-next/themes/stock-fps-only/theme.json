@@ -1,0 +1,17 @@
+{
+  "name" : "FPS Only",
+  "author" : "flightlessmango (MangoHud)",
+  "description" : "Minimal MangoHud Next counter showing only FPS.",
+  "category" : "stock",
+  "tags" : [
+    "stock",
+    "minimal",
+    "fps",
+    "compact",
+    "mangohud"
+  ],
+  "featured" : false,
+  "layout" : "layout.json",
+  "yaml" : "theme.yml",
+  "preview" : "preview.png"
+}

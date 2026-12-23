@@ -9,6 +9,7 @@ uses
 
 const
   STOCK_THEME_ID = '__stock__';
+  STOCK_BASIC_THEME_ID = 'stock-basic';
 
 type
   { TMangoHudNextTheme }
@@ -329,6 +330,7 @@ begin
 
           Theme.YamlPath := ThemeDir + YamlRel;
           Theme.LayoutPath := ThemeDir + LayoutRel;
+          Theme.IsStock := (not AIsUser) and (Theme.Category = 'stock');
           Theme.IsEditable := FileExists(Theme.LayoutPath);
           if FileExists(ThemeDir + PrevRel) then
             Theme.PreviewPath := ThemeDir + PrevRel
@@ -356,6 +358,18 @@ begin
   end;
 end;
 
+function StockOrderRank(const AId: string): Integer;
+var
+  Lower: string;
+begin
+  Lower := LowerCase(Trim(AId));
+  if Lower = 'stock-basic' then Exit(0);
+  if Lower = 'stock-full' then Exit(1);
+  if Lower = 'stock-horizontal' then Exit(2);
+  if Lower = 'stock-fps-only' then Exit(3);
+  Result := 4;
+end;
+
 procedure TMangoHudNextThemeRegistry.SortThemes;
 var
   i, j: Integer;
@@ -372,6 +386,13 @@ begin
         SwapNeeded := True
       else if A.IsStock and (not B.IsStock) then
         SwapNeeded := False
+      else if A.IsStock and B.IsStock then
+      begin
+        if StockOrderRank(A.Id) > StockOrderRank(B.Id) then
+          SwapNeeded := True
+        else if (StockOrderRank(A.Id) = StockOrderRank(B.Id)) and (CompareText(A.Name, B.Name) > 0) then
+          SwapNeeded := True;
+      end
       else if (not A.Featured) and B.Featured then
         SwapNeeded := True
       else if (A.Featured = B.Featured) and (CompareText(A.Name, B.Name) > 0) then
@@ -385,31 +406,8 @@ begin
 end;
 
 procedure TMangoHudNextThemeRegistry.ScanDirectories(const ABuiltInDir, AUserDir: string);
-var
-  StockTheme: TMangoHudNextTheme;
 begin
   Clear;
-
-  StockTheme := TMangoHudNextTheme.Create;
-  StockTheme.Id := STOCK_THEME_ID;
-  StockTheme.Name := 'Stock';
-  StockTheme.Author := 'flightlessmango (MangoHud)';
-  StockTheme.Description := 'Upstream MangoHud Next default HUD, customizable via Layouts & Color Theme above.';
-  StockTheme.Category := 'builtin';
-  StockTheme.Tags.Add('stock');
-  StockTheme.Tags.Add('default');
-  StockTheme.Tags.Add('mangohud');
-  StockTheme.Tags.Add('upstream');
-  StockTheme.Featured := True;
-  StockTheme.IsUserTheme := False;
-  StockTheme.IsStock := True;
-  StockTheme.IsEditable := True;
-  StockTheme.FolderPath := '';
-  StockTheme.YamlPath := '';
-  StockTheme.LayoutPath := '';
-  StockTheme.PreviewPath := ResolveStockPreviewPath(ABuiltInDir);
-  FThemes.Add(StockTheme);
-
   ScanRoot(ABuiltInDir, False);
   ScanRoot(AUserDir, True);
   SortThemes;
@@ -431,8 +429,16 @@ end;
 function TMangoHudNextThemeRegistry.FindById(const AId: string): TMangoHudNextTheme;
 var
   Idx: Integer;
+  LookupId: string;
 begin
-  Idx := IndexOfId(AId);
+  LookupId := Trim(AId);
+  if (LookupId = '') or SameText(LookupId, STOCK_THEME_ID) then
+  begin
+    Idx := IndexOfId(STOCK_BASIC_THEME_ID);
+    if Idx >= 0 then
+      Exit(TMangoHudNextTheme(FThemes[Idx]));
+  end;
+  Idx := IndexOfId(LookupId);
   if Idx >= 0 then
     Result := TMangoHudNextTheme(FThemes[Idx])
   else

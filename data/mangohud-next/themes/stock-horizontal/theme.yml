@@ -1,0 +1,11 @@
+hud:
+  windows:
+    - position: [10, 10]
+      background: true
+      table:
+        padding: 4
+        col_gap: 12
+        row_gap: -2
+        trim_background: true
+        rows:
+        - [ {text: "GPU", color: "2e9762"}, {value: [GPU, 0, LOAD], color: "ffffff"}, {value: [GPU, 0, TEMP], color: "ffffff", separator: "|"}, {text: "CPU", color: "2e97cb"}, {value: [CPU, LOAD], color: "ffffff"}, {value: [CPU, TEMP], color: "ffffff", separator: "|"}, {value: ENGINE_NAME, color: "eb5b5b"}, {value: FPS, color: "ffffff"}, {value: FRAMETIME, color: "ffffff"} ]

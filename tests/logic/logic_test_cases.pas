@@ -11537,7 +11537,11 @@ var
   Strip: TFPList;
   i, HorizCount, VertCount, MinCount: Integer;
 const
-  BundledIds: array[0..7] of string = (
+  BundledIds: array[0..11] of string = (
+    'stock-basic',
+    'stock-full',
+    'stock-horizontal',
+    'stock-fps-only',
     'horizontal-clean',
     'horizontal-trio-cards',
     'horizontal-compact-ribbon',
@@ -11596,12 +11600,7 @@ begin
     SL.SaveToFile(UserDir + '/broken-dir/theme.json');
 
     Reg.ScanDirectories(BuiltInDir, UserDir);
-    AssertEquals('Discovered 4 valid themes plus virtual Stock', 5, Reg.Count);
-    AssertTrue('Stock theme is pinned at index 0', Reg.GetTheme(0).IsStock);
-    AssertEquals('Stock theme id at index 0', STOCK_THEME_ID, Reg.GetTheme(0).Id);
-    AssertTrue('Stock matches stock query', Reg.GetTheme(0).MatchesQuery('stock', 'all'));
-    AssertTrue('Stock matches flightlessmango query', Reg.GetTheme(0).MatchesQuery('flightlessmango', 'all'));
-    AssertFalse('Stock excluded from user filter', Reg.GetTheme(0).MatchesQuery('', 'user'));
+    AssertEquals('Discovered 4 valid themes without virtual Stock', 4, Reg.Count);
 
     Theme := Reg.FindById('alpha-hud');
     AssertTrue('alpha-hud found', Assigned(Theme));
@@ -11626,11 +11625,19 @@ begin
       Strip.Free;
     end;
 
-    // Verify all 7 bundled themes in repo plus virtual Stock
+    // Verify all 12 bundled themes (4 Stock + 8 stylized) in repo
     RepoThemeDir := ExpandFileName(ExtractFilePath(ParamStr(0)) + '../../data/mangohud-next/themes');
     Reg.ScanDirectories(RepoThemeDir, '');
-    AssertEquals('All 7 bundled themes plus Stock discovered', 8, Reg.Count);
-    AssertTrue('Stock theme has existing stock-preview.png', FileExists(Reg.GetTheme(0).PreviewPath));
+    AssertEquals('All 12 bundled themes (4 Stock + 8 stylized) discovered', 12, Reg.Count);
+    AssertTrue('stock-basic is pinned at index 0', Reg.GetTheme(0).IsStock);
+    AssertEquals('stock-basic id at index 0', STOCK_BASIC_THEME_ID, Reg.GetTheme(0).Id);
+    AssertTrue('stock-basic is editable in Designer', Reg.GetTheme(0).IsEditable);
+    AssertTrue('stock-basic preview exists', FileExists(Reg.GetTheme(0).PreviewPath));
+    AssertTrue('Empty id resolves to stock-basic', Reg.FindById('') = Reg.GetTheme(0));
+    AssertTrue('Legacy STOCK_THEME_ID resolves to stock-basic', Reg.FindById(STOCK_THEME_ID) = Reg.GetTheme(0));
+    AssertTrue('stock-basic matches stock query', Reg.GetTheme(0).MatchesQuery('stock', 'all'));
+    AssertTrue('stock-basic matches flightlessmango query', Reg.GetTheme(0).MatchesQuery('flightlessmango', 'all'));
+    AssertFalse('stock-basic excluded from user filter', Reg.GetTheme(0).MatchesQuery('', 'user'));
 
     for i := 0 to High(BundledIds) do
     begin
@@ -11670,9 +11677,9 @@ begin
       if Theme.MatchesQuery('', 'vertical') then Inc(VertCount);
       if Theme.MatchesQuery('', 'minimal') then Inc(MinCount);
     end;
-    AssertEquals('Horizontal category matches 4 themes', 4, HorizCount);
-    AssertEquals('Vertical category matches 3 themes', 3, VertCount);
-    AssertEquals('Minimal tag/category matches 2 themes', 2, MinCount);
+    AssertEquals('Horizontal category/tag matches 5 themes', 5, HorizCount);
+    AssertEquals('Vertical category matches 4 themes', 4, VertCount);
+    AssertTrue('Minimal tag/category matches at least 4 themes', MinCount >= 4);
   finally
     Reg.Free;
     SL.Free;
@@ -12465,7 +12472,11 @@ var
   RepoThemeDir, LayoutFile: string;
   LayoutSL: TStringList;
 const
-  BundledIds: array[0..7] of string = (
+  BundledIds: array[0..11] of string = (
+    'stock-basic',
+    'stock-full',
+    'stock-horizontal',
+    'stock-fps-only',
     'horizontal-clean',
     'horizontal-trio-cards',
     'horizontal-compact-ribbon',

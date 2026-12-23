@@ -1,0 +1,39 @@
+{
+  "version" : 1,
+  "canvas_width" : 1920,
+  "canvas_height" : 1080,
+  "windows" : [
+    {
+      "title" : "FPS Only",
+      "pos_x" : 10,
+      "pos_y" : 10,
+      "anchor" : "top_left",
+      "margin_x" : 32,
+      "margin_y" : 32,
+      "background" : true,
+      "section_direction" : "vertical",
+      "section_gap" : 8,
+      "sections" : [
+        {
+          "title" : "FPS",
+          "padding" : 4,
+          "col_gap" : 8,
+          "row_gap" : -2,
+          "trim_background" : true,
+          "rows" : [
+            {
+              "chips" : [
+                {
+                  "kind" : "metric",
+                  "metric_key" : "FPS",
+                  "color" : "ffffff",
+                  "role" : "text"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

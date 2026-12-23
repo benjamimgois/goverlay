@@ -1,0 +1,24 @@
+hud:
+  windows:
+    - position: [10, 10]
+      background: true
+      table:
+        padding: 6
+        col_gap: 8
+        row_gap: 0
+        rows:
+        - [ {text: "GPU", color: "2e9762"}, {value: [GPU, 0, NAME], color: "ffffff"}, {value: [GPU, 0, LOAD], color: "ffffff"} ]
+        - [ null, {value: [GPU, 0, TEMP], color: "ffffff"}, {value: [GPU, 0, JUNCTION_TEMP], color: "ffffff"} ]
+        - [ null, {value: [GPU, 0, CORE_CLOCK], color: "ffffff"}, {value: [GPU, 0, POWER], color: "ffffff"} ]
+        - [ null, {value: [GPU, 0, VOLTAGE], color: "ffffff"}, {value: [GPU, 0, FAN_SPEED], color: "ffffff"} ]
+        - [ {text: "VRAM", color: "ad64c1"}, {format: "%.1f / %.1f", values: [[GPU, 0, VRAM_USED], [GPU, 0, VRAM_TOTAL]], color: "ffffff"}, {value: [GPU, 0, VRAM_CLOCK], color: "ffffff"} ]
+        - [ {text: "CPU", color: "2e97cb"}, {value: [CPU, LOAD], color: "ffffff"}, {value: [CPU, MAX_LOAD], color: "ffffff"} ]
+        - [ null, {value: [CPU, FREQ], color: "ffffff"}, {value: [CPU, TEMP], color: "ffffff"} ]
+        - [ null, {value: [CPU, POWER], color: "ffffff"} ]
+        - [ {text: "RAM", color: "c26693"}, {format: "%.1f / %.1f", values: [[RAM, USED], [RAM, TOTAL]], color: "ffffff"}, {value: [RAM, SWAP_USED], color: "ffffff"} ]
+        - [ {value: ENGINE_NAME, color: "eb5b5b"}, {value: FPS, color: "ffffff"}, {value: FRAMETIME, color: "ffffff"} ]
+        - [ {text: "Min/Max", color: "eb5b5b"}, {value: FRAMETIME_MIN, precision: 2, color: "ffffff"}, {value: FRAMETIME_MAX, precision: 2, color: "ffffff"} ]
+        - [ {graph: FRAMETIMES, colspan: 3} ]
+        - [ {text: "Driver", color: "ffffff"}, {value: VULKAN_DRIVER, color: "ffffff"}, {value: RESOLUTION, color: "ffffff"} ]
+        - [ {text: "Wine", color: "ffffff"}, {value: WINE_VERSION, color: "ffffff"}, {value: WINESYNC, color: "ffffff"} ]
+        - [ {text: "System", color: "ffffff"}, {value: KERNEL, color: "ffffff"}, {value: GAMEMODE, color: "ffffff"} ]

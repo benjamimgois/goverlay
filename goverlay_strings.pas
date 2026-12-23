@@ -96,6 +96,7 @@ resourcestring
   rsMhNextThemesTab = 'Themes';
   rsMhThemesSearchHint = 'Search themes…';
   rsMhThemesCatAll = 'All';
+  rsMhThemesCatStock = 'Stock';
   rsMhThemesCatHorizontal = 'Horizontal';
   rsMhThemesCatVertical = 'Vertical';
   rsMhThemesCatMinimal = 'Minimal';

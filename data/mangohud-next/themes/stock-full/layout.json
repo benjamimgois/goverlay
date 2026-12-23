@@ -1,0 +1,355 @@
+{
+  "version" : 1,
+  "canvas_width" : 1920,
+  "canvas_height" : 1080,
+  "windows" : [
+    {
+      "title" : "Detailed HUD",
+      "pos_x" : 10,
+      "pos_y" : 10,
+      "anchor" : "top_left",
+      "margin_x" : 32,
+      "margin_y" : 32,
+      "background" : true,
+      "section_direction" : "vertical",
+      "section_gap" : 8,
+      "sections" : [
+        {
+          "title" : "Hardware & Telemetry",
+          "padding" : 6,
+          "col_gap" : 8,
+          "row_gap" : 0,
+          "rows" : [
+            {
+              "chips" : [
+                {
+                  "kind" : "text",
+                  "metric_key" : "FPS",
+                  "text" : "GPU",
+                  "color" : "2e9762"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "GPU.NAME",
+                  "gpu_index" : 0,
+                  "color" : "ffffff",
+                  "role" : "text"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "GPU.LOAD",
+                  "gpu_index" : 0,
+                  "color" : "ffffff",
+                  "role" : "text"
+                }
+              ]
+            },
+            {
+              "chips" : [
+                {
+                  "kind" : "spacer",
+                  "metric_key" : "FPS"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "GPU.TEMP",
+                  "gpu_index" : 0,
+                  "color" : "ffffff",
+                  "role" : "text"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "GPU.JUNCTION_TEMP",
+                  "gpu_index" : 0,
+                  "color" : "ffffff",
+                  "role" : "text"
+                }
+              ]
+            },
+            {
+              "chips" : [
+                {
+                  "kind" : "spacer",
+                  "metric_key" : "FPS"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "GPU.CORE_CLOCK",
+                  "gpu_index" : 0,
+                  "color" : "ffffff",
+                  "role" : "text"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "GPU.POWER",
+                  "gpu_index" : 0,
+                  "color" : "ffffff",
+                  "role" : "text"
+                }
+              ]
+            },
+            {
+              "chips" : [
+                {
+                  "kind" : "spacer",
+                  "metric_key" : "FPS"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "GPU.VOLTAGE",
+                  "gpu_index" : 0,
+                  "color" : "ffffff",
+                  "role" : "text"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "GPU.FAN_SPEED",
+                  "gpu_index" : 0,
+                  "color" : "ffffff",
+                  "role" : "text"
+                }
+              ]
+            },
+            {
+              "chips" : [
+                {
+                  "kind" : "text",
+                  "metric_key" : "FPS",
+                  "text" : "VRAM",
+                  "color" : "ad64c1"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "GPU.VRAM_USED_TOTAL",
+                  "gpu_index" : 0,
+                  "color" : "ffffff",
+                  "role" : "text"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "GPU.VRAM_CLOCK",
+                  "gpu_index" : 0,
+                  "color" : "ffffff",
+                  "role" : "text"
+                }
+              ]
+            },
+            {
+              "chips" : [
+                {
+                  "kind" : "text",
+                  "metric_key" : "FPS",
+                  "text" : "CPU",
+                  "color" : "2e97cb"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "CPU.LOAD",
+                  "gpu_index" : 0,
+                  "color" : "ffffff",
+                  "role" : "text"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "CPU.MAX_LOAD",
+                  "gpu_index" : 0,
+                  "color" : "ffffff",
+                  "role" : "text"
+                }
+              ]
+            },
+            {
+              "chips" : [
+                {
+                  "kind" : "spacer",
+                  "metric_key" : "FPS"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "CPU.FREQ",
+                  "gpu_index" : 0,
+                  "color" : "ffffff",
+                  "role" : "text"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "CPU.TEMP",
+                  "gpu_index" : 0,
+                  "color" : "ffffff",
+                  "role" : "text"
+                }
+              ]
+            },
+            {
+              "chips" : [
+                {
+                  "kind" : "spacer",
+                  "metric_key" : "FPS"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "CPU.POWER",
+                  "gpu_index" : 0,
+                  "color" : "ffffff",
+                  "role" : "text"
+                }
+              ]
+            },
+            {
+              "chips" : [
+                {
+                  "kind" : "text",
+                  "metric_key" : "FPS",
+                  "text" : "RAM",
+                  "color" : "c26693"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "RAM.USED_TOTAL",
+                  "gpu_index" : 0,
+                  "color" : "ffffff",
+                  "role" : "text"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "RAM.SWAP_USED",
+                  "gpu_index" : 0,
+                  "color" : "ffffff",
+                  "role" : "text"
+                }
+              ]
+            },
+            {
+              "chips" : [
+                {
+                  "kind" : "metric",
+                  "metric_key" : "ENGINE_NAME",
+                  "color" : "eb5b5b",
+                  "role" : "engine"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "FPS",
+                  "color" : "ffffff",
+                  "role" : "text"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "FRAMETIME",
+                  "color" : "ffffff",
+                  "role" : "text"
+                }
+              ]
+            },
+            {
+              "chips" : [
+                {
+                  "kind" : "text",
+                  "metric_key" : "FPS",
+                  "text" : "Min/Max",
+                  "color" : "eb5b5b",
+                  "role" : "engine"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "FRAMETIME_MIN",
+                  "precision" : 2,
+                  "color" : "ffffff",
+                  "role" : "text"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "FRAMETIME_MAX",
+                  "precision" : 2,
+                  "color" : "ffffff",
+                  "role" : "text"
+                }
+              ]
+            },
+            {
+              "chips" : [
+                {
+                  "kind" : "graph",
+                  "metric_key" : "FRAMETIMES",
+                  "colspan" : 3
+                }
+              ]
+            },
+            {
+              "chips" : [
+                {
+                  "kind" : "text",
+                  "metric_key" : "FPS",
+                  "text" : "Driver",
+                  "color" : "ffffff"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "VULKAN_DRIVER",
+                  "gpu_index" : 0,
+                  "color" : "ffffff",
+                  "role" : "text"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "RESOLUTION",
+                  "gpu_index" : 0,
+                  "color" : "ffffff",
+                  "role" : "text"
+                }
+              ]
+            },
+            {
+              "chips" : [
+                {
+                  "kind" : "text",
+                  "metric_key" : "FPS",
+                  "text" : "Wine",
+                  "color" : "ffffff"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "WINE_VERSION",
+                  "gpu_index" : 0,
+                  "color" : "ffffff",
+                  "role" : "text"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "WINESYNC",
+                  "gpu_index" : 0,
+                  "color" : "ffffff",
+                  "role" : "text"
+                }
+              ]
+            },
+            {
+              "chips" : [
+                {
+                  "kind" : "text",
+                  "metric_key" : "FPS",
+                  "text" : "System",
+                  "color" : "ffffff"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "KERNEL",
+                  "gpu_index" : 0,
+                  "color" : "ffffff",
+                  "role" : "text"
+                },
+                {
+                  "kind" : "metric",
+                  "metric_key" : "GAMEMODE",
+                  "gpu_index" : 0,
+                  "color" : "ffffff",
+                  "role" : "text"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

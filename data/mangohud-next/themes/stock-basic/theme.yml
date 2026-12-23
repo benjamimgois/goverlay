@@ -1,0 +1,17 @@
+hud:
+  windows:
+    - position: [10, 10]
+      background: true
+      table:
+        padding: 4
+        col_gap: 8
+        row_gap: -2
+        rows:
+        - [ {text: "GPU", color: "2e9762"}, {value: [GPU, 0, LOAD], color: "ffffff"}, {value: [GPU, 0, TEMP], color: "ffffff"} ]
+        - [ null, {value: [GPU, 0, CORE_CLOCK], color: "ffffff"}, {value: [GPU, 0, POWER], color: "ffffff"} ]
+        - [ {text: "VRAM", color: "ad64c1"}, {value: [GPU, 0, VRAM_USED], color: "ffffff"}, {value: [GPU, 0, VRAM_CLOCK], color: "ffffff"} ]
+        - [ {text: "CPU", color: "2e97cb"}, {value: [CPU, LOAD], color: "ffffff"}, {value: [CPU, FREQ], color: "ffffff"} ]
+        - [ null, {value: [CPU, TEMP], color: "ffffff"}, {value: [CPU, POWER], color: "ffffff"} ]
+        - [ {text: "RAM", color: "c26693"}, {value: [RAM, USED], color: "ffffff"}, {value: [RAM, TEMP], color: "ffffff"} ]
+        - [ {value: ENGINE_NAME, color: "eb5b5b"}, {value: FPS, color: "ffffff"}, {value: FRAMETIME, color: "ffffff"} ]
+        - [ {graph: FRAMETIMES, colspan: 3} ]

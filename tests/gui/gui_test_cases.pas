@@ -13387,10 +13387,6 @@ begin
     AssertEquals('third horizontal card shares first row (3 columns)',
       PanelClean.Top, PanelTelemetry.Top);
 
-    // Compact hero at the default (low) viewport height.
-    AssertTrue('Stock hero is compact at default height',
-      goverlayform.FMangoHudNextUi.MuralStockPanel.Height < 168);
-
     // Wheel over the mural scrolls via the forwarder.
     goverlayform.FMangoHudNextUi.MuralScrollBox.VertScrollBar.Position := 0;
     goverlayform.FMangoHudNextUi.MuralMouseWheelPublic(nil, [], -120, Point(10, 10), Handled);
@@ -13400,17 +13396,16 @@ begin
       goverlayform.FMangoHudNextUi.MuralScrollBox.VertScrollBar.Position > 0);
     goverlayform.FMangoHudNextUi.MuralScrollBox.VertScrollBar.Position := 0;
 
-    // Keyboard focus: Down enters nav mode, Home goes to Stock, Down moves,
-    // Enter applies the focused card.
+    // Keyboard focus: Home goes to stock-basic, Down moves, Enter applies.
     SendKey(36, []); // VK_HOME
     Application.ProcessMessages;
     AssertTrue('keyboard nav mode active after Home', goverlayform.FMangoHudNextUi.MuralNavActive);
-    AssertEquals('Home focuses pinned Stock', STOCK_THEME_ID,
+    AssertEquals('Home focuses stock-basic', STOCK_BASIC_THEME_ID,
       goverlayform.FMangoHudNextUi.MuralFocusThemeId);
     SendKey(40, []); // VK_DOWN
     Application.ProcessMessages;
     FocusAfter := goverlayform.FMangoHudNextUi.MuralFocusThemeId;
-    AssertTrue('Down moves focus off Stock', FocusAfter <> STOCK_THEME_ID);
+    AssertTrue('Down moves focus off stock-basic', FocusAfter <> STOCK_BASIC_THEME_ID);
     SendKey(13, []); // VK_RETURN
     Application.ProcessMessages;
     AssertEquals('Enter applies the focused theme',
@@ -13431,33 +13426,36 @@ begin
     AssertTrue('clicked card panel is preserved in-place',
       goverlayform.FMangoHudNextUi.GetMuralCardPanel('horizontal-clean') = PanelClean);
 
-    // Filtering frees hovered card panels via ClearMuralCards; FHoveredPresetCard
-    // must be cleared so subsequent MouseLeave does not dereference freed memory.
+    // Filtering keeps card panels alive across filter changes (instant snap in GOVERLAY_TEST=1).
     goverlayform.FMangoHudNextUi.SetMuralFilter('minimal');
     Application.ProcessMessages;
-    if Assigned(goverlayform.FMangoHudNextUi.MuralStockPanel.OnMouseLeave) then
-      goverlayform.FMangoHudNextUi.MuralStockPanel.OnMouseLeave(
-        goverlayform.FMangoHudNextUi.MuralStockPanel);
+    AssertTrue('stock-fps-only visible under minimal filter',
+      Assigned(goverlayform.FMangoHudNextUi.GetMuralCardPanel('stock-fps-only')) and
+      goverlayform.FMangoHudNextUi.GetMuralCardPanel('stock-fps-only').Visible);
+    AssertFalse('stock-basic hidden under minimal filter',
+      goverlayform.FMangoHudNextUi.GetMuralCardPanel('stock-basic').Visible);
     goverlayform.FMangoHudNextUi.SetMuralFilter('all');
     Application.ProcessMessages;
+    AssertTrue('card panel instance reused across filter switches',
+      goverlayform.FMangoHudNextUi.GetMuralCardPanel('horizontal-clean') = PanelClean);
 
     // Gamepad: collector includes card panels but not their graphic
     // children; directional move + confirm applies.
     Nav.ActiveWindowOverride := 1;
     Nav.CollectFocusableControls(goverlayform, List);
-    AssertTrue('collector includes pinned Stock panel',
-      List.IndexOf(goverlayform.FMangoHudNextUi.MuralStockPanel) >= 0);
+    AssertTrue('collector includes stock-basic panel',
+      List.IndexOf(goverlayform.FMangoHudNextUi.GetMuralCardPanel(STOCK_BASIC_THEME_ID)) >= 0);
     PanelTelemetry := goverlayform.FMangoHudNextUi.GetMuralCardPanel('horizontal-telemetry-deck');
     AssertTrue('collector includes theme card panel',
       List.IndexOf(PanelTelemetry) >= 0);
-    AssertTrue('collector excludes stock preview image child',
-      List.IndexOf(goverlayform.FMangoHudNextUi.MuralStockPanel.Controls[0]) < 0);
-    Nav.FocusControlExplicit(goverlayform.FMangoHudNextUi.MuralStockPanel);
+    AssertTrue('collector excludes card preview image child',
+      List.IndexOf(goverlayform.FMangoHudNextUi.GetMuralCardPanel(STOCK_BASIC_THEME_ID).Controls[0]) < 0);
+    Nav.FocusControlExplicit(goverlayform.FMangoHudNextUi.GetMuralCardPanel(STOCK_BASIC_THEME_ID));
     Application.ProcessMessages;
-    AssertTrue('gaDown handled from Stock panel', Nav.HandleAction(gaDown));
-    AssertTrue('gamepad focus moved off Stock panel',
+    AssertTrue('gaDown handled from stock-basic panel', Nav.HandleAction(gaDown));
+    AssertTrue('gamepad focus moved off stock-basic panel',
       Assigned(Nav.FocusedControl) and
-      (Nav.FocusedControl <> goverlayform.FMangoHudNextUi.MuralStockPanel));
+      (Nav.FocusedControl <> goverlayform.FMangoHudNextUi.GetMuralCardPanel(STOCK_BASIC_THEME_ID)));
     Nav.FocusControlExplicit(PanelTelemetry);
     AssertTrue('gaConfirm handled on card panel', Nav.HandleAction(gaConfirm));
     Application.ProcessMessages;
@@ -13524,15 +13522,17 @@ begin
     AssertTrue('Themes mural search visible',
       Assigned(goverlayform.FMangoHudNextUi.MuralSearchEdit) and
       goverlayform.FMangoHudNextUi.MuralSearchEdit.Visible);
-    AssertTrue('Themes mural Stock pinned card visible',
-      Assigned(goverlayform.FMangoHudNextUi.MuralStockPanel) and
-      goverlayform.FMangoHudNextUi.MuralStockPanel.Visible);
-    AssertEquals('Builder Mode shows Stock as selected theme card',
+    AssertTrue('Themes mural stock-basic card visible',
+      Assigned(goverlayform.FMangoHudNextUi.GetMuralCardPanel(STOCK_BASIC_THEME_ID)) and
+      goverlayform.FMangoHudNextUi.GetMuralCardPanel(STOCK_BASIC_THEME_ID).Visible);
+    AssertEquals('Stock section header shows 4 bundled themes',
+      'Stock · 4', goverlayform.FMangoHudNextUi.GetMuralHeaderCaption('stock'));
+    AssertEquals('Builder Mode shows stock-basic as selected theme card',
       1, goverlayform.FMangoHudNextUi.VisibleThemeCardCount);
-    AssertEquals('Builder Mode defaults to Stock theme',
-      STOCK_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
+    AssertEquals('Builder Mode defaults to stock-basic theme',
+      STOCK_BASIC_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
     AssertTrue('Bundled themes render as mural cards',
-      goverlayform.FMangoHudNextUi.MuralVisibleCardCount >= 8);
+      goverlayform.FMangoHudNextUi.MuralVisibleCardCount >= 12);
     AssertTrue('vertical-racing-telemetry mural card present',
       Assigned(goverlayform.FMangoHudNextUi.GetMuralCardPanel('vertical-racing-telemetry')));
     AssertTrue('horizontal-clean mural card present',
@@ -13543,6 +13543,9 @@ begin
       (goverlayform.FMangoHudNextUi.MuralCardImageHeight('horizontal-clean') >= 0) and
       (goverlayform.FMangoHudNextUi.MuralCardImageHeight('horizontal-clean') <
        goverlayform.FMangoHudNextUi.MuralCardImageHeight('vertical-minimal-stack')));
+    AssertTrue('Stock themes appear before Vertical themes in mural',
+      goverlayform.FMangoHudNextUi.GetMuralCardPanel(STOCK_BASIC_THEME_ID).Top <
+      goverlayform.FMangoHudNextUi.GetMuralCardPanel('vertical-minimal-stack').Top);
     AssertTrue('Vertical themes appear before Horizontal themes in mural',
       Assigned(goverlayform.FMangoHudNextUi.GetMuralCardPanel('vertical-minimal-stack')) and
       Assigned(goverlayform.FMangoHudNextUi.GetMuralCardPanel('horizontal-clean')) and
@@ -13557,15 +13560,10 @@ begin
     Application.ProcessMessages;
     goverlayform.FMangoHudNextUi.Reflow(goverlayform.ClientWidth, goverlayform.ClientHeight);
     Application.ProcessMessages;
-    AssertTrue('Themes mural Stock card fills wide window width',
-      goverlayform.FMangoHudNextUi.MuralStockPanel.Width > 1400);
     AssertEquals('Themes wrapper left pad on wide window',
-      20, goverlayform.FMangoHudNextUi.MuralStockPanel.Parent.Left);
-    AssertEquals('Stock card fills mural wrapper width',
-      goverlayform.FMangoHudNextUi.MuralStockPanel.Parent.Width,
-      goverlayform.FMangoHudNextUi.MuralStockPanel.Width);
-    AssertTrue('Stock hero preview is enlarged',
-      goverlayform.FMangoHudNextUi.MuralStockPanel.Controls[0].Width >= 280);
+      20, goverlayform.FMangoHudNextUi.GetMuralCardPanel(STOCK_BASIC_THEME_ID).Parent.Left);
+    AssertTrue('Themes wrapper expands on wide window',
+      goverlayform.FMangoHudNextUi.GetMuralCardPanel(STOCK_BASIC_THEME_ID).Parent.Width > 1400);
     AssertTrue('Mural search flexes wider at wide window width',
       goverlayform.FMangoHudNextUi.MuralSearchEdit.Width > SearchBefore + 100);
     AssertEquals('User Themes Folder shares the toolbar row',
@@ -13794,13 +13792,13 @@ begin
     goverlayform.FMangoHudNextUi.ClearTheme;
     goverlayform.FMangoHudNextUi.FlushPendingAutosave;
     Application.ProcessMessages;
-    AssertEquals('ClearTheme clears ActiveTheme', '', goverlayform.FMangoHudNextUi.Config.ActiveTheme);
-    AssertEquals('ClearTheme falls back to Stock theme card',
+    AssertEquals('ClearTheme selects stock-basic', STOCK_BASIC_THEME_ID, goverlayform.FMangoHudNextUi.Config.ActiveTheme);
+    AssertEquals('ClearTheme falls back to stock-basic theme card',
       1, goverlayform.FMangoHudNextUi.VisibleThemeCardCount);
-    AssertEquals('ClearTheme shows Stock as selected theme',
-      STOCK_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
-    AssertTrue('ClearTheme shows pinned Stock mural card',
-      goverlayform.FMangoHudNextUi.MuralStockPanel.Visible);
+    AssertEquals('ClearTheme shows stock-basic as selected theme',
+      STOCK_BASIC_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
+    AssertTrue('ClearTheme shows stock-basic mural card',
+      goverlayform.FMangoHudNextUi.GetMuralCardPanel(STOCK_BASIC_THEME_ID).Visible);
     SL.LoadFromFile(YamlPath);
     AssertFalse('ClearTheme recompiles YAML without the old theme hud',
       Pos('position: [77, 88]', SL.Text) > 0);
@@ -13811,8 +13809,8 @@ begin
     goverlayform.FMangoHudNextUi.SelectTheme(STOCK_THEME_ID);
     goverlayform.FMangoHudNextUi.FlushPendingAutosave;
     Application.ProcessMessages;
-    AssertEquals('SelectTheme(Stock) shows Stock selected in Themes field',
-      STOCK_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
+    AssertEquals('SelectTheme(Stock) shows stock-basic selected in Themes field',
+      STOCK_BASIC_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
     AssertEquals('SelectTheme(Stock) shows 1 theme card',
       1, goverlayform.FMangoHudNextUi.VisibleThemeCardCount);
     AssertTrue('SelectTheme(Stock) restores ActiveColorTheme = mncStock',
@@ -13836,8 +13834,8 @@ begin
     goverlayform.FMangoHudNextUi.FlushPendingAutosave;
     Application.ProcessMessages;
     AssertEquals('SelectPreset clears ActiveTheme', '', goverlayform.FMangoHudNextUi.Config.ActiveTheme);
-    AssertEquals('SelectPreset shows Stock selected in Themes field',
-      STOCK_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
+    AssertEquals('SelectPreset shows stock-basic selected in Themes field',
+      STOCK_BASIC_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
 
     // Editable theme selection compiles its Designer layout into MangoHud.yml
     goverlayform.FMangoHudNextUi.SelectTheme('horizontal-telemetry-deck');
@@ -13851,16 +13849,24 @@ begin
     goverlayform.FMangoHudNextUi.ClearTheme;
     goverlayform.FMangoHudNextUi.FlushPendingAutosave;
     Application.ProcessMessages;
-    AssertEquals('ClearTheme after editable theme returns to Stock',
-      STOCK_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
+    AssertEquals('ClearTheme after editable theme returns to stock-basic',
+      STOCK_BASIC_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
 
-    // Themes mural: search aliases, Stock pin, category filtering, click-apply
+    // User section sits directly below Stock and above Vertical
+    AssertTrue('User section appears below Stock',
+      goverlayform.FMangoHudNextUi.GetMuralCardPanel('z-custom-user-theme').Top >
+      goverlayform.FMangoHudNextUi.GetMuralCardPanel(STOCK_BASIC_THEME_ID).Top);
+    AssertTrue('User section appears above Vertical',
+      goverlayform.FMangoHudNextUi.GetMuralCardPanel('z-custom-user-theme').Top <
+      goverlayform.FMangoHudNextUi.GetMuralCardPanel('vertical-minimal-stack').Top);
+
+    // Themes mural: search aliases, Stock section, category filtering, click-apply
     goverlayform.FMangoHudNextUi.MuralSearchEdit.Text := 'flightlessmango';
     Application.ProcessMessages;
-    AssertEquals('Mural search flightlessmango narrows cards to none (Stock is pinned separately)',
-      0, goverlayform.FMangoHudNextUi.MuralVisibleCardCount);
-    AssertTrue('Mural Stock pinned card still visible under flightlessmango search',
-      goverlayform.FMangoHudNextUi.MuralStockPanel.Visible);
+    AssertTrue('Mural search flightlessmango keeps Stock cards visible',
+      goverlayform.FMangoHudNextUi.MuralVisibleCardCount >= 4);
+    AssertTrue('stock-basic visible under flightlessmango search',
+      goverlayform.FMangoHudNextUi.GetMuralCardPanel(STOCK_BASIC_THEME_ID).Visible);
     goverlayform.FMangoHudNextUi.MuralSearchEdit.Text := '';
     Application.ProcessMessages;
     goverlayform.FMangoHudNextUi.SetMuralFilter('horizontal');

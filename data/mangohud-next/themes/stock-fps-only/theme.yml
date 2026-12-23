@@ -1,0 +1,11 @@
+hud:
+  windows:
+    - position: [10, 10]
+      background: true
+      table:
+        padding: 4
+        col_gap: 8
+        row_gap: -2
+        trim_background: true
+        rows:
+        - [ {value: FPS, color: "ffffff"} ]
