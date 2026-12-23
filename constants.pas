@@ -27,6 +27,8 @@ const
   DEP_MANGOHUD_NEXT_RUNTIME = 'MangoHud Next runtime';
   DEP_VKBASALT          = 'vkbasalt';
   DEP_VKBASALT_RUNTIME  = 'vkBasalt runtime 25.08';
+  DEP_VKPOST            = 'vkpost';
+  DEP_VKPOST_RUNTIME    = 'vkPost runtime';
   DEP_VKSUMI            = 'vksumi';
   DEP_VKSUMI_RUNTIME    = 'vkSumi runtime';
   DEP_P7ZIP             = 'p7zip';
@@ -56,6 +58,10 @@ const
   // vkBasalt Repository
   URL_VKBASALT_REPO = 'https://github.com/DadSchoorse/vkBasalt';
   URL_VKBASALT_BUILDS_TARBALL = 'https://github.com/benjamimgois/OptiScaler-builds/releases/download/vkbasalt/vkbasalt-runtime.tar.gz';
+
+  // vkPost Repository
+  URL_VKPOST_REPO = 'https://github.com/KowabungaOfficial/vkPost';
+  URL_VKPOST_RELEASES_API = 'https://api.github.com/repos/KowabungaOfficial/vkPost/releases/latest';
 
   // MAKO & LSFG-VK Repository
   URL_MAKO_REPO = 'https://github.com/eugeniosegala/MAKO';

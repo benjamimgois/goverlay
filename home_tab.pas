@@ -40,6 +40,7 @@ type
     procedure HomeChannelComboChange(Sender: TObject);
     function  GetMangoHudVersion: string;
     function  GetVkBasaltVersion: string;
+    function  GetVkPostVersion: string;
     function  GetVkSumiVersion: string;
     function  GetLsfgVkVersion: string;
     function  GetMakoVersion: string;
@@ -88,7 +89,7 @@ var
     'qt5pas',
     {$ENDIF}
     'Nerd Fonts');
-  MOD_NAMES: array[0..11] of string = ('MangoHud', 'vkBasalt', 'OptiScaler', 'DLSS Enabler', 'vkSumi', 'lsfg-vk', 'MAKO', 'ReShade', 'afmf-linux', 'HelixSR', 'DLSS-NR', 'vkNemu');
+  MOD_NAMES: array[0..12] of string = ('MangoHud', 'vkBasalt', 'OptiScaler', 'DLSS Enabler', 'vkSumi', 'lsfg-vk', 'MAKO', 'ReShade', 'afmf-linux', 'HelixSR', 'DLSS-NR', 'vkNemu', 'vkPost');
 
 var
   Content:   ExtCtrls.TPanel;
@@ -340,15 +341,15 @@ begin
     Inc(Y, Card.Height + SEC_GAP);
 
     // ── Libraries ────────────────────────────────────────────────────────────
-    Card := MkCard(Y, CARD_P * 2 + 24 + 6 * ROW_H + 4);
+    Card := MkCard(Y, CARD_P * 2 + 24 + 7 * ROW_H + 4);
     MkTitle(Card, 'Libraries', CARD_P);
     MkSep(Card, CARD_P + 22);
 
-    // Module rows (MangoHud, vkBasalt, OptiScaler, DLSS Enabler, vkSumi, lsfg-vk, MAKO, ReShade, afmf-linux, HelixSR, DLSS-NR, vkNemu)
-    for i := 0 to 11 do
+    // Module rows (MangoHud..vkNemu, vkPost)
+    for i := 0 to 12 do
     begin
-      ColX := CARD_P + (i div 6) * 360;
-      Row := CARD_P + 30 + (i mod 6) * ROW_H;
+      ColX := CARD_P + (i div 7) * 360;
+      Row := CARD_P + 30 + (i mod 7) * ROW_H;
       Dot := MkDot(Card, ColX, Row + (ROW_H - DOT_SZ) div 2);
       Dot.ShowHint := True;
       FHomeModDots[i] := Dot;
@@ -725,6 +726,17 @@ begin
     while (VkNemuVer <> '') and (VkNemuVer[1] in ['v', 'V']) do
       Delete(VkNemuVer, 1, 1);
     SetModuleStatus(11, VkNemuOK, VkNemuSystem, VkNemuVer);
+
+    // 12. vkPost
+    VkSystem := VkPostSystemLayersPresent;
+    VkUser := FileExists(UserLayerDir + 'vkPost.x86_64.json') or
+              FileExists(XdgLayerDir + 'vkPost.x86_64.json') or
+              DirectoryExists(LocalLib + 'vkpost');
+    VkOK := VkSystem or VkUser or optiscaler_update.IsVkPostInstalled;
+    VkVer := Self.GetVkPostVersion;
+    while (VkVer <> '') and (VkVer[1] in ['v', 'V']) do
+      Delete(VkVer, 1, 1);
+    SetModuleStatus(12, VkOK, VkSystem, VkVer);
   end;
 end;
 
@@ -1383,6 +1395,43 @@ begin
     P.Parameters.Add('pacman -Q vkbasalt 2>/dev/null | awk ''{print $2}'' || ' +
                      'dpkg-query -W -f=''${Version}'' vkbasalt 2>/dev/null || ' +
                      'rpm -q --qf ''%{VERSION}'' vkbasalt 2>/dev/null || echo ""');
+    P.Options := [poUsePipes, poWaitOnExit];
+    try
+      P.Execute;
+      S := TStringList.Create;
+      try
+        S.LoadFromStream(P.Output);
+        if S.Count > 0 then Result := Trim(S[0]);
+      finally S.Free; end;
+    except end;
+  finally P.Free; end;
+end;
+
+function THomeTabHelper.GetVkPostVersion: string;
+var
+  P: TProcess;
+  S: TStringList;
+  LocalVer: string;
+begin
+  Result := '';
+  if IsRunningInFlatpak then
+  begin
+    Result := ReadFlatpakExtensionVersion('vkPost');
+    Exit;
+  end;
+  LocalVer := ReadLocalVkPostVersion;
+  if LocalVer <> '' then
+  begin
+    Result := LocalVer;
+    Exit;
+  end;
+  P := TProcess.Create(nil);
+  try
+    P.Executable := FindDefaultExecutablePath('sh');
+    P.Parameters.Add('-c');
+    P.Parameters.Add('pacman -Q vkpost 2>/dev/null | awk ''{print $2}'' || ' +
+                     'dpkg-query -W -f=''${Version}'' vkpost 2>/dev/null || ' +
+                     'rpm -q --qf ''%{VERSION}'' vkpost 2>/dev/null || echo ""');
     P.Options := [poUsePipes, poWaitOnExit];
     try
       P.Execute;

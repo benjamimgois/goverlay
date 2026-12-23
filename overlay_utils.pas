@@ -14,6 +14,7 @@ var
 function GetUserConfigDir(): String;
 function GetMangoHudConfigDir(): String;
 function GetVkBasaltConfigDir(): String;
+function GetVkPostConfigDir(): String;
 function GetVkSumiConfigDir(): String;
 function GetGOverlayConfigDir(): String;
 function GetGOverlayDataDir(): String;
@@ -83,6 +84,11 @@ end;
 function GetVkBasaltConfigDir(): String;
 begin
   Result := ResolveSharedHostConfigDir('vkBasalt');
+end;
+
+function GetVkPostConfigDir(): String;
+begin
+  Result := ResolveSharedHostConfigDir('vkPost');
 end;
 
 // Function to get vkSumi config directory with proper XDG support

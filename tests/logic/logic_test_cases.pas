@@ -67,6 +67,7 @@ type
     procedure TestLutSerializationAndLoad;
     procedure TestVkBasaltManifestOptInStructure;
     procedure TestVkBasaltSanitizationCleansCorruptManifest;
+    procedure TestVkPostConfigRoundTrip;
   end;
 
   TGpuNameExtractionTests = class(TTestCase)
@@ -1707,6 +1708,135 @@ begin
   AssertTrue('corrupt manifest exists before sanitization', FileExists(CorruptJson));
   SanitizeImplicitVulkanLayers;
   AssertFalse('corrupt manifest removed after sanitization', FileExists(CorruptJson));
+end;
+
+procedure TVkBasaltLogicTests.TestVkPostConfigRoundTrip;
+var
+  CfgFile, ErrMsg: string;
+  OutSet, InSet: TVkPostSettings;
+  Raw: TStringList;
+begin
+  CfgFile := IncludeTrailingPathDelimiter(GetTempDir) + 'test_vkpost_roundtrip.conf';
+  if FileExists(CfgFile) then DeleteFile(CfgFile);
+
+  InitDefaultVkPostSettings(OutSet);
+  OutSet.PostCfgFile := CfgFile;
+  OutSet.Version := '1.9';
+  OutSet.Channel := 'Test';
+  OutSet.ToggleKey := 'Control_L+F12';
+  OutSet.ToggleMode := 'hold';
+  OutSet.ReloadOnConfigChange := True;
+  OutSet.ReloadKey := 'Control_L+F10';
+  OutSet.SplitKey := 'Insert';
+  OutSet.SplitPosition := 0.35;
+  OutSet.SplitViewOnLaunch := True;
+  OutSet.ScreenshotKey := 'F11';
+  OutSet.ScreenshotDir := '/tmp/vkpost-shots';
+  OutSet.ScreenshotOriginal := True;
+  OutSet.OsdEnabled := True;
+  OutSet.OsdDuration := 3.5;
+  OutSet.OsdPosition := 'bottom-right';
+  OutSet.OsdScale := 2;
+  OutSet.OsdOnLaunch := True;
+  OutSet.BypassApps := 'steamwebhelper:obs';
+  OutSet.Bypass := True;
+  OutSet.CasEnabled := True;
+  OutSet.CasSharpness := 1.85;
+  OutSet.CasAntiHalo := 0.45;
+  OutSet.CasLumaOnly := True;
+  OutSet.CasDenoise := 0.25;
+  OutSet.DlsEnabled := True;
+  OutSet.DlsSharpness := 0.65;
+  OutSet.DlsDenoise := 0.30;
+  OutSet.SmaaEnabled := True;
+  OutSet.SmaaEdgeDetection := 'depth';
+  OutSet.DepthCapture := True;
+  OutSet.DebandEnabled := True;
+  OutSet.DebandAvgdiff := 4.2;
+  OutSet.DebandIterations := 6;
+  OutSet.ColorEnabled := True;
+  OutSet.ColorBrightness := 0.15;
+  OutSet.ColorContrast := 1.15;
+  OutSet.ColorGamma := 1.25;
+  OutSet.ColorSaturation := 1.10;
+  OutSet.ColorVibrance := 0.20;
+  OutSet.ColorTemperature := -0.10;
+  OutSet.LutEnabled := True;
+  OutSet.LutFile := '/tmp/test.cube';
+  OutSet.PresetKey := 'End';
+  OutSet.DefaultPreset := 'sharp';
+
+  OutSet.ReshadeEffects := TStringList.Create;
+  OutSet.ReshadeUniforms := TStringList.Create;
+  OutSet.PipelineEffects := TStringList.Create;
+  OutSet.PresetsRaw := TStringList.Create;
+  try
+    OutSet.ReshadeIncludePath := '/opt/reshade/Shaders:/opt/SweetFX/Shaders/**';
+    OutSet.ReshadeTexturePath := '/opt/reshade/Textures/**';
+    OutSet.ReshadeEffects.Add('Vibrance = /opt/reshade/Shaders/Vibrance.fx');
+    OutSet.ReshadeUniforms.Add('Vibrance = 0.30');
+    OutSet.PipelineEffects.Add('smaa');
+    OutSet.PipelineEffects.Add('cas');
+    OutSet.PipelineEffects.Add('deband');
+    OutSet.PipelineEffects.Add('color');
+    OutSet.PipelineEffects.Add('Vibrance');
+    OutSet.PresetsRaw.Add('[sharp]');
+    OutSet.PresetsRaw.Add('effects = smaa:cas');
+    OutSet.PresetsRaw.Add('casSharpness = 1.5');
+
+    AssertTrue('SaveVkPostConfig succeeds', SaveVkPostConfig(OutSet, ErrMsg));
+    AssertTrue('vkPost.conf created', FileExists(CfgFile));
+
+    Raw := TStringList.Create;
+    try
+      Raw.LoadFromFile(CfgFile);
+      AssertTrue('effects line written', Pos('effects = smaa:cas:deband:color:Vibrance', Raw.Text) > 0);
+      AssertTrue('preset section written last', Pos('[sharp]', Raw.Text) > Pos('Vibrance = 0.30', Raw.Text));
+    finally
+      Raw.Free;
+    end;
+
+    InitDefaultVkPostSettings(InSet);
+    InSet.ReshadeEffects := TStringList.Create;
+    InSet.ReshadeUniforms := TStringList.Create;
+    InSet.PipelineEffects := TStringList.Create;
+    InSet.PresetsRaw := TStringList.Create;
+    try
+      AssertTrue('LoadVkPostConfig succeeds', LoadVkPostConfig(CfgFile, InSet));
+      AssertEquals('ToggleKey', 'Control_L+F12', InSet.ToggleKey);
+      AssertEquals('ToggleMode', 'hold', InSet.ToggleMode);
+      AssertTrue('ReloadOnConfigChange', InSet.ReloadOnConfigChange);
+      AssertEquals('SplitKey', 'Insert', InSet.SplitKey);
+      AssertTrue('SplitViewOnLaunch', InSet.SplitViewOnLaunch);
+      AssertEquals('OsdPosition', 'bottom-right', InSet.OsdPosition);
+      AssertEquals('OsdScale', 2, InSet.OsdScale);
+      AssertEquals('BypassApps', 'steamwebhelper:obs', InSet.BypassApps);
+      AssertTrue('Bypass', InSet.Bypass);
+      AssertTrue('CasLumaOnly', InSet.CasLumaOnly);
+      AssertTrue('CasSharpness > 1.8', Abs(InSet.CasSharpness - 1.85) < 0.02);
+      AssertEquals('SmaaEdgeDetection', 'depth', InSet.SmaaEdgeDetection);
+      AssertTrue('DepthCapture', InSet.DepthCapture);
+      AssertTrue('DebandEnabled', InSet.DebandEnabled);
+      AssertEquals('DebandIterations', 6, InSet.DebandIterations);
+      AssertTrue('ColorEnabled', InSet.ColorEnabled);
+      AssertTrue('ColorContrast', Abs(InSet.ColorContrast - 1.15) < 0.02);
+      AssertEquals('LutFile', '/tmp/test.cube', InSet.LutFile);
+      AssertEquals('PresetKey', 'End', InSet.PresetKey);
+      AssertEquals('DefaultPreset', 'sharp', InSet.DefaultPreset);
+      AssertEquals('ReshadeIncludePath', '/opt/reshade/Shaders:/opt/SweetFX/Shaders/**', InSet.ReshadeIncludePath);
+    finally
+      InSet.ReshadeEffects.Free;
+      InSet.ReshadeUniforms.Free;
+      InSet.PipelineEffects.Free;
+      InSet.PresetsRaw.Free;
+    end;
+  finally
+    OutSet.ReshadeEffects.Free;
+    OutSet.ReshadeUniforms.Free;
+    OutSet.PipelineEffects.Free;
+    OutSet.PresetsRaw.Free;
+    if FileExists(CfgFile) then DeleteFile(CfgFile);
+  end;
 end;
 
 procedure TGpuNameExtractionTests.TestAmdGpuExtraction;

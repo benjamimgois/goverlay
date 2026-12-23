@@ -759,6 +759,7 @@ begin
   try
     if AToolIdx = 1 then
       Result := (Ini.ReadString('Config', 'GOVERLAY_VKBASALT', '0') = '1') or
+                (Ini.ReadString('Config', 'GOVERLAY_VKPOST', '0') = '1') or
                 (Ini.ReadString('Config', 'GOVERLAY_RESHADE', '0') = '1')
     else if AToolIdx = 2 then
       Result := (Ini.ReadString('Config', 'GOVERLAY_OPTISCALER', DefaultVal) = '1') or
@@ -786,13 +787,15 @@ begin
       if AEnabled then
       begin
         if (Ini.ReadString('Config', 'GOVERLAY_RESHADE', '0') <> '1') and
-           (Ini.ReadString('Config', 'GOVERLAY_VKBASALT', '0') <> '1') then
+           (Ini.ReadString('Config', 'GOVERLAY_VKBASALT', '0') <> '1') and
+           (Ini.ReadString('Config', 'GOVERLAY_VKPOST', '0') <> '1') then
           Ini.WriteString('Config', 'GOVERLAY_RESHADE', '1');
       end
       else
       begin
         Ini.WriteString('Config', 'GOVERLAY_RESHADE', '0');
         Ini.WriteString('Config', 'GOVERLAY_VKBASALT', '0');
+        Ini.WriteString('Config', 'GOVERLAY_VKPOST', '0');
       end;
     end
     else if AToolIdx = 2 then

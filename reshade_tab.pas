@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, StrUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, Buttons,
-  ComCtrls, Math, themeunit, constants, hintsunit, apputils, configmanager, pe_utils;
+  ComCtrls, Math, themeunit, constants, hintsunit, apputils, configmanager, pe_utils, vkpost_tab;
 
 type
   TReshadePackInfo = record
@@ -17,7 +17,7 @@ type
     Description: string;
   end;
 
-  TReshadeMethod = (rmNone, rmReshade, rmVkBasalt);
+  TReshadeMethod = (rmNone, rmReshade, rmVkBasalt, rmVkPost);
 
   { TReshadeTabHelper }
 
@@ -39,6 +39,10 @@ type
     FVkBasaltRadio: TRadioButton;
     FVkBasaltLogoImg: TImage;
     FVkBasaltSubLbl: TLabel;
+    FVkPostRadio: TRadioButton;
+    FVkPostLogoImg: TImage;
+    FVkPostSubLbl: TLabel;
+    FVkPostHelper: TVkPostTabHelper;
 
     FPlatformNoticePanel: TPanel;
     FPlatformNoticeLbl: TLabel;
@@ -50,6 +54,8 @@ type
     FReshadePngDimmed: TPortableNetworkGraphic;
     FVkBasaltPngLogo: TPortableNetworkGraphic;
     FVkBasaltPngDimmed: TPortableNetworkGraphic;
+    FVkPostPngLogo: TPortableNetworkGraphic;
+    FVkPostPngDimmed: TPortableNetworkGraphic;
 
     FSelectedMethod: TReshadeMethod;
     FNoneNoticeLbl: TLabel;
@@ -95,6 +101,10 @@ type
     FVkStatDot: TShape;
     FVkStatNameLbl: TLabel;
     FVkStatVerLbl: TLabel;
+    FVkPostStatDot: TShape;
+    FVkPostStatNameLbl: TLabel;
+    FVkPostStatVerLbl: TLabel;
+    FVkPostInstallBtn: TBitBtn;
     FUpdateBtn: TBitBtn;
     FUpdateAvailable: Boolean;
     FRemoteVersion: string;
@@ -113,6 +123,9 @@ type
     procedure OnMethodNoneClick(Sender: TObject);
     procedure OnMethodReshadeClick(Sender: TObject);
     procedure OnMethodVkBasaltClick(Sender: TObject);
+    procedure OnMethodVkPostClick(Sender: TObject);
+    procedure OnVkPostInstallBtnClick(Sender: TObject);
+    function GetVkPostEffectiveCfgPath: string;
     procedure UpdateMethodOpacity;
     procedure UpdatePlatformNotice;
     procedure ApplyMethodSelection(AMethod: TReshadeMethod; ASave: Boolean = True);
@@ -148,12 +161,16 @@ type
     property NoneRadio: TRadioButton read FNoneRadio;
     property ReshadeRadio: TRadioButton read FReshadeRadio;
     property VkBasaltRadio: TRadioButton read FVkBasaltRadio;
+    property VkPostRadio: TRadioButton read FVkPostRadio;
     property NoneLogoImg: TImage read FNoneLogoImg;
     property ReshadeLogoImg: TImage read FReshadeLogoImg;
     property VkBasaltLogoImg: TImage read FVkBasaltLogoImg;
+    property VkPostLogoImg: TImage read FVkPostLogoImg;
     property NoneSubLbl: TLabel read FNoneSubLbl;
     property ReshadeSubLbl: TLabel read FReshadeSubLbl;
     property VkBasaltSubLbl: TLabel read FVkBasaltSubLbl;
+    property VkPostSubLbl: TLabel read FVkPostSubLbl;
+    property VkPostHelper: TVkPostTabHelper read FVkPostHelper;
     property PlatformNoticePanel: TPanel read FPlatformNoticePanel;
     property PlatformNoticeLbl: TLabel read FPlatformNoticeLbl;
     property IsNativeLinuxGame: Boolean read FIsNativeLinuxGame;
@@ -182,6 +199,10 @@ type
     property VkStatDot: TShape read FVkStatDot;
     property VkStatNameLbl: TLabel read FVkStatNameLbl;
     property VkStatVerLbl: TLabel read FVkStatVerLbl;
+    property VkPostStatDot: TShape read FVkPostStatDot;
+    property VkPostStatNameLbl: TLabel read FVkPostStatNameLbl;
+    property VkPostStatVerLbl: TLabel read FVkPostStatVerLbl;
+    property VkPostInstallBtn: TBitBtn read FVkPostInstallBtn;
     property UpdateAvailable: Boolean read FUpdateAvailable;
     property RemoteVersion: string read FRemoteVersion;
   end;
@@ -468,6 +489,9 @@ begin
   FreeAndNil(FReshadePngDimmed);
   FreeAndNil(FVkBasaltPngLogo);
   FreeAndNil(FVkBasaltPngDimmed);
+  FreeAndNil(FVkPostPngLogo);
+  FreeAndNil(FVkPostPngDimmed);
+  FreeAndNil(FVkPostHelper);
   inherited Destroy;
 end;
 
@@ -709,10 +733,49 @@ begin
   FVkBasaltSubLbl.ShowHint := True;
   FVkBasaltSubLbl.OnClick := @OnMethodVkBasaltClick;
 
+  // Option 4: vkPost
+  FVkPostRadio := TRadioButton.Create(FMethodCard);
+  FVkPostRadio.Parent := FMethodCard;
+  FVkPostRadio.Caption := '';
+  StyleToggleControl(FVkPostRadio);
+  FVkPostRadio.Checked := False;
+  FVkPostRadio.Hint := 'Modern Vulkan, OpenGL & Proton post-processing layer (ReShade 6.9, native Wayland, live reload).';
+  FVkPostRadio.ShowHint := True;
+  FVkPostRadio.OnClick := @OnMethodVkPostClick;
+
+  FVkPostLogoImg := TImage.Create(FMethodCard);
+  FVkPostLogoImg.Parent := FMethodCard;
+  FVkPostLogoImg.AntialiasingMode := amOn;
+  FVkPostLogoImg.StretchInEnabled := True;
+  FVkPostLogoImg.StretchOutEnabled := True;
+  FVkPostLogoImg.Transparent := True;
+  FVkPostLogoImg.Center := True;
+  FVkPostLogoImg.Proportional := True;
+  FVkPostLogoImg.Stretch := True;
+  FVkPostLogoImg.Cursor := crHandPoint;
+  FVkPostLogoImg.Hint := FVkPostRadio.Hint;
+  FVkPostLogoImg.ShowHint := True;
+  FVkPostLogoImg.OnClick := @OnMethodVkPostClick;
+
+  FVkPostSubLbl := TLabel.Create(FMethodCard);
+  FVkPostSubLbl.Parent := FMethodCard;
+  FVkPostSubLbl.Caption := 'Vulkan / OpenGL / Proton';
+  FVkPostSubLbl.Alignment := taCenter;
+  FVkPostSubLbl.AutoSize := False;
+  FVkPostSubLbl.Transparent := True;
+  FVkPostSubLbl.Font.Name := UI_FONT_FAMILY;
+  FVkPostSubLbl.Font.Size := 8;
+  FVkPostSubLbl.Font.Color := IfThen(IsLight, clGray, clMedGray);
+  FVkPostSubLbl.Cursor := crHandPoint;
+  FVkPostSubLbl.Hint := FVkPostRadio.Hint;
+  FVkPostSubLbl.ShowHint := True;
+  FVkPostSubLbl.OnClick := @OnMethodVkPostClick;
+
   // Load Method PNGs
   FNonePngLogo := TPortableNetworkGraphic.Create;
   FReshadePngLogo := TPortableNetworkGraphic.Create;
   FVkBasaltPngLogo := TPortableNetworkGraphic.Create;
+  FVkPostPngLogo := TPortableNetworkGraphic.Create;
 
   IconPath := GetAppBaseDir + 'assets/icons/upscaler_none.png';
   if not FileExists(IconPath) then IconPath := 'assets/icons/upscaler_none.png';
@@ -726,18 +789,29 @@ begin
   if not FileExists(IconPath) then IconPath := 'assets/icons/method_vkbasalt.png';
   if FileExists(IconPath) then FVkBasaltPngLogo.LoadFromFile(IconPath);
 
+  IconPath := GetAppBaseDir + 'assets/icons/method_vkpost.png';
+  if not FileExists(IconPath) then IconPath := 'assets/icons/method_vkpost.png';
+  if FileExists(IconPath) then FVkPostPngLogo.LoadFromFile(IconPath);
+
   FNonePngDimmed := CreateDimmedPng(FNonePngLogo, 35);
   FReshadePngDimmed := CreateDimmedPng(FReshadePngLogo, 35);
   FVkBasaltPngDimmed := CreateDimmedPng(FVkBasaltPngLogo, 35);
+  FVkPostPngDimmed := CreateDimmedPng(FVkPostPngLogo, 35);
 
   FNoneLogoImg.Picture.Assign(FNonePngLogo);
   FReshadeLogoImg.Picture.Assign(FReshadePngLogo);
   FVkBasaltLogoImg.Picture.Assign(FVkBasaltPngLogo);
+  FVkPostLogoImg.Picture.Assign(FVkPostPngLogo);
+
+  // Build dedicated vkPost configuration cards
+  FVkPostHelper := TVkPostTabHelper.Create(FForm, FBgPanel);
+  FVkPostHelper.OnGetCfgPath := @GetVkPostEffectiveCfgPath;
+  FVkPostHelper.BuildCards;
 
   // Informational label for None state
   FNoneNoticeLbl := TLabel.Create(FBgPanel);
   FNoneNoticeLbl.Parent := FBgPanel;
-  FNoneNoticeLbl.Caption := 'Post-processing is disabled. Select ReShade or vkBasalt above to configure effects.';
+  FNoneNoticeLbl.Caption := 'Post-processing is disabled. Select ReShade, vkBasalt, or vkPost above to configure effects.';
   FNoneNoticeLbl.Font.Color := IfThen(IsLight, clGray, clMedGray);
   FNoneNoticeLbl.Font.Size := 10;
   FNoneNoticeLbl.Alignment := taCenter;
@@ -905,9 +979,9 @@ begin
   end;
 
   // ----------------------------------------------------
-  // Card 3: Software status (Top: 550, Height: 100)
+  // Card 3: Software status (Top: 550, Height: 126)
   // ----------------------------------------------------
-  FStatusCard := MkCard(550, 100);
+  FStatusCard := MkCard(550, 126);
 
   FStatusTitleLbl := TLabel.Create(FStatusCard);
   FStatusTitleLbl.Parent := FStatusCard;
@@ -985,6 +1059,46 @@ begin
   FVkStatVerLbl.Left := FVkStatNameLbl.Left + 65;
   FVkStatVerLbl.Top := 68;
 
+  // Row 3: vkPost (below vkBasalt)
+  FVkPostStatDot := TShape.Create(FStatusCard);
+  FVkPostStatDot.Parent := FStatusCard;
+  FVkPostStatDot.Shape := stEllipse;
+  FVkPostStatDot.Brush.Color := $00666666;
+  FVkPostStatDot.Pen.Style := psClear;
+  FVkPostStatDot.SetBounds(CARD_P, 98, 8, 8);
+
+  FVkPostStatNameLbl := TLabel.Create(FStatusCard);
+  FVkPostStatNameLbl.Parent := FStatusCard;
+  FVkPostStatNameLbl.Caption := 'vkPost';
+  FVkPostStatNameLbl.Font.Name := UI_FONT_FAMILY;
+  FVkPostStatNameLbl.Font.Color := IfThen(CurrentTheme = tmLight, LightTextColor, clWhite);
+  FVkPostStatNameLbl.Font.Size := 9;
+  FVkPostStatNameLbl.Font.Style := [fsBold];
+  FVkPostStatNameLbl.AutoSize := True;
+  FVkPostStatNameLbl.Transparent := True;
+  FVkPostStatNameLbl.Left := CARD_P + 14;
+  FVkPostStatNameLbl.Top := 94;
+
+  FVkPostStatVerLbl := TLabel.Create(FStatusCard);
+  FVkPostStatVerLbl.Parent := FStatusCard;
+  FVkPostStatVerLbl.Caption := '—';
+  FVkPostStatVerLbl.Font.Name := UI_FONT_FAMILY;
+  FVkPostStatVerLbl.Font.Color := $00666666;
+  FVkPostStatVerLbl.Font.Size := 9;
+  FVkPostStatVerLbl.Font.Style := [];
+  FVkPostStatVerLbl.AutoSize := True;
+  FVkPostStatVerLbl.Transparent := True;
+  FVkPostStatVerLbl.Left := FVkPostStatNameLbl.Left + 65;
+  FVkPostStatVerLbl.Top := 94;
+
+  FVkPostInstallBtn := TBitBtn.Create(FStatusCard);
+  FVkPostInstallBtn.Parent := FStatusCard;
+  FVkPostInstallBtn.Caption := 'Install / Update';
+  FVkPostInstallBtn.Cursor := crHandPoint;
+  FVkPostInstallBtn.OnClick := @OnVkPostInstallBtnClick;
+  FVkPostInstallBtn.SetBounds(FVkPostStatVerLbl.Left + 120, 88, 130, 26);
+  StyleActionButton(FVkPostInstallBtn);
+
   FSelectedMethod := rmReshade;
   LoadConfig;
   RefreshStatus;
@@ -1006,6 +1120,42 @@ procedure TReshadeTabHelper.OnMethodVkBasaltClick(Sender: TObject);
 begin
   if FSelectedMethod = rmVkBasalt then Exit;
   ApplyMethodSelection(rmVkBasalt, not FLoading);
+end;
+
+procedure TReshadeTabHelper.OnMethodVkPostClick(Sender: TObject);
+begin
+  if FSelectedMethod = rmVkPost then Exit;
+  ApplyMethodSelection(rmVkPost, not FLoading);
+end;
+
+function TReshadeTabHelper.GetVkPostEffectiveCfgPath: string;
+var
+  MainForm: Tgoverlayform;
+begin
+  if Assigned(FForm) and (FForm is Tgoverlayform) then
+  begin
+    MainForm := Tgoverlayform(FForm);
+    if Trim(MainForm.FActiveGameName) <> '' then
+      Result := MainForm.GetGameConfigDir(MainForm.FActiveGameName) + 'vkPost.conf'
+    else
+      Result := TConfigManager.GetVkPostConfigFile;
+  end
+  else
+    Result := TConfigManager.GetVkPostConfigFile;
+end;
+
+procedure TReshadeTabHelper.OnVkPostInstallBtnClick(Sender: TObject);
+begin
+  FVkPostInstallBtn.Enabled := False;
+  try
+    if CheckAndInstallVkPost(True) then
+      ShowToast(ntSuccess, 'vkPost installed/updated successfully.', 3500)
+    else
+      ShowToast(ntWarning, 'Failed to install or update vkPost.', 3500);
+    RefreshStatus;
+  finally
+    FVkPostInstallBtn.Enabled := True;
+  end;
 end;
 
 procedure TReshadeTabHelper.SelectMethod(AMethod: TReshadeMethod);
@@ -1038,6 +1188,14 @@ begin
     else
       FVkBasaltLogoImg.Picture.Assign(FVkBasaltPngDimmed);
   end;
+
+  if Assigned(FVkPostLogoImg) and Assigned(FVkPostPngLogo) and Assigned(FVkPostPngDimmed) then
+  begin
+    if FSelectedMethod = rmVkPost then
+      FVkPostLogoImg.Picture.Assign(FVkPostPngLogo)
+    else
+      FVkPostLogoImg.Picture.Assign(FVkPostPngDimmed);
+  end;
 end;
 
 procedure TReshadeTabHelper.UpdatePlatformNotice;
@@ -1050,7 +1208,7 @@ begin
   if FIsNativeLinuxGame then
   begin
     FPlatformNoticeLbl.Caption :=
-      '⚠ Native Linux game detected. ReShade only works with Windows/Proton games — switch to vkBasalt for this game.';
+      '⚠ Native Linux game detected. ReShade only works with Windows/Proton games — switch to vkBasalt or vkPost for this game.';
     if IsLight then
     begin
       FPlatformNoticePanel.Color := RGBToColor(255, 244, 222);
@@ -1108,12 +1266,15 @@ begin
   if Assigned(FNoneSubLbl) then FNoneSubLbl.Font.Color := SubClr;
   if Assigned(FReshadeSubLbl) then FReshadeSubLbl.Font.Color := SubClr;
   if Assigned(FVkBasaltSubLbl) then FVkBasaltSubLbl.Font.Color := SubClr;
+  if Assigned(FVkPostSubLbl) then FVkPostSubLbl.Font.Color := SubClr;
+  if Assigned(FVkPostHelper) then FVkPostHelper.UpdateTheme;
   if Assigned(FNoneNoticeLbl) then FNoneNoticeLbl.Font.Color := SubClr;
 
   if Assigned(FToggleTitleLbl) then FToggleTitleLbl.Font.Color := TxtClr;
   if Assigned(FProxyTitleLbl) then FProxyTitleLbl.Font.Color := TxtClr;
   if Assigned(FStatNameLbl) then FStatNameLbl.Font.Color := IfThen(IsLight, LightTextColor, clWhite);
   if Assigned(FVkStatNameLbl) then FVkStatNameLbl.Font.Color := IfThen(IsLight, LightTextColor, clWhite);
+  if Assigned(FVkPostStatNameLbl) then FVkPostStatNameLbl.Font.Color := IfThen(IsLight, LightTextColor, clWhite);
 
   UpdatePlatformNotice;
 end;
@@ -1130,6 +1291,7 @@ begin
   if Assigned(FNoneRadio) then FNoneRadio.Checked := (AMethod = rmNone);
   if Assigned(FReshadeRadio) then FReshadeRadio.Checked := (AMethod = rmReshade);
   if Assigned(FVkBasaltRadio) then FVkBasaltRadio.Checked := (AMethod = rmVkBasalt);
+  if Assigned(FVkPostRadio) then FVkPostRadio.Checked := (AMethod = rmVkPost);
   UpdateMethodOpacity;
 
   MainForm := Tgoverlayform(FForm);
@@ -1155,6 +1317,7 @@ begin
         if Assigned(MainForm.FVkBuiltinCard) then MainForm.FVkBuiltinCard.Visible := False;
         if Assigned(MainForm.FVkPipelineCard) then MainForm.FVkPipelineCard.Visible := False;
         if Assigned(MainForm.FVkToggleCard) then MainForm.FVkToggleCard.Visible := False;
+        if Assigned(FVkPostHelper) then FVkPostHelper.SetVisible(False);
         if Assigned(FNoneNoticeLbl) then FNoneNoticeLbl.Visible := True;
       end;
 
@@ -1207,6 +1370,7 @@ begin
         if Assigned(MainForm.FVkBuiltinCard) then MainForm.FVkBuiltinCard.Visible := False;
         if Assigned(MainForm.FVkPipelineCard) then MainForm.FVkPipelineCard.Visible := False;
         if Assigned(MainForm.FVkToggleCard) then MainForm.FVkToggleCard.Visible := False;
+        if Assigned(FVkPostHelper) then FVkPostHelper.SetVisible(False);
         if Assigned(FNoneNoticeLbl) then FNoneNoticeLbl.Visible := False;
       end;
 
@@ -1220,7 +1384,29 @@ begin
         if Assigned(MainForm.FVkBuiltinCard) then MainForm.FVkBuiltinCard.Visible := True;
         if Assigned(MainForm.FVkPipelineCard) then MainForm.FVkPipelineCard.Visible := True;
         if Assigned(MainForm.FVkToggleCard) then MainForm.FVkToggleCard.Visible := False;
+        if Assigned(FVkPostHelper) then FVkPostHelper.SetVisible(False);
         if Assigned(FNoneNoticeLbl) then FNoneNoticeLbl.Visible := False;
+      end;
+
+      rmVkPost:
+      begin
+        if Assigned(FPlatformNoticePanel) then FPlatformNoticePanel.Visible := False;
+        if Assigned(FStatusCard) then FStatusCard.Visible := False;
+        if Assigned(FConfigCard) then FConfigCard.Visible := False;
+        if Assigned(FShadersCard) then FShadersCard.Visible := False;
+        if Assigned(MainForm.FVkReshadeCard) then MainForm.FVkReshadeCard.Visible := False;
+        if Assigned(MainForm.FVkBuiltinCard) then MainForm.FVkBuiltinCard.Visible := False;
+        if Assigned(MainForm.FVkPipelineCard) then MainForm.FVkPipelineCard.Visible := False;
+        if Assigned(MainForm.FVkToggleCard) then MainForm.FVkToggleCard.Visible := False;
+        if Assigned(FNoneNoticeLbl) then FNoneNoticeLbl.Visible := False;
+        if Assigned(FVkPostHelper) then
+        begin
+          FVkPostHelper.Version := GVERSION;
+          FVkPostHelper.Channel := GCHANNEL;
+          FVkPostHelper.ActiveGameName := MainForm.FActiveGameName;
+          FVkPostHelper.SetVisible(True);
+          if not FLoading then FVkPostHelper.LoadConfig;
+        end;
       end;
     end;
 
@@ -1339,7 +1525,7 @@ procedure TReshadeTabHelper.ReflowReShadeTab(AContentW: Integer);
 const
   TOP_ROW_H = 118;
   OPTIONS_H = 72;
-  STATUS_H  = 100;
+  STATUS_H  = 126;
   BOTTOM_M  = 4;
 var
   W, TargetCardW, CurY, TopRowY, i, CheckW: Integer;
@@ -1348,9 +1534,9 @@ var
   PackStep, PackH, PackY, OptLabelW, NoticeH: Integer;
   SlotW, ProxyLeft, ProxyTitleW, ProxyComboLeft, ProxyComboW: Integer;
   MainForm: Tgoverlayform;
-  LogoW_None, LogoW_Reshade, LogoW_VkBasalt: Integer;
-  GroupW_None, GroupW_Reshade, GroupW_VkBasalt: Integer;
-  InnerW, X1, X2, X3, RadioY: Integer;
+  LogoW_None, LogoW_Reshade, LogoW_VkBasalt, LogoW_VkPost: Integer;
+  GroupW_None, GroupW_Reshade, GroupW_VkBasalt, GroupW_VkPost: Integer;
+  InnerW, X1, X2, X3, X4, RadioY: Integer;
 begin
   if not Assigned(FBgPanel) or not Assigned(FScrollBox) then Exit;
 
@@ -1417,18 +1603,21 @@ begin
   begin
     FMethodCard.SetBounds(MARGIN, TopRowY, TargetCardW, TOP_ROW_H);
     InnerW := TargetCardW - 2 * CARD_P;
-    SlotW  := InnerW div 3;
+    SlotW  := InnerW div 4;
     LogoW_None := 38;
     LogoW_Reshade := 120;
     LogoW_VkBasalt := 105;
+    LogoW_VkPost := 42;
 
     GroupW_None := 22 + LogoW_None;
     GroupW_Reshade := 22 + LogoW_Reshade;
     GroupW_VkBasalt := 22 + LogoW_VkBasalt;
+    GroupW_VkPost := 22 + LogoW_VkPost;
 
     X1 := CARD_P + (SlotW - GroupW_None) div 2;
     X2 := CARD_P + SlotW + (SlotW - GroupW_Reshade) div 2;
     X3 := CARD_P + 2 * SlotW + (SlotW - GroupW_VkBasalt) div 2;
+    X4 := CARD_P + 3 * SlotW + (SlotW - GroupW_VkPost) div 2;
 
     RadioY := 32;
 
@@ -1452,6 +1641,13 @@ begin
       FVkBasaltLogoImg.SetBounds(X3 + 22, RadioY, LogoW_VkBasalt, 36);
     if Assigned(FVkBasaltSubLbl) then
       FVkBasaltSubLbl.SetBounds(CARD_P + 2 * SlotW + 4, RadioY + 42, Max(60, SlotW - 8), 18);
+
+    if Assigned(FVkPostRadio) then
+      FVkPostRadio.SetBounds(X4, RadioY + 8, 20, 20);
+    if Assigned(FVkPostLogoImg) then
+      FVkPostLogoImg.SetBounds(X4 + 22, RadioY, LogoW_VkPost, 36);
+    if Assigned(FVkPostSubLbl) then
+      FVkPostSubLbl.SetBounds(CARD_P + 3 * SlotW + 4, RadioY + 42, Max(60, SlotW - 8), 18);
   end;
 
   case FSelectedMethod of
@@ -1586,6 +1782,20 @@ begin
       if Assigned(MainForm) then
         MainForm.ReflowVkBasaltTab(TargetCardW);
     end;
+
+    rmVkPost:
+    begin
+      if Assigned(FPlatformNoticePanel) then
+        FPlatformNoticePanel.Visible := False;
+      if Assigned(FStatusCard) then
+        FStatusCard.Visible := False;
+      if Assigned(FConfigCard) then
+        FConfigCard.Visible := False;
+      CurY := TopRowY + TOP_ROW_H + CARD_GAP;
+      if Assigned(FVkPostHelper) then
+        CurY := FVkPostHelper.ReflowLayout(MARGIN, TargetCardW, CurY);
+      CurY := CurY + BOTTOM_M;
+    end;
   end;
 
   FBgPanel.Height := Max(FScrollBox.ClientHeight, CurY);
@@ -1626,6 +1836,23 @@ begin
       FVkStatVerLbl.Left := FVkStatNameLbl.Left + FVkStatNameLbl.Width + 12;
       FVkStatVerLbl.Top := 68;
     end;
+
+    // Row 3: vkPost (below vkBasalt)
+    if Assigned(FVkPostStatDot) then
+      FVkPostStatDot.SetBounds(CARD_P, 98, 8, 8);
+    if Assigned(FVkPostStatNameLbl) then
+    begin
+      FVkPostStatNameLbl.Left := CARD_P + 14;
+      FVkPostStatNameLbl.Top := 94;
+    end;
+    if Assigned(FVkPostStatVerLbl) and Assigned(FVkPostStatNameLbl) then
+    begin
+      FVkPostStatVerLbl.Left := FVkPostStatNameLbl.Left + FVkPostStatNameLbl.Width + 12;
+      FVkPostStatVerLbl.Top := 94;
+      FVkPostStatVerLbl.AdjustSize;
+    end;
+    if Assigned(FVkPostInstallBtn) and Assigned(FVkPostStatVerLbl) then
+      FVkPostInstallBtn.SetBounds(FVkPostStatVerLbl.Left + FVkPostStatVerLbl.Width + 16, 88, CheckW, 26);
   end;
 
   // Shader packs internal layout
@@ -1760,6 +1987,33 @@ begin
     end;
     if Assigned(FVkStatNameLbl) then
       FVkStatVerLbl.Left := FVkStatNameLbl.Left + FVkStatNameLbl.Width + 12;
+  end;
+
+  // vkPost status
+  if Assigned(FVkPostStatDot) and Assigned(FVkPostStatVerLbl) then
+  begin
+    VkInstalled := IsVkPostInstalled;
+    VkVer := ReadLocalVkPostVersion;
+    if VkInstalled then
+    begin
+      FVkPostStatDot.Brush.Color := CLR_OK;
+      if VkVer <> '' then
+        FVkPostStatVerLbl.Caption := VkVer
+      else
+        FVkPostStatVerLbl.Caption := 'Installed';
+      FVkPostStatVerLbl.Font.Color := CYAN_VER;
+    end
+    else
+    begin
+      FVkPostStatDot.Brush.Color := CLR_NONE;
+      FVkPostStatVerLbl.Caption := '—';
+      FVkPostStatVerLbl.Font.Color := CLR_NONE;
+    end;
+    if Assigned(FVkPostStatNameLbl) then
+      FVkPostStatVerLbl.Left := FVkPostStatNameLbl.Left + FVkPostStatNameLbl.Width + 12;
+    FVkPostStatVerLbl.AdjustSize;
+    if Assigned(FVkPostInstallBtn) then
+      FVkPostInstallBtn.Left := FVkPostStatVerLbl.Left + FVkPostStatVerLbl.Width + 16;
   end;
   // Shaders status
   for i := 0 to RESHADE_PACK_COUNT - 1 do
@@ -2157,7 +2411,7 @@ procedure TReshadeTabHelper.LoadConfig;
 var
   IniPath, ConfPath, TargetExe, ExePath, WinExePath, RecProxy: string;
   Ini: TIniFile;
-  KeyVal, ProxyVal, ReshadeVal, VkBasaltVal: string;
+  KeyVal, ProxyVal, ReshadeVal, VkBasaltVal, VkPostVal: string;
   LoadedMethod: TReshadeMethod;
   HasExplicitReshadeDll, HasExe, IsNative: Boolean;
   MainForm: Tgoverlayform;
@@ -2209,9 +2463,12 @@ begin
         try
           ReshadeVal := Ini.ReadString('Config', 'GOVERLAY_RESHADE', '0');
           VkBasaltVal := Ini.ReadString('Config', 'GOVERLAY_VKBASALT', '0');
+          VkPostVal := Ini.ReadString('Config', 'GOVERLAY_VKPOST', '0');
 
           if ReshadeVal = '1' then
             LoadedMethod := rmReshade
+          else if VkPostVal = '1' then
+            LoadedMethod := rmVkPost
           else if VkBasaltVal = '1' then
             LoadedMethod := rmVkBasalt
           else
@@ -2274,6 +2531,13 @@ begin
 
     FPreviousProxyIndex := FProxyComboBox.ItemIndex;
     ApplyMethodSelection(LoadedMethod, False);
+    if Assigned(FVkPostHelper) and Assigned(FForm) and (FForm is Tgoverlayform) then
+    begin
+      FVkPostHelper.Version := GVERSION;
+      FVkPostHelper.Channel := GCHANNEL;
+      FVkPostHelper.ActiveGameName := Tgoverlayform(FForm).FActiveGameName;
+      FVkPostHelper.LoadConfig;
+    end;
   finally
     FLoading := False;
   end;
@@ -2456,16 +2720,25 @@ begin
         begin
           Ini.WriteString('Config', 'GOVERLAY_RESHADE', '1');
           Ini.WriteString('Config', 'GOVERLAY_VKBASALT', '0');
+          Ini.WriteString('Config', 'GOVERLAY_VKPOST', '0');
         end;
         rmVkBasalt:
         begin
           Ini.WriteString('Config', 'GOVERLAY_RESHADE', '0');
           Ini.WriteString('Config', 'GOVERLAY_VKBASALT', '1');
+          Ini.WriteString('Config', 'GOVERLAY_VKPOST', '0');
+        end;
+        rmVkPost:
+        begin
+          Ini.WriteString('Config', 'GOVERLAY_RESHADE', '0');
+          Ini.WriteString('Config', 'GOVERLAY_VKBASALT', '0');
+          Ini.WriteString('Config', 'GOVERLAY_VKPOST', '1');
         end;
         rmNone:
         begin
           Ini.WriteString('Config', 'GOVERLAY_RESHADE', '0');
           Ini.WriteString('Config', 'GOVERLAY_VKBASALT', '0');
+          Ini.WriteString('Config', 'GOVERLAY_VKPOST', '0');
         end;
       end;
       Ini.WriteString('Config', 'RESHADE_DLL', ProxyVal);
@@ -2474,7 +2747,9 @@ begin
     end;
 
     if FSelectedMethod = rmVkBasalt then
-      Tgoverlayform(FForm).SaveVkBasaltConfig;
+      Tgoverlayform(FForm).SaveVkBasaltConfig
+    else if (FSelectedMethod = rmVkPost) and Assigned(FVkPostHelper) then
+      FVkPostHelper.SaveConfig;
   end;
 end;
 

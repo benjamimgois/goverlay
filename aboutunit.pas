@@ -433,6 +433,7 @@ begin
 
   AppendSegment('FlightlessMango – '); AppendSegment('MangoHud', URL_MANGOHUD_REPO); FinishRow;
   AppendSegment('DadSchoorse – '); AppendSegment('vkBasalt', URL_VKBASALT_REPO); FinishRow;
+  AppendSegment('KowabungaOfficial – '); AppendSegment('vkPost', URL_VKPOST_REPO); FinishRow;
   AppendSegment('reakjra – '); AppendSegment('vkSumi', URL_VKSUMI_REPO); AppendSegment(', '); AppendSegment('vkNemu', URL_VKNEMU_REPO); FinishRow;
   AppendSegment('lonewolf0622 – '); AppendSegment('HelixSR', URL_HELIXSR_REPO); FinishRow;
   AppendSegment('mochizuki0323 – '); AppendSegment('DLSS-NR (RDNA4)', URL_DLSSNR_RDNA4_REPO); FinishRow;
