@@ -29,6 +29,9 @@ function GetGOverlayLogPath(): string;
 /// <summary>Execute a GUI command detached with nohup and redirect output to logs.</summary>
 procedure ExecuteGUICommand(const Command: string);
 
+/// <summary>Execute a GUI command detached without blocking the UI thread.</summary>
+procedure ExecuteGUICommandAsync(const Command: string);
+
 /// <summary>Trigger a session logout appropriate for the current DE.</summary>
 procedure ExecuteSessionLogout();
 
@@ -347,6 +350,33 @@ begin
     Process.Options := [];
     Process.Execute;
     Sleep(200);
+  finally
+    Process.Free;
+  end;
+end;
+
+procedure ExecuteGUICommandAsync(const Command: string);
+var
+  Process: TProcess;
+  LogPath: string;
+  NohupLogFile: string;
+  CleanCmd: string;
+begin
+  Process := TProcess.Create(nil);
+  try
+    LogPath := GetGOverlayLogPath;
+    if not DirectoryExists(LogPath) then
+      ForceDirectories(LogPath);
+    NohupLogFile := IncludeTrailingPathDelimiter(LogPath) + 'nohup.out';
+    CleanCmd := Trim(Command);
+    if (Length(CleanCmd) > 0) and (CleanCmd[Length(CleanCmd)] = '&') then
+      CleanCmd := Trim(Copy(CleanCmd, 1, Length(CleanCmd) - 1));
+
+    Process.Executable := FindDefaultExecutablePath('sh');
+    Process.Parameters.Add('-c');
+    Process.Parameters.Add('( ' + CleanCmd + ' ) 2>&1 | tee -a "' + NohupLogFile + '" &');
+    Process.Options := [poNoConsole];
+    Process.Execute;
   finally
     Process.Free;
   end;

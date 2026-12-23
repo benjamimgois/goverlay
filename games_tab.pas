@@ -145,6 +145,9 @@ function ResolveUnofficialPortName(const AGameName: string): string;
 implementation
 
 uses
+  {$IFDEF LCLqt6}
+  qt6, qtwidgets,
+  {$ENDIF}
   lossless_scaling_tab, optiscaler_tab;
 
 function NormalizeAppImageName(const AFileName: string): string;
@@ -4828,7 +4831,7 @@ begin
   begin
   if Assigned(FTabAnimator) and FTabAnimator.Active then
   begin
-    if FGamesScrollBox.Width = FGamesPanel.Width then
+    if Abs(FGamesScrollBox.Width - FGamesPanel.Width) <= 24 then
       Exit;
     FTabAnimator.CancelAndSnap;
   end;
@@ -4985,6 +4988,11 @@ begin
   // Prevent LCL alignment loops while manually repositioning every card
   FInReflow := True;
   FGamesPanel.DisableAlign;
+  FGamesPanel.DisableAutoSizing;
+  {$IFDEF LCLqt6}
+  if FGamesPanel.HandleAllocated then
+    QWidget_setUpdatesEnabled(TQtWidget(FGamesPanel.Handle).Widget, False);
+  {$ENDIF}
   try
     for i := 0 to FCardPanels.Count - 1 do
     begin
@@ -5013,6 +5021,11 @@ begin
     end;
   finally
     FInReflow := False;
+    {$IFDEF LCLqt6}
+    if FGamesPanel.HandleAllocated then
+      QWidget_setUpdatesEnabled(TQtWidget(FGamesPanel.Handle).Widget, True);
+    {$ENDIF}
+    FGamesPanel.EnableAutoSizing;
     FGamesPanel.EnableAlign;
     DbgLog(Format('  ReflowGamesGrid END   #%d', [FReflowCount]));
   end;

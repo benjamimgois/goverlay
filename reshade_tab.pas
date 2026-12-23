@@ -231,6 +231,9 @@ function IsD3DCompiler47Installed(const AGamePath, AAppId: string): Boolean;
 implementation
 
 uses
+  {$IFDEF LCLqt6}
+  qt6, qtwidgets,
+  {$ENDIF}
   overlayunit, optiscaler_tab, optiscaler_update, bgmod_resources, IniFiles, FileUtil,
   notificationunit, protontricksunit, game_discovery, Process, LCLType;
 
@@ -1360,6 +1363,13 @@ begin
   else if W < 500 then
     W := 500;
 
+  FBgPanel.DisableAutoSizing;
+  {$IFDEF LCLqt6}
+  if FBgPanel.HandleAllocated then
+    QWidget_setUpdatesEnabled(TQtWidget(FBgPanel.Handle).Widget, False);
+  {$ENDIF}
+  try
+
   FBgPanel.Width := W;
   TargetCardW := Max(200, W - (MARGIN * 2));
 
@@ -1656,6 +1666,13 @@ begin
         Inc(PackY, PackStep);
       end;
     end;
+  end;
+  finally
+    {$IFDEF LCLqt6}
+    if FBgPanel.HandleAllocated then
+      QWidget_setUpdatesEnabled(TQtWidget(FBgPanel.Handle).Widget, True);
+    {$ENDIF}
+    FBgPanel.EnableAutoSizing;
   end;
 end;
 

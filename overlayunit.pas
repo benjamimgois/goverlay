@@ -1040,6 +1040,8 @@ type
     FPreviousFilenameIndex: Integer;
     FLastLosslessShowTick: QWord;
     FLastLosslessGame: string;
+    FLastOptiScalerShowTick: QWord;
+    FLastOptiScalerGame: string;
     autoSaveTimer: TTimer;
     savedStatusTimer: TTimer;
     savedStatusLabel: TLabel;
@@ -1289,6 +1291,7 @@ type
     FTweaksHelper:     TObject;
     FTabAnimator:      TTabEntranceAnimator;
     FLastAnimatedTab:  TTabSheet;
+    FSwitchingNavSection: Boolean;
     FOptiScalerHelper: TObject;
     FHomeHelper:       TObject;
 
@@ -2040,28 +2043,33 @@ begin
   SetNavActive(4);
 
 //Enable goverlay tabs
-goverlayPageControl.ShowTabs:=true;
-presetTabSheet.TabVisible:=false;
-visualTabSheet.TabVisible:=false;
-performanceTabSheet.TabVisible:=false;
-metricsTabSheet.TabVisible:=false;
-extrasTabSheet.TabVisible:=false;
-if Assigned(benchmarksTabSheet) then benchmarksTabSheet.TabVisible:=false;
-HideMangoHudNextTabs;
-vkbasalttabsheet.TabVisible:=false; //disable vkbasalt tab
-if Assigned(reshadeTabSheet) then reshadeTabSheet.TabVisible:=false; //disable reshade tab
-vksumiTabSheet.TabVisible:=false;   //disable vksumi tab
-optiscalertabsheet.TabVisible:=false; //disable optiscaler tab
-losslessScalingTabSheet.TabVisible:=false; //disable lossless scaling tab
-gamesTabSheet.TabVisible:=false; //disable games tab
-FHomeTabSheet.TabVisible:=false; //disable home tab
-tweakstabsheet.TabVisible:=true;
-if Assigned(launchArgsTabSheet) then
-  launchArgsTabSheet.TabVisible:=true;
+FSwitchingNavSection := True;
+try
+  goverlayPageControl.ShowTabs:=true;
+  presetTabSheet.TabVisible:=false;
+  visualTabSheet.TabVisible:=false;
+  performanceTabSheet.TabVisible:=false;
+  metricsTabSheet.TabVisible:=false;
+  extrasTabSheet.TabVisible:=false;
+  if Assigned(benchmarksTabSheet) then benchmarksTabSheet.TabVisible:=false;
+  HideMangoHudNextTabs;
+  vkbasalttabsheet.TabVisible:=false; //disable vkbasalt tab
+  if Assigned(reshadeTabSheet) then reshadeTabSheet.TabVisible:=false; //disable reshade tab
+  vksumiTabSheet.TabVisible:=false;   //disable vksumi tab
+  optiscalertabsheet.TabVisible:=false; //disable optiscaler tab
+  losslessScalingTabSheet.TabVisible:=false; //disable lossless scaling tab
+  gamesTabSheet.TabVisible:=false; //disable games tab
+  FHomeTabSheet.TabVisible:=false; //disable home tab
+  tweakstabsheet.TabVisible:=true;
+  if Assigned(launchArgsTabSheet) then
+    launchArgsTabSheet.TabVisible:=true;
 
-if (goverlayPageControl.ActivePage <> tweaksTabSheet) and
-   (goverlayPageControl.ActivePage <> launchArgsTabSheet) then
-  goverlayPageControl.ActivePage:=tweaksTabsheet;
+  if (goverlayPageControl.ActivePage <> tweaksTabSheet) and
+     (goverlayPageControl.ActivePage <> launchArgsTabSheet) then
+    goverlayPageControl.ActivePage:=tweaksTabsheet;
+finally
+  FSwitchingNavSection := False;
+end;
 
 //Hide notification messages
 notificationLabel.Visible:=false;
@@ -2080,6 +2088,7 @@ UpdateGlobalEnableMenuItemVisibility;
 // global state loaded at startup, even when a game is selected.
 LoadTweaksFromFGMod;
 UpdateToolMissingDependencyBanners;
+TriggerTabEntranceAnimation;
 
 end;
 
@@ -2150,49 +2159,52 @@ begin
     TReshadeTabHelper(FReshadeHelper).LoadConfig;
 
   //Show ReShade, vkBasalt and vkSumi tabs
-  goverlayPageControl.ShowTabs:=true;
-  presetTabSheet.TabVisible:=false;
-  visualTabSheet.TabVisible:=false;
-  performanceTabSheet.TabVisible:=false;
-  metricsTabSheet.TabVisible:=false;
-  extrasTabSheet.TabVisible:=false;
-  if Assigned(benchmarksTabSheet) then benchmarksTabSheet.TabVisible:=false;
-HideMangoHudNextTabs;
-  HideMangoHudNextTabs;
-if Assigned(benchmarksTabSheet) then benchmarksTabSheet.TabVisible:=false;
-HideMangoHudNextTabs;
-  optiscalertabsheet.TabVisible:=false;
-  losslessScalingTabSheet.TabVisible:=false;
-  tweakstabsheet.TabVisible:=false;
-  if Assigned(launchArgsTabSheet) then launchArgsTabSheet.TabVisible:=false;
-  gamesTabSheet.TabVisible:=false;
-  FHomeTabSheet.TabVisible:=false;
+  FSwitchingNavSection := True;
+  try
+    goverlayPageControl.ShowTabs:=true;
+    presetTabSheet.TabVisible:=false;
+    visualTabSheet.TabVisible:=false;
+    performanceTabSheet.TabVisible:=false;
+    metricsTabSheet.TabVisible:=false;
+    extrasTabSheet.TabVisible:=false;
+    if Assigned(benchmarksTabSheet) then benchmarksTabSheet.TabVisible:=false;
+    HideMangoHudNextTabs;
+    optiscalertabsheet.TabVisible:=false;
+    losslessScalingTabSheet.TabVisible:=false;
+    tweakstabsheet.TabVisible:=false;
+    if Assigned(launchArgsTabSheet) then launchArgsTabSheet.TabVisible:=false;
+    gamesTabSheet.TabVisible:=false;
+    FHomeTabSheet.TabVisible:=false;
 
-  if Assigned(reshadeTabSheet) then
-    reshadeTabSheet.TabVisible:=true;
-  vkbasalttabsheet.TabVisible:=false;
-  vksumiTabSheet.TabVisible:=true;
-  if Assigned(reshadeTabSheet) then
-    goverlayPageControl.ActivePage:=reshadeTabSheet
-  else
-    goverlayPageControl.ActivePage:=vkbasaltTabsheet;
+    if Assigned(reshadeTabSheet) then
+      reshadeTabSheet.TabVisible:=true;
+    vkbasalttabsheet.TabVisible:=false;
+    vksumiTabSheet.TabVisible:=true;
+    if Assigned(reshadeTabSheet) then
+      goverlayPageControl.ActivePage:=reshadeTabSheet
+    else
+      goverlayPageControl.ActivePage:=vkbasaltTabsheet;
+  finally
+    FSwitchingNavSection := False;
+  end;
 
   SetNavActive(2);
-
-  // Stop any running cube instances when entering vkBasalt tab
-  ExecuteGUICommand('killall vkcube 2>/dev/null; killall pascube 2>/dev/null; true');
-
 
   //Hide notification messages
   notificationLabel.Visible:=false;
   commandPanel.Visible:=false;
   UpdateMangoHudEnginePillUI;
 
+  if Assigned(reshadeTabSheet) then
+    reshadeTabSheetShow(nil)
+  else
+    vkbasaltTabSheetShow(nil);
 
   // Floating dock — show Preview and Menu buttons for vkBasalt/vkSumi
   if Assigned(FFADock) then FFADock.UpdateForTab(True, True, False);
   UpdateGlobalEnableMenuItemVisibility;
   UpdateToolMissingDependencyBanners;
+  TriggerTabEntranceAnimation;
 
 end;
 
@@ -5178,14 +5190,14 @@ begin
   begin
       // FLATPAK MODE
       if IsPasCubeAvailable then
-         ExecuteGUICommand(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + GetGOverlayPackageEnv + GetPasCubeCommand + ' --version "' + GVERSION + '"' + GetPasCubeNicknameParam + ' &')
+         ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + GetGOverlayPackageEnv + GetPasCubeCommand + ' --version "' + GVERSION + '"' + GetPasCubeNicknameParam + ' &')
       else if IsCommandAvailable('vkcube') then
       begin
          SendNotification('Goverlay', 'PasCube was not located, using vkcube instead', GetIconFile);
          if (USERSESSION = 'wayland') and IsCommandAvailable('vkcube-wayland') then
-            ExecuteGUICommand(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + 'vkcube-wayland &')
+            ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + 'vkcube-wayland &')
          else
-    ExecuteGUICommand(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkSumiLaunchEnv + GetVkNemuLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + 'vkcube &');
+    ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkSumiLaunchEnv + GetVkNemuLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + 'vkcube &');
       end
       else
          SendNotification('Goverlay', 'PasCube and VkCube were not located.', GetIconFile);
@@ -5194,14 +5206,14 @@ begin
   begin
       // NATIVE MODE
       if IsPasCubeAvailable then
-         ExecuteGUICommand(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + GetGOverlayPackageEnv + GetPasCubeCommand + ' --version "' + GVERSION + '"' + GetPasCubeNicknameParam + ' &')
+         ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + GetGOverlayPackageEnv + GetPasCubeCommand + ' --version "' + GVERSION + '"' + GetPasCubeNicknameParam + ' &')
       else if IsCommandAvailable('vkcube') then
       begin
         SendNotification('Goverlay', 'PasCube was not located, using vkcube instead', GetIconFile);
         if USERSESSION = 'wayland' then
-          ExecuteGUICommand(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + 'vkcube --wsi wayland &')
+          ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + 'vkcube --wsi wayland &')
         else
-          ExecuteGUICommand(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + 'vkcube &');
+          ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + 'vkcube &');
       end
       else
          SendNotification('Goverlay', 'PasCube and VkCube were not located.', GetIconFile);
@@ -6123,20 +6135,32 @@ begin
   SetNavActive(0);
 
   //Disable tabs
-  goverlayPageControl.ShowTabs:=false;
-  vkbasalttabsheet.TabVisible:=false;
-  if Assigned(reshadeTabSheet) then
-    reshadeTabSheet.TabVisible:=false;
-  vksumiTabSheet.TabVisible:=false;
-  optiscalertabsheet.TabVisible:=false;
-  losslessScalingTabSheet.TabVisible:=false;
-  tweakstabsheet.TabVisible:=false;
-  if Assigned(launchArgsTabSheet) then
-    launchArgsTabSheet.TabVisible:=false;
-  HideMangoHudNextTabs;
+  FSwitchingNavSection := True;
+  try
+    goverlayPageControl.ShowTabs:=false;
+    presetTabSheet.TabVisible:=false;
+    visualTabSheet.TabVisible:=false;
+    performanceTabSheet.TabVisible:=false;
+    metricsTabSheet.TabVisible:=false;
+    extrasTabSheet.TabVisible:=false;
+    if Assigned(benchmarksTabSheet) then benchmarksTabSheet.TabVisible:=false;
+    vkbasalttabsheet.TabVisible:=false;
+    if Assigned(reshadeTabSheet) then
+      reshadeTabSheet.TabVisible:=false;
+    vksumiTabSheet.TabVisible:=false;
+    optiscalertabsheet.TabVisible:=false;
+    losslessScalingTabSheet.TabVisible:=false;
+    tweakstabsheet.TabVisible:=false;
+    if Assigned(launchArgsTabSheet) then
+      launchArgsTabSheet.TabVisible:=false;
+    FHomeTabSheet.TabVisible:=false;
+    HideMangoHudNextTabs;
 
-  gamesTabSheet.TabVisible:=true;
-  goverlayPageControl.ActivePage:=gamesTabSheet;
+    gamesTabSheet.TabVisible:=true;
+    goverlayPageControl.ActivePage:=gamesTabSheet;
+  finally
+    FSwitchingNavSection := False;
+  end;
 
   // Only update card badge when returning from game config — avoids expensive full library rebuild.
   // Skipped on startup calls (FGamesLoaded=False) and when just re-entering the
@@ -6181,18 +6205,23 @@ begin
   SetNavActive(1);
 
 //Enable goverlay tabs
-goverlayPageControl.ShowTabs:=true;
-vkbasalttabsheet.TabVisible:=false; //disable vkbasalt tab
-if Assigned(reshadeTabSheet) then reshadeTabSheet.TabVisible:=false; //disable reshade tab
-vksumiTabSheet.TabVisible:=false;   //disable vksumi tab
-optiscalertabsheet.TabVisible:=false; //disable optiscaler tab
-losslessScalingTabSheet.TabVisible:=false; //disable lossless scaling tab
-tweakstabsheet.TabVisible:=false;  //disable tweaks tab
-if Assigned(launchArgsTabSheet) then launchArgsTabSheet.TabVisible:=false;
-gamesTabSheet.TabVisible:=false; //disable games tab
-FHomeTabSheet.TabVisible:=false; //hide home tab when switching to mangohud
+FSwitchingNavSection := True;
+try
+  goverlayPageControl.ShowTabs:=true;
+  vkbasalttabsheet.TabVisible:=false; //disable vkbasalt tab
+  if Assigned(reshadeTabSheet) then reshadeTabSheet.TabVisible:=false; //disable reshade tab
+  vksumiTabSheet.TabVisible:=false;   //disable vksumi tab
+  optiscalertabsheet.TabVisible:=false; //disable optiscaler tab
+  losslessScalingTabSheet.TabVisible:=false; //disable lossless scaling tab
+  tweakstabsheet.TabVisible:=false;  //disable tweaks tab
+  if Assigned(launchArgsTabSheet) then launchArgsTabSheet.TabVisible:=false;
+  gamesTabSheet.TabVisible:=false; //disable games tab
+  FHomeTabSheet.TabVisible:=false; //hide home tab when switching to mangohud
 
-ApplyMangoHudEngineTabs;
+  ApplyMangoHudEngineTabs;
+finally
+  FSwitchingNavSection := False;
+end;
 
 //Hide notification messages
 notificationLabel.Visible:=false;
@@ -6218,6 +6247,7 @@ else
 UpdateToolMissingDependencyBanners;
 if Assigned(FFADock) then
   FFADock.BringToFront;
+TriggerTabEntranceAnimation;
 
 DbgLog('<< mangohudLabelClick END');
 end;
@@ -6358,7 +6388,6 @@ begin
   begin
     TOptiScalerTabHelper(FOptiScalerHelper).UpdateUpscalerMissingBanner;
     TOptiScalerTabHelper(FOptiScalerHelper).UpdateFrameGenOptionsUI;
-    TOptiScalerTabHelper(FOptiScalerHelper).ReflowOptiScalerTabNew(0);
   end;
   if Assigned(FOptiscalerUpdate) then
     FOptiscalerUpdate.LoadVersionsFromFile;
@@ -6380,14 +6409,16 @@ begin
 
     if Assigned(FOptiscalerUpdate) then
       FOptiscalerUpdate.UpdateCustomBuildUI;
-    if Assigned(FOptiScalerHelper) then
-      TOptiScalerTabHelper(FOptiScalerHelper).ReflowOptiScalerTabNew(0);
   end;
+
+  if Assigned(FOptiScalerHelper) then
+    TOptiScalerTabHelper(FOptiScalerHelper).ReflowOptiScalerTabNew(0);
 
   RefreshOsStatusDots;
   ApplyToolEnabledState(2, FNavToolEnabled[2]);
   SetSaveBtnEnabled(FNavToolEnabled[2]);
-  SaveOptiScalerConfig(True);
+  if GetEnvironmentVariable('GOVERLAY_TEST') = '1' then
+    SaveOptiScalerConfig(True);
   StartAutoSaveTimer;
   AnimateTabMethodChange(optiscalerTabSheet, FOsUpscalerCard);
 end;
@@ -6465,7 +6496,8 @@ begin
   begin
     optversionComboBox.Enabled := True;
   end;
-  SaveOptiScalerConfig(True);
+  if GetEnvironmentVariable('GOVERLAY_TEST') = '1' then
+    SaveOptiScalerConfig(True);
   StartAutoSaveTimer;
   AnimateTabMethodChange(optiscalerTabSheet, FOsUpscalerCard);
 end;
@@ -6503,7 +6535,8 @@ begin
   RefreshOsStatusDots;
   ApplyToolEnabledState(2, FNavToolEnabled[2]);
   SetSaveBtnEnabled(FNavToolEnabled[2]);
-  SaveOptiScalerConfig(True);
+  if GetEnvironmentVariable('GOVERLAY_TEST') = '1' then
+    SaveOptiScalerConfig(True);
   StartAutoSaveTimer;
   AnimateTabMethodChange(optiscalerTabSheet, FOsUpscalerCard);
 end;
@@ -6828,45 +6861,53 @@ begin
   SetNavActive(3);
 
   // Disable unrelated tabs
-  goverlayPageControl.ShowTabs := True;
-  presetTabSheet.TabVisible := False;
-  visualTabSheet.TabVisible := False;
-  performanceTabSheet.TabVisible := False;
-  metricsTabSheet.TabVisible := False;
-  extrasTabSheet.TabVisible := False;
-  if Assigned(benchmarksTabSheet) then benchmarksTabSheet.TabVisible := False;
-  vkbasalttabsheet.TabVisible := False;
-  if Assigned(reshadeTabSheet) then
-    reshadeTabSheet.TabVisible := False;
-  vksumiTabSheet.TabVisible := False;
-  tweakstabsheet.TabVisible := False;
-  if Assigned(launchArgsTabSheet) then
-    launchArgsTabSheet.TabVisible := False;
-  gamesTabSheet.TabVisible := False;
-  FHomeTabSheet.TabVisible := False;
+  FSwitchingNavSection := True;
+  try
+    goverlayPageControl.ShowTabs := True;
+    presetTabSheet.TabVisible := False;
+    visualTabSheet.TabVisible := False;
+    performanceTabSheet.TabVisible := False;
+    metricsTabSheet.TabVisible := False;
+    extrasTabSheet.TabVisible := False;
+    if Assigned(benchmarksTabSheet) then benchmarksTabSheet.TabVisible := False;
+    vkbasalttabsheet.TabVisible := False;
+    if Assigned(reshadeTabSheet) then
+      reshadeTabSheet.TabVisible := False;
+    vksumiTabSheet.TabVisible := False;
+    tweakstabsheet.TabVisible := False;
+    if Assigned(launchArgsTabSheet) then
+      launchArgsTabSheet.TabVisible := False;
+    gamesTabSheet.TabVisible := False;
+    FHomeTabSheet.TabVisible := False;
 
-  optiscalertabsheet.TabVisible := True;
-  losslessScalingTabSheet.TabVisible := True;
+    optiscalertabsheet.TabVisible := True;
+    losslessScalingTabSheet.TabVisible := True;
 
-  // Auto-check DLSS Enabler updates in background (OptiPatcher checks run at startup)
-  if Assigned(FOptiscalerUpdate) then
-  begin
-    if Assigned(dlssenablerRadioButton) and dlssenablerRadioButton.Checked and (optversionComboBox.ItemIndex <> 2) then
-      FOptiscalerUpdate.CheckForUpdatesOnClick;
+    HideMangoHudNextTabs;
+
+    if (goverlayPageControl.ActivePage <> losslessScalingTabSheet) and (goverlayPageControl.ActivePage <> optiscalertabsheet) then
+      goverlayPageControl.ActivePage := optiscalerTabsheet;
+  finally
+    FSwitchingNavSection := False;
   end;
 
   // Hide notification messages
   notificationLabel.Visible := False;
   commandPanel.Visible := False;
-  HideMangoHudNextTabs;
   UpdateMangoHudEnginePillUI;
 
-  if (goverlayPageControl.ActivePage <> losslessScalingTabSheet) and (goverlayPageControl.ActivePage <> optiscalertabsheet) then
-    goverlayPageControl.ActivePage := optiscalerTabsheet
-  else if goverlayPageControl.ActivePage = losslessScalingTabSheet then
+  if goverlayPageControl.ActivePage = losslessScalingTabSheet then
     losslessScalingTabSheetShow(nil)
   else
+  begin
+    FLastOptiScalerShowTick := 0;
     optiscalerTabSheetShow(nil);
+  end;
+
+  UpdateToolMissingDependencyBanners;
+  if Assigned(FFADock) and FFADock.Visible then
+    FFADock.BringToFront;
+  TriggerTabEntranceAnimation;
 
   DbgLog('<< optiscalerLabelClick END');
 end;
@@ -10220,9 +10261,13 @@ begin
     FTabAnimator.CancelAndSnap;
   if Assigned(FMangoHudNextUi) then
     FMangoHudNextUi.CancelMuralAnim;
+  if FSwitchingNavSection then
+    Exit;
 
   if goverlayPageControl.ActivePage <> losslessScalingTabSheet then
     FLastLosslessShowTick := 0;
+  if goverlayPageControl.ActivePage <> optiscalerTabSheet then
+    FLastOptiScalerShowTick := 0;
 
   if goverlayPageControl.ActivePage = losslessScalingTabSheet then
     losslessScalingTabSheetShow(nil)
@@ -10317,6 +10362,14 @@ end;
 
 procedure Tgoverlayform.optiscalerTabSheetShow(Sender: TObject);
 begin
+  if FSwitchingNavSection then Exit;
+  if FLoadingConfig then Exit;
+  if (Sender <> nil) and Assigned(FTabAnimator) and FTabAnimator.Active then Exit;
+  if (Sender <> nil) and (FActiveGameName = FLastOptiScalerGame) and
+     (GetTickCount64 - FLastOptiScalerShowTick < 250) then Exit;
+  FLastOptiScalerShowTick := GetTickCount64;
+  FLastOptiScalerGame := FActiveGameName;
+
   UpdateTabModulePlaceholders;
   if not TConfigManager.IsModuleEnabled(MODULE_UPSCALERS) then
     Exit;

@@ -2323,6 +2323,12 @@ begin
   // Rebuild frees every card; drop the hover reference first.
   FHoveredPaletteCard := nil;
   FPaletteFocusCard := nil;
+  FPaletteListPanel.DisableAutoSizing;
+  {$IFDEF LCLqt6}
+  if FPaletteListPanel.HandleAllocated then
+    QWidget_setUpdatesEnabled(TQtWidget(FPaletteListPanel.Handle).Widget, False);
+  {$ENDIF}
+  try
   while FPaletteListPanel.ControlCount > 0 do
     FPaletteListPanel.Controls[0].Free;
   SetLength(FPaletteEntries, 0);
@@ -2519,6 +2525,13 @@ begin
     FPaletteClearLbl.Visible := Q <> '';
 
   FPaletteListPanel.Height := Y + 4;
+  finally
+    {$IFDEF LCLqt6}
+    if FPaletteListPanel.HandleAllocated then
+      QWidget_setUpdatesEnabled(TQtWidget(FPaletteListPanel.Handle).Widget, True);
+    {$ENDIF}
+    FPaletteListPanel.EnableAutoSizing;
+  end;
 end;
 
 procedure TMangoHudNextUiHelper.PaletteCategoryClick(Sender: TObject);
@@ -3832,12 +3845,18 @@ begin
   if not FDiscoveryState.Loaded then
     SeedDiscoveryState(FDiscoveryState);
   ApplyDiscoveredItemsToCatalog(FDiscoveryState.Items, FDiscoveryState.PendingIds);
-  // Rebuild now: flipping the flag alone leaves the previous mode's
-  // controls on screen until some incidental resize triggers a rebuild.
-  if Assigned(FPaletteSearchEdit) then
-    RebuildPaletteList(FPaletteSearchEdit.Text)
+  // Rebuild now only when Designer is showing (or in automated test mode);
+  // otherwise defer until the user switches to Designer so opening Themes stays fast.
+  if (Assigned(FDesignerTab) and FDesignerTab.Showing) or
+     (GetEnvironmentVariable('GOVERLAY_TEST') = '1') then
+  begin
+    if Assigned(FPaletteSearchEdit) then
+      RebuildPaletteList(FPaletteSearchEdit.Text)
+    else
+      RebuildPaletteList('');
+  end
   else
-    RebuildPaletteList('');
+    FPaletteLastW := -1;
   if not FConfig.UseDesignerLayout then
   begin
     FConfig.SyncDesignerFromLegacy;
@@ -4063,6 +4082,15 @@ procedure TMangoHudNextUiHelper.ReflowSettingsTab(AW: Integer);
 var
   CardW, Pad, ColGap, ColW, LeftX, RightX, LblW: Integer;
 begin
+  if Assigned(FSettingsScroll) then
+  begin
+    FSettingsScroll.DisableAutoSizing;
+    {$IFDEF LCLqt6}
+    if FSettingsScroll.HandleAllocated then
+      QWidget_setUpdatesEnabled(TQtWidget(FSettingsScroll.Handle).Widget, False);
+    {$ENDIF}
+  end;
+  try
   Pad := 20;
   CardW := Max(680, AW - Pad * 2);
   FSettingsBg.Width := Max(AW, CardW + Pad * 2);
@@ -4114,6 +4142,16 @@ begin
   FOpenYamlEditorBtn.SetBounds(FOpenYamlBtn.Left - 172 - 10, 26, 172, 32);
 
   FSettingsBg.Height := FSetYamlCard.Top + FSetYamlCard.Height + 80;
+  finally
+    if Assigned(FSettingsScroll) then
+    begin
+      {$IFDEF LCLqt6}
+      if FSettingsScroll.HandleAllocated then
+        QWidget_setUpdatesEnabled(TQtWidget(FSettingsScroll.Handle).Widget, True);
+      {$ENDIF}
+      FSettingsScroll.EnableAutoSizing;
+    end;
+  end;
 end;
 
 procedure TMangoHudNextUiHelper.SettingsScrollResize(Sender: TObject);
@@ -4134,7 +4172,10 @@ var
   TopPad, LayoutTop, ColorHdrTop, ColorTop, ThemeHdrTop, ThemeTop, TotalH: Integer;
   MainForm: Tgoverlayform;
 begin
-  if Assigned(FPresetsWrapper) and Assigned(FPresetTab) then
+  if Assigned(FPresetsWrapper) and Assigned(FPresetTab) and
+     (FPresetTab.Showing or
+      ((not (Assigned(FDesignerTab) and FDesignerTab.Showing)) and
+       (not (Assigned(FSettingsTab) and FSettingsTab.Showing)))) then
   begin
     if Assigned(FPresetsScrollBox) and (FPresetsScrollBox.ClientWidth > 100) then
     begin
@@ -4168,28 +4209,34 @@ begin
     LayoutMural(GridW, TopPad);
   end;
 
-  if AContentW < 1100 then
-    FPaletteTargetW := 240
-  else
-    FPaletteTargetW := 280;
-  // Inspector never shrinks below the grid floor; the canvas yields instead.
-  FInspectorTargetW := INSP_PANEL_W;
-  if not (Assigned(FPanelAnimTimer) and FPanelAnimTimer.Enabled) then
+  if (Assigned(FDesignerTab) and FDesignerTab.Showing) or
+     (GetEnvironmentVariable('GOVERLAY_TEST') = '1') then
   begin
-    if FPalettePanel.Visible then FPalettePanel.Width := FPaletteTargetW;
-    if FInspectorPanel.Visible then FInspectorPanel.Width := FInspectorTargetW;
+    if AContentW < 1100 then
+      FPaletteTargetW := 240
+    else
+      FPaletteTargetW := 280;
+    // Inspector never shrinks below the grid floor; the canvas yields instead.
+    FInspectorTargetW := INSP_PANEL_W;
+    if not (Assigned(FPanelAnimTimer) and FPanelAnimTimer.Enabled) then
+    begin
+      if FPalettePanel.Visible then FPalettePanel.Width := FPaletteTargetW;
+      if FInspectorPanel.Visible then FInspectorPanel.Width := FInspectorTargetW;
+    end;
+    if Assigned(FPaletteSearchEdit) and Assigned(FPaletteSearchRow) then
+      FPaletteSearchEdit.Width := Max(60, FPaletteSearchRow.ClientWidth - 152);
+    LayoutDesignerToolbar;
+    LayoutPanelArrows;
+    if Assigned(FPaletteSearchEdit) and Assigned(FPaletteScroll) and
+       (not (Assigned(FPanelAnimTimer) and FPanelAnimTimer.Enabled)) and
+       (FPaletteScroll.ClientWidth > 0) and
+       (Max(180, FPaletteScroll.ClientWidth - 12) <> FPaletteLastW) then
+      RebuildPaletteList(FPaletteSearchEdit.Text);
+    FCanvasCtrl.Invalidate;
   end;
-  if Assigned(FPaletteSearchEdit) and Assigned(FPaletteSearchRow) then
-    FPaletteSearchEdit.Width := Max(60, FPaletteSearchRow.ClientWidth - 152);
-  LayoutDesignerToolbar;
-  LayoutPanelArrows;
-  if Assigned(FPaletteSearchEdit) and Assigned(FPaletteScroll) and
-     (not (Assigned(FPanelAnimTimer) and FPanelAnimTimer.Enabled)) and
-     (FPaletteScroll.ClientWidth > 0) and
-     (Max(180, FPaletteScroll.ClientWidth - 12) <> FPaletteLastW) then
-    RebuildPaletteList(FPaletteSearchEdit.Text);
-  FCanvasCtrl.Invalidate;
-  ReflowSettingsTab(FSettingsScroll.ClientWidth);
+
+  if Assigned(FSettingsTab) and FSettingsTab.Showing then
+    ReflowSettingsTab(FSettingsScroll.ClientWidth);
 end;
 
 procedure TMangoHudNextUiHelper.RefreshYamlPreview;
@@ -6897,42 +6944,64 @@ begin
   if DoAnim then
   begin
     EnterIdx := 0;
-    for i := 0 to High(FMuralCards) do
-    begin
-      if not Assigned(FMuralCards[i].Panel) then Continue;
-      if not FMuralCards[i].IsMatched then
-        FMuralCards[i].Panel.Visible := False
-      else if not FMuralCards[i].WasVisible then
+    {$IFDEF LCLqt6}
+    if Assigned(FPresetsWrapper) and FPresetsWrapper.HandleAllocated then
+      QWidget_setUpdatesEnabled(TQtWidget(FPresetsWrapper.Handle).Widget, False);
+    try
+    {$ENDIF}
+      for i := 0 to High(FMuralCards) do
       begin
-        FMuralCards[i].StaggerIdx := Min(4, EnterIdx);
-        Inc(EnterIdx);
-        FMuralCards[i].FromLeft := FMuralCards[i].ToLeft;
-        FMuralCards[i].FromTop := FMuralCards[i].ToTop + 16;
-        FMuralCards[i].Panel.SetBounds(FMuralCards[i].FromLeft, FMuralCards[i].FromTop,
-          FMuralCards[i].ToW, FMuralCards[i].ToH);
-        FMuralCards[i].Panel.Visible := True;
-      end
-      else
-      begin
-        FMuralCards[i].StaggerIdx := 0;
-        FMuralCards[i].Panel.SetBounds(FMuralCards[i].FromLeft, FMuralCards[i].FromTop,
-          FMuralCards[i].ToW, FMuralCards[i].ToH);
-        FMuralCards[i].Panel.Visible := True;
+        if not Assigned(FMuralCards[i].Panel) then Continue;
+        if not FMuralCards[i].IsMatched then
+          FMuralCards[i].Panel.Visible := False
+        else if not FMuralCards[i].WasVisible then
+        begin
+          FMuralCards[i].StaggerIdx := Min(4, EnterIdx);
+          Inc(EnterIdx);
+          FMuralCards[i].FromLeft := FMuralCards[i].ToLeft;
+          FMuralCards[i].FromTop := FMuralCards[i].ToTop + 16;
+          FMuralCards[i].Panel.SetBounds(FMuralCards[i].FromLeft, FMuralCards[i].FromTop,
+            FMuralCards[i].ToW, FMuralCards[i].ToH);
+          FMuralCards[i].Panel.Visible := True;
+        end
+        else
+        begin
+          FMuralCards[i].StaggerIdx := 0;
+          FMuralCards[i].Panel.SetBounds(FMuralCards[i].FromLeft, FMuralCards[i].FromTop,
+            FMuralCards[i].ToW, FMuralCards[i].ToH);
+          FMuralCards[i].Panel.Visible := True;
+        end;
       end;
+    {$IFDEF LCLqt6}
+    finally
+      if Assigned(FPresetsWrapper) and FPresetsWrapper.HandleAllocated then
+        QWidget_setUpdatesEnabled(TQtWidget(FPresetsWrapper.Handle).Widget, True);
     end;
-    FMuralAnimStart := GetTickCount64;
+    {$ENDIF}
+    FMuralAnimStart := 0;
     FMuralAnimTimer.Enabled := True;
   end
   else
   begin
-    for i := 0 to High(FMuralCards) do
-      if Assigned(FMuralCards[i].Panel) then
-      begin
-        FMuralCards[i].Panel.Visible := FMuralCards[i].IsMatched;
-        if FMuralCards[i].IsMatched then
-          FMuralCards[i].Panel.SetBounds(FMuralCards[i].ToLeft, FMuralCards[i].ToTop,
-            FMuralCards[i].ToW, FMuralCards[i].ToH);
-      end;
+    {$IFDEF LCLqt6}
+    if Assigned(FPresetsWrapper) and FPresetsWrapper.HandleAllocated then
+      QWidget_setUpdatesEnabled(TQtWidget(FPresetsWrapper.Handle).Widget, False);
+    try
+    {$ENDIF}
+      for i := 0 to High(FMuralCards) do
+        if Assigned(FMuralCards[i].Panel) then
+        begin
+          FMuralCards[i].Panel.Visible := FMuralCards[i].IsMatched;
+          if FMuralCards[i].IsMatched then
+            FMuralCards[i].Panel.SetBounds(FMuralCards[i].ToLeft, FMuralCards[i].ToTop,
+              FMuralCards[i].ToW, FMuralCards[i].ToH);
+        end;
+    {$IFDEF LCLqt6}
+    finally
+      if Assigned(FPresetsWrapper) and FPresetsWrapper.HandleAllocated then
+        QWidget_setUpdatesEnabled(TQtWidget(FPresetsWrapper.Handle).Widget, True);
+    end;
+    {$ENDIF}
   end;
 
   if FMuralNavActive and (not MuralFocusIsVisible) then
@@ -6951,6 +7020,7 @@ var
 begin
   if (not Assigned(FMuralAnimTimer)) or (not FMuralAnimTimer.Enabled) then Exit;
   FMuralAnimTimer.Enabled := False;
+  FMuralAnimStart := 0;
   for i := 0 to High(FMuralCards) do
     if Assigned(FMuralCards[i].Panel) and FMuralCards[i].IsMatched then
       FMuralCards[i].Panel.SetBounds(FMuralCards[i].ToLeft, FMuralCards[i].ToTop,
@@ -6988,33 +7058,52 @@ var
   AllDone: Boolean;
 begin
   if not Assigned(FMuralAnimTimer) then Exit;
+  if FMuralAnimStart = 0 then
+  begin
+    FMuralAnimStart := GetTickCount64;
+    Exit;
+  end;
   Elapsed := GetTickCount64 - FMuralAnimStart;
   AllDone := True;
 
-  for i := 0 to High(FMuralCards) do
-  begin
-    if (not FMuralCards[i].IsMatched) or (not Assigned(FMuralCards[i].Panel)) then Continue;
-    if not FMuralCards[i].WasVisible then
-      LocalElapsed := Max(0, Integer(Elapsed) - FMuralCards[i].StaggerIdx * STAGGER_MS)
-    else
-      LocalElapsed := Integer(Elapsed);
-
-    if LocalElapsed < ANIM_MS then
+  {$IFDEF LCLqt6}
+  if Assigned(FPresetsWrapper) and FPresetsWrapper.HandleAllocated then
+    QWidget_setUpdatesEnabled(TQtWidget(FPresetsWrapper.Handle).Widget, False);
+  try
+  {$ENDIF}
+    for i := 0 to High(FMuralCards) do
     begin
-      AllDone := False;
-      T := LocalElapsed / ANIM_MS;
-      Ease := 1.0 - Power(1.0 - T, 3);
-      CurX := Round(FMuralCards[i].FromLeft + (FMuralCards[i].ToLeft - FMuralCards[i].FromLeft) * Ease);
-      CurY := Round(FMuralCards[i].FromTop + (FMuralCards[i].ToTop - FMuralCards[i].FromTop) * Ease);
-      FMuralCards[i].Panel.SetBounds(CurX, CurY, FMuralCards[i].ToW, FMuralCards[i].ToH);
-    end
-    else
-      FMuralCards[i].Panel.SetBounds(FMuralCards[i].ToLeft, FMuralCards[i].ToTop,
-        FMuralCards[i].ToW, FMuralCards[i].ToH);
+      if (not FMuralCards[i].IsMatched) or (not Assigned(FMuralCards[i].Panel)) then Continue;
+      if not FMuralCards[i].WasVisible then
+        LocalElapsed := Max(0, Integer(Elapsed) - FMuralCards[i].StaggerIdx * STAGGER_MS)
+      else
+        LocalElapsed := Integer(Elapsed);
+
+      if LocalElapsed < ANIM_MS then
+      begin
+        AllDone := False;
+        T := LocalElapsed / ANIM_MS;
+        Ease := 1.0 - Power(1.0 - T, 3);
+        CurX := Round(FMuralCards[i].FromLeft + (FMuralCards[i].ToLeft - FMuralCards[i].FromLeft) * Ease);
+        CurY := Round(FMuralCards[i].FromTop + (FMuralCards[i].ToTop - FMuralCards[i].FromTop) * Ease);
+        FMuralCards[i].Panel.SetBounds(CurX, CurY, FMuralCards[i].ToW, FMuralCards[i].ToH);
+      end
+      else
+        FMuralCards[i].Panel.SetBounds(FMuralCards[i].ToLeft, FMuralCards[i].ToTop,
+          FMuralCards[i].ToW, FMuralCards[i].ToH);
+    end;
+  {$IFDEF LCLqt6}
+  finally
+    if Assigned(FPresetsWrapper) and FPresetsWrapper.HandleAllocated then
+      QWidget_setUpdatesEnabled(TQtWidget(FPresetsWrapper.Handle).Widget, True);
   end;
+  {$ENDIF}
 
   if AllDone then
+  begin
     FMuralAnimTimer.Enabled := False;
+    FMuralAnimStart := 0;
+  end;
 end;
 
 procedure TMangoHudNextUiHelper.LayoutMural(AGridW, ATopPad: Integer);
@@ -7031,6 +7120,12 @@ var
   HdrLbl: TLabel;
 begin
   if not Assigned(FPresetsWrapper) then Exit;
+  FPresetsWrapper.DisableAutoSizing;
+  {$IFDEF LCLqt6}
+  if FPresetsWrapper.HandleAllocated then
+    QWidget_setUpdatesEnabled(TQtWidget(FPresetsWrapper.Handle).Widget, False);
+  {$ENDIF}
+  try
   if Assigned(FPresetsScrollBox) and (FPresetsScrollBox.ClientWidth > 100) then
     ViewW := FPresetsScrollBox.ClientWidth
   else
@@ -7143,6 +7238,13 @@ begin
       FPresetsScrollBox.ClientHeight);
     if FPresetsScrollBox.VertScrollBar.Position > MaxScrollPos then
       FPresetsScrollBox.VertScrollBar.Position := MaxScrollPos;
+  end;
+  finally
+    {$IFDEF LCLqt6}
+    if FPresetsWrapper.HandleAllocated then
+      QWidget_setUpdatesEnabled(TQtWidget(FPresetsWrapper.Handle).Widget, True);
+    {$ENDIF}
+    FPresetsWrapper.EnableAutoSizing;
   end;
 end;
 

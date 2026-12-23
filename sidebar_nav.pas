@@ -31,8 +31,11 @@ type
   TSidebarNavHelper = class
   private
     FForm: Tgoverlayform;
+    FNavIconActivePics: array of TPicture;
+    FNavIconInactivePics: array of TPicture;
   public
     constructor Create(AForm: Tgoverlayform);
+    destructor Destroy; override;
     
     procedure BuildNavRail;
     procedure BuildSettingsButton;
@@ -76,6 +79,19 @@ uses
 constructor TSidebarNavHelper.Create(AForm: Tgoverlayform);
 begin
   FForm := AForm;
+end;
+
+destructor TSidebarNavHelper.Destroy;
+var
+  i: Integer;
+begin
+  for i := 0 to High(FNavIconActivePics) do
+    FNavIconActivePics[i].Free;
+  for i := 0 to High(FNavIconInactivePics) do
+    FNavIconInactivePics[i].Free;
+  SetLength(FNavIconActivePics, 0);
+  SetLength(FNavIconInactivePics, 0);
+  inherited Destroy;
 end;
 
 procedure TSidebarNavHelper.BuildNavRail;
@@ -127,6 +143,8 @@ begin
   SetLength(FForm.FNavIconActive, Length(ITEMS));
   SetLength(FForm.FNavLabels,     Length(ITEMS));
   SetLength(FForm.FNavClickCBs,   Length(ITEMS));
+  SetLength(FNavIconActivePics,   Length(ITEMS));
+  SetLength(FNavIconInactivePics, Length(ITEMS));
 
   FForm.FNavClickCBs[0] := @FForm.gamesLabelClick;
   FForm.FNavClickCBs[1] := @FForm.mangohudLabelClick;
@@ -248,8 +266,44 @@ begin
       4: IconPath := FForm.GetAppBaseDir + 'assets/icons/envvars-inactive.png';
     end;
 
+    FNavIconInactivePics[i] := nil;
     if FileExists(IconPath) then
-      try FForm.FNavImgIcons[i].Picture.LoadFromFile(IconPath); except on E: Exception do WriteLn(StdErr, '[NavIcon] load error (', IconPath, '): ', E.Message); end;
+    begin
+      FNavIconInactivePics[i] := TPicture.Create;
+      try
+        FNavIconInactivePics[i].LoadFromFile(IconPath);
+        FForm.FNavImgIcons[i].Picture.Assign(FNavIconInactivePics[i]);
+      except
+        on E: Exception do
+        begin
+          WriteLn(StdErr, '[NavIcon] load error (', IconPath, '): ', E.Message);
+          FreeAndNil(FNavIconInactivePics[i]);
+        end;
+      end;
+    end;
+
+    case i of
+      0: IconPath := FForm.GetAppBaseDir + 'assets/icons/games-active.png';
+      1: IconPath := FForm.GetAppBaseDir + 'assets/icons/mango-active.png';
+      2: IconPath := FForm.GetAppBaseDir + 'assets/icons/postprocessing-active.png';
+      3: IconPath := FForm.GetAppBaseDir + 'assets/icons/scale-up2-active.png';
+      4: IconPath := FForm.GetAppBaseDir + 'assets/icons/envvars-active.png';
+    end;
+
+    FNavIconActivePics[i] := nil;
+    if FileExists(IconPath) then
+    begin
+      FNavIconActivePics[i] := TPicture.Create;
+      try
+        FNavIconActivePics[i].LoadFromFile(IconPath);
+      except
+        on E: Exception do
+        begin
+          WriteLn(StdErr, '[NavIcon] load error (', IconPath, '): ', E.Message);
+          FreeAndNil(FNavIconActivePics[i]);
+        end;
+      end;
+    end;
 
     if i = 1 then FForm.FMangoHudImg := FForm.FNavImgIcons[1];
     if i = 3 then FForm.FOptiScalerImg := FForm.FNavImgIcons[3];
@@ -882,8 +936,6 @@ end;
 
 procedure TSidebarNavHelper.SetControlTreeEnabled(ACtrl: TWinControl; AEnabled: Boolean);
 var
-  i: Integer;
-  Child: TControl;
   VkNemuModEnabled: Boolean;
 
   function IsAncestorOfVkNemu(C: TControl): Boolean;
@@ -900,67 +952,92 @@ var
     end;
   end;
 
+  function IsBannerOrExempt(C: TControl): Boolean;
+  begin
+    Result := (C = FForm.FMangoHudMissingBanner) or (C = FForm.FVkBasaltMissingBanner) or
+              (C = FForm.FReshadeMissingBanner) or
+              (C = FForm.FVkSumiMissingBanner) or (C = FForm.FTweaksMissingBanner) or
+              (C = FForm.FLosslessMissingBanner) or (C = FForm.FOptiMissingBanner) or
+              (C = FForm.FDlssNrMissingBanner) or (C.Tag = 9995);
+  end;
+
+  procedure Recurse(ANode: TWinControl);
+  var
+    i: Integer;
+    Child: TControl;
+    TargetVal: Boolean;
+  begin
+    if IsBannerOrExempt(ANode) then
+    begin
+      if not ANode.Enabled then
+        ANode.Enabled := True;
+      Exit;
+    end;
+    if (ANode = FForm.FVkNemuSec) then
+    begin
+      if ANode.Enabled <> VkNemuModEnabled then
+        ANode.Enabled := VkNemuModEnabled;
+      if not VkNemuModEnabled then
+      begin
+        for i := 0 to ANode.ControlCount - 1 do
+          if ANode.Controls[i].Enabled then
+            ANode.Controls[i].Enabled := False;
+      end
+      else
+      begin
+        if Assigned(FForm.FVkNemuToggleBtn) and (not FForm.FVkNemuToggleBtn.Enabled) then
+          FForm.FVkNemuToggleBtn.Enabled := True;
+        if Assigned(FForm.FVkNemuSectionLbl) and (not FForm.FVkNemuSectionLbl.Enabled) then
+          FForm.FVkNemuSectionLbl.Enabled := True;
+        if Assigned(FForm.FVkNemuFlowCard) and (not FForm.FVkNemuFlowCard.Enabled) then
+          FForm.FVkNemuFlowCard.Enabled := True;
+        FForm.VkNemuToggleChange(nil);
+      end;
+      Exit;
+    end;
+
+    if VkNemuModEnabled and IsAncestorOfVkNemu(ANode) then
+      TargetVal := True
+    else
+      TargetVal := AEnabled;
+    if ANode.Enabled <> TargetVal then
+      ANode.Enabled := TargetVal;
+
+    for i := 0 to ANode.ControlCount - 1 do
+    begin
+      Child := ANode.Controls[i];
+      if IsBannerOrExempt(Child) then
+      begin
+        if not Child.Enabled then
+          Child.Enabled := True;
+        Continue;
+      end;
+      if (Child = FForm.FVkNemuSec) then
+      begin
+        Recurse(TWinControl(Child));
+        Continue;
+      end;
+      if (Child = FForm.dlssenablerToggleBtn) or (Child.Name = 'FMainDlssNrToggleBtn') then
+      begin
+        if Child.Enabled then
+          Child.Enabled := False;
+        Continue;
+      end;
+      if VkNemuModEnabled and IsAncestorOfVkNemu(Child) then
+        TargetVal := True
+      else
+        TargetVal := AEnabled;
+      if Child.Enabled <> TargetVal then
+        Child.Enabled := TargetVal;
+      if Child is TWinControl then
+        Recurse(TWinControl(Child));
+    end;
+  end;
+
 begin
-  if (ACtrl = FForm.FMangoHudMissingBanner) or (ACtrl = FForm.FVkBasaltMissingBanner) or
-     (ACtrl = FForm.FReshadeMissingBanner) or
-     (ACtrl = FForm.FVkSumiMissingBanner) or (ACtrl = FForm.FTweaksMissingBanner) or
-     (ACtrl = FForm.FLosslessMissingBanner) or (ACtrl = FForm.FOptiMissingBanner) or
-     (ACtrl = FForm.FDlssNrMissingBanner) or (ACtrl.Tag = 9995) then
-  begin
-    ACtrl.Enabled := True;
-    Exit;
-  end;
+  if not Assigned(ACtrl) then Exit;
   VkNemuModEnabled := TConfigManager.IsModuleEnabled(MODULE_VKNEMU, False);
-  if (ACtrl = FForm.FVkNemuSec) then
-  begin
-    ACtrl.Enabled := VkNemuModEnabled;
-    if not VkNemuModEnabled then
-    begin
-      for i := 0 to ACtrl.ControlCount - 1 do
-        ACtrl.Controls[i].Enabled := False;
-    end
-    else
-    begin
-      if Assigned(FForm.FVkNemuToggleBtn) then FForm.FVkNemuToggleBtn.Enabled := True;
-      if Assigned(FForm.FVkNemuSectionLbl) then FForm.FVkNemuSectionLbl.Enabled := True;
-      if Assigned(FForm.FVkNemuFlowCard) then FForm.FVkNemuFlowCard.Enabled := True;
-      FForm.VkNemuToggleChange(nil);
-    end;
-    Exit;
-  end;
-  if VkNemuModEnabled and IsAncestorOfVkNemu(ACtrl) then
-    ACtrl.Enabled := True
-  else
-    ACtrl.Enabled := AEnabled;
-  for i := 0 to ACtrl.ControlCount - 1 do
-  begin
-    Child := ACtrl.Controls[i];
-    if (Child = FForm.FMangoHudMissingBanner) or (Child = FForm.FVkBasaltMissingBanner) or
-       (Child = FForm.FReshadeMissingBanner) or
-       (Child = FForm.FVkSumiMissingBanner) or (Child = FForm.FTweaksMissingBanner) or
-       (Child = FForm.FLosslessMissingBanner) or (Child = FForm.FOptiMissingBanner) or
-       (Child = FForm.FDlssNrMissingBanner) or (Child.Tag = 9995) then
-    begin
-      Child.Enabled := True;
-      Continue;
-    end;
-    if (Child = FForm.FVkNemuSec) then
-    begin
-      SetControlTreeEnabled(TWinControl(Child), AEnabled);
-      Continue;
-    end;
-    if (Child = FForm.dlssenablerToggleBtn) or (Child.Name = 'FMainDlssNrToggleBtn') then
-    begin
-      Child.Enabled := False;
-      Continue;
-    end;
-    if VkNemuModEnabled and IsAncestorOfVkNemu(Child) then
-      Child.Enabled := True
-    else
-      Child.Enabled := AEnabled;
-    if Child is TWinControl then
-      SetControlTreeEnabled(TWinControl(Child), AEnabled);
-  end;
+  Recurse(ACtrl);
 end;
 
 procedure TSidebarNavHelper.RemoveTweaksFromGameFGMod(const AFGModFile: string);
@@ -1486,15 +1563,22 @@ begin
        and (FForm.FNavIconActive[i] <> IsActive) then
     begin
       FForm.FNavIconActive[i] := IsActive;
-      case i of
-        0: IconPath := FForm.GetAppBaseDir + 'assets/icons/' + IfThen(IsActive, 'games-active.png', 'games-inactive.png');
-        1: IconPath := FForm.GetAppBaseDir + 'assets/icons/' + IfThen(IsActive, 'mango-active.png', 'mango-inactive.png');
-        2: IconPath := FForm.GetAppBaseDir + 'assets/icons/' + IfThen(IsActive, 'postprocessing-active.png', 'postprocessing-inactive.png');
-        3: IconPath := FForm.GetAppBaseDir + 'assets/icons/' + IfThen(IsActive, 'scale-up2-active.png', 'scale-up2.png');
-        4: IconPath := FForm.GetAppBaseDir + 'assets/icons/' + IfThen(IsActive, 'envvars-active.png', 'envvars-inactive.png');
+      if IsActive and (i < Length(FNavIconActivePics)) and Assigned(FNavIconActivePics[i]) then
+        FForm.FNavImgIcons[i].Picture.Assign(FNavIconActivePics[i])
+      else if (not IsActive) and (i < Length(FNavIconInactivePics)) and Assigned(FNavIconInactivePics[i]) then
+        FForm.FNavImgIcons[i].Picture.Assign(FNavIconInactivePics[i])
+      else
+      begin
+        case i of
+          0: IconPath := FForm.GetAppBaseDir + 'assets/icons/' + IfThen(IsActive, 'games-active.png', 'games-inactive.png');
+          1: IconPath := FForm.GetAppBaseDir + 'assets/icons/' + IfThen(IsActive, 'mango-active.png', 'mango-inactive.png');
+          2: IconPath := FForm.GetAppBaseDir + 'assets/icons/' + IfThen(IsActive, 'postprocessing-active.png', 'postprocessing-inactive.png');
+          3: IconPath := FForm.GetAppBaseDir + 'assets/icons/' + IfThen(IsActive, 'scale-up2-active.png', 'scale-up2.png');
+          4: IconPath := FForm.GetAppBaseDir + 'assets/icons/' + IfThen(IsActive, 'envvars-active.png', 'envvars-inactive.png');
+        end;
+        if FileExists(IconPath) then
+          try FForm.FNavImgIcons[i].Picture.LoadFromFile(IconPath); except end;
       end;
-      if FileExists(IconPath) then
-        try FForm.FNavImgIcons[i].Picture.LoadFromFile(IconPath); except end;
     end;
     FForm.FNavItems[i].Invalidate;
   end;

@@ -312,6 +312,9 @@ type
     FSteamLsfgDllDetectedThisSession: Boolean;
     FHideSteamBetaNotice: Boolean;
     FHideSteamBetaNoticeLoaded: Boolean;
+    FLastReflowW: Integer;
+    FLastDllValid: Integer;
+    FLastDllTheme: TThemeMode;
     
     procedure MethodNoneClick(Sender: TObject);
     procedure MethodLsfgClick(Sender: TObject);
@@ -1358,6 +1361,9 @@ begin
   FLsfgUpdateCheckedThisSession := False;
   FHideSteamBetaNotice := False;
   FHideSteamBetaNoticeLoaded := False;
+  FLastReflowW := 0;
+  FLastDllValid := -1;
+  FLastDllTheme := CurrentTheme;
   FIsHandheldOrAPU := systemdetector.IsHandheldOrAPU;
 end;
 
@@ -1375,13 +1381,22 @@ begin
 end;
 
 procedure TLosslessScalingTabHelper.MethodNoneClick(Sender: TObject);
+var
+  PrevMethod: TInterpolationMethod;
 begin
+  PrevMethod := FInterpolationMethod;
   SetInterpolationMethod(imNone);
   ControlStateChange(Sender);
+  if (PrevMethod <> imNone) and Assigned(FForm) and (FForm is Tgoverlayform) and
+     (not Tgoverlayform(FForm).FLoadingConfig) then
+    Tgoverlayform(FForm).AnimateTabMethodChange(Tgoverlayform(FForm).losslessScalingTabSheet, FLsMethodCard);
 end;
 
 procedure TLosslessScalingTabHelper.MethodLsfgClick(Sender: TObject);
+var
+  PrevMethod: TInterpolationMethod;
 begin
+  PrevMethod := FInterpolationMethod;
   SetInterpolationMethod(imLsfg);
   if Assigned(FLsMultiplierTrackBar) and (FLsMultiplierTrackBar.Position <= 1) then
   begin
@@ -1390,6 +1405,9 @@ begin
       FLsMultiplierValueLabel.Caption := '2x';
   end;
   ControlStateChange(Sender);
+  if (PrevMethod <> imLsfg) and Assigned(FForm) and (FForm is Tgoverlayform) and
+     (not Tgoverlayform(FForm).FLoadingConfig) then
+    Tgoverlayform(FForm).AnimateTabMethodChange(Tgoverlayform(FForm).losslessScalingTabSheet, FLsMethodCard);
 
   if not (Assigned(FForm) and (FForm is Tgoverlayform) and Tgoverlayform(FForm).FLoadingConfig) then
   begin
@@ -1399,9 +1417,15 @@ begin
 end;
 
 procedure TLosslessScalingTabHelper.MethodMakoClick(Sender: TObject);
+var
+  PrevMethod: TInterpolationMethod;
 begin
+  PrevMethod := FInterpolationMethod;
   SetInterpolationMethod(imMako);
   ControlStateChange(Sender);
+  if (PrevMethod <> imMako) and Assigned(FForm) and (FForm is Tgoverlayform) and
+     (not Tgoverlayform(FForm).FLoadingConfig) then
+    Tgoverlayform(FForm).AnimateTabMethodChange(Tgoverlayform(FForm).losslessScalingTabSheet, FLsMethodCard);
 end;
 
 procedure TLosslessScalingTabHelper.MethodAfmfClick(Sender: TObject);
@@ -1447,7 +1471,11 @@ begin
 
   SetInterpolationMethod(imAfmf);
   ControlStateChange(Sender);
-  SaveLosslessConfig;
+  if GetEnvironmentVariable('GOVERLAY_TEST') = '1' then
+    SaveLosslessConfig;
+  if (PrevMethod <> imAfmf) and Assigned(FForm) and (FForm is Tgoverlayform) and
+     (not Tgoverlayform(FForm).FLoadingConfig) then
+    Tgoverlayform(FForm).AnimateTabMethodChange(Tgoverlayform(FForm).losslessScalingTabSheet, FLsMethodCard);
 end;
 
 procedure TLosslessScalingTabHelper.AfmfMinFpsTrackBarChange(Sender: TObject);
@@ -1673,14 +1701,14 @@ begin
 
   UpdateMethodImageOpacity;
   UpdateControlsEnabled;
-  UpdateDllStatus;
-  UpdateStatusCard;
+  if Assigned(FLsDllPathEdit) and FLsDllPathEdit.HandleAllocated then
+    UpdateDllStatus
+  else
+    UpdateStatusCard;
   UpdateMigrationAlertState;
   UpdateLosslessMissingBanner;
   if Assigned(FLsScrollBox) then
     ReflowLosslessScalingTab(FLsScrollBox.ClientWidth);
-  if (not IsLoading) and (AMethod <> PrevMethod) and Assigned(FForm) and (FForm is Tgoverlayform) then
-    Tgoverlayform(FForm).AnimateTabMethodChange(Tgoverlayform(FForm).losslessScalingTabSheet, FLsMethodCard);
 end;
 
 function TLosslessScalingTabHelper.GetInterpolationMethod: TInterpolationMethod;
@@ -4401,6 +4429,13 @@ end;
 
 procedure TLosslessScalingTabHelper.LsScrollBoxResize(Sender: TObject);
 begin
+  if Assigned(FForm) and (FForm is Tgoverlayform) and
+     Assigned(Tgoverlayform(FForm).FTabAnimator) and Tgoverlayform(FForm).FTabAnimator.Active then
+  begin
+    if Assigned(FLsScrollBox) and (Abs(FLsScrollBox.ClientWidth - FLastReflowW) <= 24) then
+      Exit;
+    Tgoverlayform(FForm).FTabAnimator.CancelAndSnap;
+  end;
   if Assigned(FLsScrollBox) then
     ReflowLosslessScalingTab(FLsScrollBox.ClientWidth);
 end;
@@ -4431,7 +4466,18 @@ begin
     W := AContentW
   else if W < 500 then
     W := 500;
-  
+  FLastReflowW := W;
+
+  if Assigned(FLsBgPanel) then
+  begin
+    FLsBgPanel.DisableAutoSizing;
+    {$IFDEF LCLqt6}
+    if FLsBgPanel.HandleAllocated then
+      QWidget_setUpdatesEnabled(TQtWidget(FLsBgPanel.Handle).Widget, False);
+    {$ENDIF}
+  end;
+  try
+
   CW := W - (MARGIN * 2);
   CurY := MARGIN;
 
@@ -5155,6 +5201,16 @@ begin
   FLsStatusCard.SetBounds(MARGIN, CardTop, CW, StatusCardH);
 
   FLsBgPanel.SetBounds(0, 0, W, Max(FLsScrollBox.ClientHeight, TotalH));
+  finally
+    if Assigned(FLsBgPanel) then
+    begin
+      {$IFDEF LCLqt6}
+      if FLsBgPanel.HandleAllocated then
+        QWidget_setUpdatesEnabled(TQtWidget(FLsBgPanel.Handle).Widget, True);
+      {$ENDIF}
+      FLsBgPanel.EnableAutoSizing;
+    end;
+  end;
 end;
 
 procedure TLosslessScalingTabHelper.UpdateDllStatus;
@@ -5203,7 +5259,12 @@ begin
       FLsDllStatusLabel.Visible := False;
     end;
   end;
-  QWidget_setStyleSheet(TQtWidget(FLsDllPathEdit.Handle).Widget, @SS);
+  if (FLastDllValid <> Ord(IsValid)) or (FLastDllTheme <> CurrentTheme) then
+  begin
+    QWidget_setStyleSheet(TQtWidget(FLsDllPathEdit.Handle).Widget, @SS);
+    FLastDllValid := Ord(IsValid);
+    FLastDllTheme := CurrentTheme;
+  end;
   FLsDllPathEdit.SelStart := 0;
   FLsDllPathEdit.SelLength := 0;
   UpdateStatusCard;

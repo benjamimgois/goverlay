@@ -88,6 +88,9 @@ type
     FDlssNrModelDllPath: string;
     FFsrImportBtn: TBitBtn;
     FOsToggles: TFPList;
+    FLastReflowW: Integer;
+    FLastStyledTheme: TThemeMode;
+    FHasStyledReflowBtns: Boolean;
     procedure HelixSrSharpnessChange(Sender: TObject);
     procedure HelixSrControlChange(Sender: TObject);
     procedure DlssNrControlChange(Sender: TObject);
@@ -169,6 +172,8 @@ constructor TOptiScalerTabHelper.Create(AForm: Tgoverlayform);
 begin
   FForm := AForm;
   FOsToggles := TFPList.Create;
+  FLastReflowW := 0;
+  FHasStyledReflowBtns := False;
 end;
 
 destructor TOptiScalerTabHelper.Destroy;
@@ -2598,6 +2603,17 @@ begin
 
     CW := W - 2 * MARGIN;
     if CW < 100 then Exit;
+    FLastReflowW := W;
+
+    if Assigned(FOsBgPanel) then
+    begin
+      FOsBgPanel.DisableAutoSizing;
+      {$IFDEF LCLqt6}
+      if FOsBgPanel.HandleAllocated then
+        QWidget_setUpdatesEnabled(TQtWidget(FOsBgPanel.Handle).Widget, False);
+      {$ENDIF}
+    end;
+    try
 
     TotalH := FOsScrollBox.ClientHeight;
     if TotalH < 400 then
@@ -3429,8 +3445,9 @@ begin
           FOsHelixLicenseBtn.Visible := True;
           FOsHelixLicenseBtn.SetBounds(FOsStatVerLbls[2].Left + FOsStatVerLbls[2].Width + 8,
             Row + (ROW_H - 22) div 2, 62, 22);
-          StyleBitBtnTheme(FOsHelixLicenseBtn,
-            IfThen(CurrentTheme = tmLight, LightTextColor, clWhite), FOsStatusCard.Color);
+          if (not FHasStyledReflowBtns) or (FLastStyledTheme <> CurrentTheme) then
+            StyleBitBtnTheme(FOsHelixLicenseBtn,
+              IfThen(CurrentTheme = tmLight, LightTextColor, clWhite), FOsStatusCard.Color);
         end
         else
           FOsHelixLicenseBtn.Visible := False;
@@ -3444,11 +3461,27 @@ begin
           FDlssNrModelDllBrowseBtn.Visible := True;
           FDlssNrModelDllBrowseBtn.SetBounds(FOsStatVerLbls[2].Left + FOsStatVerLbls[2].Width + 8,
             Row + (ROW_H - 22) div 2, 160, 22);
-          StyleBitBtnTheme(FDlssNrModelDllBrowseBtn,
-            IfThen(CurrentTheme = tmLight, LightTextColor, clWhite), FOsStatusCard.Color);
+          if (not FHasStyledReflowBtns) or (FLastStyledTheme <> CurrentTheme) then
+            StyleBitBtnTheme(FDlssNrModelDllBrowseBtn,
+              IfThen(CurrentTheme = tmLight, LightTextColor, clWhite), FOsStatusCard.Color);
         end
         else
           FDlssNrModelDllBrowseBtn.Visible := False;
+      end;
+    end;
+    if IsHelixSrActive or IsDlssNrActive then
+    begin
+      FHasStyledReflowBtns := True;
+      FLastStyledTheme := CurrentTheme;
+    end;
+    finally
+      if Assigned(FOsBgPanel) then
+      begin
+        {$IFDEF LCLqt6}
+        if FOsBgPanel.HandleAllocated then
+          QWidget_setUpdatesEnabled(TQtWidget(FOsBgPanel.Handle).Widget, True);
+        {$ENDIF}
+        FOsBgPanel.EnableAutoSizing;
       end;
     end;
   end;
@@ -3456,6 +3489,12 @@ end;
 
 procedure TOptiScalerTabHelper.OsScrollBoxResize(Sender: TObject);
 begin
+  if Assigned(FForm) and Assigned(FForm.FTabAnimator) and FForm.FTabAnimator.Active then
+  begin
+    if Assigned(FForm.FOsScrollBox) and (Abs(FForm.FOsScrollBox.ClientWidth - FLastReflowW) <= 24) then
+      Exit;
+    FForm.FTabAnimator.CancelAndSnap;
+  end;
   ReflowOptiScalerTabNew(0);
 end;
 

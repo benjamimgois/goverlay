@@ -30,6 +30,7 @@ type
     FTimer: TTimer;
     FStartTick: QWord;
     FItems: array of TTabAnimItem;
+    FCardParent: TWinControl;
     FPaintBox: TPaintBox;
     FPaintOffsetCb: TTabPaintOffsetCallback;
     FActive: Boolean;
@@ -49,6 +50,11 @@ type
   end;
 
 implementation
+
+{$IFDEF LCLqt6}
+uses
+  qt6, qtwidgets;
+{$ENDIF}
 
 { TTabEntranceAnimator }
 
@@ -81,10 +87,25 @@ begin
   if Assigned(FTimer) then
     FTimer.Enabled := False;
 
-  for i := 0 to High(FItems) do
-    if Assigned(FItems[i].Ctrl) and (FItems[i].Ctrl.Align = alNone) then
-      FItems[i].Ctrl.Top := FItems[i].ToTop;
+  if Length(FItems) > 0 then
+  begin
+    {$IFDEF LCLqt6}
+    if (Length(FItems) > 1) and Assigned(FCardParent) and FCardParent.HandleAllocated then
+      QWidget_setUpdatesEnabled(TQtWidget(FCardParent.Handle).Widget, False);
+    try
+    {$ENDIF}
+      for i := 0 to High(FItems) do
+        if Assigned(FItems[i].Ctrl) and (FItems[i].Ctrl.Align = alNone) then
+          FItems[i].Ctrl.Top := FItems[i].ToTop;
+    {$IFDEF LCLqt6}
+    finally
+      if (Length(FItems) > 1) and Assigned(FCardParent) and FCardParent.HandleAllocated then
+        QWidget_setUpdatesEnabled(TQtWidget(FCardParent.Handle).Widget, True);
+    end;
+    {$ENDIF}
+  end;
   SetLength(FItems, 0);
+  FCardParent := nil;
 
   if Assigned(FPaintOffsetCb) then
     FPaintOffsetCb(0);
@@ -93,6 +114,7 @@ begin
 
   FPaintBox := nil;
   FPaintOffsetCb := nil;
+  FStartTick := 0;
   FActive := False;
 end;
 
@@ -145,13 +167,28 @@ begin
     FItems[j + 1] := Tmp;
   end;
 
-  for i := 0 to High(FItems) do
-  begin
-    FItems[i].StaggerIdx := Min(TAB_ANIM_MAX_STAGGER_IDX, i);
-    FItems[i].Ctrl.Top := FItems[i].ToTop + TAB_ANIM_RISE_PX;
-  end;
+  FCardParent := nil;
+  if (Length(FItems) > 0) and Assigned(FItems[0].Ctrl) then
+    FCardParent := FItems[0].Ctrl.Parent;
 
-  FStartTick := GetTickCount64;
+  {$IFDEF LCLqt6}
+  if (Length(FItems) > 1) and Assigned(FCardParent) and FCardParent.HandleAllocated then
+    QWidget_setUpdatesEnabled(TQtWidget(FCardParent.Handle).Widget, False);
+  try
+  {$ENDIF}
+    for i := 0 to High(FItems) do
+    begin
+      FItems[i].StaggerIdx := Min(TAB_ANIM_MAX_STAGGER_IDX, i);
+      FItems[i].Ctrl.Top := FItems[i].ToTop + TAB_ANIM_RISE_PX;
+    end;
+  {$IFDEF LCLqt6}
+  finally
+    if (Length(FItems) > 1) and Assigned(FCardParent) and FCardParent.HandleAllocated then
+      QWidget_setUpdatesEnabled(TQtWidget(FCardParent.Handle).Widget, True);
+  end;
+  {$ENDIF}
+
+  FStartTick := 0;
   FActive := True;
   FTimer.Enabled := True;
 end;
@@ -265,7 +302,7 @@ begin
   FPaintOffsetCb(TAB_ANIM_RISE_PX);
   FPaintBox.Invalidate;
 
-  FStartTick := GetTickCount64;
+  FStartTick := 0;
   FActive := True;
   FTimer.Enabled := True;
 end;
@@ -277,26 +314,42 @@ var
   T, Ease: Double;
   AllDone: Boolean;
 begin
+  if FStartTick = 0 then
+  begin
+    FStartTick := GetTickCount64;
+    Exit;
+  end;
   Elapsed := GetTickCount64 - FStartTick;
   AllDone := True;
 
   if Length(FItems) > 0 then
   begin
-    for i := 0 to High(FItems) do
-    begin
-      if (not Assigned(FItems[i].Ctrl)) or (FItems[i].Ctrl.Align <> alNone) then
-        Continue;
-      LocalElapsed := Max(0, Integer(Elapsed) - FItems[i].StaggerIdx * TAB_ANIM_STAGGER_MS);
-      if LocalElapsed < TAB_ANIM_MS then
+    {$IFDEF LCLqt6}
+    if (Length(FItems) > 1) and Assigned(FCardParent) and FCardParent.HandleAllocated then
+      QWidget_setUpdatesEnabled(TQtWidget(FCardParent.Handle).Widget, False);
+    try
+    {$ENDIF}
+      for i := 0 to High(FItems) do
       begin
-        AllDone := False;
-        T := LocalElapsed / TAB_ANIM_MS;
-        Ease := 1.0 - Power(1.0 - T, 3);
-        FItems[i].Ctrl.Top := Round((FItems[i].ToTop + TAB_ANIM_RISE_PX) - TAB_ANIM_RISE_PX * Ease);
-      end
-      else
-        FItems[i].Ctrl.Top := FItems[i].ToTop;
+        if (not Assigned(FItems[i].Ctrl)) or (FItems[i].Ctrl.Align <> alNone) then
+          Continue;
+        LocalElapsed := Max(0, Integer(Elapsed) - FItems[i].StaggerIdx * TAB_ANIM_STAGGER_MS);
+        if LocalElapsed < TAB_ANIM_MS then
+        begin
+          AllDone := False;
+          T := LocalElapsed / TAB_ANIM_MS;
+          Ease := 1.0 - Power(1.0 - T, 3);
+          FItems[i].Ctrl.Top := Round((FItems[i].ToTop + TAB_ANIM_RISE_PX) - TAB_ANIM_RISE_PX * Ease);
+        end
+        else
+          FItems[i].Ctrl.Top := FItems[i].ToTop;
+      end;
+    {$IFDEF LCLqt6}
+    finally
+      if (Length(FItems) > 1) and Assigned(FCardParent) and FCardParent.HandleAllocated then
+        QWidget_setUpdatesEnabled(TQtWidget(FCardParent.Handle).Widget, True);
     end;
+    {$ENDIF}
   end;
 
   if Assigned(FPaintOffsetCb) then
@@ -318,6 +371,7 @@ begin
   begin
     FTimer.Enabled := False;
     SetLength(FItems, 0);
+    FCardParent := nil;
     FPaintBox := nil;
     FPaintOffsetCb := nil;
     FActive := False;
