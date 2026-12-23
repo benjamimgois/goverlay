@@ -10,11 +10,6 @@ hud:
       row_gap: 0
       rows:
       - - background_color: 07354D99
-          text: MANGOHUD NEXT
-          color: 22D5EA
-          font_size: 30
-          colspan: 2
-      - - background_color: 07354D99
           value:
           - GPU
           - 0

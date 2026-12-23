@@ -500,7 +500,7 @@ begin
   for r := 0 to ASec.RowCount - 1 do
   begin
     Row := ASec.Rows[r];
-    RowH := 16;
+    RowH := Max(4, Round(16 * EffScale));
     for c := 0 to Row.ChipCount - 1 do
     begin
       MeasureDesignerChip(Row.Chips[c], CW, CH, AMode, EffScale);
@@ -924,6 +924,7 @@ var
   Chip: TMhChip;
   WinW, WinH, SecW, SecH, ChipW, ChipH: Integer;
   CurX, CurY, RowX, RowY, RowH, MaxRowW: Integer;
+  UnscaledY, UnscaledRowH, UnscaledGapR: Integer;
   WinR, WinRealR, SecR, RowR, ChipR: TRect;
   WinPadPx: Integer;
   BgCol, AccCol, TxtCol: TColor;
@@ -1155,9 +1156,10 @@ begin
       end;
 
       // Rows inside section
-      RowY := SecR.Top + Max(2, SS(Sec.Padding, EffScale));
+      UnscaledGapR := Round(Sec.RowGap * EffScale);
+      UnscaledY := Max(4, Round(Sec.Padding * EffScale));
       if Sec.AccentEdge = maeTop then
-        Inc(RowY, Max(2, SS(Sec.AccentThickness * 2, EffScale)));
+        Inc(UnscaledY, Max(2, Round(Sec.AccentThickness * 2 * EffScale)));
 
       SectionColumnWidths(Sec, AMode, EffScale, SecColWidths);
       SecGapPx := Max(2, SS(Sec.ColGap, EffScale));
@@ -1180,15 +1182,17 @@ begin
         Row := Sec.Rows[ri];
         RowX := SecContentLeft;
 
-        RowH := SS(16, EffScale);
+        UnscaledRowH := Max(4, Round(16 * EffScale));
         MaxRowW := 0;
         for ci := 0 to Row.ChipCount - 1 do
         begin
           MeasureDesignerChip(Row.Chips[ci], ChipW, ChipH, AMode, EffScale);
-          if S(ChipH) > RowH then RowH := S(ChipH);
+          if ChipH > UnscaledRowH then UnscaledRowH := ChipH;
           if ci > 0 then Inc(MaxRowW, Max(2, SS(Sec.ColGap, EffScale)));
           Inc(MaxRowW, S(ChipW));
         end;
+        RowY := SecR.Top + S(UnscaledY);
+        RowH := Max(1, (SecR.Top + S(UnscaledY + UnscaledRowH)) - RowY);
         if Length(SecColWidths) > 0 then
           MaxRowW := SecTableW;
         RowCol := 0;
@@ -1359,7 +1363,7 @@ begin
           ACanvas.Pen.Width := 1;
           ACanvas.Rectangle(Rect(RowR.Left - 1, RowR.Top - 1, RowR.Right + 1, RowR.Bottom + 1));
         end;
-        Inc(RowY, Max(0, RowH + SS(Sec.RowGap, EffScale)));
+        Inc(UnscaledY, UnscaledRowH + UnscaledGapR);
       end;
 
       // Selection highlight on section

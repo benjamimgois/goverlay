@@ -11351,6 +11351,7 @@ begin
     AssertTrue('Bundled yaml uses dynamic [GPU, 0, NAME]', Pos('- NAME', LoadThemeHudYaml(Theme.YamlPath)) > 0);
     Theme := Reg.FindById('vertical-next-telemetry');
     AssertTrue('vertical-next-telemetry uses dynamic [GPU, 0, NAME]', Pos('- NAME', LoadThemeHudYaml(Theme.YamlPath)) > 0);
+    AssertEquals('vertical-next-telemetry theme.yml omits MANGOHUD NEXT', 0, Pos('MANGOHUD NEXT', LoadThemeHudYaml(Theme.YamlPath)));
 
     Strip := Reg.GetFeaturedForStrip('', 3);
     try
@@ -12160,8 +12161,9 @@ procedure TMangoHudNextDesignerModelTests.TestCanvasAnchorsResolutionAndPngExpor
 var
   Doc: TMhDesignerDoc;
   W: TMhWindow;
-  RW, RH, X1080, X1440, i, wi, WinW, WinH: Integer;
+  RW, RH, X1080, X1440, i, wi, WinW, WinH, SecW1, SecH1, SecW2, SecH2: Integer;
   RepoThemeDir, LayoutFile: string;
+  LayoutSL: TStringList;
 const
   BundledIds: array[0..7] of string = (
     'horizontal-clean',
@@ -12212,6 +12214,21 @@ begin
         AssertTrue(BundledIds[i] + ' fits inside 1920px preview width', W.PosX + WinW <= 1920);
       end;
     end;
+
+    // Verify vertical-next-telemetry layout.json omits MANGOHUD NEXT and section height scales with AWinScale
+    LayoutFile := IncludeTrailingPathDelimiter(RepoThemeDir) + 'vertical-next-telemetry/layout.json';
+    LayoutSL := TStringList.Create;
+    try
+      LayoutSL.LoadFromFile(LayoutFile);
+      AssertEquals('vertical-next-telemetry layout.json omits MANGOHUD NEXT', 0, Pos('MANGOHUD NEXT', LayoutSL.Text));
+    finally
+      LayoutSL.Free;
+    end;
+    AssertTrue('vertical-next-telemetry loads for scale check', Doc.LoadFromFile(LayoutFile));
+    MeasureDesignerSection(Doc.Windows[0].Sections[0], SecW1, SecH1, ctmValues, 1.0);
+    MeasureDesignerSection(Doc.Windows[0].Sections[0], SecW2, SecH2, ctmValues, 2.0);
+    AssertTrue('Scaled section height doubles proportionally (including divider rows)',
+      SecH2 >= SecH1 * 2 - 8);
   finally
     Doc.Free;
   end;

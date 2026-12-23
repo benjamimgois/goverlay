@@ -1,6 +1,6 @@
 {
   "name": "Telemetry Deck",
-  "author": "benjamim",
+  "author": "Flightlessmango",
   "description": "Modern cockpit horizontal bar with top cyan accent rule, live GPU and CPU progress bars, VRAM/RAM telemetry, frametime graph, and FPS hero.",
   "category": "horizontal",
   "tags": ["horizontal", "telemetry", "bars", "graph", "detailed"],

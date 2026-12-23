@@ -23,11 +23,6 @@
           "rows": [
             {
               "chips": [
-                { "kind": "text", "text": "MANGOHUD NEXT", "color": "22d5ea", "font_size": 30, "colspan": 2, "role": "engine" }
-              ]
-            },
-            {
-              "chips": [
                 { "kind": "metric", "metric_key": "GPU.NAME", "color": "22d5ea", "font_size": 19, "truncate": 30, "colspan": 2, "role": "gpu" }
               ]
             },
