@@ -192,6 +192,7 @@ const
   MAKO_KEY_GPU_HEADROOM_PERCENT  = 'gpu_headroom_percent';
   MAKO_KEY_FG_PROVISIONED        = 'frame_generation_provisioned';
   MAKO_KEY_FG_MODEL              = 'frame_generation_model';
+  MAKO_KEY_LSFG_MODEL            = 'lsfg_model';
   MAKO_KEY_FG_MODE               = 'mako_fg_mode';
   MAKO_KEY_HDR_QUALITY           = 'hdr_quality';
   MAKO_KEY_ANTI_LAG              = 'anti_lag';

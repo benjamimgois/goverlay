@@ -8,7 +8,7 @@ uses
   Classes, SysUtils, Controls;
 
 const
-  HINT_MAKO_FG_MODEL       = 'Select Frame Generation backend: built-in MAKO FG V1.30 (no Lossless.dll needed) or Lossless Scaling LSFG.';
+  HINT_MAKO_FG_MODEL       = 'Select Frame Generation backend: built-in MAKO FG (no Lossless.dll needed), LSFG 4.0 (DLL), or LSFG 3.1 Quality / Performance (DLL).';
   HINT_MAKO_FG_MODE        = 'Motion estimation preset for built-in MAKO FG (Quality, Balanced, Performance, Extra Performance).';
   HINT_MAKO_FG_PROVISIONED = 'Prepare Frame Generation at process startup. Disable only for Scaling-only usage (requires restart).';
   HINT_MAKO_HDR_EXPOSURE   = 'Enable MAKO HDR launch contract (MAKO_DISABLE_HDR_EXPOSURE=0 + DXVK_HDR=1).';

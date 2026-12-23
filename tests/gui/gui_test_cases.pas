@@ -8908,6 +8908,7 @@ begin
   AssertTrue('HDR checkbox remains checked under MAKO', goverlayform.enhdrCheckBox.Checked);
 
   // MAKO FG without Lossless.dll
+  AssertEquals('FgModelComboBox includes LSFG 4.0 (4 items)', 4, Helper.FgModelComboBox.Items.Count);
   Helper.DllPathEdit.Text := '';
   Helper.FgModelComboBox.ItemIndex := 0; // MAKO FG (Built-in)
   Helper.MakoFgModeComboBox.ItemIndex := 2; // performance

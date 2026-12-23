@@ -19,6 +19,7 @@ type
     HdrMode: Boolean;
     FrameGenProvisioned: Boolean;
     FrameGenModel: string;
+    LsfgModel: string;
     MakoFgMode: string;
     HdrQuality: string;
     AntiLag: Boolean;
@@ -612,6 +613,7 @@ begin
   ACfg.HdrMode := False;
   ACfg.FrameGenProvisioned := True;
   ACfg.FrameGenModel := 'mako-fg';
+  ACfg.LsfgModel := 'lsfg-3.1';
   ACfg.MakoFgMode := 'balanced';
   ACfg.HdrQuality := 'performance';
   ACfg.AntiLag := False;
@@ -694,6 +696,13 @@ begin
           ACfg.FrameGenProvisioned := (LowerCase(Val) = 'true') or (Val = '1')
         else if Key = MAKO_KEY_FG_MODEL then
           ACfg.FrameGenModel := LowerCase(Val)
+        else if Key = MAKO_KEY_LSFG_MODEL then
+        begin
+          if LowerCase(Val) = 'lsfg-4' then
+            ACfg.LsfgModel := 'lsfg-4.0'
+          else
+            ACfg.LsfgModel := LowerCase(Val);
+        end
         else if Key = MAKO_KEY_FG_MODE then
           ACfg.MakoFgMode := LowerCase(Val)
         else if Key = MAKO_KEY_HDR_QUALITY then
@@ -3092,8 +3101,9 @@ begin
   FLsFgModelComboBox.Parent := FLsFrameGenCard;
   FLsFgModelComboBox.Style := csDropDownList;
   FLsFgModelComboBox.Items.Add('MAKO FG (Built-in)');
-  FLsFgModelComboBox.Items.Add('LSFG Quality (DLL)');
-  FLsFgModelComboBox.Items.Add('LSFG Performance (DLL)');
+  FLsFgModelComboBox.Items.Add('LSFG 4.0 (DLL)');
+  FLsFgModelComboBox.Items.Add('LSFG 3.1 Quality (DLL)');
+  FLsFgModelComboBox.Items.Add('LSFG 3.1 Performance (DLL)');
   FLsFgModelComboBox.ItemIndex := 0;
   FLsFgModelComboBox.Hint := HINT_MAKO_FG_MODEL;
   FLsFgModelComboBox.ShowHint := True;
@@ -5403,9 +5413,9 @@ procedure TLosslessScalingTabHelper.FgModelChange(Sender: TObject);
 begin
   if Assigned(FLsFgModelComboBox) and Assigned(FLsPerfModeCheckBox) then
   begin
-    if FLsFgModelComboBox.ItemIndex = 1 then
+    if FLsFgModelComboBox.ItemIndex = 2 then
       FLsPerfModeCheckBox.Checked := False
-    else if FLsFgModelComboBox.ItemIndex = 2 then
+    else if FLsFgModelComboBox.ItemIndex = 3 then
       FLsPerfModeCheckBox.Checked := True;
   end;
   UpdateControlsEnabled;
@@ -6082,12 +6092,12 @@ procedure TLosslessScalingTabHelper.ControlStateChange(Sender: TObject);
 begin
   if (FInterpolationMethod = imMako) and
      ((Sender = FLsPerfModeCheckBox) or (Sender = FLsPerfModeToggle)) and
-     Assigned(FLsFgModelComboBox) and (FLsFgModelComboBox.ItemIndex in [1, 2]) then
+     Assigned(FLsFgModelComboBox) and (FLsFgModelComboBox.ItemIndex in [2, 3]) then
   begin
     if FLsPerfModeCheckBox.Checked then
-      FLsFgModelComboBox.ItemIndex := 2
+      FLsFgModelComboBox.ItemIndex := 3
     else
-      FLsFgModelComboBox.ItemIndex := 1;
+      FLsFgModelComboBox.ItemIndex := 2;
   end;
   if (Sender = FLsScalingMethodComboBox) then
     UpdateStatusCard;
@@ -6317,7 +6327,7 @@ var
   Lines, LegacyLines: TStringList;
   OutDir, OutPath, LegacyOutPath, PacingStr, DllP, ExeName, ProfileName: string;
   ScalingMethodStr, FactorStr, SharpnessStr, FlowStr: string;
-  FgModelStr, MakoFgModeStr, HdrQualityStr: string;
+  FgModelStr, LsfgModelStr, MakoFgModeStr, HdrQualityStr: string;
   OverlayStyleStr, OverlayPosStr, OverlayBarPosStr, OverlaySizeStr: string;
   MultVal, TargetFpsVal, MaxMultVal, RefreshVal, BaseCapVal, HeadroomVal, OverlayOpacityVal: Integer;
   IsAdaptive, ScalingEn, ScalingSs, AllowFp16Val, PerfVal, UltraPerfVal, FgLiveVal, HdrVal: Boolean;
@@ -6344,6 +6354,7 @@ var
 
     Lines.Add(MAKO_KEY_FG_PROVISIONED + ' = ' + BoolStr(FgProvisionedVal));
     Lines.Add(MAKO_KEY_FG_MODEL + ' = "' + FgModelStr + '"');
+    Lines.Add(MAKO_KEY_LSFG_MODEL + ' = "' + LsfgModelStr + '"');
     Lines.Add(MAKO_KEY_FG_MODE + ' = "' + MakoFgModeStr + '"');
 
     if IsAdaptive then
@@ -6399,10 +6410,14 @@ begin
     ScalingMethodStr := 'none';
   end;
 
-  if Assigned(FLsFgModelComboBox) and (FLsFgModelComboBox.ItemIndex in [1, 2]) then
+  if Assigned(FLsFgModelComboBox) and (FLsFgModelComboBox.ItemIndex in [1, 2, 3]) then
     FgModelStr := 'lossless-scaling'
   else
     FgModelStr := 'mako-fg';
+  if Assigned(FLsFgModelComboBox) and (FLsFgModelComboBox.ItemIndex = 1) then
+    LsfgModelStr := 'lsfg-4.0'
+  else
+    LsfgModelStr := 'lsfg-3.1';
 
   DllP := Trim(FLsDllPathEdit.Text);
   if SameText(ExtractFileName(DllP), 'lsfg-vk.dll') then
@@ -6459,7 +6474,7 @@ begin
 
   HdrVal := Assigned(FLsHdrModeCheckBox) and FLsHdrModeCheckBox.Checked;
   PerfVal := (Assigned(FLsPerfModeCheckBox) and FLsPerfModeCheckBox.Checked) or
-             (Assigned(FLsFgModelComboBox) and (FLsFgModelComboBox.ItemIndex = 2));
+             (Assigned(FLsFgModelComboBox) and (FLsFgModelComboBox.ItemIndex = 3));
   UltraPerfVal := Assigned(FLsUltraPerfCheckBox) and FLsUltraPerfCheckBox.Checked;
   FgLiveVal := Assigned(FLsFgLiveCheckBox) and FLsFgLiveCheckBox.Checked;
   FgProvisionedVal := (not Assigned(FLsMakoProvisionedCheckBox)) or FLsMakoProvisionedCheckBox.Checked;
@@ -7019,7 +7034,7 @@ begin
   begin
     if SameText(ExtractFileName(DllP), 'lsfg-vk.dll') then
       DllP := ExtractFilePath(DllP) + 'Lossless.dll';
-    if ((Assigned(FLsFgModelComboBox) and (FLsFgModelComboBox.ItemIndex in [1, 2])) or
+    if ((Assigned(FLsFgModelComboBox) and (FLsFgModelComboBox.ItemIndex in [1, 2, 3])) or
         (Assigned(FLsScalingMethodComboBox) and (FLsScalingMethodComboBox.ItemIndex in [1, 2]))) and
        ((DllP = '') or not FileExists(DllP)) then
       Exit('');
@@ -7318,10 +7333,12 @@ begin
       begin
         if MakoCfg.FrameGenModel = 'lossless-scaling' then
         begin
-          if MakoCfg.PerformanceMode then
-            FLsFgModelComboBox.ItemIndex := 2
+          if (MakoCfg.LsfgModel = 'lsfg-4.0') or (MakoCfg.LsfgModel = 'lsfg-4') then
+            FLsFgModelComboBox.ItemIndex := 1
+          else if MakoCfg.PerformanceMode then
+            FLsFgModelComboBox.ItemIndex := 3
           else
-            FLsFgModelComboBox.ItemIndex := 1;
+            FLsFgModelComboBox.ItemIndex := 2;
         end
         else
           FLsFgModelComboBox.ItemIndex := 0;
@@ -7520,7 +7537,7 @@ begin
   if FInterpolationMethod = imAfmf then
     IsEnabled := True
   else if FInterpolationMethod = imMako then
-    IsEnabled := ((not ((Assigned(FLsFgModelComboBox) and (FLsFgModelComboBox.ItemIndex in [1, 2])) or
+    IsEnabled := ((not ((Assigned(FLsFgModelComboBox) and (FLsFgModelComboBox.ItemIndex in [1, 2, 3])) or
                         (Assigned(FLsScalingMethodComboBox) and (FLsScalingMethodComboBox.ItemIndex in [1, 2])))) or
                   ((DllPath <> '') and FileExists(DllPath))) and
                  ((FLsMultiplierTrackBar.Position > 1) or

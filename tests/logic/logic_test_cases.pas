@@ -2217,6 +2217,7 @@ begin
   InitDefaultMakoConfig(Cfg);
   AssertEquals('Default scaling_method is mako', 'mako', Cfg.ScalingMethod);
   AssertEquals('Default frame_generation_model is mako-fg', 'mako-fg', Cfg.FrameGenModel);
+  AssertEquals('Default lsfg_model is lsfg-3.1', 'lsfg-3.1', Cfg.LsfgModel);
   AssertEquals('Default mako_fg_mode is balanced', 'balanced', Cfg.MakoFgMode);
   AssertTrue('Default frame_generation_provisioned is True', Cfg.FrameGenProvisioned);
   AssertEquals('Default hdr_quality is performance', 'performance', Cfg.HdrQuality);
@@ -2234,6 +2235,7 @@ begin
     SL.Add('name = "Test"');
     SL.Add('frame_generation_provisioned = false');
     SL.Add('frame_generation_model = "lossless-scaling"');
+    SL.Add('lsfg_model = "lsfg-4.0"');
     SL.Add('mako_fg_mode = "extra-performance"');
     SL.Add('hdr_quality = "quality"');
     SL.Add('anti_lag = true');
@@ -2250,6 +2252,7 @@ begin
     AssertFalse('allow_fp16 parsed from [global]', Cfg.AllowFp16);
     AssertFalse('frame_generation_provisioned parsed', Cfg.FrameGenProvisioned);
     AssertEquals('frame_generation_model parsed', 'lossless-scaling', Cfg.FrameGenModel);
+    AssertEquals('lsfg_model parsed', 'lsfg-4.0', Cfg.LsfgModel);
     AssertEquals('mako_fg_mode parsed', 'extra-performance', Cfg.MakoFgMode);
     AssertEquals('hdr_quality parsed', 'quality', Cfg.HdrQuality);
     AssertTrue('anti_lag parsed', Cfg.AntiLag);

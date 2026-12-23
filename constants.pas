@@ -67,7 +67,7 @@ const
   // AFMF Linux
   URL_AFMF_REPO = 'https://github.com/serialexperimentslainnnn/afmf-linux';
   URL_AFMF_API_RELEASES = 'https://api.github.com/repos/serialexperimentslainnnn/afmf-linux/releases/latest';
-  URL_AFMF_TARBALL = 'https://github.com/serialexperimentslainnnn/afmf-linux/releases/download/v1.3.1/afmf-linux-1.3.1-x86_64.tar.xz';
+  URL_AFMF_TARBALL = 'https://github.com/serialexperimentslainnnn/afmf-linux/releases/download/v1.3.2/afmf-linux-1.3.2-x86_64.tar.xz';
 
   // ReplaySorcery Repository
   URL_REPLAYSORCERY_REPO = 'https://github.com/matanui159/ReplaySorcery';
@@ -77,7 +77,7 @@ const
   URL_RESHADE_SHADERS_CROSIRE = 'https://github.com/crosire/reshade-shaders.git';
   URL_RESHADE_TAGS_API = 'https://api.github.com/repos/crosire/reshade/tags';
   URL_RESHADE_HOME = 'https://reshade.me';
-  FALLBACK_RESHADE_VERSION = '6.9.0';
+  FALLBACK_RESHADE_VERSION = '6.9.1';
 
   // HelixSR Repository
   URL_HELIXSR_REPO = 'https://github.com/lonewolf0622/HelixSR';
