@@ -978,6 +978,8 @@ begin
 end;
 
 procedure TLsfgVkInstallThread.SyncFinished;
+var
+  LocalVer: string;
 begin
   if not Assigned(FHelper) then Exit;
   if Assigned(FHelper.FLsProgressBar) then
@@ -987,6 +989,15 @@ begin
   if Assigned(FHelper.FLsLsfgInstallBtn) then
     FHelper.FLsLsfgInstallBtn.Enabled := True;
   FHelper.FLsfgVersionCached := '';
+  if FSuccess then
+  begin
+    LocalVer := optiscaler_update.GetLsfgVkInstalledVersion;
+    while (LocalVer <> '') and (LocalVer[1] in ['v', 'V']) do
+      Delete(LocalVer, 1, 1);
+    if (FHelper.FLsfgRemoteVer = '') or (LocalVer = '') or
+       (CompareVersions(FHelper.FLsfgRemoteVer, LocalVer) <= 0) then
+      FHelper.FLsfgUpdateAvailable := False;
+  end;
   FHelper.UpdateStatusCard;
   if Assigned(FHelper.FForm) and (FHelper.FForm is Tgoverlayform) then
   begin

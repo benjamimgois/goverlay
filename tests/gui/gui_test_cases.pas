@@ -8908,6 +8908,12 @@ begin
   AssertTrue('HDR checkbox remains checked under MAKO', goverlayform.enhdrCheckBox.Checked);
 
   // MAKO FG without Lossless.dll
+  AssertEquals('ParseLsfgVkHealthcheckVersion falls back to CLI version when layer prints error',
+    '2.1.0',
+    ParseLsfgVkHealthcheckVersion(
+      'Installed lsfg-vk-cli version:   2.1.0' + LineEnding +
+      'Installed lsfg-vk-layer version: (lsfg-vk) [ERROR]: Failed to initialize lsfg-vk:' + LineEnding +
+      '(unknown)'));
   AssertEquals('FgModelComboBox includes LSFG 4.0 (4 items)', 4, Helper.FgModelComboBox.Items.Count);
   Helper.DllPathEdit.Text := '';
   Helper.FgModelComboBox.ItemIndex := 0; // MAKO FG (Built-in)

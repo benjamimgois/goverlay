@@ -228,6 +228,7 @@ function IsLsfgVkUserMirrorInstalled: Boolean;
 function IsLsfgVkInstalled: Boolean;
 function GetLsfgVkLibraryPath: string;
 function GetLsfgVkInstalledVersion: string;
+function ParseLsfgVkHealthcheckVersion(const AOutput: string): string;
 function ParseLsfgVkBuildsHtml(const AHtml: string; out AUrl: string): string;
 function GetLsfgVkLatestRemoteVersion(out AUrl: string): string;
 function CheckAndInstallLsfgVk(AForce: Boolean = False; AOnProgress: TDownloadProgressProc = nil): Boolean;
@@ -7810,6 +7811,56 @@ begin
   if FileExists('/usr/lib/liblsfg-vk.so') then Exit('/usr/lib/liblsfg-vk.so');
 end;
 
+function ParseLsfgVkHealthcheckVersion(const AOutput: string): string;
+var
+  SL: TStringList;
+  i, p: Integer;
+  Line, LayerVer, CliVer: string;
+
+  function IsVersionToken(const S: string): Boolean;
+  var
+    T: string;
+  begin
+    T := Trim(S);
+    if (T <> '') and (T[1] in ['v', 'V']) then
+      Delete(T, 1, 1);
+    Result := (T <> '') and (T[1] in ['0'..'9']);
+  end;
+
+begin
+  Result := '';
+  LayerVer := '';
+  CliVer := '';
+  if Trim(AOutput) = '' then Exit;
+
+  SL := TStringList.Create;
+  try
+    SL.Text := AOutput;
+    for i := 0 to SL.Count - 1 do
+    begin
+      Line := Trim(SL[i]);
+      if Pos('Installed lsfg-vk-layer version:', Line) > 0 then
+      begin
+        p := Pos(':', Line);
+        if p > 0 then
+          LayerVer := Trim(Copy(Line, p + 1, MaxInt));
+      end
+      else if Pos('Installed lsfg-vk-cli version:', Line) > 0 then
+      begin
+        p := Pos(':', Line);
+        if p > 0 then
+          CliVer := Trim(Copy(Line, p + 1, MaxInt));
+      end;
+    end;
+    if IsVersionToken(LayerVer) then
+      Result := LayerVer
+    else if IsVersionToken(CliVer) then
+      Result := CliVer;
+  finally
+    SL.Free;
+  end;
+end;
+
 function GetLsfgVkInstalledVersion: string;
 var
   CliPath, LayerPath: string;
@@ -7863,28 +7914,7 @@ begin
         S := TStringList.Create;
         try
           S.LoadFromStream(Proc.Output);
-          for i := 0 to S.Count - 1 do
-          begin
-            Line := Trim(S[i]);
-            if Pos('Installed lsfg-vk-layer version:', Line) > 0 then
-            begin
-              p := Pos(':', Line);
-              if p > 0 then
-                LayerVer := Trim(Copy(Line, p + 1, MaxInt));
-            end
-            else if Pos('Installed lsfg-vk-cli version:', Line) > 0 then
-            begin
-              p := Pos(':', Line);
-              if p > 0 then
-                CliVer := Trim(Copy(Line, p + 1, MaxInt));
-            end;
-          end;
-          if (LayerVer <> '') and
-             (not SameText(LayerVer, '(unknown)')) and
-             (not SameText(LayerVer, 'unknown')) then
-            RawVer := LayerVer
-          else if CliVer <> '' then
-            RawVer := CliVer;
+          RawVer := ParseLsfgVkHealthcheckVersion(S.Text);
         finally
           S.Free;
         end;

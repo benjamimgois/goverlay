@@ -62,7 +62,7 @@ const
   URL_MAKO_API_RELEASES = 'https://api.github.com/repos/eugeniosegala/MAKO/releases';
   URL_LSFGVK_REPO = 'https://git.lsfg-vk.dev/lsfg-vk/lsfg-vk';
   URL_LSFGVK_BUILDS = 'https://builds.lsfg-vk.dev/';
-  URL_LSFGVK_TARBALL = 'https://builds.lsfg-vk.dev/lsfg-vk-2.0.0.tar.xz';
+  URL_LSFGVK_TARBALL = 'https://builds.lsfg-vk.dev/lsfg-vk-2.1.0.tar.xz';
 
   // AFMF Linux
   URL_AFMF_REPO = 'https://github.com/serialexperimentslainnnn/afmf-linux';
