@@ -104,8 +104,10 @@ type
   TTweaksMD3Helper = class
   private
     FForm: Tgoverlayform;
+    FAnimOffsetY: Integer;
   public
     constructor Create(AForm: Tgoverlayform);
+    procedure SetAnimOffsetY(AOffsetY: Integer);
     procedure InitTweaksMD3;
     procedure Paint(Sender: TObject);
     procedure MouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
@@ -644,6 +646,12 @@ end;
 constructor TTweaksMD3Helper.Create(AForm: Tgoverlayform);
 begin
   FForm := AForm;
+  FAnimOffsetY := 0;
+end;
+
+procedure TTweaksMD3Helper.SetAnimOffsetY(AOffsetY: Integer);
+begin
+  FAnimOffsetY := AOffsetY;
 end;
 
 function TTweaksMD3Helper.ItemHeight: Integer;
@@ -1673,7 +1681,7 @@ begin
     InnerW := InnerRight - InnerLeft;
     ColGap := 8;
     ColW := (InnerW - ColGap) div 2;
-    Y := -FForm.FArgsScrollPos + CARD_GAP;
+    Y := -FForm.FArgsScrollPos + CARD_GAP + FAnimOffsetY;
     RowIdx := 0;
 
     // Contextual Info Chip Banner at top of Arguments/Launch lifecycle view
@@ -1853,7 +1861,7 @@ begin
     PaintOrderedSection(TWEAK_CAT_POSTLAUNCH, 'Post-Launch Commands',
       '＋ No post-launch commands added yet. Click + to add one.');
 
-    TotalContentH := Y + FForm.FArgsScrollPos + 80;
+    TotalContentH := (Y - FAnimOffsetY) + FForm.FArgsScrollPos + 80;
     if Assigned(FForm.FArgsScrollBar) then
     begin
       if TotalContentH > PB.Height then
@@ -1883,7 +1891,7 @@ begin
   ColGap := 8;
   ColW := (InnerW - ColGap) div 2;
 
-  Y := -FForm.FTweaksScrollPos + CARD_GAP;
+  Y := -FForm.FTweaksScrollPos + CARD_GAP + FAnimOffsetY;
   RowIdx := 0;
 
   CatNames[0] := TweakCategoryName(TWEAK_CAT_GENERAL);
@@ -2135,7 +2143,7 @@ begin
   Inc(Y, CardH + CARD_GAP);
 
   // Update Scrollbar (with padding for floating dock)
-  TotalContentH := Y + FForm.FTweaksScrollPos + 80;
+  TotalContentH := (Y - FAnimOffsetY) + FForm.FTweaksScrollPos + 80;
   if TotalContentH > PB.Height then
   begin
     FForm.FTweaksScrollBar.Max := TotalContentH - PB.Height;

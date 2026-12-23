@@ -1679,6 +1679,8 @@ begin
   UpdateLosslessMissingBanner;
   if Assigned(FLsScrollBox) then
     ReflowLosslessScalingTab(FLsScrollBox.ClientWidth);
+  if (not IsLoading) and (AMethod <> PrevMethod) and Assigned(FForm) and (FForm is Tgoverlayform) then
+    Tgoverlayform(FForm).AnimateTabMethodChange(Tgoverlayform(FForm).losslessScalingTabSheet, FLsMethodCard);
 end;
 
 function TLosslessScalingTabHelper.GetInterpolationMethod: TInterpolationMethod;

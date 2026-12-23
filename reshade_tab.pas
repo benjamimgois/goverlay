@@ -1120,7 +1120,9 @@ var
   MainForm: Tgoverlayform;
   OptiDll: string;
   OptIdx, Res: Integer;
+  PrevMethod: TReshadeMethod;
 begin
+  PrevMethod := FSelectedMethod;
   FSelectedMethod := AMethod;
   if Assigned(FNoneRadio) then FNoneRadio.Checked := (AMethod = rmNone);
   if Assigned(FReshadeRadio) then FReshadeRadio.Checked := (AMethod = rmReshade);
@@ -1224,6 +1226,9 @@ begin
 
   if Assigned(FScrollBox) then
     ReflowReShadeTab(FScrollBox.ClientWidth);
+
+  if (not FLoading) and (AMethod <> PrevMethod) and Assigned(MainForm) then
+    MainForm.AnimateTabMethodChange(MainForm.reshadeTabSheet, FMethodCard);
 
   if ASave and not FLoading then
   begin

@@ -4826,6 +4826,12 @@ procedure TGamesTabHelper.GamesScrollBoxResize(Sender: TObject);
 begin
   with FForm do
   begin
+  if Assigned(FTabAnimator) and FTabAnimator.Active then
+  begin
+    if FGamesScrollBox.Width = FGamesPanel.Width then
+      Exit;
+    FTabAnimator.CancelAndSnap;
+  end;
   if FGamesLoaded then
     ReflowGamesGrid;
   end;

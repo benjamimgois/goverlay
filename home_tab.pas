@@ -437,6 +437,7 @@ begin
 
     if Assigned(FFADock) then
       FFADock.UpdateForTab(False, False, False, False);
+    TriggerTabEntranceAnimation;
 
     // Refresh all home tab sections
     Self.RefreshUserNickname;

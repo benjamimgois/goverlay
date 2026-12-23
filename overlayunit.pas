@@ -19,7 +19,7 @@ uses
   configkeys, configfile, uihelpers, apputils, overlay_config, overlay_utils,
   goverlay_strings, toggle_switch,
   floating_dock, finish_dialog, floating_overlay, pasplot_form, first_run_dialog, profile_pill,
-  gamepad_input, gamepad_nav, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui;
+  gamepad_input, gamepad_nav, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, tab_anim;
 
 
 
@@ -1287,6 +1287,8 @@ type
     FBasaltHelper:     TObject;
     FMangoHelper:      TObject;
     FTweaksHelper:     TObject;
+    FTabAnimator:      TTabEntranceAnimator;
+    FLastAnimatedTab:  TTabSheet;
     FOptiScalerHelper: TObject;
     FHomeHelper:       TObject;
 
@@ -1458,6 +1460,8 @@ type
     procedure ArgsMD3ScrollChange(Sender: TObject);
     procedure ArgsMD3MouseLeave(Sender: TObject);
     procedure TweaksMD3CopiedTimer(Sender: TObject);
+    procedure TriggerTabEntranceAnimation;
+    procedure AnimateTabMethodChange(ATab: TTabSheet; AExcludeCtrl: TControl = nil);
 
     function IsMangoHudInstalled: Boolean;
     function IsMangoHudNextInstalled: Boolean;
@@ -3413,6 +3417,7 @@ begin
   FreeAndNil(FGamepadInput);
   FreeAndNil(FNavHelper);
   FreeAndNil(FTweaksHelper);
+  FreeAndNil(FTabAnimator);
   FreeAndNil(FGamesHelper);
   FreeAndNil(FBasaltHelper);
   FreeAndNil(FMangoHelper);
@@ -4019,6 +4024,8 @@ var
 begin
   FGamesHelper := TGamesTabHelper.Create(Self);
   FTweaksHelper := TTweaksMD3Helper.Create(Self);
+  FTabAnimator := TTabEntranceAnimator.Create;
+  FLastAnimatedTab := goverlayPageControl.ActivePage;
   FBasaltHelper := TVkBasaltTabHelper.Create(Self);
   FMangoHelper := TMangoHudUiHelper.Create(Self);
   FOptiScalerHelper := TOptiScalerTabHelper.Create(Self);
@@ -6145,6 +6152,10 @@ begin
 
   // Floating dock configured for Games tab
   if Assigned(FFADock) then FFADock.UpdateForTab(False, True, True, True, False, '+ Add Folder');
+
+  if FGamesLoaded and Assigned(FGamesScrollBox) and (FGamesScrollBox.ClientWidth > 0) then
+    ReflowGamesGrid;
+  TriggerTabEntranceAnimation;
 end;
 
 procedure Tgoverlayform.mangohudLabelClick(Sender: TObject);
@@ -6378,6 +6389,7 @@ begin
   SetSaveBtnEnabled(FNavToolEnabled[2]);
   SaveOptiScalerConfig(True);
   StartAutoSaveTimer;
+  AnimateTabMethodChange(optiscalerTabSheet, FOsUpscalerCard);
 end;
 
 procedure Tgoverlayform.dlssenablerRadioButtonClick(Sender: TObject);
@@ -6455,6 +6467,7 @@ begin
   end;
   SaveOptiScalerConfig(True);
   StartAutoSaveTimer;
+  AnimateTabMethodChange(optiscalerTabSheet, FOsUpscalerCard);
 end;
 
 procedure Tgoverlayform.noneUpscalerRadioButtonClick(Sender: TObject);
@@ -6492,6 +6505,7 @@ begin
   SetSaveBtnEnabled(FNavToolEnabled[2]);
   SaveOptiScalerConfig(True);
   StartAutoSaveTimer;
+  AnimateTabMethodChange(optiscalerTabSheet, FOsUpscalerCard);
 end;
 
 procedure Tgoverlayform.optiscalerLogoImageClick(Sender: TObject);
@@ -6602,6 +6616,7 @@ begin
       TOptiScalerTabHelper(FOptiScalerHelper).ReflowOptiScalerTabNew(0);
     // As the other methods do: re-enables the options that None disabled
     ApplyToolEnabledState(2, FNavToolEnabled[2]);
+    AnimateTabMethodChange(optiscalerTabSheet, FOsUpscalerCard);
   end;
 end;
 
@@ -6665,6 +6680,7 @@ begin
     TOptiScalerTabHelper(FOptiScalerHelper).UpdateFrameGenOptionsUI;
     TOptiScalerTabHelper(FOptiScalerHelper).ReflowOptiScalerTabNew(0);
   end;
+  AnimateTabMethodChange(optiscalerTabSheet, FOsUpscalerCard);
 
   if Assigned(optversionComboBox) then
     optversionComboBox.Enabled := False;
@@ -9457,6 +9473,8 @@ var
   NavW, ContentW, ContentH: Integer;
 begin
   DbgLog('  FormResize BEGIN');
+  if Assigned(FTabAnimator) then
+    FTabAnimator.CancelAndSnap;
   NavW     := goverlayPaintBox.Width;
   ContentW := Max(1, Self.ClientWidth - NavW);
   ContentH := Max(1, Self.ClientHeight);   // always reliable in FormResize
@@ -10198,6 +10216,11 @@ end;
 
 procedure Tgoverlayform.goverlayPageControlChange(Sender: TObject);
 begin
+  if Assigned(FTabAnimator) then
+    FTabAnimator.CancelAndSnap;
+  if Assigned(FMangoHudNextUi) then
+    FMangoHudNextUi.CancelMuralAnim;
+
   if goverlayPageControl.ActivePage <> losslessScalingTabSheet then
     FLastLosslessShowTick := 0;
 
@@ -10241,6 +10264,55 @@ begin
   UpdateToolMissingDependencyBanners;
   if Assigned(FFADock) and FFADock.Visible then
     FFADock.BringToFront;
+  TriggerTabEntranceAnimation;
+end;
+
+procedure Tgoverlayform.TriggerTabEntranceAnimation;
+var
+  CurTab: TTabSheet;
+begin
+  if (not Assigned(FTabAnimator)) or (not Assigned(goverlayPageControl)) then Exit;
+  CurTab := goverlayPageControl.ActivePage;
+  if (not Assigned(CurTab)) or (CurTab = FLastAnimatedTab) then Exit;
+  FLastAnimatedTab := CurTab;
+
+  // Exclude MangoHud Next Designer (heavy interactive canvas & anchored panels)
+  if Assigned(nextDesignerTabSheet) and (CurTab = nextDesignerTabSheet) then
+    Exit;
+
+  // Coordinate MangoHud Next Themes mural via its own timer (no competing timers)
+  if Assigned(nextPresetTabSheet) and (CurTab = nextPresetTabSheet) then
+  begin
+    if Assigned(FMangoHudNextUi) then
+      FMangoHudNextUi.PlayMuralEntrance;
+    Exit;
+  end;
+
+  // Custom-painted TPaintBox tabs
+  if Assigned(tweaksTabSheet) and (CurTab = tweaksTabSheet) then
+  begin
+    if Assigned(FTweaksHelper) and Assigned(FTweaksPaintBox) then
+      FTabAnimator.StartForPaintBox(FTweaksPaintBox, @TTweaksMD3Helper(FTweaksHelper).SetAnimOffsetY);
+    Exit;
+  end;
+
+  if Assigned(launchArgsTabSheet) and (CurTab = launchArgsTabSheet) then
+  begin
+    if Assigned(FTweaksHelper) and Assigned(FArgsPaintBox) then
+      FTabAnimator.StartForPaintBox(FArgsPaintBox, @TTweaksMD3Helper(FTweaksHelper).SetAnimOffsetY);
+    Exit;
+  end;
+
+  // Card-panel tabs (Home, Games, MangoHud Classic, MangoHud Next Settings,
+  // vkBasalt, ReShade, vkSumi, OptiScaler, Lossless Scaling, Benchmarks)
+  FTabAnimator.StartForTab(CurTab);
+end;
+
+procedure Tgoverlayform.AnimateTabMethodChange(ATab: TTabSheet; AExcludeCtrl: TControl = nil);
+begin
+  if (not Assigned(FTabAnimator)) or (not Assigned(ATab)) or (not ATab.Showing) then Exit;
+  if FLoadingConfig then Exit;
+  FTabAnimator.StartForTab(ATab, AExcludeCtrl);
 end;
 
 procedure Tgoverlayform.optiscalerTabSheetShow(Sender: TObject);

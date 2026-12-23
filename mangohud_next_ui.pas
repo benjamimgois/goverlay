@@ -546,6 +546,9 @@ type
     property MuralScrollBox: TScrollBox read FPresetsScrollBox;
     property MuralFocusThemeId: string read FMuralFocusThemeId;
     property MuralNavActive: Boolean read FMuralNavActive;
+    function IsMuralAnimating: Boolean;
+    procedure CancelMuralAnim;
+    procedure PlayMuralEntrance;
     function GetMuralCardPanel(const AThemeId: string): TPanel;
     procedure MuralMouseWheelPublic(Sender: TObject; Shift: TShiftState;
       WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
@@ -6935,6 +6938,43 @@ begin
   if FMuralNavActive and (not MuralFocusIsVisible) then
     ClearMuralNavMode;
   UpdatePresetCardStyles;
+end;
+
+function TMangoHudNextUiHelper.IsMuralAnimating: Boolean;
+begin
+  Result := Assigned(FMuralAnimTimer) and FMuralAnimTimer.Enabled;
+end;
+
+procedure TMangoHudNextUiHelper.CancelMuralAnim;
+var
+  i: Integer;
+begin
+  if (not Assigned(FMuralAnimTimer)) or (not FMuralAnimTimer.Enabled) then Exit;
+  FMuralAnimTimer.Enabled := False;
+  for i := 0 to High(FMuralCards) do
+    if Assigned(FMuralCards[i].Panel) and FMuralCards[i].IsMatched then
+      FMuralCards[i].Panel.SetBounds(FMuralCards[i].ToLeft, FMuralCards[i].ToTop,
+        FMuralCards[i].ToW, FMuralCards[i].ToH);
+end;
+
+procedure TMangoHudNextUiHelper.PlayMuralEntrance;
+var
+  i: Integer;
+begin
+  CancelMuralAnim;
+  if not Assigned(FPresetsWrapper) then Exit;
+  if (GetEnvironmentVariable('GOVERLAY_TEST') = '1') or
+     (not Assigned(FPresetTab)) or (not FPresetTab.Showing) then
+  begin
+    ApplyMuralFilter(False);
+    Exit;
+  end;
+  // Mark matched cards as not-yet-visible so ApplyMuralFilter runs the
+  // staggered 16px rise-in entrance on FMuralAnimTimer (single timer).
+  for i := 0 to High(FMuralCards) do
+    if Assigned(FMuralCards[i].Panel) and FMuralCards[i].IsMatched then
+      FMuralCards[i].Panel.Visible := False;
+  ApplyMuralFilter(True);
 end;
 
 procedure TMangoHudNextUiHelper.MuralAnimTick(Sender: TObject);
