@@ -292,10 +292,22 @@ type
     FGlobalScaleValLbl: TLabel;
     FNoDisplayToggle, FRememberFocusToggle: TToggleSwitch;
     FLiveToggleBtn, FLiveShowBtn, FLiveHideBtn: TBitBtn;
+    FDiscoveredItemsBtn: TBitBtn;
     FGpuModeCombo: TComboBox;
     FCpuSensorCombo: TComboBox;
     FBlacklistMemo: TMemo;
     FBlacklistResetBtn: TBitBtn;
+
+    // Discovered Options card (runtime-detected options from mangohud-server)
+    FSetDiscOptCard: TPanel;
+    FSetDiscOptHeaderLbl, FSetDiscOptHintLbl: TLabel;
+    FSetDiscOptMarkSeenBtn: TBitBtn;
+    FDiscOptRows: array of record
+      Key: string;
+      Id: string;
+      Lbl: TLabel;
+      Edit: TEdit;
+    end;
 
     // Advanced YAML summary + standalone modal editor
     FYamlStatusLabel: TLabel;
@@ -327,6 +339,11 @@ type
     procedure MarkCatalogChipUsed(const ACatalogId: string);
     procedure MaybeShowDiscoveryPopup;
     procedure DiscoveryScanDone(Sender: TObject);
+    procedure RebuildDiscoveredOptionsCard;
+    procedure DiscOptEditChanged(Sender: TObject);
+    procedure DiscOptMarkAllSeenClick(Sender: TObject);
+    procedure DiscoveredItemsBtnClick(Sender: TObject);
+    procedure ShowDiscoveredItemsDialog;
     function BuildPaletteCategoryOrder: TStringList;
     procedure UpdateUndoRedoButtons;
     procedure UpdateYamlEditorState;
@@ -2212,6 +2229,14 @@ begin
   FLiveHideBtn.Tag := 2;
   FLiveHideBtn.OnClick := @LiveHudControlClick;
 
+  FDiscoveredItemsBtn := TBitBtn.Create(FSetEngineCard);
+  FDiscoveredItemsBtn.Parent := FSetEngineCard;
+  FDiscoveredItemsBtn.Caption := 'Discovered Items';
+  FDiscoveredItemsBtn.Cursor := crHandPoint;
+  FDiscoveredItemsBtn.ShowHint := True;
+  FDiscoveredItemsBtn.Hint := 'Inspect all chips and options from mangohud-next (implemented vs new)';
+  FDiscoveredItemsBtn.OnClick := @DiscoveredItemsBtnClick;
+
   // Card 2: Blacklist
   FSetHwCard := TPanel.Create(FSettingsBg);
   FSetHwCard.Parent := FSettingsBg;
@@ -2244,6 +2269,36 @@ begin
   FBlacklistMemo.Parent := FSetHwCard;
   FBlacklistMemo.ScrollBars := ssAutoVertical;
   FBlacklistMemo.OnChange := @SettingsControlChanged;
+
+  // Card 2b: Discovered Options (hidden when none detected or configured)
+  FSetDiscOptCard := TPanel.Create(FSettingsBg);
+  FSetDiscOptCard.Parent := FSettingsBg;
+  FSetDiscOptCard.BevelOuter := bvNone;
+  FSetDiscOptCard.Tag := 9999;
+  FSetDiscOptCard.OnPaint := @SettingsCardPaint;
+  FSetDiscOptCard.Visible := False;
+
+  FSetDiscOptHeaderLbl := TLabel.Create(FSetDiscOptCard);
+  FSetDiscOptHeaderLbl.Parent := FSetDiscOptCard;
+  FSetDiscOptHeaderLbl.Caption := 'Discovered Options';
+  FSetDiscOptHeaderLbl.ShowAccelChar := False;
+  FSetDiscOptHeaderLbl.Transparent := True;
+  FSetDiscOptHeaderLbl.Font.Style := [fsBold];
+  FSetDiscOptHeaderLbl.Font.Size := 11;
+  FSetDiscOptHeaderLbl.SetBounds(20, 14, 280, 22);
+
+  FSetDiscOptHintLbl := TLabel.Create(FSetDiscOptCard);
+  FSetDiscOptHintLbl.Parent := FSetDiscOptCard;
+  FSetDiscOptHintLbl.Caption := 'New options detected in mangohud-server. Leave blank to keep server default.';
+  FSetDiscOptHintLbl.ShowAccelChar := False;
+  FSetDiscOptHintLbl.Transparent := True;
+
+  FSetDiscOptMarkSeenBtn := TBitBtn.Create(FSetDiscOptCard);
+  FSetDiscOptMarkSeenBtn.Parent := FSetDiscOptCard;
+  FSetDiscOptMarkSeenBtn.Caption := 'Mark all seen';
+  FSetDiscOptMarkSeenBtn.Cursor := crHandPoint;
+  FSetDiscOptMarkSeenBtn.Visible := False;
+  FSetDiscOptMarkSeenBtn.OnClick := @DiscOptMarkAllSeenClick;
 
   // Card 3: Compact Advanced YAML launcher
   FSetYamlCard := TPanel.Create(FSettingsBg);
@@ -3571,7 +3626,12 @@ var
   ViewBtn, CloseBtn: TBitBtn;
   i: Integer;
   M: TMhDiscoveredMetric;
+  O: TMhDiscoveredOption;
+  HasMetrics, HasOptions: Boolean;
 begin
+  HasMetrics := Assigned(FDiscoveryState) and FDiscoveryState.HasUnannouncedPending;
+  HasOptions := Assigned(FDiscoveryState) and FDiscoveryState.HasUnannouncedPendingOptions;
+
   Result := TForm.Create(FOwnerForm);
   Result.Caption := 'New in mangohud-next';
   Result.Width := 460;
@@ -3584,19 +3644,32 @@ begin
   Lbl.Align := alTop;
   Lbl.Height := 44;
   Lbl.Layout := tlBottom;
-  Lbl.Caption := '  The installed mangohud-next server adds these new metrics:';
+  if HasMetrics and HasOptions then
+    Lbl.Caption := '  The installed mangohud-next server adds these new metrics and options:'
+  else if HasOptions then
+    Lbl.Caption := '  The installed mangohud-next server adds these new options:'
+  else
+    Lbl.Caption := '  The installed mangohud-next server adds these new metrics:';
 
   ListBox := TListBox.Create(Result);
   ListBox.Name := 'DiscoveryList';
   ListBox.Parent := Result;
   ListBox.Align := alClient;
   if Assigned(FDiscoveryState) then
+  begin
     for i := 0 to High(FDiscoveryState.Items) do
     begin
       M := FDiscoveryState.Items[i];
       if FDiscoveryState.IsPending(M.Id) and (not FDiscoveryState.IsAnnounced(M.Id)) then
         ListBox.Items.Add('✦ ' + M.Title + '  (' + M.Category + ')');
     end;
+    for i := 0 to High(FDiscoveryState.OptionItems) do
+    begin
+      O := FDiscoveryState.OptionItems[i];
+      if FDiscoveryState.IsOptionPending(O.Id) and (not FDiscoveryState.IsOptionAnnounced(O.Id)) then
+        ListBox.Items.Add('⚙ ' + O.Title + '  (Option: ' + O.Key + ')');
+    end;
+  end;
 
   BtnPanel := TPanel.Create(Result);
   BtnPanel.Parent := Result;
@@ -3608,40 +3681,51 @@ begin
   CloseBtn.Parent := BtnPanel;
   CloseBtn.Caption := 'Close';
   CloseBtn.ModalResult := mrCancel;
-  CloseBtn.SetBounds(Result.Width - 216, 8, 96, 32);
+  CloseBtn.SetBounds(Result.Width - 236, 8, 96, 32);
 
   ViewBtn := TBitBtn.Create(BtnPanel);
   ViewBtn.Parent := BtnPanel;
-  ViewBtn.Caption := 'Show in palette';
+  if HasOptions and (not HasMetrics) then
+    ViewBtn.Caption := 'Show in Options'
+  else
+    ViewBtn.Caption := 'Show in palette';
   ViewBtn.ModalResult := mrOk;
-  ViewBtn.SetBounds(Result.Width - 112, 8, 96, 32);
+  ViewBtn.SetBounds(Result.Width - 132, 8, 116, 32);
 end;
 
 procedure TMangoHudNextUiHelper.MaybeShowDiscoveryPopup;
 var
   Popup: TForm;
   Res: TModalResult;
-  ShownIds: TStringList;
+  ShownIds, ShownOptIds: TStringList;
   i: Integer;
   M: TMhDiscoveredMetric;
+  O: TMhDiscoveredOption;
+  HasMetrics, HasOptions: Boolean;
 begin
   if FDiscoveryPopupShown then Exit;
-  // Only genuinely new items announce themselves: pending items already
-  // registered on the chips page (announced here before) stay flagged in
-  // the palette until inserted, but never re-trigger this popup.
-  if (not Assigned(FDiscoveryState)) or (not FDiscoveryState.HasUnannouncedPending) then Exit;
+  if not Assigned(FDiscoveryState) then Exit;
+  HasMetrics := FDiscoveryState.HasUnannouncedPending;
+  HasOptions := FDiscoveryState.HasUnannouncedPendingOptions;
+  if (not HasMetrics) and (not HasOptions) then Exit;
   if GetEnvironmentVariable('GOVERLAY_TEST') = '1' then Exit;
   if not Assigned(FOwnerForm) then Exit;
   if not FOwnerForm.Visible then Exit; // LoadConfig at startup: defer to tab enter
   FDiscoveryPopupShown := True;
-  // Snapshot the ids about to be listed: only those count as announced.
   ShownIds := TStringList.Create;
+  ShownOptIds := TStringList.Create;
   try
     for i := 0 to High(FDiscoveryState.Items) do
     begin
       M := FDiscoveryState.Items[i];
       if FDiscoveryState.IsPending(M.Id) and (not FDiscoveryState.IsAnnounced(M.Id)) then
         ShownIds.Add(M.Id);
+    end;
+    for i := 0 to High(FDiscoveryState.OptionItems) do
+    begin
+      O := FDiscoveryState.OptionItems[i];
+      if FDiscoveryState.IsOptionPending(O.Id) and (not FDiscoveryState.IsOptionAnnounced(O.Id)) then
+        ShownOptIds.Add(O.Id);
     end;
     Popup := CreateDiscoveryPopup;
     try
@@ -3651,19 +3735,32 @@ begin
     end;
     for i := 0 to ShownIds.Count - 1 do
       FDiscoveryState.MarkAnnounced(ShownIds[i]);
+    for i := 0 to ShownOptIds.Count - 1 do
+      FDiscoveryState.MarkOptionAnnounced(ShownOptIds[i]);
     SaveDiscoveryState(FDiscoveryState);
   finally
     ShownIds.Free;
+    ShownOptIds.Free;
   end;
   if Res = mrOk then
   begin
-    if Assigned(FPalettePanel) then
+    if HasOptions and (not HasMetrics) then
     begin
-      FPalettePanel.Visible := True;
-      FConfig.DesignerPaletteVisible := True;
-      UpdatePanelArrows;
+      if Assigned(FPageControl) and Assigned(FSettingsTab) then
+        FPageControl.ActivePage := FSettingsTab;
+      if Assigned(FSettingsScroll) then
+        ReflowSettingsTab(FSettingsScroll.ClientWidth);
+    end
+    else
+    begin
+      if Assigned(FPalettePanel) then
+      begin
+        FPalettePanel.Visible := True;
+        FConfig.DesignerPaletteVisible := True;
+        UpdatePanelArrows;
+      end;
+      SchedulePaletteRebuild;
     end;
-    SchedulePaletteRebuild;
   end;
 end;
 
@@ -3720,11 +3817,498 @@ begin
   end;
 end;
 
+procedure TMangoHudNextUiHelper.RebuildDiscoveredOptionsCard;
+var
+  i, j, Total: Integer;
+  Keys, Titles, Ids, Defaults, Descs: TStringList;
+  K, IdStr, DefVal, DescStr, TitleStr: string;
+  Lbl: TLabel;
+  Ed: TEdit;
+  Tok: TMhDesignerTokens;
+  IsLight: Boolean;
+  Found: Boolean;
+begin
+  if not Assigned(FSetDiscOptCard) then Exit;
+  for i := 0 to High(FDiscOptRows) do
+  begin
+    FreeAndNil(FDiscOptRows[i].Lbl);
+    FreeAndNil(FDiscOptRows[i].Edit);
+  end;
+  SetLength(FDiscOptRows, 0);
+
+  Keys := TStringList.Create;
+  Titles := TStringList.Create;
+  Ids := TStringList.Create;
+  Defaults := TStringList.Create;
+  Descs := TStringList.Create;
+  try
+    if Assigned(FDiscoveryState) then
+      for i := 0 to High(FDiscoveryState.OptionItems) do
+      begin
+        K := Trim(FDiscoveryState.OptionItems[i].Key);
+        if (K = '') or (Keys.IndexOf(K) >= 0) then Continue;
+        Keys.Add(K);
+        Titles.Add(FDiscoveryState.OptionItems[i].Title);
+        Ids.Add(FDiscoveryState.OptionItems[i].Id);
+        Defaults.Add(FDiscoveryState.OptionItems[i].DefaultVal);
+        Descs.Add(FDiscoveryState.OptionItems[i].Description);
+      end;
+
+    if Assigned(FConfig) and Assigned(FConfig.ExtraOptions) then
+      for i := 0 to FConfig.ExtraOptions.Count - 1 do
+      begin
+        K := Trim(FConfig.ExtraOptions.Names[i]);
+        if K = '' then Continue;
+        Found := Keys.IndexOf(K) >= 0;
+        if not Found then
+        begin
+          Keys.Add(K);
+          Titles.Add(HumanizeMetricToken(K));
+          Ids.Add('opt:' + LowerCase(K));
+          Defaults.Add('');
+          Descs.Add('Configured option (' + K + ')');
+        end;
+      end;
+
+    Total := Keys.Count;
+    if Total = 0 then
+    begin
+      FSetDiscOptCard.Visible := False;
+      if Assigned(FSetDiscOptMarkSeenBtn) then
+        FSetDiscOptMarkSeenBtn.Visible := False;
+      Exit;
+    end;
+
+    IsLight := CurrentTheme = tmLight;
+    Tok := DesignerTokens(IsLight);
+    SetLength(FDiscOptRows, Total);
+    FUpdating := True;
+    try
+      for i := 0 to Total - 1 do
+      begin
+        K := Keys[i];
+        IdStr := Ids[i];
+        TitleStr := Titles[i];
+        DefVal := Defaults[i];
+        DescStr := Descs[i];
+
+        Lbl := TLabel.Create(FSetDiscOptCard);
+        Lbl.Parent := FSetDiscOptCard;
+        Lbl.ShowAccelChar := False;
+        Lbl.Transparent := True;
+        if Assigned(FDiscoveryState) and FDiscoveryState.IsOptionPending(IdStr) then
+        begin
+          Lbl.Caption := '✦ ' + TitleStr + ' (' + K + ')';
+          Lbl.Font.Color := Tok.Accent;
+        end
+        else
+        begin
+          Lbl.Caption := TitleStr + ' (' + K + ')';
+          Lbl.Font.Color := Tok.Text;
+        end;
+        Lbl.Hint := DescStr;
+        Lbl.ShowHint := True;
+
+        Ed := TEdit.Create(FSetDiscOptCard);
+        Ed.Parent := FSetDiscOptCard;
+        Ed.Tag := i;
+        Ed.Text := '';
+        if Assigned(FConfig) and Assigned(FConfig.ExtraOptions) then
+          Ed.Text := FConfig.ExtraOptions.Values[K];
+        if DefVal <> '' then
+          Ed.TextHint := 'default: ' + DefVal
+        else
+          Ed.TextHint := 'default (unset)';
+        Ed.Hint := DescStr;
+        Ed.ShowHint := True;
+        Ed.OnChange := @DiscOptEditChanged;
+        if IsLight then
+        begin
+          Ed.Color := RGBToColor(255, 255, 255);
+          Ed.Font.Color := RGBToColor(30, 34, 45);
+        end
+        else
+        begin
+          Ed.Color := RGBToColor(22, 25, 34);
+          Ed.Font.Color := RGBToColor(230, 237, 243);
+        end;
+
+        FDiscOptRows[i].Key := K;
+        FDiscOptRows[i].Id := IdStr;
+        FDiscOptRows[i].Lbl := Lbl;
+        FDiscOptRows[i].Edit := Ed;
+      end;
+    finally
+      FUpdating := False;
+    end;
+
+    if Assigned(FSetDiscOptMarkSeenBtn) then
+      FSetDiscOptMarkSeenBtn.Visible :=
+        Assigned(FDiscoveryState) and (FDiscoveryState.PendingOptionCount > 0);
+    FSetDiscOptCard.Visible := True;
+  finally
+    Keys.Free;
+    Titles.Free;
+    Ids.Free;
+    Defaults.Free;
+    Descs.Free;
+  end;
+  j := 0;
+  if j <> 0 then ;
+end;
+
+procedure TMangoHudNextUiHelper.DiscOptEditChanged(Sender: TObject);
+var
+  Ed: TEdit;
+  Idx: Integer;
+  Val, K, IdStr: string;
+  IsLight: Boolean;
+  Tok: TMhDesignerTokens;
+begin
+  if FUpdating then Exit;
+  if not (Sender is TEdit) then Exit;
+  Ed := TEdit(Sender);
+  Idx := Ed.Tag;
+  if (Idx < 0) or (Idx > High(FDiscOptRows)) then Exit;
+  K := FDiscOptRows[Idx].Key;
+  IdStr := FDiscOptRows[Idx].Id;
+  Val := Trim(Ed.Text);
+  if Assigned(FConfig) and Assigned(FConfig.ExtraOptions) then
+  begin
+    if Val = '' then
+    begin
+      Idx := FConfig.ExtraOptions.IndexOfName(K);
+      if Idx >= 0 then FConfig.ExtraOptions.Delete(Idx);
+    end
+    else
+      FConfig.ExtraOptions.Values[K] := Val;
+  end;
+  Idx := Ed.Tag;
+  if Assigned(FDiscoveryState) and FDiscoveryState.IsOptionPending(IdStr) then
+  begin
+    FDiscoveryState.MarkOptionSeen(IdStr);
+    SaveDiscoveryState(FDiscoveryState);
+    if Assigned(FDiscOptRows[Idx].Lbl) then
+    begin
+      IsLight := CurrentTheme = tmLight;
+      Tok := DesignerTokens(IsLight);
+      FDiscOptRows[Idx].Lbl.Caption := StringReplace(
+        FDiscOptRows[Idx].Lbl.Caption, '✦ ', '', []);
+      FDiscOptRows[Idx].Lbl.Font.Color := Tok.Text;
+    end;
+    if Assigned(FSetDiscOptMarkSeenBtn) then
+      FSetDiscOptMarkSeenBtn.Visible := FDiscoveryState.PendingOptionCount > 0;
+  end;
+  ScheduleAutosave;
+end;
+
+procedure TMangoHudNextUiHelper.DiscOptMarkAllSeenClick(Sender: TObject);
+var
+  i: Integer;
+begin
+  if not Assigned(FDiscoveryState) then Exit;
+  for i := FDiscoveryState.PendingOptionIds.Count - 1 downto 0 do
+    FDiscoveryState.MarkOptionSeen(FDiscoveryState.PendingOptionIds[i]);
+  SaveDiscoveryState(FDiscoveryState);
+  RebuildDiscoveredOptionsCard;
+  if Assigned(FSettingsScroll) then
+    ReflowSettingsTab(FSettingsScroll.ClientWidth);
+end;
+
+type
+  TMhDiscoveredItemsDialog = class(TForm)
+  private
+    FOwnerHelper: TMangoHudNextUiHelper;
+    FItems: TMhInventoryArray;
+    FSummaryLbl: TLabel;
+    FFilterCombo: TComboBox;
+    FSearchEdit: TEdit;
+    FRescanBtn: TBitBtn;
+    FListView: TListView;
+    FCloseBtn: TBitBtn;
+    procedure FilterChanged(Sender: TObject);
+    procedure RescanClicked(Sender: TObject);
+    procedure FormResizeHandler(Sender: TObject);
+    procedure RefreshData(ARunScan: Boolean);
+    procedure PopulateList;
+  public
+    constructor CreateDialog(AOwner: TComponent; AHelper: TMangoHudNextUiHelper);
+  end;
+
+constructor TMhDiscoveredItemsDialog.CreateDialog(AOwner: TComponent;
+  AHelper: TMangoHudNextUiHelper);
+var
+  TopPanel, BotPanel: TPanel;
+  Col: TListColumn;
+  IsLight: Boolean;
+  Tok: TMhDesignerTokens;
+begin
+  inherited CreateNew(AOwner, 0);
+  FOwnerHelper := AHelper;
+  IsLight := CurrentTheme = tmLight;
+  Tok := DesignerTokens(IsLight);
+
+  Caption := 'Discovered Items — MangoHud Next';
+  Width := 740;
+  Height := 520;
+  Constraints.MinWidth := 620;
+  Constraints.MinHeight := 360;
+  Position := poScreenCenter;
+  Color := Tok.Bg;
+  OnResize := @FormResizeHandler;
+
+  TopPanel := TPanel.Create(Self);
+  TopPanel.Parent := Self;
+  TopPanel.Align := alTop;
+  TopPanel.Height := 82;
+  TopPanel.BevelOuter := bvNone;
+  TopPanel.Color := Tok.Panel;
+
+  FSummaryLbl := TLabel.Create(TopPanel);
+  FSummaryLbl.Parent := TopPanel;
+  FSummaryLbl.SetBounds(16, 12, 700, 20);
+  FSummaryLbl.Font.Style := [fsBold];
+  FSummaryLbl.Font.Color := Tok.Text;
+  FSummaryLbl.ShowAccelChar := False;
+  FSummaryLbl.Transparent := True;
+
+  FFilterCombo := TComboBox.Create(TopPanel);
+  FFilterCombo.Parent := TopPanel;
+  FFilterCombo.Style := csDropDownList;
+  FFilterCombo.Items.Add('All');
+  FFilterCombo.Items.Add('Not Implemented');
+  FFilterCombo.Items.Add('Implemented');
+  FFilterCombo.Items.Add('Chips Only');
+  FFilterCombo.Items.Add('Options Only');
+  FFilterCombo.ItemIndex := 0;
+  FFilterCombo.SetBounds(16, 42, 160, 28);
+  FFilterCombo.OnChange := @FilterChanged;
+
+  FSearchEdit := TEdit.Create(TopPanel);
+  FSearchEdit.Parent := TopPanel;
+  FSearchEdit.TextHint := 'Filter by name, key, or category...';
+  FSearchEdit.SetBounds(186, 42, 420, 28);
+  FSearchEdit.OnChange := @FilterChanged;
+  if IsLight then
+  begin
+    FSearchEdit.Color := RGBToColor(255, 255, 255);
+    FSearchEdit.Font.Color := RGBToColor(30, 34, 45);
+  end
+  else
+  begin
+    FSearchEdit.Color := RGBToColor(22, 25, 34);
+    FSearchEdit.Font.Color := RGBToColor(230, 237, 243);
+  end;
+
+  FRescanBtn := TBitBtn.Create(TopPanel);
+  FRescanBtn.Parent := TopPanel;
+  FRescanBtn.Caption := 'Rescan';
+  FRescanBtn.Cursor := crHandPoint;
+  FRescanBtn.SetBounds(618, 41, 106, 30);
+  FRescanBtn.OnClick := @RescanClicked;
+
+  FListView := TListView.Create(Self);
+  FListView.Parent := Self;
+  FListView.Align := alClient;
+  FListView.ViewStyle := vsReport;
+  FListView.RowSelect := True;
+  FListView.ReadOnly := True;
+  FListView.GridLines := True;
+  FListView.BorderSpacing.Around := 12;
+  if IsLight then
+  begin
+    FListView.Color := RGBToColor(255, 255, 255);
+    FListView.Font.Color := RGBToColor(30, 34, 45);
+  end
+  else
+  begin
+    FListView.Color := RGBToColor(22, 25, 34);
+    FListView.Font.Color := RGBToColor(230, 237, 243);
+  end;
+
+  Col := FListView.Columns.Add;
+  Col.Caption := 'Status';
+  Col.Width := 135;
+  Col := FListView.Columns.Add;
+  Col.Caption := 'Type';
+  Col.Width := 72;
+  Col := FListView.Columns.Add;
+  Col.Caption := 'Name';
+  Col.Width := 175;
+  Col := FListView.Columns.Add;
+  Col.Caption := 'Key';
+  Col.Width := 185;
+  Col := FListView.Columns.Add;
+  Col.Caption := 'Category / Info';
+  Col.Width := 155;
+
+  BotPanel := TPanel.Create(Self);
+  BotPanel.Parent := Self;
+  BotPanel.Align := alBottom;
+  BotPanel.Height := 50;
+  BotPanel.BevelOuter := bvNone;
+  BotPanel.Color := Tok.Panel;
+
+  FCloseBtn := TBitBtn.Create(BotPanel);
+  FCloseBtn.Parent := BotPanel;
+  FCloseBtn.Caption := 'Close';
+  FCloseBtn.ModalResult := mrClose;
+  FCloseBtn.Cursor := crHandPoint;
+  FCloseBtn.SetBounds(Width - 116, 10, 100, 30);
+
+  FormResizeHandler(Self);
+  RefreshData(True);
+end;
+
+procedure TMhDiscoveredItemsDialog.FormResizeHandler(Sender: TObject);
+begin
+  if Assigned(FRescanBtn) then
+    FRescanBtn.Left := ClientWidth - 16 - FRescanBtn.Width;
+  if Assigned(FSearchEdit) and Assigned(FRescanBtn) then
+    FSearchEdit.Width := Max(120, FRescanBtn.Left - FSearchEdit.Left - 12);
+  if Assigned(FSummaryLbl) then
+    FSummaryLbl.Width := Max(200, ClientWidth - 32);
+  if Assigned(FCloseBtn) then
+    FCloseBtn.Left := ClientWidth - 16 - FCloseBtn.Width;
+end;
+
+procedure TMhDiscoveredItemsDialog.FilterChanged(Sender: TObject);
+begin
+  PopulateList;
+end;
+
+procedure TMhDiscoveredItemsDialog.RescanClicked(Sender: TObject);
+begin
+  RefreshData(True);
+end;
+
+procedure TMhDiscoveredItemsDialog.RefreshData(ARunScan: Boolean);
+var
+  BinPath: string;
+begin
+  BinPath := ResolveMangoHudNextServerBinary;
+  if ARunScan and Assigned(FOwnerHelper) and Assigned(FOwnerHelper.FDiscoveryState) then
+  begin
+    if not RunGetMetricsDiscovery(FOwnerHelper.FDiscoveryState) then
+    begin
+      if BinPath <> '' then
+        RunDiscoveryScan(FOwnerHelper.FDiscoveryState, BinPath);
+    end;
+    if not RunGetOptionsDiscovery(FOwnerHelper.FDiscoveryState) then
+    begin
+      if BinPath <> '' then
+        RunOptionDiscoveryScan(FOwnerHelper.FDiscoveryState, BinPath);
+    end;
+    ApplyDiscoveredItemsToCatalog(
+      FOwnerHelper.FDiscoveryState.Items,
+      FOwnerHelper.FDiscoveryState.PendingIds);
+    FOwnerHelper.RebuildDiscoveredOptionsCard;
+    if Assigned(FOwnerHelper.FSettingsScroll) then
+      FOwnerHelper.ReflowSettingsTab(FOwnerHelper.FSettingsScroll.ClientWidth);
+    FOwnerHelper.SchedulePaletteRebuild;
+  end;
+  FItems := CollectMangoHudNextInventory(BinPath);
+  PopulateList;
+end;
+
+procedure TMhDiscoveredItemsDialog.PopulateList;
+var
+  i, FilterIdx: Integer;
+  Q, CatInfo: string;
+  ChipsTotal, ChipsImpl, ChipsNew: Integer;
+  OptsTotal, OptsImpl, OptsNew: Integer;
+  LI: TListItem;
+begin
+  ChipsTotal := 0; ChipsImpl := 0; ChipsNew := 0;
+  OptsTotal := 0;  OptsImpl := 0;  OptsNew := 0;
+  for i := 0 to High(FItems) do
+  begin
+    if FItems[i].Kind = 'chip' then
+    begin
+      Inc(ChipsTotal);
+      if FItems[i].Implemented then Inc(ChipsImpl) else Inc(ChipsNew);
+    end
+    else
+    begin
+      Inc(OptsTotal);
+      if FItems[i].Implemented then Inc(OptsImpl) else Inc(OptsNew);
+    end;
+  end;
+  if Assigned(FSummaryLbl) then
+    FSummaryLbl.Caption := Format(
+      'Chips: %d (%d implemented, %d not implemented)   •   Options: %d (%d implemented, %d not implemented)',
+      [ChipsTotal, ChipsImpl, ChipsNew, OptsTotal, OptsImpl, OptsNew]);
+
+  if not Assigned(FListView) then Exit;
+  FilterIdx := 0;
+  if Assigned(FFilterCombo) then FilterIdx := FFilterCombo.ItemIndex;
+  Q := '';
+  if Assigned(FSearchEdit) then Q := LowerCase(Trim(FSearchEdit.Text));
+
+  FListView.Items.BeginUpdate;
+  try
+    FListView.Items.Clear;
+    for i := 0 to High(FItems) do
+    begin
+      case FilterIdx of
+        1: if FItems[i].Implemented then Continue;
+        2: if not FItems[i].Implemented then Continue;
+        3: if FItems[i].Kind <> 'chip' then Continue;
+        4: if FItems[i].Kind <> 'option' then Continue;
+      end;
+      if (Q <> '') and
+         (Pos(Q, LowerCase(FItems[i].Title)) = 0) and
+         (Pos(Q, LowerCase(FItems[i].Key)) = 0) and
+         (Pos(Q, LowerCase(FItems[i].Category)) = 0) and
+         (Pos(Q, LowerCase(FItems[i].Detail)) = 0) then
+        Continue;
+
+      LI := FListView.Items.Add;
+      if FItems[i].Implemented then
+        LI.Caption := '✓ Implemented'
+      else
+        LI.Caption := '✦ Not implemented';
+      if FItems[i].Kind = 'chip' then
+        LI.SubItems.Add('Chip')
+      else
+        LI.SubItems.Add('Option');
+      LI.SubItems.Add(FItems[i].Title);
+      LI.SubItems.Add(FItems[i].Key);
+      CatInfo := FItems[i].Category;
+      if Trim(FItems[i].Detail) <> '' then
+        CatInfo := CatInfo + ' — ' + FItems[i].Detail;
+      LI.SubItems.Add(CatInfo);
+    end;
+  finally
+    FListView.Items.EndUpdate;
+  end;
+end;
+
+procedure TMangoHudNextUiHelper.DiscoveredItemsBtnClick(Sender: TObject);
+begin
+  ShowDiscoveredItemsDialog;
+end;
+
+procedure TMangoHudNextUiHelper.ShowDiscoveredItemsDialog;
+var
+  Dlg: TMhDiscoveredItemsDialog;
+begin
+  Dlg := TMhDiscoveredItemsDialog.CreateDialog(FOwnerForm, Self);
+  try
+    Dlg.ShowModal;
+  finally
+    Dlg.Free;
+  end;
+end;
+
 procedure TMangoHudNextUiHelper.DiscoveryScanDone(Sender: TObject);
 begin
   FDiscoveryThread := nil; // worker frees itself (FreeOnTerminate)
   LoadDiscoveryState(FDiscoveryState);
   ApplyDiscoveredItemsToCatalog(FDiscoveryState.Items, FDiscoveryState.PendingIds);
+  RebuildDiscoveredOptionsCard;
+  if Assigned(FSettingsScroll) then
+    ReflowSettingsTab(FSettingsScroll.ClientWidth);
   SchedulePaletteRebuild;
   MaybeShowDiscoveryPopup;
 end;
@@ -3844,7 +4428,12 @@ begin
   LoadDiscoveryState(FDiscoveryState);
   if not FDiscoveryState.Loaded then
     SeedDiscoveryState(FDiscoveryState);
+  if FDiscoveryState.SeenOptionIds.Count = 0 then
+    SeedOptionDiscoveryState(FDiscoveryState);
   ApplyDiscoveredItemsToCatalog(FDiscoveryState.Items, FDiscoveryState.PendingIds);
+  RebuildDiscoveredOptionsCard;
+  if Assigned(FSettingsScroll) then
+    ReflowSettingsTab(FSettingsScroll.ClientWidth);
   // Rebuild now only when Designer is showing (or in automated test mode);
   // otherwise defer until the user switches to Designer so opening Themes stays fast.
   if (Assigned(FDesignerTab) and FDesignerTab.Showing) or
@@ -3901,7 +4490,9 @@ begin
     if BinPath <> '' then
     begin
       FP := FingerprintFile(BinPath);
-      if (not FDiscoveryState.Loaded) or (not SameText(FDiscoveryState.Fingerprint, FP)) then
+      if (not FDiscoveryState.Loaded) or
+         (not SameText(FDiscoveryState.Fingerprint, FP)) or
+         (not SameText(FDiscoveryState.OptionFingerprint, 'opt:bin:' + FP)) then
         FDiscoveryThread := TMhDiscoveryThread.Create(BinPath, @DiscoveryScanDone);
     end;
   end;
@@ -3950,6 +4541,7 @@ begin
   FSettingsBg.Color := BgCol;
   FSetEngineCard.Color := CardCol;
   FSetHwCard.Color := CardCol;
+  if Assigned(FSetDiscOptCard) then FSetDiscOptCard.Color := CardCol;
   FSetYamlCard.Color := CardCol;
 
   if IsLight then
@@ -4029,11 +4621,39 @@ begin
   end;
   if Assigned(FOpenYamlBtn) then StyleBitBtnTheme(FOpenYamlBtn, TxtCol, CardCol);
   if Assigned(FBlacklistResetBtn) then StyleBitBtnTheme(FBlacklistResetBtn, TxtCol, CardCol);
+  if Assigned(FSetDiscOptHeaderLbl) then FSetDiscOptHeaderLbl.Font.Color := TxtCol;
+  if Assigned(FSetDiscOptHintLbl) then FSetDiscOptHintLbl.Font.Color := Tok.Muted;
+  if Assigned(FSetDiscOptMarkSeenBtn) then StyleBitBtnTheme(FSetDiscOptMarkSeenBtn, TxtCol, CardCol);
+  for i := 0 to High(FDiscOptRows) do
+  begin
+    if Assigned(FDiscOptRows[i].Lbl) then
+    begin
+      if Assigned(FDiscoveryState) and FDiscoveryState.IsOptionPending(FDiscOptRows[i].Id) then
+        FDiscOptRows[i].Lbl.Font.Color := Tok.Accent
+      else
+        FDiscOptRows[i].Lbl.Font.Color := TxtCol;
+    end;
+    if Assigned(FDiscOptRows[i].Edit) then
+    begin
+      if IsLight then
+      begin
+        FDiscOptRows[i].Edit.Color := RGBToColor(255, 255, 255);
+        FDiscOptRows[i].Edit.Font.Color := RGBToColor(30, 34, 45);
+      end
+      else
+      begin
+        FDiscOptRows[i].Edit.Color := RGBToColor(22, 25, 34);
+        FDiscOptRows[i].Edit.Font.Color := RGBToColor(230, 237, 243);
+      end;
+    end;
+  end;
   if Assigned(FLiveToggleBtn) then StyleBitBtnTheme(FLiveToggleBtn, TxtCol, CardCol);
   if Assigned(FLiveShowBtn) then StyleBitBtnTheme(FLiveShowBtn, TxtCol, CardCol);
   if Assigned(FLiveHideBtn) then StyleBitBtnTheme(FLiveHideBtn, TxtCol, CardCol);
+  if Assigned(FDiscoveredItemsBtn) then StyleBitBtnTheme(FDiscoveredItemsBtn, TxtCol, CardCol);
   if Assigned(FSetEngineCard) then FSetEngineCard.Invalidate;
   if Assigned(FSetHwCard) then FSetHwCard.Invalidate;
+  if Assigned(FSetDiscOptCard) then FSetDiscOptCard.Invalidate;
   if Assigned(FSetYamlCard) then FSetYamlCard.Invalidate;
   if Assigned(FYamlEditorForm) then
     FYamlEditorForm.ApplyTheme;
@@ -4080,7 +4700,7 @@ end;
 
 procedure TMangoHudNextUiHelper.ReflowSettingsTab(AW: Integer);
 var
-  CardW, Pad, ColGap, ColW, LeftX, RightX, LblW: Integer;
+  CardW, Pad, ColGap, ColW, LeftX, RightX, LblW, i, NextCardTop, RowY, OptLblW: Integer;
 begin
   if Assigned(FSettingsScroll) then
   begin
@@ -4128,6 +4748,8 @@ begin
   FLiveToggleBtn.SetBounds(LeftX + 124, 227, 106, 30);
   FLiveShowBtn.SetBounds(LeftX + 238, 227, 76, 30);
   FLiveHideBtn.SetBounds(LeftX + 322, 227, 76, 30);
+  if Assigned(FDiscoveredItemsBtn) then
+    FDiscoveredItemsBtn.SetBounds(CardW - 20 - 156, 227, 156, 30);
 
   // Card 2: Blacklist
   FSetHwCard.SetBounds(Pad, FSetEngineCard.Top + FSetEngineCard.Height + 14, CardW, 224);
@@ -4135,8 +4757,31 @@ begin
   FBlacklistResetBtn.SetBounds(CardW - 20 - 172, 50, 172, 26);
   FBlacklistMemo.SetBounds(LeftX, 82, CardW - 40, 124);
 
+  NextCardTop := FSetHwCard.Top + FSetHwCard.Height + 14;
+
+  // Card 2b: Discovered Options (when visible)
+  if Assigned(FSetDiscOptCard) and FSetDiscOptCard.Visible then
+  begin
+    FSetDiscOptCard.SetBounds(Pad, NextCardTop, CardW, 82 + Length(FDiscOptRows) * 38 + 14);
+    FSetDiscOptHintLbl.SetBounds(LeftX, 46, Max(240, CardW - 220), 20);
+    if Assigned(FSetDiscOptMarkSeenBtn) then
+      FSetDiscOptMarkSeenBtn.SetBounds(CardW - 20 - 140, 14, 140, 26);
+    OptLblW := Max(220, Min(340, CardW div 2 - 40));
+    RowY := 82;
+    for i := 0 to High(FDiscOptRows) do
+    begin
+      if Assigned(FDiscOptRows[i].Lbl) then
+        FDiscOptRows[i].Lbl.SetBounds(LeftX, RowY + 5, OptLblW, 20);
+      if Assigned(FDiscOptRows[i].Edit) then
+        FDiscOptRows[i].Edit.SetBounds(LeftX + OptLblW + 12, RowY,
+          Max(140, CardW - 40 - OptLblW - 12), 28);
+      Inc(RowY, 38);
+    end;
+    NextCardTop := FSetDiscOptCard.Top + FSetDiscOptCard.Height + 14;
+  end;
+
   // Card 3: Compact Advanced YAML launcher
-  FSetYamlCard.SetBounds(Pad, FSetHwCard.Top + FSetHwCard.Height + 14, CardW, 84);
+  FSetYamlCard.SetBounds(Pad, NextCardTop, CardW, 84);
   FYamlStatusLabel.SetBounds(LeftX, 46, Max(240, CardW - 320), 20);
   FOpenYamlBtn.SetBounds(CardW - 20 - 104, 26, 104, 32);
   FOpenYamlEditorBtn.SetBounds(FOpenYamlBtn.Left - 172 - 10, 26, 172, 32);

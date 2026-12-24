@@ -58,6 +58,7 @@ type
     GpuMode: string; // 'ACTIVE' or '0'..'9'
     BlacklistCustomized: Boolean;
     Blacklist: TStringList;
+    ExtraOptions: TStringList;
 
     // Visual / Window / Table
     PositionX: Integer;
@@ -291,6 +292,8 @@ begin
   inherited Create;
   Blacklist := TStringList.Create;
   Blacklist.Duplicates := dupIgnore;
+  ExtraOptions := TStringList.Create;
+  ExtraOptions.NameValueSeparator := '=';
   DesignerDoc := TMhDesignerDoc.Create;
   ThemeBuiltInDir := '';
   ThemeUserDir := '';
@@ -300,6 +303,7 @@ end;
 destructor TMangoHudNextConfig.Destroy;
 begin
   DesignerDoc.Free;
+  ExtraOptions.Free;
   Blacklist.Free;
   inherited Destroy;
 end;
@@ -332,6 +336,7 @@ begin
   GpuMode := '0';
   BlacklistCustomized := False;
   PopulateDefaultNextBlacklist(Blacklist);
+  ExtraOptions.Clear;
 
   PositionX := 10;
   PositionY := 10;
@@ -709,6 +714,7 @@ begin
   GpuMode := ASource.GpuMode;
   BlacklistCustomized := ASource.BlacklistCustomized;
   Blacklist.Assign(ASource.Blacklist);
+  ExtraOptions.Assign(ASource.ExtraOptions);
 
   PositionX := ASource.PositionX;
   PositionY := ASource.PositionY;
@@ -805,6 +811,9 @@ var
   Ini: TIniFile;
   RawBlacklist: string;
   FS: TFormatSettings;
+  ExtraKeys: TStringList;
+  i: Integer;
+  EKey, EVal: string;
 begin
   SetDefaults;
   if not FileExists(AStateFile) then
@@ -858,6 +867,24 @@ begin
       Blacklist.Clear;
       if RawBlacklist <> '' then
         Blacklist.CommaText := RawBlacklist;
+    end;
+
+    ExtraOptions.Clear;
+    if Ini.SectionExists('ExtraOptions') then
+    begin
+      ExtraKeys := TStringList.Create;
+      try
+        Ini.ReadSection('ExtraOptions', ExtraKeys);
+        for i := 0 to ExtraKeys.Count - 1 do
+        begin
+          EKey := Trim(ExtraKeys[i]);
+          EVal := Trim(Ini.ReadString('ExtraOptions', EKey, ''));
+          if (EKey <> '') and (EVal <> '') then
+            ExtraOptions.Values[EKey] := EVal;
+        end;
+      finally
+        ExtraKeys.Free;
+      end;
     end;
 
     PositionX := Ini.ReadInteger('Visual', 'PositionX', PositionX);
@@ -971,6 +998,7 @@ var
   Dir: string;
   Ini: TIniFile;
   FS: TFormatSettings;
+  i: Integer;
 begin
   Dir := ExtractFileDir(AStateFile);
   if (Dir <> '') and (not DirectoryExists(Dir)) then
@@ -1005,6 +1033,15 @@ begin
     Ini.WriteBool('Options', 'RememberFocus', RememberFocus);
     Ini.WriteBool('Options', 'BlacklistCustomized', BlacklistCustomized);
     Ini.WriteString('Options', 'Blacklist', Blacklist.CommaText);
+
+    Ini.EraseSection('ExtraOptions');
+    for i := 0 to ExtraOptions.Count - 1 do
+    begin
+      if (Trim(ExtraOptions.Names[i]) <> '') and
+         (Trim(ExtraOptions.ValueFromIndex[i]) <> '') then
+        Ini.WriteString('ExtraOptions', Trim(ExtraOptions.Names[i]),
+          Trim(ExtraOptions.ValueFromIndex[i]));
+    end;
 
     Ini.WriteInteger('Visual', 'PositionX', PositionX);
     Ini.WriteInteger('Visual', 'PositionY', PositionY);
@@ -1206,7 +1243,8 @@ var
   GpuIdxStr, OutMode, FontVal, NormGpuMode: string;
   ScaledFontSize, HudStartIdx: Integer;
   i: Integer;
-  BlackItem: string;
+  BlackItem, ExtraKey, ExtraVal, ExtraLKey: string;
+  ExtraNum: Double;
 
   function FinalizeHudBlock(const ARawBlock: string): string;
   begin
@@ -1558,6 +1596,24 @@ begin
         if BlackItem <> '' then
           SL.Add('    - ' + YamlQuote(BlackItem));
       end;
+    end;
+
+    for i := 0 to ExtraOptions.Count - 1 do
+    begin
+      ExtraKey := Trim(ExtraOptions.Names[i]);
+      ExtraVal := Trim(ExtraOptions.ValueFromIndex[i]);
+      if (ExtraKey = '') or (ExtraVal = '') then Continue;
+      ExtraLKey := LowerCase(ExtraKey);
+      if (ExtraLKey = 'font') or (ExtraLKey = 'font_size') or
+         (ExtraLKey = 'fps_limit') or (ExtraLKey = 'output') or
+         (ExtraLKey = 'no_display') or (ExtraLKey = 'cpu_sensor') or
+         (ExtraLKey = 'remember_focus') or (ExtraLKey = 'blacklist') then
+        Continue;
+      if SameText(ExtraVal, 'true') or SameText(ExtraVal, 'false') or
+         TryStrToFloat(ExtraVal, ExtraNum, FS) then
+        SL.Add('  ' + ExtraKey + ': ' + ExtraVal)
+      else
+        SL.Add('  ' + ExtraKey + ': ' + YamlQuote(ExtraVal));
     end;
 
     SL.Add('');

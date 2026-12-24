@@ -28,6 +28,29 @@ type
   TMhDiscoveredMetricArray = array of TMhDiscoveredMetric;
   TMhInt64Array = array of Int64;
 
+  TMhDiscoveredOption = record
+    Id: string;          // 'opt:' + LowerCase(Key)
+    Key: string;         // raw YAML key, e.g. 'fps_limit_method'
+    Title: string;       // HumanizeMetricToken(Key)
+    OptionType: string;  // 'bool', 'int', 'float', 'string', 'list', or ''
+    DefaultVal: string;  // optional default from get_options
+    Description: string; // description from get_options or synthesized
+  end;
+
+  TMhDiscoveredOptionArray = array of TMhDiscoveredOption;
+
+  TMhInventoryItem = record
+    Kind: string;         // 'chip' or 'option'
+    Key: string;          // normalized MetricKey (e.g. 'GPU.TEMP') or option key (e.g. 'fps_limit')
+    Title: string;        // built-in catalog title or humanized title
+    Category: string;     // palette category for chips, 'Options' for options
+    Detail: string;       // type/unit/default info
+    Implemented: Boolean; // True = built-in in GOverlay, False = not yet implemented
+    InServer: Boolean;    // True = reported by installed mangohud-next / mangohud-server
+  end;
+
+  TMhInventoryArray = array of TMhInventoryItem;
+
   TMhDiscoveryState = class(TObject)
   public
     Fingerprint: string;
@@ -35,6 +58,11 @@ type
     PendingIds: TStringList;
     AnnouncedIds: TStringList; // pending ids the popup already announced
     Items: array of TMhDiscoveredMetric;
+    OptionFingerprint: string;
+    SeenOptionIds: TStringList;
+    PendingOptionIds: TStringList;
+    AnnouncedOptionIds: TStringList;
+    OptionItems: TMhDiscoveredOptionArray;
     PendingGen: Integer;
     BannerDismissedGen: Integer;
     Loaded: Boolean; // a state file existed and parsed
@@ -48,6 +76,13 @@ type
     function PendingCount: Integer;
     procedure MarkSeen(const AId: string);
     procedure MarkAnnounced(const AId: string);
+    function IsOptionPending(const AId: string): Boolean;
+    function IsOptionSeen(const AId: string): Boolean;
+    function IsOptionAnnounced(const AId: string): Boolean;
+    function HasUnannouncedPendingOptions: Boolean;
+    function PendingOptionCount: Integer;
+    procedure MarkOptionSeen(const AId: string);
+    procedure MarkOptionAnnounced(const AId: string);
     function BannerVisible: Boolean;
     procedure DismissBanner;
   end;
@@ -87,6 +122,26 @@ function RunGetMetricsDiscovery(AState: TMhDiscoveryState;
 procedure ReconcileDiscovered(AState: TMhDiscoveryState;
   const AFound: TMhDiscoveredMetricArray; const ANewFingerprint: string;
   out AAddedPending: Boolean);
+function IsBuiltInMangoHudNextOption(const AKey: string): Boolean;
+function ScanTokensForOptions(const ATokens: TStringList): TMhDiscoveredOptionArray;
+function ScanTokensForOptionsAtOffsets(const ATokens: TStringList;
+  const AOffsets: array of Int64): TMhDiscoveredOptionArray;
+function ScanBinaryFileForOptions(const APath: string): TMhDiscoveredOptionArray;
+function ParseGetOptionsJson(const AJson: string;
+  out AOptions: TMhDiscoveredOptionArray): Boolean;
+function RunGetOptionsText(const AExe: string; out AText: string): Boolean;
+function RunGetOptionsDiscovery(AState: TMhDiscoveryState;
+  const AExe: string = 'mangohud-next'): Boolean;
+function RunOptionDiscoveryScan(AState: TMhDiscoveryState;
+  const ABinaryPath: string): Boolean;
+procedure SeedOptionDiscoveryState(AState: TMhDiscoveryState);
+procedure ReconcileDiscoveredOptions(AState: TMhDiscoveryState;
+  const AFound: TMhDiscoveredOptionArray; const ANewFingerprint: string;
+  out AAddedPending: Boolean);
+function BuildMangoHudNextInventoryFromJson(const AMetricsJson, AOptionsJson,
+  AServerBinPath: string): TMhInventoryArray;
+function CollectMangoHudNextInventory(const AServerBinPath: string = '';
+  const AExe: string = 'mangohud-next'): TMhInventoryArray;
 
 type
   TMhDiscoveryThread = class(TThread)
@@ -106,6 +161,15 @@ implementation
 const
   DISC_TOKEN_WINDOW = 16;
   DISC_BYTE_WINDOW = 768;
+  OPT_DISC_TOKEN_WINDOW = 10;
+  OPT_DISC_BYTE_WINDOW = 160;
+  BUILTIN_OPTIONS: array[0..7] of string = (
+    'font', 'font_size', 'fps_limit', 'output',
+    'no_display', 'cpu_sensor', 'remember_focus', 'blacklist'
+  );
+  OPTION_ANCHORS: array[0..5] of string = (
+    'cpu_sensor', 'font', 'font_size', 'fps_limit', 'no_display', 'remember_focus'
+  );
 
 { TMhDiscoveryState }
 
@@ -115,6 +179,9 @@ begin
   SeenIds := TStringList.Create;
   PendingIds := TStringList.Create;
   AnnouncedIds := TStringList.Create;
+  SeenOptionIds := TStringList.Create;
+  PendingOptionIds := TStringList.Create;
+  AnnouncedOptionIds := TStringList.Create;
   Clear;
 end;
 
@@ -123,6 +190,9 @@ begin
   SeenIds.Free;
   PendingIds.Free;
   AnnouncedIds.Free;
+  SeenOptionIds.Free;
+  PendingOptionIds.Free;
+  AnnouncedOptionIds.Free;
   inherited Destroy;
 end;
 
@@ -133,6 +203,11 @@ begin
   PendingIds.Clear;
   AnnouncedIds.Clear;
   SetLength(Items, 0);
+  OptionFingerprint := '';
+  SeenOptionIds.Clear;
+  PendingOptionIds.Clear;
+  AnnouncedOptionIds.Clear;
+  SetLength(OptionItems, 0);
   PendingGen := 0;
   BannerDismissedGen := 0;
   Loaded := False;
@@ -186,9 +261,58 @@ begin
     AnnouncedIds.Add(AId);
 end;
 
+function TMhDiscoveryState.IsOptionPending(const AId: string): Boolean;
+begin
+  Result := PendingOptionIds.IndexOf(AId) >= 0;
+end;
+
+function TMhDiscoveryState.IsOptionSeen(const AId: string): Boolean;
+begin
+  Result := SeenOptionIds.IndexOf(AId) >= 0;
+end;
+
+function TMhDiscoveryState.IsOptionAnnounced(const AId: string): Boolean;
+begin
+  Result := AnnouncedOptionIds.IndexOf(AId) >= 0;
+end;
+
+function TMhDiscoveryState.HasUnannouncedPendingOptions: Boolean;
+var
+  i: Integer;
+begin
+  Result := False;
+  for i := 0 to PendingOptionIds.Count - 1 do
+    if not IsOptionAnnounced(PendingOptionIds[i]) then
+      Exit(True);
+end;
+
+function TMhDiscoveryState.PendingOptionCount: Integer;
+begin
+  Result := PendingOptionIds.Count;
+end;
+
+procedure TMhDiscoveryState.MarkOptionSeen(const AId: string);
+var
+  i: Integer;
+begin
+  if AId = '' then Exit;
+  i := PendingOptionIds.IndexOf(AId);
+  if i >= 0 then PendingOptionIds.Delete(i);
+  i := AnnouncedOptionIds.IndexOf(AId);
+  if i >= 0 then AnnouncedOptionIds.Delete(i);
+  if SeenOptionIds.IndexOf(AId) < 0 then SeenOptionIds.Add(AId);
+end;
+
+procedure TMhDiscoveryState.MarkOptionAnnounced(const AId: string);
+begin
+  if (AId <> '') and (AnnouncedOptionIds.IndexOf(AId) < 0) then
+    AnnouncedOptionIds.Add(AId);
+end;
+
 function TMhDiscoveryState.BannerVisible: Boolean;
 begin
-  Result := (PendingIds.Count > 0) and (BannerDismissedGen < PendingGen);
+  Result := ((PendingIds.Count > 0) or (PendingOptionIds.Count > 0)) and
+            (BannerDismissedGen < PendingGen);
 end;
 
 procedure TMhDiscoveryState.DismissBanner;
@@ -884,6 +1008,7 @@ var
   Arr: TJSONArray;
   i: Integer;
   M: TMhDiscoveredMetric;
+  O: TMhDiscoveredOption;
 begin
   AState.Clear;
   if (APath = '') or (not FileExists(APath)) then Exit;
@@ -941,6 +1066,38 @@ begin
         AState.Items[i] := M;
       end;
     end;
+    // Option discovery fields (optional for backwards compatibility)
+    AState.OptionFingerprint := Obj.Get('optionFingerprint', '');
+    Arr := Obj.Get('seenOptions', TJSONArray(nil));
+    if Arr <> nil then
+      for i := 0 to Arr.Count - 1 do
+        AState.SeenOptionIds.Add(Arr.Items[i].AsString);
+    Arr := Obj.Get('pendingOptions', TJSONArray(nil));
+    if Arr <> nil then
+      for i := 0 to Arr.Count - 1 do
+        AState.PendingOptionIds.Add(Arr.Items[i].AsString);
+    Arr := Obj.Get('announcedOptions', TJSONArray(nil));
+    if Arr <> nil then
+      for i := 0 to Arr.Count - 1 do
+        AState.AnnouncedOptionIds.Add(Arr.Items[i].AsString);
+    Arr := Obj.Get('optionItems', TJSONArray(nil));
+    if Arr <> nil then
+    begin
+      SetLength(AState.OptionItems, Arr.Count);
+      for i := 0 to Arr.Count - 1 do
+      begin
+        if Arr.Items[i].JSONType <> jtObject then Continue;
+        ItemObj := TJSONObject(Arr.Items[i]);
+        FillChar(O, SizeOf(O), 0);
+        O.Id := ItemObj.Get('id', '');
+        O.Key := ItemObj.Get('key', '');
+        O.Title := ItemObj.Get('title', '');
+        O.OptionType := ItemObj.Get('type', '');
+        O.DefaultVal := ItemObj.Get('default', '');
+        O.Description := ItemObj.Get('description', '');
+        AState.OptionItems[i] := O;
+      end;
+    end;
     AState.Loaded := True;
   finally
     Data.Free;
@@ -952,6 +1109,7 @@ function SaveDiscoveryStateToFile(AState: TMhDiscoveryState; const APath: string
 var
   Obj, ItemObj: TJSONObject;
   SeenArr, PendingArr, AnnouncedArr, ItemsArr: TJSONArray;
+  SeenOptArr, PendingOptArr, AnnouncedOptArr, OptItemsArr: TJSONArray;
   SL: TStringList;
   Dir: string;
   i: Integer;
@@ -991,6 +1149,30 @@ begin
       ItemsArr.Add(ItemObj);
     end;
     Obj.Add('items', ItemsArr);
+    // Option discovery fields
+    Obj.Add('optionFingerprint', AState.OptionFingerprint);
+    SeenOptArr := TJSONArray.Create;
+    for i := 0 to AState.SeenOptionIds.Count - 1 do SeenOptArr.Add(AState.SeenOptionIds[i]);
+    Obj.Add('seenOptions', SeenOptArr);
+    PendingOptArr := TJSONArray.Create;
+    for i := 0 to AState.PendingOptionIds.Count - 1 do PendingOptArr.Add(AState.PendingOptionIds[i]);
+    Obj.Add('pendingOptions', PendingOptArr);
+    AnnouncedOptArr := TJSONArray.Create;
+    for i := 0 to AState.AnnouncedOptionIds.Count - 1 do AnnouncedOptArr.Add(AState.AnnouncedOptionIds[i]);
+    Obj.Add('announcedOptions', AnnouncedOptArr);
+    OptItemsArr := TJSONArray.Create;
+    for i := 0 to High(AState.OptionItems) do
+    begin
+      ItemObj := TJSONObject.Create;
+      ItemObj.Add('id', AState.OptionItems[i].Id);
+      ItemObj.Add('key', AState.OptionItems[i].Key);
+      ItemObj.Add('title', AState.OptionItems[i].Title);
+      ItemObj.Add('type', AState.OptionItems[i].OptionType);
+      ItemObj.Add('default', AState.OptionItems[i].DefaultVal);
+      ItemObj.Add('description', AState.OptionItems[i].Description);
+      OptItemsArr.Add(ItemObj);
+    end;
+    Obj.Add('optionItems', OptItemsArr);
     SL.Text := Obj.AsJSON;
     Dir := ExtractFileDir(APath);
     if (Dir <> '') and (not DirectoryExists(Dir)) then ForceDirectories(Dir);
@@ -1343,6 +1525,475 @@ begin
   Result := True;
 end;
 
+{ Option discovery }
+
+function IsBuiltInMangoHudNextOption(const AKey: string): Boolean;
+var
+  i: Integer;
+  LKey: string;
+begin
+  Result := False;
+  LKey := LowerCase(Trim(AKey));
+  if LKey = '' then Exit;
+  for i := 0 to High(BUILTIN_OPTIONS) do
+    if LKey = BUILTIN_OPTIONS[i] then
+      Exit(True);
+end;
+
+function IsLowerSnakeOptionToken(const AToken: string): Boolean;
+var
+  i: Integer;
+begin
+  Result := (Length(AToken) >= 3) and (Length(AToken) <= 48) and
+            (AToken[1] in ['a'..'z']) and
+            (AToken[Length(AToken)] <> '_') and
+            (Pos('__', AToken) = 0);
+  if not Result then Exit;
+  for i := 1 to Length(AToken) do
+    if not (AToken[i] in ['a'..'z', '0'..'9', '_']) then
+      Exit(False);
+end;
+
+function IsOptionAnchorToken(const AToken: string): Boolean;
+var
+  i: Integer;
+begin
+  Result := False;
+  for i := 0 to High(OPTION_ANCHORS) do
+    if AToken = OPTION_ANCHORS[i] then
+      Exit(True);
+end;
+
+function IsDeniedOptionToken(const AToken: string): Boolean;
+begin
+  if (Pos('validate_', AToken) = 1) or (Pos('parse_', AToken) = 1) or
+     (Pos('load_', AToken) = 1) or (Pos('to_', AToken) = 1) or
+     (Pos('set_', AToken) = 1) or (Pos('get_', AToken) = 1) or
+     (Pos('on_', AToken) = 1) or (Pos('zwlr_', AToken) = 1) or
+     (Pos('zwp_', AToken) = 1) or (Pos('wp_', AToken) = 1) or
+     (Pos('xdg_', AToken) = 1) or (Pos('wl_', AToken) = 1) or
+     (Pos('std_', AToken) = 1) or (Pos('vk_', AToken) = 1) or
+     (Pos('gl_', AToken) = 1) or (Pos('dbus_', AToken) = 1) or
+     (Pos('bus_', AToken) = 1) or (Pos('spdlog', AToken) = 1) or
+     (Pos('sync_', AToken) = 1) or (Pos('init_', AToken) = 1) or
+     (Pos('create_', AToken) = 1) or (Pos('destroy_', AToken) = 1) or
+     (Pos('handle_', AToken) = 1) or (Pos('send_', AToken) = 1) or
+     (Pos('recv_', AToken) = 1) or (Pos('read_', AToken) = 1) or
+     (Pos('write_', AToken) = 1) or (Pos('check_', AToken) = 1) or
+     (Pos('print_', AToken) = 1) or (Pos('dump_', AToken) = 1) or
+     (Pos('debug_', AToken) = 1) or (Pos('shared_', AToken) = 1) then
+    Exit(True);
+
+  case AToken of
+    'padding', 'trim_background', 'cols', 'rows', 'row', 'col_gap', 'row_gap',
+    'debug_cell_boxes', 'border', 'border_color', 'border_thickness',
+    'separator', 'separator_color', 'separator_thickness', 'value_reserve',
+    'colspan', 'truncate', 'progress', 'values', 'value', 'exec', 'icon',
+    'hud_table', 'options', 'windows', 'hud', 'table', 'true', 'false',
+    'null', 'none', 'auto', 'default', 'app', 'layer', 'inject', 'operator',
+    'reposition', 'closed', 'dup', 'ffff':
+      Result := True;
+  else
+    Result := False;
+  end;
+end;
+
+function ScanTokensForOptionsCore(const ATokens: TStringList;
+  const AOffsets: array of Int64; AUseOffsets: Boolean;
+  out AAnchorsFound: Integer): TMhDiscoveredOptionArray;
+var
+  DistinctAnchors: TStringList;
+  OccTokenIdx: array of Integer;
+  i, k, j, OccCount: Integer;
+  BestDist, Dist: Int64;
+  Tok: string;
+  Dup: Boolean;
+  Opt: TMhDiscoveredOption;
+begin
+  SetLength(Result, 0);
+  AAnchorsFound := 0;
+  if ATokens = nil then Exit;
+  DistinctAnchors := TStringList.Create;
+  try
+    DistinctAnchors.Sorted := True;
+    DistinctAnchors.Duplicates := dupIgnore;
+    OccTokenIdx := nil;
+    for i := 0 to ATokens.Count - 1 do
+    begin
+      Tok := ATokens[i];
+      if IsOptionAnchorToken(Tok) then
+      begin
+        DistinctAnchors.Add(Tok);
+        SetLength(OccTokenIdx, Length(OccTokenIdx) + 1);
+        OccTokenIdx[High(OccTokenIdx)] := i;
+      end;
+    end;
+    AAnchorsFound := DistinctAnchors.Count;
+    OccCount := Length(OccTokenIdx);
+    if (AAnchorsFound < 2) or (OccCount = 0) then Exit;
+
+    for i := 0 to ATokens.Count - 1 do
+    begin
+      Tok := ATokens[i];
+      if not IsLowerSnakeOptionToken(Tok) then Continue;
+      if IsBuiltInMangoHudNextOption(Tok) then Continue;
+      if IsDeniedOptionToken(Tok) then Continue;
+      if (Pos('_', Tok) = 0) and (Length(Tok) < 4) then Continue;
+
+      BestDist := High(Int64);
+      for k := 0 to OccCount - 1 do
+      begin
+        if AUseOffsets then
+        begin
+          Dist := Abs(AOffsets[OccTokenIdx[k]] - AOffsets[i]);
+          if Dist > OPT_DISC_BYTE_WINDOW then Continue;
+        end
+        else
+        begin
+          Dist := Abs(OccTokenIdx[k] - i);
+          if Dist > OPT_DISC_TOKEN_WINDOW then Continue;
+        end;
+        if Dist < BestDist then
+          BestDist := Dist;
+      end;
+      if BestDist = High(Int64) then Continue;
+
+      if Pos('_', Tok) = 0 then
+      begin
+        if AUseOffsets then
+        begin
+          if BestDist > 64 then Continue;
+        end
+        else if BestDist > 2 then
+          Continue;
+      end;
+
+      Dup := False;
+      for j := 0 to High(Result) do
+        if Result[j].Key = Tok then
+        begin
+          Dup := True;
+          Break;
+        end;
+      if Dup then Continue;
+
+      FillChar(Opt, SizeOf(Opt), 0);
+      Opt.Id := 'opt:' + LowerCase(Tok);
+      Opt.Key := Tok;
+      Opt.Title := HumanizeMetricToken(Tok);
+      Opt.OptionType := '';
+      Opt.DefaultVal := '';
+      Opt.Description := 'Discovered option (' + Tok + ')';
+      SetLength(Result, Length(Result) + 1);
+      Result[High(Result)] := Opt;
+    end;
+  finally
+    DistinctAnchors.Free;
+  end;
+end;
+
+function ScanTokensForOptions(const ATokens: TStringList): TMhDiscoveredOptionArray;
+var
+  NoOffsets: array of Int64;
+  AnchorsFound: Integer;
+begin
+  Result := ScanTokensForOptionsCore(ATokens, NoOffsets, False, AnchorsFound);
+end;
+
+function ScanTokensForOptionsAtOffsets(const ATokens: TStringList;
+  const AOffsets: array of Int64): TMhDiscoveredOptionArray;
+var
+  AnchorsFound: Integer;
+begin
+  Result := ScanTokensForOptionsCore(ATokens, AOffsets,
+    Length(AOffsets) = ATokens.Count, AnchorsFound);
+end;
+
+function ScanBinaryFileForOptionsCountAnchors(const APath: string;
+  out AAnchorsFound: Integer): TMhDiscoveredOptionArray;
+var
+  Toks: TStringList;
+  OffsetsArr: array of Int64;
+begin
+  SetLength(Result, 0);
+  AAnchorsFound := 0;
+  Toks := TStringList.Create;
+  try
+    if not ExtractPrintableTokensAtOffsets(APath, Toks, OffsetsArr) then Exit;
+    Result := ScanTokensForOptionsCore(Toks, OffsetsArr,
+      Length(OffsetsArr) = Toks.Count, AAnchorsFound);
+  finally
+    Toks.Free;
+  end;
+end;
+
+function ScanBinaryFileForOptions(const APath: string): TMhDiscoveredOptionArray;
+var
+  AnchorsFound: Integer;
+begin
+  Result := ScanBinaryFileForOptionsCountAnchors(APath, AnchorsFound);
+end;
+
+procedure SeedOptionDiscoveryState(AState: TMhDiscoveryState);
+var
+  i: Integer;
+  OptId: string;
+begin
+  if (AState = nil) or (AState.SeenOptionIds.Count > 0) then Exit;
+  for i := 0 to High(BUILTIN_OPTIONS) do
+  begin
+    OptId := 'opt:' + BUILTIN_OPTIONS[i];
+    if AState.SeenOptionIds.IndexOf(OptId) < 0 then
+      AState.SeenOptionIds.Add(OptId);
+  end;
+end;
+
+procedure ReconcileDiscoveredOptions(AState: TMhDiscoveryState;
+  const AFound: TMhDiscoveredOptionArray; const ANewFingerprint: string;
+  out AAddedPending: Boolean);
+var
+  i, j: Integer;
+  StillThere: Boolean;
+begin
+  AAddedPending := False;
+  AState.OptionItems := AFound;
+  for i := AState.PendingOptionIds.Count - 1 downto 0 do
+  begin
+    StillThere := False;
+    for j := 0 to High(AFound) do
+      if AFound[j].Id = AState.PendingOptionIds[i] then
+      begin
+        StillThere := True;
+        Break;
+      end;
+    if not StillThere then
+    begin
+      j := AState.AnnouncedOptionIds.IndexOf(AState.PendingOptionIds[i]);
+      if j >= 0 then AState.AnnouncedOptionIds.Delete(j);
+      AState.PendingOptionIds.Delete(i);
+    end;
+  end;
+  for i := 0 to High(AFound) do
+  begin
+    if AState.IsOptionSeen(AFound[i].Id) then Continue;
+    if AState.PendingOptionIds.IndexOf(AFound[i].Id) < 0 then
+    begin
+      AState.PendingOptionIds.Add(AFound[i].Id);
+      Inc(AState.PendingGen);
+      AAddedPending := True;
+    end;
+  end;
+  AState.OptionFingerprint := ANewFingerprint;
+  AState.Loaded := True;
+  SaveDiscoveryState(AState);
+end;
+
+function RunOptionDiscoveryScan(AState: TMhDiscoveryState;
+  const ABinaryPath: string): Boolean;
+var
+  FP: string;
+  Found: TMhDiscoveredOptionArray;
+  AnchorsFound: Integer;
+  Added: Boolean;
+begin
+  Result := False;
+  if (AState = nil) or (ABinaryPath = '') or (not FileExists(ABinaryPath)) then Exit;
+  FP := FingerprintFile(ABinaryPath);
+  if FP = '' then Exit;
+  if AState.Loaded and SameText(AState.OptionFingerprint, 'opt:bin:' + FP) then
+    Exit(False);
+  if AState.SeenOptionIds.Count = 0 then SeedOptionDiscoveryState(AState);
+  Found := ScanBinaryFileForOptionsCountAnchors(ABinaryPath, AnchorsFound);
+  if AnchorsFound < 2 then Exit(False);
+  ReconcileDiscoveredOptions(AState, Found, 'opt:bin:' + FP, Added);
+  Result := Added;
+end;
+
+function JsonValueToStr(AData: TJSONData): string;
+var
+  FS: TFormatSettings;
+begin
+  if AData = nil then Exit('');
+  case AData.JSONType of
+    jtBoolean: Result := LowerCase(BoolToStr(AData.AsBoolean, True));
+    jtNumber:
+      begin
+        if TJSONNumber(AData).NumberType = ntFloat then
+        begin
+          FS := DefaultFormatSettings;
+          FS.DecimalSeparator := '.';
+          Result := FormatFloat('0.######', AData.AsFloat, FS);
+        end
+        else
+          Result := IntToStr(AData.AsInt64);
+      end;
+    jtString:  Result := AData.AsString;
+  else
+    Result := '';
+  end;
+end;
+
+function ParseGetOptionsJson(const AJson: string;
+  out AOptions: TMhDiscoveredOptionArray): Boolean;
+var
+  Data, Child: TJSONData;
+  Root, MapObj, LeafObj: TJSONObject;
+  i, j, TotalKeys: Integer;
+  Key, LKey: string;
+  Opt: TMhDiscoveredOption;
+  Dup: Boolean;
+begin
+  Result := False;
+  SetLength(AOptions, 0);
+  if Trim(AJson) = '' then Exit;
+  Data := nil;
+  try
+    try
+      Data := GetJSON(AJson);
+    except
+      Exit;
+    end;
+    if (Data = nil) or (Data.JSONType <> jtObject) then Exit;
+    Root := TJSONObject(Data);
+    MapObj := Root;
+    Child := Root.Find('options');
+    if (Child <> nil) and (Child.JSONType = jtObject) then
+      MapObj := TJSONObject(Child);
+    TotalKeys := 0;
+    for i := 0 to MapObj.Count - 1 do
+    begin
+      Key := Trim(MapObj.Names[i]);
+      LKey := LowerCase(Key);
+      if not IsLowerSnakeOptionToken(LKey) then Continue;
+      Inc(TotalKeys);
+      if IsBuiltInMangoHudNextOption(LKey) then Continue;
+      Dup := False;
+      for j := 0 to High(AOptions) do
+        if AOptions[j].Key = LKey then
+        begin
+          Dup := True;
+          Break;
+        end;
+      if Dup then Continue;
+      FillChar(Opt, SizeOf(Opt), 0);
+      Opt.Id := 'opt:' + LKey;
+      Opt.Key := LKey;
+      Opt.Title := HumanizeMetricToken(LKey);
+      if MapObj.Items[i].JSONType = jtObject then
+      begin
+        LeafObj := TJSONObject(MapObj.Items[i]);
+        Opt.OptionType := LeafObj.Get('type', '');
+        Opt.DefaultVal := JsonValueToStr(LeafObj.Find('default'));
+        Opt.Description := LeafObj.Get('description', '');
+      end;
+      if Trim(Opt.Description) = '' then
+        Opt.Description := 'Discovered option (' + LKey + ')';
+      SetLength(AOptions, Length(AOptions) + 1);
+      AOptions[High(AOptions)] := Opt;
+    end;
+    Result := TotalKeys > 0;
+    if not Result then SetLength(AOptions, 0);
+  finally
+    Data.Free;
+  end;
+end;
+
+function RunGetOptionsText(const AExe: string; out AText: string): Boolean;
+var
+  P: TProcess;
+  SL: TStringList;
+  Waited: Integer;
+begin
+  Result := False;
+  AText := '';
+  if AExe = '' then Exit;
+  P := TProcess.Create(nil);
+  SL := TStringList.Create;
+  try
+    try
+      P.Executable := AExe;
+      P.Parameters.Add('get_options');
+      P.Options := [poUsePipes, poNoConsole];
+      P.Execute;
+      Waited := 0;
+      while P.Running and (Waited < 15000) do
+      begin
+        Sleep(50);
+        Inc(Waited, 50);
+      end;
+      if P.Running then
+      begin
+        P.Terminate(0);
+        Exit;
+      end;
+      if P.ExitCode <> 0 then Exit;
+      SL.LoadFromStream(P.Output);
+      AText := SL.Text;
+      Result := Trim(AText) <> '';
+    except
+      Result := False;
+      AText := '';
+    end;
+  finally
+    SL.Free;
+    P.Free;
+  end;
+end;
+
+function GetOptionsFingerprint(const AOptions: TMhDiscoveredOptionArray): string;
+var
+  Lines: TStringList;
+  i, j: Integer;
+  H: UInt64;
+  S: string;
+begin
+  Lines := TStringList.Create;
+  try
+    for i := 0 to High(AOptions) do
+      Lines.Add(AOptions[i].Key + '|' + AOptions[i].OptionType + '|' +
+        AOptions[i].DefaultVal + '|' + AOptions[i].Description);
+    Lines.Sort;
+    H := UInt64($CBF29CE484222325);
+    {$PUSH}
+    {$Q-}
+    for i := 0 to Lines.Count - 1 do
+    begin
+      S := Lines[i];
+      for j := 1 to Length(S) do
+      begin
+        H := H xor UInt64(Byte(S[j]));
+        H := H * UInt64($100000001B3);
+      end;
+      H := H xor UInt64(10);
+      H := H * UInt64($100000001B3);
+    end;
+    {$POP}
+    Result := 'opt:gm:' + LowerCase(IntToHex(Int64(H), 16));
+  finally
+    Lines.Free;
+  end;
+end;
+
+function RunGetOptionsDiscovery(AState: TMhDiscoveryState;
+  const AExe: string = 'mangohud-next'): Boolean;
+var
+  Text: string;
+  Found: TMhDiscoveredOptionArray;
+  FP: string;
+  Added: Boolean;
+begin
+  Result := False;
+  if AState = nil then Exit;
+  if not RunGetOptionsText(AExe, Text) then Exit;
+  if not ParseGetOptionsJson(Text, Found) then Exit;
+  FP := GetOptionsFingerprint(Found);
+  if AState.Loaded and SameText(AState.OptionFingerprint, FP) then
+    Exit(True);
+  if AState.SeenOptionIds.Count = 0 then SeedOptionDiscoveryState(AState);
+  ReconcileDiscoveredOptions(AState, Found, FP, Added);
+  Result := True;
+end;
+
 { Background thread }
 
 constructor TMhDiscoveryThread.Create(ABinaryPath: string; AOnDone: TNotifyEvent);
@@ -1381,6 +2032,14 @@ begin
         if Bin = '' then Bin := ResolveMangoHudNextServerBinary;
         if Bin <> '' then RunDiscoveryScan(St, Bin);
       end;
+      // Option discovery: try get_options first, fall back to anchored
+      // binary string scan on mangohud-server.
+      if not RunGetOptionsDiscovery(St) then
+      begin
+        Bin := FBinaryPath;
+        if Bin = '' then Bin := ResolveMangoHudNextServerBinary;
+        if Bin <> '' then RunOptionDiscoveryScan(St, Bin);
+      end;
     finally
       St.Free;
     end;
@@ -1388,6 +2047,352 @@ begin
     // Discovery is best-effort; never surface worker failures.
   end;
   Synchronize(@NotifyDone);
+end;
+
+{ Unified inventory (implemented vs not implemented) }
+
+function CompareInventoryItems(const A, B: TMhInventoryItem): Integer;
+begin
+  if A.Implemented <> B.Implemented then
+  begin
+    if not A.Implemented then Exit(-1) else Exit(1);
+  end;
+  if A.Kind <> B.Kind then
+  begin
+    if A.Kind = 'chip' then Exit(-1) else Exit(1);
+  end;
+  Result := CompareText(A.Key, B.Key);
+end;
+
+function FormatMetricDetail(const ATypeStr, AUnitStr: string): string;
+begin
+  Result := Trim(ATypeStr);
+  if Trim(AUnitStr) <> '' then
+  begin
+    if Result <> '' then
+      Result := Result + ' • ' + Trim(AUnitStr)
+    else
+      Result := Trim(AUnitStr);
+  end;
+end;
+
+function FormatOptionDetail(const ATypeStr, ADefaultStr: string): string;
+begin
+  Result := Trim(ATypeStr);
+  if Trim(ADefaultStr) <> '' then
+  begin
+    if Result <> '' then
+      Result := Result + ' • default: ' + Trim(ADefaultStr)
+    else
+      Result := 'default: ' + Trim(ADefaultStr);
+  end;
+end;
+
+function BuildMangoHudNextInventoryFromJson(const AMetricsJson, AOptionsJson,
+  AServerBinPath: string): TMhInventoryArray;
+var
+  SeenKeys: TStringList;
+  Data, Child: TJSONData;
+  Root, TopObj, SecObj, LeafObj, MapObj: TJSONObject;
+  TopName, SecName, Key, LKey, MetricKey, TypeStr, UnitStr, DefStr, CatStr: string;
+  ti, ti2, si, li, i, j, BuiltInIdx: Integer;
+  Item: TMhChipCatalogItem;
+  Inv, Tmp: TMhInventoryItem;
+  MetricsParsed, OptionsParsed, HasServerBin: Boolean;
+  DiscMetrics: TMhDiscoveredMetricArray;
+  DiscOptions: TMhDiscoveredOptionArray;
+const
+  TOP_NAMES: array[0..1] of string = ('system', 'client');
+
+  function FindBuiltInByMetricKey(const AMetricKey: string): Integer;
+  var
+    k: Integer;
+    C: TMhChipCatalogItem;
+  begin
+    Result := -1;
+    for k := 0 to GetBuiltInChipCatalogCount - 1 do
+    begin
+      C := GetBuiltInChipCatalogItem(k);
+      if (Trim(C.MetricKey) <> '') and SameText(Trim(C.MetricKey), AMetricKey) then
+        Exit(k);
+    end;
+  end;
+
+  procedure AppendInv(const AItem: TMhInventoryItem);
+  begin
+    SetLength(Result, Length(Result) + 1);
+    Result[High(Result)] := AItem;
+  end;
+
+begin
+  SetLength(Result, 0);
+  HasServerBin := (AServerBinPath <> '') and FileExists(AServerBinPath);
+  SeenKeys := TStringList.Create;
+  try
+    SeenKeys.Sorted := True;
+    SeenKeys.Duplicates := dupIgnore;
+
+    // --- Chips / Metrics ---
+    MetricsParsed := False;
+    if Trim(AMetricsJson) <> '' then
+    begin
+      Data := nil;
+      try
+        Data := GetJSON(AMetricsJson);
+      except
+        Data := nil;
+      end;
+      try
+        if (Data <> nil) and (Data.JSONType = jtObject) then
+        begin
+          Root := TJSONObject(Data);
+          for ti := 0 to 1 do
+          begin
+            TopName := TOP_NAMES[ti];
+            if Root.Get(TopName, TJSONObject(nil)) = nil then Continue;
+            TopObj := nil;
+            for ti2 := 0 to Root.Count - 1 do
+              if SameText(Root.Names[ti2], TopName) then
+              begin
+                TopObj := TJSONObject(Root.Items[ti2]);
+                Break;
+              end;
+            if (TopObj = nil) or (TopObj.JSONType <> jtObject) then Continue;
+            for si := 0 to TopObj.Count - 1 do
+            begin
+              SecName := TopObj.Names[si];
+              if TopObj.Items[si].JSONType <> jtObject then Continue;
+              SecObj := TJSONObject(TopObj.Items[si]);
+              for li := 0 to SecObj.Count - 1 do
+              begin
+                Key := SecObj.Names[li];
+                if SecObj.Items[li].JSONType <> jtObject then Continue;
+                LeafObj := TJSONObject(SecObj.Items[li]);
+                TypeStr := LeafObj.Get('type', '');
+                UnitStr := LeafObj.Get('unit', '');
+                MetricsParsed := True;
+
+                if SecName = 'GPU' then
+                begin
+                  MetricKey := 'GPU.' + Key;
+                  CatStr := 'GPU';
+                end
+                else if SecName = 'CPU' then
+                begin
+                  MetricKey := 'CPU.' + Key;
+                  CatStr := 'CPU & RAM';
+                end
+                else if SecName = 'CPU_CORE' then
+                begin
+                  MetricKey := 'CPU.CORE_' + Key;
+                  CatStr := 'CPU & RAM';
+                end
+                else if SecName = 'RAM' then
+                begin
+                  MetricKey := 'RAM.' + Key;
+                  CatStr := 'CPU & RAM';
+                end
+                else if SecName = 'GLOBAL' then
+                begin
+                  MetricKey := Key;
+                  if TopName = 'system' then
+                    CatStr := 'System & Extras'
+                  else if SameText(TypeStr, 'string') then
+                    CatStr := 'Engine & Display'
+                  else
+                    CatStr := 'Performance';
+                end
+                else
+                begin
+                  MetricKey := UpperCase(SecName) + '.' + Key;
+                  CatStr := 'Uncategorized';
+                end;
+
+                if SeenKeys.IndexOf('chip:' + UpperCase(MetricKey)) >= 0 then Continue;
+                SeenKeys.Add('chip:' + UpperCase(MetricKey));
+
+                FillChar(Inv, SizeOf(Inv), 0);
+                Inv.Kind := 'chip';
+                Inv.Key := MetricKey;
+                Inv.Detail := FormatMetricDetail(TypeStr, UnitStr);
+                Inv.InServer := True;
+                BuiltInIdx := FindBuiltInByMetricKey(MetricKey);
+                if BuiltInIdx >= 0 then
+                begin
+                  Item := GetBuiltInChipCatalogItem(BuiltInIdx);
+                  Inv.Implemented := True;
+                  Inv.Title := Item.Title;
+                  Inv.Category := Item.Category;
+                end
+                else
+                begin
+                  Inv.Implemented := False;
+                  Inv.Title := HumanizeSectionMetricTitle(
+                    IfThen(SecName = 'GLOBAL', 'BARE', SecName), Key);
+                  Inv.Category := CatStr;
+                end;
+                AppendInv(Inv);
+              end;
+            end;
+          end;
+        end;
+      finally
+        Data.Free;
+      end;
+    end;
+
+    if not MetricsParsed then
+    begin
+      for i := 0 to GetBuiltInChipCatalogCount - 1 do
+      begin
+        Item := GetBuiltInChipCatalogItem(i);
+        if Trim(Item.MetricKey) = '' then Continue;
+        if SeenKeys.IndexOf('chip:' + UpperCase(Trim(Item.MetricKey))) >= 0 then Continue;
+        SeenKeys.Add('chip:' + UpperCase(Trim(Item.MetricKey)));
+        FillChar(Inv, SizeOf(Inv), 0);
+        Inv.Kind := 'chip';
+        Inv.Key := Trim(Item.MetricKey);
+        Inv.Title := Item.Title;
+        Inv.Category := Item.Category;
+        Inv.Detail := '';
+        Inv.Implemented := True;
+        Inv.InServer := HasServerBin;
+        AppendInv(Inv);
+      end;
+      if HasServerBin then
+      begin
+        DiscMetrics := ScanBinaryFileForMetrics(AServerBinPath);
+        for i := 0 to High(DiscMetrics) do
+        begin
+          if SeenKeys.IndexOf('chip:' + UpperCase(DiscMetrics[i].MetricKey)) >= 0 then Continue;
+          SeenKeys.Add('chip:' + UpperCase(DiscMetrics[i].MetricKey));
+          FillChar(Inv, SizeOf(Inv), 0);
+          Inv.Kind := 'chip';
+          Inv.Key := DiscMetrics[i].MetricKey;
+          Inv.Title := DiscMetrics[i].Title;
+          Inv.Category := DiscMetrics[i].Category;
+          Inv.Detail := FormatMetricDetail(DiscMetrics[i].MetricType, DiscMetrics[i].MetricUnit);
+          Inv.Implemented := False;
+          Inv.InServer := True;
+          AppendInv(Inv);
+        end;
+      end;
+    end;
+
+    // --- Options ---
+    OptionsParsed := False;
+    if Trim(AOptionsJson) <> '' then
+    begin
+      Data := nil;
+      try
+        Data := GetJSON(AOptionsJson);
+      except
+        Data := nil;
+      end;
+      try
+        if (Data <> nil) and (Data.JSONType = jtObject) then
+        begin
+          Root := TJSONObject(Data);
+          MapObj := Root;
+          Child := Root.Find('options');
+          if (Child <> nil) and (Child.JSONType = jtObject) then
+            MapObj := TJSONObject(Child);
+          for i := 0 to MapObj.Count - 1 do
+          begin
+            Key := Trim(MapObj.Names[i]);
+            LKey := LowerCase(Key);
+            if not IsLowerSnakeOptionToken(LKey) then Continue;
+            if SeenKeys.IndexOf('opt:' + LKey) >= 0 then Continue;
+            SeenKeys.Add('opt:' + LKey);
+            OptionsParsed := True;
+            TypeStr := '';
+            DefStr := '';
+            if MapObj.Items[i].JSONType = jtObject then
+            begin
+              LeafObj := TJSONObject(MapObj.Items[i]);
+              TypeStr := LeafObj.Get('type', '');
+              DefStr := JsonValueToStr(LeafObj.Find('default'));
+            end;
+            FillChar(Inv, SizeOf(Inv), 0);
+            Inv.Kind := 'option';
+            Inv.Key := LKey;
+            Inv.Title := HumanizeMetricToken(LKey);
+            Inv.Category := 'Options';
+            Inv.Detail := FormatOptionDetail(TypeStr, DefStr);
+            Inv.Implemented := IsBuiltInMangoHudNextOption(LKey);
+            Inv.InServer := True;
+            AppendInv(Inv);
+          end;
+        end;
+      finally
+        Data.Free;
+      end;
+    end;
+
+    if not OptionsParsed then
+    begin
+      for i := 0 to High(BUILTIN_OPTIONS) do
+      begin
+        LKey := BUILTIN_OPTIONS[i];
+        if SeenKeys.IndexOf('opt:' + LKey) >= 0 then Continue;
+        SeenKeys.Add('opt:' + LKey);
+        FillChar(Inv, SizeOf(Inv), 0);
+        Inv.Kind := 'option';
+        Inv.Key := LKey;
+        Inv.Title := HumanizeMetricToken(LKey);
+        Inv.Category := 'Options';
+        Inv.Detail := '';
+        Inv.Implemented := True;
+        Inv.InServer := HasServerBin;
+        AppendInv(Inv);
+      end;
+      if HasServerBin then
+      begin
+        DiscOptions := ScanBinaryFileForOptions(AServerBinPath);
+        for i := 0 to High(DiscOptions) do
+        begin
+          LKey := LowerCase(Trim(DiscOptions[i].Key));
+          if SeenKeys.IndexOf('opt:' + LKey) >= 0 then Continue;
+          SeenKeys.Add('opt:' + LKey);
+          FillChar(Inv, SizeOf(Inv), 0);
+          Inv.Kind := 'option';
+          Inv.Key := LKey;
+          Inv.Title := DiscOptions[i].Title;
+          Inv.Category := 'Options';
+          Inv.Detail := FormatOptionDetail(DiscOptions[i].OptionType, DiscOptions[i].DefaultVal);
+          Inv.Implemented := False;
+          Inv.InServer := True;
+          AppendInv(Inv);
+        end;
+      end;
+    end;
+
+    // Sort: Not implemented first, then chips before options, then key.
+    for i := 0 to High(Result) - 1 do
+      for j := i + 1 to High(Result) do
+        if CompareInventoryItems(Result[j], Result[i]) < 0 then
+        begin
+          Tmp := Result[i];
+          Result[i] := Result[j];
+          Result[j] := Tmp;
+        end;
+  finally
+    SeenKeys.Free;
+  end;
+end;
+
+function CollectMangoHudNextInventory(const AServerBinPath: string = '';
+  const AExe: string = 'mangohud-next'): TMhInventoryArray;
+var
+  MetricsJson, OptionsJson, Bin: string;
+begin
+  MetricsJson := '';
+  OptionsJson := '';
+  RunGetMetricsText(AExe, MetricsJson);
+  RunGetOptionsText(AExe, OptionsJson);
+  Bin := AServerBinPath;
+  if Bin = '' then Bin := ResolveMangoHudNextServerBinary;
+  Result := BuildMangoHudNextInventoryFromJson(MetricsJson, OptionsJson, Bin);
 end;
 
 end.

@@ -408,6 +408,11 @@ type
     procedure TestGetMetricsRunnerStub;
     procedure TestGetMetricsDiscoveryAndFallback;
     procedure TestDiscoveredCatalogTypeUnitGraph;
+    procedure TestOptionDiscoveryScanAndDenylist;
+    procedure TestOptionDiscoveryStateRoundTripAndReconcile;
+    procedure TestGetOptionsJsonParsing;
+    procedure TestExtraOptionsYamlEmissionAndPersistence;
+    procedure TestInventoryImplementedAndPending;
   end;
 
 implementation
@@ -13708,6 +13713,234 @@ begin
   finally
     Pending.Free;
   end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestOptionDiscoveryScanAndDenylist;
+var
+  Toks: TStringList;
+  Offsets: array of Int64;
+  Found: TMhDiscoveredOptionArray;
+  RealFound: TMhDiscoveredOptionArray;
+  i: Integer;
+  HasFpsMethod, HasVsync: Boolean;
+begin
+  Toks := TStringList.Create;
+  try
+    Toks.Add('zwlr_layer_surface_v1');
+    Toks.Add('cpu_sensor');
+    Toks.Add('font');
+    Toks.Add('font_size');
+    Toks.Add('fps_limit');
+    Toks.Add('fps_limit_method');
+    Toks.Add('vsync');
+    Toks.Add('no_display');
+    Toks.Add('remember_focus');
+    Toks.Add('validate_table');
+    Toks.Add('padding');
+    Toks.Add('trim_background');
+    Toks.Add('cols');
+    SetLength(Offsets, Toks.Count);
+    for i := 0 to Toks.Count - 1 do
+      Offsets[i] := 1000 + i * 16;
+
+    Found := ScanTokensForOptionsAtOffsets(Toks, Offsets);
+    HasFpsMethod := False;
+    HasVsync := False;
+    for i := 0 to High(Found) do
+    begin
+      if Found[i].Key = 'fps_limit_method' then HasFpsMethod := True;
+      if Found[i].Key = 'vsync' then HasVsync := True;
+      AssertFalse('built-in option must not be discovered: ' + Found[i].Key,
+        IsBuiltInMangoHudNextOption(Found[i].Key));
+      AssertTrue('unexpected false positive: ' + Found[i].Key,
+        (Found[i].Key = 'fps_limit_method') or (Found[i].Key = 'vsync'));
+    end;
+    AssertEquals('exact option count from synthetic scan', 2, Length(Found));
+    AssertTrue('fps_limit_method discovered', HasFpsMethod);
+    AssertTrue('vsync discovered', HasVsync);
+  finally
+    Toks.Free;
+  end;
+
+  if FileExists('/usr/bin/mangohud-server') then
+  begin
+    RealFound := ScanBinaryFileForOptions('/usr/bin/mangohud-server');
+    AssertEquals('no false positives on installed /usr/bin/mangohud-server',
+      0, Length(RealFound));
+  end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestOptionDiscoveryStateRoundTripAndReconcile;
+var
+  Dir, StateFile, OldOverride: string;
+  St, St2: TMhDiscoveryState;
+  Found1, Found2: TMhDiscoveredOptionArray;
+  Added: Boolean;
+  LegacySL: TStringList;
+begin
+  Dir := IncludeTrailingPathDelimiter(GetTempDir) + 'mh_opt_disc_' + IntToStr(Random(999999));
+  ForceDirectories(Dir);
+  StateFile := IncludeTrailingPathDelimiter(Dir) + 'discovery.json';
+  OldOverride := DiscoveryStatePathOverride;
+  DiscoveryStatePathOverride := StateFile;
+  St := TMhDiscoveryState.Create;
+  St2 := TMhDiscoveryState.Create;
+  LegacySL := TStringList.Create;
+  try
+    // Legacy JSON without option fields loads cleanly
+    LegacySL.Text := '{"fingerprint":"gm:1234","pendingGen":1,"bannerDismissedGen":0,"seen":["fps"],"pending":[],"announced":[],"items":[]}';
+    LegacySL.SaveToFile(StateFile);
+    LoadDiscoveryState(St);
+    AssertTrue('legacy file loaded', St.Loaded);
+    AssertEquals('legacy optionFingerprint empty', '', St.OptionFingerprint);
+    AssertEquals('legacy optionItems empty', 0, Length(St.OptionItems));
+
+    SeedOptionDiscoveryState(St);
+    AssertTrue('font seeded as seen', St.IsOptionSeen('opt:font'));
+    AssertTrue('blacklist seeded as seen', St.IsOptionSeen('opt:blacklist'));
+
+    SetLength(Found1, 2);
+    Found1[0].Id := 'opt:fps_limit_method';
+    Found1[0].Key := 'fps_limit_method';
+    Found1[0].Title := 'FPS Limit Method';
+    Found1[0].OptionType := 'string';
+    Found1[0].DefaultVal := 'early';
+    Found1[0].Description := 'Method used to limit FPS';
+    Found1[1].Id := 'opt:vsync';
+    Found1[1].Key := 'vsync';
+    Found1[1].Title := 'Vsync';
+    Found1[1].Description := 'Discovered option (vsync)';
+
+    ReconcileDiscoveredOptions(St, Found1, 'opt:bin:abc', Added);
+    AssertTrue('new options added as pending', Added);
+    AssertEquals('two pending options', 2, St.PendingOptionCount);
+    AssertTrue('has unannounced pending options', St.HasUnannouncedPendingOptions);
+    AssertTrue('banner visible for pending options', St.BannerVisible);
+
+    St.MarkOptionAnnounced('opt:fps_limit_method');
+    St.MarkOptionSeen('opt:vsync');
+    AssertTrue('fps_limit_method announced', St.IsOptionAnnounced('opt:fps_limit_method'));
+    AssertTrue('vsync seen', St.IsOptionSeen('opt:vsync'));
+    AssertFalse('vsync no longer pending', St.IsOptionPending('opt:vsync'));
+    AssertTrue('save succeeded', SaveDiscoveryStateToFile(St, StateFile));
+
+    LoadDiscoveryStateFromFile(St2, StateFile);
+    AssertEquals('optionFingerprint round-trip', 'opt:bin:abc', St2.OptionFingerprint);
+    AssertEquals('optionItems count round-trip', 2, Length(St2.OptionItems));
+    AssertEquals('default value round-trip', 'early', St2.OptionItems[0].DefaultVal);
+    AssertTrue('pending preserved', St2.IsOptionPending('opt:fps_limit_method'));
+    AssertTrue('announced preserved', St2.IsOptionAnnounced('opt:fps_limit_method'));
+    AssertTrue('seen preserved', St2.IsOptionSeen('opt:vsync'));
+
+    // Downgrade prunes removed pending option
+    SetLength(Found2, 0);
+    ReconcileDiscoveredOptions(St2, Found2, 'opt:bin:def', Added);
+    AssertFalse('no options added on downgrade', Added);
+    AssertEquals('pending pruned on downgrade', 0, St2.PendingOptionCount);
+  finally
+    LegacySL.Free;
+    St2.Free;
+    St.Free;
+    DiscoveryStatePathOverride := OldOverride;
+    DeleteDirectory(Dir, False);
+  end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestGetOptionsJsonParsing;
+var
+  Opts: TMhDiscoveredOptionArray;
+  Ok: Boolean;
+begin
+  Ok := ParseGetOptionsJson(
+    '{"font":{"type":"string","default":"default"},' +
+    '"fps_limit_method":{"type":"string","default":"early","description":"Timing mode"},' +
+    '"show_frame_id":{"type":"bool","default":false}}',
+    Opts);
+  AssertTrue('direct object parsed', Ok);
+  AssertEquals('deduped built-in font leaving 2', 2, Length(Opts));
+  AssertEquals('first key', 'fps_limit_method', Opts[0].Key);
+  AssertEquals('first default', 'early', Opts[0].DefaultVal);
+  AssertEquals('first desc', 'Timing mode', Opts[0].Description);
+  AssertEquals('second key', 'show_frame_id', Opts[1].Key);
+  AssertEquals('second default bool', 'false', Opts[1].DefaultVal);
+
+  Ok := ParseGetOptionsJson(
+    '{"options":{"fps_limit":{"type":"float","default":0},' +
+    '"alpha":{"type":"float","default":0.8}}}',
+    Opts);
+  AssertTrue('wrapped options object parsed', Ok);
+  AssertEquals('deduped built-in fps_limit leaving 1', 1, Length(Opts));
+  AssertEquals('wrapped key', 'alpha', Opts[0].Key);
+  AssertEquals('wrapped type', 'float', Opts[0].OptionType);
+  AssertEquals('wrapped default', '0.8', Opts[0].DefaultVal);
+
+  AssertFalse('garbage rejected', ParseGetOptionsJson('not json', Opts));
+  AssertEquals('garbage yields empty array', 0, Length(Opts));
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestExtraOptionsYamlEmissionAndPersistence;
+var
+  Dir, StateFile: string;
+  Cfg, Cfg2: TMangoHudNextConfig;
+  Yaml: string;
+begin
+  Dir := IncludeTrailingPathDelimiter(GetTempDir) + 'mh_extra_opts_' + IntToStr(Random(999999));
+  ForceDirectories(Dir);
+  StateFile := IncludeTrailingPathDelimiter(Dir) + 'mangohud-next.conf';
+  Cfg := TMangoHudNextConfig.Create;
+  Cfg2 := TMangoHudNextConfig.Create;
+  try
+    Cfg.ExtraOptions.Values['vsync_mode'] := 'mailbox';
+    Cfg.ExtraOptions.Values['enable_hdr'] := 'true';
+    Cfg.ExtraOptions.Values['poll_interval'] := '0.5';
+    Cfg.ExtraOptions.Values['empty_opt'] := '';
+    Cfg.ExtraOptions.Values['font'] := 'should_skip_builtin';
+
+    Yaml := Cfg.GenerateYaml;
+    AssertTrue('string extra option quoted', Pos('  vsync_mode: "mailbox"', Yaml) > 0);
+    AssertTrue('bool extra option unquoted', Pos('  enable_hdr: true', Yaml) > 0);
+    AssertTrue('float extra option unquoted', Pos('  poll_interval: 0.5', Yaml) > 0);
+    AssertTrue('empty extra option skipped', Pos('empty_opt:', Yaml) = 0);
+    AssertTrue('built-in override skipped', Pos('should_skip_builtin', Yaml) = 0);
+
+    Cfg.SaveToFile(StateFile);
+    Cfg2.LoadFromFile(StateFile);
+    AssertEquals('vsync_mode persisted', 'mailbox', Cfg2.ExtraOptions.Values['vsync_mode']);
+    AssertEquals('enable_hdr persisted', 'true', Cfg2.ExtraOptions.Values['enable_hdr']);
+    AssertEquals('poll_interval persisted', '0.5', Cfg2.ExtraOptions.Values['poll_interval']);
+    AssertEquals('empty_opt not persisted', '', Cfg2.ExtraOptions.Values['empty_opt']);
+  finally
+    Cfg2.Free;
+    Cfg.Free;
+    DeleteDirectory(Dir, False);
+  end;
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestInventoryImplementedAndPending;
+var
+  Inv: TMhInventoryArray;
+begin
+  Inv := BuildMangoHudNextInventoryFromJson(
+    '{"system":{"GPU":{"TEMP":{"type":"int","unit":"C"},"HOTSPOT_POWER":{"type":"float","unit":"W"}}},"client":{}}',
+    '{"fps_limit":{"type":"float","default":0},"fps_limit_method":{"type":"string","default":"early"}}',
+    '');
+  AssertEquals('inventory total count', 4, Length(Inv));
+
+  AssertFalse('first item not implemented', Inv[0].Implemented);
+  AssertEquals('first item kind is chip', 'chip', Inv[0].Kind);
+  AssertEquals('first item key', 'GPU.HOTSPOT_POWER', Inv[0].Key);
+
+  AssertFalse('second item not implemented', Inv[1].Implemented);
+  AssertEquals('second item kind is option', 'option', Inv[1].Kind);
+  AssertEquals('second item key', 'fps_limit_method', Inv[1].Key);
+
+  AssertTrue('third item implemented', Inv[2].Implemented);
+  AssertEquals('third item kind is chip', 'chip', Inv[2].Kind);
+  AssertEquals('third item key', 'GPU.TEMP', Inv[2].Key);
+
+  AssertTrue('fourth item implemented', Inv[3].Implemented);
+  AssertEquals('fourth item kind is option', 'option', Inv[3].Kind);
+  AssertEquals('fourth item key', 'fps_limit', Inv[3].Key);
 end;
 
 initialization
