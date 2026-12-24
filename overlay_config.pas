@@ -43,6 +43,111 @@ type
     LutFile: string;
   end;
 
+  TVkPostSettings = record
+    PostFolder: string;
+    PostCfgFile: string;
+    Version: string;
+    Channel: string;
+    ActiveGameName: string;
+    // Behavior & Hotkeys
+    ToggleKey: string;
+    ToggleMode: string; // 'press' or 'hold'
+    EnableOnLaunch: Boolean;
+    ReloadOnConfigChange: Boolean;
+    ReloadKey: string;
+    SplitKey: string;
+    SplitPosition: Double;
+    SplitViewOnLaunch: Boolean;
+    ScreenshotKey: string;
+    ScreenshotDir: string;
+    ScreenshotOriginal: Boolean;
+    // OSD & Bypass
+    OsdEnabled: Boolean;
+    OsdDuration: Double;
+    OsdPosition: string; // 'top-left', 'top-right', 'bottom-left', 'bottom-right'
+    OsdScale: Integer;
+    OsdOnLaunch: Boolean;
+    BypassApps: string;
+    Bypass: Boolean;
+    // CAS
+    CasEnabled: Boolean;
+    CasSharpness: Double;
+    CasAntiHalo: Double;
+    CasLumaOnly: Boolean;
+    CasDenoise: Double;
+    // DLS
+    DlsEnabled: Boolean;
+    DlsSharpness: Double;
+    DlsDenoise: Double;
+    // FXAA
+    FxaaEnabled: Boolean;
+    FxaaQualitySubpix: Double;
+    FxaaQualityEdgeThreshold: Double;
+    FxaaQualityEdgeThresholdMin: Double;
+    // SMAA
+    SmaaEnabled: Boolean;
+    SmaaEdgeDetection: string; // 'luma', 'color', 'depth'
+    SmaaThreshold: Double;
+    SmaaDepthThreshold: Double;
+    SmaaMaxSearchSteps: Integer;
+    SmaaMaxSearchStepsDiag: Integer;
+    SmaaCornerRounding: Integer;
+    // Depth
+    DepthCapture: Boolean;
+    DepthInputIsUpsideDown: Boolean;
+    DepthInputIsReverse: Boolean;
+    DepthInputIsLogarithmic: Boolean;
+    DepthMultiplier: Double;
+    DepthLinearizationFarPlane: Double;
+    // Deband
+    DebandEnabled: Boolean;
+    DebandAvgdiff: Double;
+    DebandMaxdiff: Double;
+    DebandMiddiff: Double;
+    DebandRange: Double;
+    DebandIterations: Integer;
+    // Color
+    ColorEnabled: Boolean;
+    ColorBrightness: Double;
+    ColorContrast: Double;
+    ColorGamma: Double;
+    ColorSaturation: Double;
+    ColorVibrance: Double;
+    ColorTemperature: Double;
+    // LUT
+    LutEnabled: Boolean;
+    LutFile: string;
+    // ReShade FX & Pipeline & Presets
+    ReshadeIncludePath: string;
+    ReshadeTexturePath: string;
+    ReshadeEffects: TStrings;
+    ReshadeUniforms: TStrings;
+    PipelineEffects: TStrings;
+    PresetKey: string;
+    DefaultPreset: string;
+    PresetsRaw: TStrings;
+  end;
+
+  TVkPostFxUniformKind = (ufkFloat, ufkInt, ufkBool, ufkCombo, ufkFloat2, ufkFloat3);
+
+  TVkPostFxUniform = record
+    Key: string;
+    ULabel: string;
+    Tooltip: string;
+    Category: string;
+    Kind: TVkPostFxUniformKind;
+    MinVal: Double;
+    MaxVal: Double;
+    StepVal: Double;
+    DefaultFloat: Double;
+    DefaultBool: Boolean;
+    DefaultInt: Integer;
+    DefaultVec: array[0..2] of Double;
+    ComboItems: TStringArray;
+  end;
+
+  TVkPostFxUniformArray = array of TVkPostFxUniform;
+
   TVkSumiSettings = record
     SumiFolder: string;
     SumiCfgFile: string;
@@ -332,11 +437,17 @@ function CleanDirectoryPreservingBackups(const ADir: string): Boolean;
 
 function IsVkSumiAtDefaults(const Positions: array of Integer): Boolean;
 function IsVkBasaltBuiltInEffect(const AName: string): Boolean;
+function IsVkPostBuiltInEffect(const AName: string): Boolean;
+procedure InitDefaultVkPostSettings(out S: TVkPostSettings);
 function SaveVkBasaltConfig(const Settings: TVkBasaltSettings; out ErrMsg: string): Boolean;
+function SaveVkPostConfig(const Settings: TVkPostSettings; out ErrMsg: string): Boolean;
 function SaveVkSumiConfig(const Settings: TVkSumiSettings; out ErrMsg: string): Boolean;
 function SaveOptiScalerConfigCore(var Settings: TOptiScalerSettings; const EnvGamemodeRun, LaunchCommandSuffix: string; GeneralCheckbox1Checked, ActiveGameIsNonSteam, ActiveGameIsNonSteamLocal: Boolean; out ErrMsg: string; out LaunchCommand: string; ARuntimeProfile: Boolean = False; AToolEnabled: Boolean = True): Boolean;
 
 function LoadVkBasaltConfig(const CfgFile: string; const AvEffectsList, ActEffectsList: TStrings; out Settings: TVkBasaltSettings; const PipelineList: TStrings = nil): Boolean;
+function LoadVkPostConfig(const CfgFile: string; var Settings: TVkPostSettings): Boolean;
+function ParseReshadeFxUniformsFromText(const ASource: string): TVkPostFxUniformArray;
+function ParseReshadeFxUniforms(const AFxPath: string): TVkPostFxUniformArray;
 function LoadVkSumiConfig(const CfgFile: string; out Settings: TVkSumiSettings): Boolean;
 function LoadOptiScalerConfig(const ActiveGameName: string; out Settings: TOptiScalerSettings): Boolean;
 
@@ -1039,6 +1150,865 @@ begin
   Result := SameText(AName, 'cas') or SameText(AName, 'fxaa') or
             SameText(AName, 'smaa') or SameText(AName, 'dls') or
             SameText(AName, 'lut');
+end;
+
+function IsVkPostBuiltInEffect(const AName: string): Boolean;
+begin
+  Result := SameText(AName, 'cas') or SameText(AName, 'fxaa') or
+            SameText(AName, 'smaa') or SameText(AName, 'dls') or
+            SameText(AName, 'deband') or SameText(AName, 'color') or
+            SameText(AName, 'lut') or SameText(AName, 'none');
+end;
+
+procedure InitDefaultVkPostSettings(out S: TVkPostSettings);
+begin
+  S := Default(TVkPostSettings);
+  S.ToggleKey := 'Home';
+  S.ToggleMode := 'press';
+  S.EnableOnLaunch := True;
+  S.ReloadOnConfigChange := True;
+  S.SplitPosition := 0.5;
+  S.SplitViewOnLaunch := False;
+  S.ScreenshotOriginal := False;
+  S.OsdEnabled := True;
+  S.OsdDuration := 2.5;
+  S.OsdPosition := 'top-left';
+  S.OsdScale := 0;
+  S.OsdOnLaunch := False;
+  S.Bypass := False;
+  // CAS
+  S.CasEnabled := True;
+  S.CasSharpness := 0.5;
+  S.CasAntiHalo := 0.0;
+  S.CasLumaOnly := False;
+  S.CasDenoise := 0.0;
+  // DLS
+  S.DlsEnabled := False;
+  S.DlsSharpness := 0.5;
+  S.DlsDenoise := 0.20;
+  // FXAA
+  S.FxaaEnabled := False;
+  S.FxaaQualitySubpix := 0.75;
+  S.FxaaQualityEdgeThreshold := 0.063;
+  S.FxaaQualityEdgeThresholdMin := 0.0;
+  // SMAA
+  S.SmaaEnabled := False;
+  S.SmaaEdgeDetection := 'color';
+  S.SmaaThreshold := 0.01;
+  S.SmaaDepthThreshold := 0.01;
+  S.SmaaMaxSearchSteps := 112;
+  S.SmaaMaxSearchStepsDiag := 20;
+  S.SmaaCornerRounding := 25;
+  // Depth
+  S.DepthCapture := False;
+  S.DepthInputIsUpsideDown := False;
+  S.DepthInputIsReverse := False;
+  S.DepthInputIsLogarithmic := False;
+  S.DepthMultiplier := 1.0;
+  S.DepthLinearizationFarPlane := 1000.0;
+  // Deband
+  S.DebandEnabled := False;
+  S.DebandAvgdiff := 3.4;
+  S.DebandMaxdiff := 6.8;
+  S.DebandMiddiff := 3.3;
+  S.DebandRange := 16.0;
+  S.DebandIterations := 4;
+  // Color
+  S.ColorEnabled := False;
+  S.ColorBrightness := 0.0;
+  S.ColorContrast := 1.0;
+  S.ColorGamma := 1.0;
+  S.ColorSaturation := 1.0;
+  S.ColorVibrance := 0.0;
+  S.ColorTemperature := 0.0;
+  // LUT
+  S.LutEnabled := False;
+  S.LutFile := '';
+end;
+
+function VkPostBoolStr(AValue: Boolean): string;
+begin
+  if AValue then Result := 'on' else Result := 'off';
+end;
+
+function VkPostBoolIntStr(AValue: Boolean): string;
+begin
+  if AValue then Result := '1' else Result := '0';
+end;
+
+function VkPostParseBool(const AVal: string; ADefault: Boolean): Boolean;
+var
+  L: string;
+begin
+  L := LowerCase(Trim(AVal));
+  if (L = 'true') or (L = 'on') or (L = '1') or (L = 'yes') then
+    Result := True
+  else if (L = 'false') or (L = 'off') or (L = '0') or (L = 'no') then
+    Result := False
+  else
+    Result := ADefault;
+end;
+
+function VkPostUnquote(const AVal: string): string;
+begin
+  Result := Trim(AVal);
+  if (Length(Result) >= 2) and (Result[1] = '"') and (Result[Length(Result)] = '"') then
+    Result := Copy(Result, 2, Length(Result) - 2);
+end;
+
+function SaveVkPostConfig(const Settings: TVkPostSettings; out ErrMsg: string): Boolean;
+var
+  Lines: TStringList;
+  FS: TFormatSettings;
+  EffectsLine, EffectName, RelPath, FullPath, ShadersRoot, IncPath, TexPath: string;
+  CfgPath, CfgDir, BgmodPath: string;
+  i, EqPos: Integer;
+  Ini: TIniFile;
+begin
+  Result := False;
+  ErrMsg := '';
+
+  CfgPath := Trim(Settings.PostCfgFile);
+  if CfgPath = '' then
+  begin
+    if Settings.PostFolder = '' then
+    begin
+      ErrMsg := 'vkPost directory not found';
+      Exit;
+    end;
+    CfgPath := IncludeTrailingPathDelimiter(Settings.PostFolder) + 'vkPost.conf';
+  end;
+
+  FS := DefaultFormatSettings;
+  FS.DecimalSeparator := '.';
+
+  ShadersRoot := IncludeTrailingPathDelimiter(GetUserDir) + '.local/share/goverlay/reshade/shaders';
+  if Trim(Settings.ReshadeIncludePath) <> '' then
+    IncPath := Trim(Settings.ReshadeIncludePath)
+  else
+    IncPath := IncludeTrailingPathDelimiter(ShadersRoot) + 'Shaders/**';
+  if Trim(Settings.ReshadeTexturePath) <> '' then
+    TexPath := Trim(Settings.ReshadeTexturePath)
+  else
+    TexPath := IncludeTrailingPathDelimiter(ShadersRoot) + 'Textures/**';
+
+  Lines := TStringList.Create;
+  try
+    Lines.Add('################### File Generated by Goverlay ' + Settings.Version + ' ' + Settings.Channel + ' ###################');
+    Lines.Add('');
+
+    // Build effects pipeline line
+    EffectsLine := '';
+    if Assigned(Settings.PipelineEffects) and (Settings.PipelineEffects.Count > 0) then
+    begin
+      for i := 0 to Settings.PipelineEffects.Count - 1 do
+      begin
+        EffectName := Trim(Settings.PipelineEffects[i]);
+        if EffectName = '' then Continue;
+        if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
+        EffectsLine := EffectsLine + EffectName;
+      end;
+    end
+    else
+    begin
+      if Settings.CasEnabled then
+      begin
+        if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
+        EffectsLine := EffectsLine + 'cas';
+      end;
+      if Settings.DlsEnabled then
+      begin
+        if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
+        EffectsLine := EffectsLine + 'dls';
+      end;
+      if Settings.FxaaEnabled then
+      begin
+        if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
+        EffectsLine := EffectsLine + 'fxaa';
+      end;
+      if Settings.SmaaEnabled then
+      begin
+        if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
+        EffectsLine := EffectsLine + 'smaa';
+      end;
+      if Settings.DebandEnabled then
+      begin
+        if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
+        EffectsLine := EffectsLine + 'deband';
+      end;
+      if Settings.ColorEnabled then
+      begin
+        if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
+        EffectsLine := EffectsLine + 'color';
+      end;
+      if Settings.LutEnabled and (Trim(Settings.LutFile) <> '') then
+      begin
+        if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
+        EffectsLine := EffectsLine + 'lut';
+      end;
+      if Assigned(Settings.ReshadeEffects) then
+      begin
+        for i := 0 to Settings.ReshadeEffects.Count - 1 do
+        begin
+          RelPath := Trim(Settings.ReshadeEffects[i]);
+          if RelPath = '' then Continue;
+          EqPos := Pos('=', RelPath);
+          if EqPos > 0 then
+            EffectName := Trim(Copy(RelPath, 1, EqPos - 1))
+          else
+            EffectName := ChangeFileExt(ExtractFileName(RelPath), '');
+          if IsVkPostBuiltInEffect(EffectName) then Continue;
+          if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
+          EffectsLine := EffectsLine + EffectName;
+        end;
+      end;
+    end;
+
+    if EffectsLine <> '' then
+      Lines.Add('effects = ' + EffectsLine)
+    else
+      Lines.Add('effects = none');
+    Lines.Add('');
+
+    // Hotkeys & Behavior
+    if Trim(Settings.ToggleKey) <> '' then
+      Lines.Add('toggleKey = ' + Trim(Settings.ToggleKey))
+    else
+      Lines.Add('toggleKey = Home');
+    if SameText(Trim(Settings.ToggleMode), 'hold') then
+      Lines.Add('toggleMode = hold')
+    else
+      Lines.Add('toggleMode = press');
+    if Settings.EnableOnLaunch then
+      Lines.Add('enableOnLaunch = True')
+    else
+      Lines.Add('enableOnLaunch = False');
+    if Settings.ReloadOnConfigChange then
+      Lines.Add('reloadOnConfigChange = True')
+    else
+      Lines.Add('reloadOnConfigChange = False');
+    if Trim(Settings.ReloadKey) <> '' then
+      Lines.Add('reloadKey = ' + Trim(Settings.ReloadKey));
+    if Trim(Settings.PresetKey) <> '' then
+      Lines.Add('presetKey = ' + Trim(Settings.PresetKey));
+    if Trim(Settings.DefaultPreset) <> '' then
+      Lines.Add('preset = ' + Trim(Settings.DefaultPreset));
+    if Trim(Settings.SplitKey) <> '' then
+      Lines.Add('splitKey = ' + Trim(Settings.SplitKey));
+    Lines.Add('splitPosition = ' + FloatToStrF(Settings.SplitPosition, ffFixed, 4, 2, FS));
+    Lines.Add('splitViewOnLaunch = ' + VkPostBoolStr(Settings.SplitViewOnLaunch));
+    if Trim(Settings.ScreenshotKey) <> '' then
+      Lines.Add('screenshotKey = ' + Trim(Settings.ScreenshotKey));
+    if Trim(Settings.ScreenshotDir) <> '' then
+      Lines.Add('screenshotDir = "' + Trim(Settings.ScreenshotDir) + '"');
+    Lines.Add('screenshotOriginal = ' + VkPostBoolStr(Settings.ScreenshotOriginal));
+    Lines.Add('');
+
+    // OSD & Bypass
+    Lines.Add('osd = ' + VkPostBoolStr(Settings.OsdEnabled));
+    Lines.Add('osdDuration = ' + FloatToStrF(Settings.OsdDuration, ffFixed, 4, 1, FS));
+    if Trim(Settings.OsdPosition) <> '' then
+      Lines.Add('osdPosition = ' + Trim(Settings.OsdPosition))
+    else
+      Lines.Add('osdPosition = top-left');
+    Lines.Add('osdScale = ' + IntToStr(Settings.OsdScale));
+    Lines.Add('osdOnLaunch = ' + VkPostBoolStr(Settings.OsdOnLaunch));
+    if Trim(Settings.BypassApps) <> '' then
+      Lines.Add('bypassApps = ' + Trim(Settings.BypassApps));
+    if Settings.Bypass then
+      Lines.Add('bypass = on');
+    Lines.Add('');
+
+    // Depth Capture
+    Lines.Add('depthCapture = ' + VkPostBoolStr(Settings.DepthCapture));
+    Lines.Add('depthInputIsUpsideDown = ' + VkPostBoolIntStr(Settings.DepthInputIsUpsideDown));
+    Lines.Add('depthInputIsReverse = ' + VkPostBoolIntStr(Settings.DepthInputIsReverse));
+    Lines.Add('depthInputIsLogarithmic = ' + VkPostBoolIntStr(Settings.DepthInputIsLogarithmic));
+    Lines.Add('depthMultiplier = ' + FloatToStrF(Settings.DepthMultiplier, ffFixed, 5, 2, FS));
+    Lines.Add('depthLinearizationFarPlane = ' + FloatToStrF(Settings.DepthLinearizationFarPlane, ffFixed, 6, 1, FS));
+    Lines.Add('');
+
+    // CAS
+    Lines.Add('casSharpness = ' + FloatToStrF(Settings.CasSharpness, ffFixed, 4, 2, FS));
+    Lines.Add('casAntiHalo = ' + FloatToStrF(Settings.CasAntiHalo, ffFixed, 4, 2, FS));
+    Lines.Add('casLumaOnly = ' + VkPostBoolStr(Settings.CasLumaOnly));
+    Lines.Add('casDenoise = ' + FloatToStrF(Settings.CasDenoise, ffFixed, 4, 2, FS));
+    Lines.Add('');
+
+    // DLS
+    Lines.Add('dlsSharpness = ' + FloatToStrF(Settings.DlsSharpness, ffFixed, 4, 2, FS));
+    Lines.Add('dlsDenoise = ' + FloatToStrF(Settings.DlsDenoise, ffFixed, 4, 2, FS));
+    Lines.Add('');
+
+    // FXAA
+    Lines.Add('fxaaQualitySubpix = ' + FloatToStrF(Settings.FxaaQualitySubpix, ffFixed, 4, 2, FS));
+    Lines.Add('fxaaQualityEdgeThreshold = ' + FloatToStrF(Settings.FxaaQualityEdgeThreshold, ffFixed, 4, 3, FS));
+    Lines.Add('fxaaQualityEdgeThresholdMin = ' + FloatToStrF(Settings.FxaaQualityEdgeThresholdMin, ffFixed, 4, 4, FS));
+    Lines.Add('');
+
+    // SMAA
+    if Trim(Settings.SmaaEdgeDetection) <> '' then
+      Lines.Add('smaaEdgeDetection = ' + LowerCase(Trim(Settings.SmaaEdgeDetection)))
+    else
+      Lines.Add('smaaEdgeDetection = color');
+    Lines.Add('smaaThreshold = ' + FloatToStrF(Settings.SmaaThreshold, ffFixed, 4, 3, FS));
+    Lines.Add('smaaDepthThreshold = ' + FloatToStrF(Settings.SmaaDepthThreshold, ffFixed, 4, 3, FS));
+    Lines.Add('smaaMaxSearchSteps = ' + IntToStr(Settings.SmaaMaxSearchSteps));
+    Lines.Add('smaaMaxSearchStepsDiag = ' + IntToStr(Settings.SmaaMaxSearchStepsDiag));
+    Lines.Add('smaaCornerRounding = ' + IntToStr(Settings.SmaaCornerRounding));
+    Lines.Add('');
+
+    // Deband
+    Lines.Add('debandAvgdiff = ' + FloatToStrF(Settings.DebandAvgdiff, ffFixed, 4, 1, FS));
+    Lines.Add('debandMaxdiff = ' + FloatToStrF(Settings.DebandMaxdiff, ffFixed, 4, 1, FS));
+    Lines.Add('debandMiddiff = ' + FloatToStrF(Settings.DebandMiddiff, ffFixed, 4, 1, FS));
+    Lines.Add('debandRange = ' + FloatToStrF(Settings.DebandRange, ffFixed, 5, 1, FS));
+    Lines.Add('debandIterations = ' + IntToStr(Settings.DebandIterations));
+    Lines.Add('');
+
+    // Color
+    Lines.Add('colorBrightness = ' + FloatToStrF(Settings.ColorBrightness, ffFixed, 4, 2, FS));
+    Lines.Add('colorContrast = ' + FloatToStrF(Settings.ColorContrast, ffFixed, 4, 2, FS));
+    Lines.Add('colorGamma = ' + FloatToStrF(Settings.ColorGamma, ffFixed, 4, 2, FS));
+    Lines.Add('colorSaturation = ' + FloatToStrF(Settings.ColorSaturation, ffFixed, 4, 2, FS));
+    Lines.Add('colorVibrance = ' + FloatToStrF(Settings.ColorVibrance, ffFixed, 4, 2, FS));
+    Lines.Add('colorTemperature = ' + FloatToStrF(Settings.ColorTemperature, ffFixed, 4, 2, FS));
+    Lines.Add('');
+
+    // LUT
+    Lines.Add('lutFile = "' + Trim(Settings.LutFile) + '"');
+    Lines.Add('');
+
+    // ReShade FX search paths and shaders
+    Lines.Add('reshadeIncludePath = "' + IncPath + '"');
+    Lines.Add('reshadeTexturePath = "' + TexPath + '"');
+    if Assigned(Settings.ReshadeEffects) then
+    begin
+      for i := 0 to Settings.ReshadeEffects.Count - 1 do
+      begin
+        RelPath := Trim(Settings.ReshadeEffects[i]);
+        if RelPath = '' then Continue;
+        EqPos := Pos('=', RelPath);
+        if EqPos > 0 then
+        begin
+          EffectName := Trim(Copy(RelPath, 1, EqPos - 1));
+          FullPath := VkPostUnquote(Copy(RelPath, EqPos + 1, MaxInt));
+        end
+        else
+        begin
+          EffectName := ChangeFileExt(ExtractFileName(RelPath), '');
+          if (RelPath[1] = '/') or (Pos(':', RelPath) > 0) then
+            FullPath := RelPath
+          else
+            FullPath := IncludeTrailingPathDelimiter(ShadersRoot) + RelPath;
+        end;
+        if IsVkPostBuiltInEffect(EffectName) then Continue;
+        Lines.Add(EffectName + ' = "' + FullPath + '"');
+      end;
+    end;
+    if Assigned(Settings.ReshadeUniforms) then
+    begin
+      for i := 0 to Settings.ReshadeUniforms.Count - 1 do
+      begin
+        RelPath := Trim(Settings.ReshadeUniforms[i]);
+        if (RelPath <> '') and (Pos('=', RelPath) > 0) then
+          Lines.Add(RelPath);
+      end;
+    end;
+
+    // Presets MUST come last per vkPost.conf spec
+    if Assigned(Settings.PresetsRaw) and (Settings.PresetsRaw.Count > 0) then
+    begin
+      Lines.Add('');
+      for i := 0 to Settings.PresetsRaw.Count - 1 do
+        Lines.Add(Settings.PresetsRaw[i]);
+    end;
+
+    CfgDir := ExtractFileDir(CfgPath);
+    if (CfgDir <> '') and not DirectoryExists(CfgDir) then
+      ForceDirectories(CfgDir);
+    Lines.SaveToFile(CfgPath);
+
+    // Sync bgmod.conf when ActiveGameName context is configured
+    if Trim(Settings.ActiveGameName) <> '' then
+    begin
+      BgmodPath := GetGameConfigDir(Settings.ActiveGameName) + 'bgmod.conf';
+      ForceDirectories(ExtractFilePath(BgmodPath));
+      Ini := TIniFile.Create(BgmodPath);
+      try
+        if Ini.ReadString('Config', 'GOVERLAY_VKPOST', '') <> '0' then
+          Ini.WriteString('Config', 'GOVERLAY_VKPOST', '1');
+      finally
+        Ini.Free;
+      end;
+    end;
+
+    Result := True;
+  except
+    on E: Exception do
+    begin
+      ErrMsg := E.Message;
+      Result := False;
+    end;
+  end;
+  Lines.Free;
+end;
+
+function LoadVkPostConfig(const CfgFile: string; var Settings: TVkPostSettings): Boolean;
+var
+  Lines: TStringList;
+  FS: TFormatSettings;
+  Line, Key, Val, ValUnq, LowerKey, Tok, TokTrim: string;
+  EffectsList: TStringList;
+  EqPos, i: Integer;
+  InPresets: Boolean;
+  SavedFx, SavedUni, SavedPipe, SavedPresets: TStrings;
+begin
+  Result := False;
+  SavedFx := Settings.ReshadeEffects;
+  SavedUni := Settings.ReshadeUniforms;
+  SavedPipe := Settings.PipelineEffects;
+  SavedPresets := Settings.PresetsRaw;
+  InitDefaultVkPostSettings(Settings);
+  Settings.ReshadeEffects := SavedFx;
+  Settings.ReshadeUniforms := SavedUni;
+  Settings.PipelineEffects := SavedPipe;
+  Settings.PresetsRaw := SavedPresets;
+  Settings.PostCfgFile := CfgFile;
+  if not FileExists(CfgFile) then Exit;
+
+  FS := DefaultFormatSettings;
+  FS.DecimalSeparator := '.';
+
+  Lines := TStringList.Create;
+  EffectsList := TStringList.Create;
+  try
+    Lines.LoadFromFile(CfgFile);
+    InPresets := False;
+    // Reset built-in enabled flags so the effects= line dictates them
+    Settings.CasEnabled := False;
+    Settings.DlsEnabled := False;
+    Settings.FxaaEnabled := False;
+    Settings.SmaaEnabled := False;
+    Settings.DebandEnabled := False;
+    Settings.ColorEnabled := False;
+    Settings.LutEnabled := False;
+
+    for i := 0 to Lines.Count - 1 do
+    begin
+      Line := Trim(Lines[i]);
+      if (Line = '') or (Line[1] = '#') then
+      begin
+        if InPresets and Assigned(Settings.PresetsRaw) then
+          Settings.PresetsRaw.Add(Lines[i]);
+        Continue;
+      end;
+
+      if (Line[1] = '[') and (Pos(']', Line) > 1) then
+      begin
+        InPresets := True;
+        if Assigned(Settings.PresetsRaw) then
+          Settings.PresetsRaw.Add(Lines[i]);
+        Continue;
+      end;
+
+      if InPresets then
+      begin
+        if Assigned(Settings.PresetsRaw) then
+          Settings.PresetsRaw.Add(Lines[i]);
+        Continue;
+      end;
+
+      EqPos := Pos('=', Line);
+      if EqPos = 0 then Continue;
+      Key := Trim(Copy(Line, 1, EqPos - 1));
+      Val := Trim(Copy(Line, EqPos + 1, MaxInt));
+      ValUnq := VkPostUnquote(Val);
+      LowerKey := LowerCase(Key);
+
+      if LowerKey = 'effects' then
+      begin
+        EffectsList.Delimiter := ':';
+        EffectsList.StrictDelimiter := True;
+        EffectsList.DelimitedText := ValUnq;
+        if Assigned(Settings.PipelineEffects) then
+          Settings.PipelineEffects.Clear;
+        for Tok in EffectsList do
+        begin
+          TokTrim := Trim(Tok);
+          if (TokTrim = '') or SameText(TokTrim, 'none') then Continue;
+          if Assigned(Settings.PipelineEffects) then
+            Settings.PipelineEffects.Add(TokTrim);
+          if SameText(TokTrim, 'cas') then Settings.CasEnabled := True
+          else if SameText(TokTrim, 'dls') then Settings.DlsEnabled := True
+          else if SameText(TokTrim, 'fxaa') then Settings.FxaaEnabled := True
+          else if SameText(TokTrim, 'smaa') then Settings.SmaaEnabled := True
+          else if SameText(TokTrim, 'deband') then Settings.DebandEnabled := True
+          else if SameText(TokTrim, 'color') then Settings.ColorEnabled := True
+          else if SameText(TokTrim, 'lut') then Settings.LutEnabled := True;
+        end;
+      end
+      else if LowerKey = 'togglekey' then Settings.ToggleKey := ValUnq
+      else if LowerKey = 'togglemode' then Settings.ToggleMode := LowerCase(ValUnq)
+      else if LowerKey = 'enableonlaunch' then Settings.EnableOnLaunch := VkPostParseBool(ValUnq, True)
+      else if LowerKey = 'reloadonconfigchange' then Settings.ReloadOnConfigChange := VkPostParseBool(ValUnq, True)
+      else if LowerKey = 'reloadkey' then Settings.ReloadKey := ValUnq
+      else if LowerKey = 'presetkey' then Settings.PresetKey := ValUnq
+      else if LowerKey = 'preset' then Settings.DefaultPreset := ValUnq
+      else if LowerKey = 'splitkey' then Settings.SplitKey := ValUnq
+      else if LowerKey = 'splitposition' then Settings.SplitPosition := StrToFloatDef(ValUnq, 0.5, FS)
+      else if LowerKey = 'splitviewonlaunch' then Settings.SplitViewOnLaunch := VkPostParseBool(ValUnq, False)
+      else if LowerKey = 'screenshotkey' then Settings.ScreenshotKey := ValUnq
+      else if LowerKey = 'screenshotdir' then Settings.ScreenshotDir := ValUnq
+      else if LowerKey = 'screenshotoriginal' then Settings.ScreenshotOriginal := VkPostParseBool(ValUnq, False)
+      else if LowerKey = 'osd' then Settings.OsdEnabled := VkPostParseBool(ValUnq, True)
+      else if LowerKey = 'osdduration' then Settings.OsdDuration := StrToFloatDef(ValUnq, 2.5, FS)
+      else if LowerKey = 'osdposition' then Settings.OsdPosition := LowerCase(ValUnq)
+      else if LowerKey = 'osdscale' then Settings.OsdScale := StrToIntDef(ValUnq, 0)
+      else if LowerKey = 'osdonlaunch' then Settings.OsdOnLaunch := VkPostParseBool(ValUnq, False)
+      else if LowerKey = 'bypassapps' then Settings.BypassApps := ValUnq
+      else if LowerKey = 'bypass' then Settings.Bypass := VkPostParseBool(ValUnq, False)
+      else if LowerKey = 'depthcapture' then Settings.DepthCapture := VkPostParseBool(ValUnq, False)
+      else if LowerKey = 'depthinputisupsidedown' then Settings.DepthInputIsUpsideDown := VkPostParseBool(ValUnq, False)
+      else if LowerKey = 'depthinputisreverse' then Settings.DepthInputIsReverse := VkPostParseBool(ValUnq, False)
+      else if LowerKey = 'depthinputislogarithmic' then Settings.DepthInputIsLogarithmic := VkPostParseBool(ValUnq, False)
+      else if LowerKey = 'depthmultiplier' then Settings.DepthMultiplier := StrToFloatDef(ValUnq, 1.0, FS)
+      else if LowerKey = 'depthlinearizationfarplane' then Settings.DepthLinearizationFarPlane := StrToFloatDef(ValUnq, 1000.0, FS)
+      else if LowerKey = 'cassharpness' then Settings.CasSharpness := StrToFloatDef(ValUnq, 0.5, FS)
+      else if LowerKey = 'casantihalo' then Settings.CasAntiHalo := StrToFloatDef(ValUnq, 0.0, FS)
+      else if LowerKey = 'caslumaonly' then Settings.CasLumaOnly := VkPostParseBool(ValUnq, False)
+      else if LowerKey = 'casdenoise' then Settings.CasDenoise := StrToFloatDef(ValUnq, 0.0, FS)
+      else if LowerKey = 'dlssharpness' then Settings.DlsSharpness := StrToFloatDef(ValUnq, 0.5, FS)
+      else if LowerKey = 'dlsdenoise' then Settings.DlsDenoise := StrToFloatDef(ValUnq, 0.20, FS)
+      else if LowerKey = 'fxaaqualitysubpix' then Settings.FxaaQualitySubpix := StrToFloatDef(ValUnq, 0.75, FS)
+      else if LowerKey = 'fxaaqualityedgethreshold' then Settings.FxaaQualityEdgeThreshold := StrToFloatDef(ValUnq, 0.063, FS)
+      else if LowerKey = 'fxaaqualityedgethresholdmin' then Settings.FxaaQualityEdgeThresholdMin := StrToFloatDef(ValUnq, 0.0, FS)
+      else if LowerKey = 'smaaedgedetection' then Settings.SmaaEdgeDetection := LowerCase(ValUnq)
+      else if LowerKey = 'smaathreshold' then Settings.SmaaThreshold := StrToFloatDef(ValUnq, 0.01, FS)
+      else if LowerKey = 'smaadepththreshold' then Settings.SmaaDepthThreshold := StrToFloatDef(ValUnq, 0.01, FS)
+      else if LowerKey = 'smaamaxsearchsteps' then Settings.SmaaMaxSearchSteps := StrToIntDef(ValUnq, 112)
+      else if LowerKey = 'smaamaxsearchstepsdiag' then Settings.SmaaMaxSearchStepsDiag := StrToIntDef(ValUnq, 20)
+      else if LowerKey = 'smaacornerrounding' then Settings.SmaaCornerRounding := StrToIntDef(ValUnq, 25)
+      else if LowerKey = 'debandavgdiff' then Settings.DebandAvgdiff := StrToFloatDef(ValUnq, 3.4, FS)
+      else if LowerKey = 'debandmaxdiff' then Settings.DebandMaxdiff := StrToFloatDef(ValUnq, 6.8, FS)
+      else if LowerKey = 'debandmiddiff' then Settings.DebandMiddiff := StrToFloatDef(ValUnq, 3.3, FS)
+      else if LowerKey = 'debandrange' then Settings.DebandRange := StrToFloatDef(ValUnq, 16.0, FS)
+      else if LowerKey = 'debanditerations' then Settings.DebandIterations := StrToIntDef(ValUnq, 4)
+      else if LowerKey = 'colorbrightness' then Settings.ColorBrightness := StrToFloatDef(ValUnq, 0.0, FS)
+      else if LowerKey = 'colorcontrast' then Settings.ColorContrast := StrToFloatDef(ValUnq, 1.0, FS)
+      else if LowerKey = 'colorgamma' then Settings.ColorGamma := StrToFloatDef(ValUnq, 1.0, FS)
+      else if LowerKey = 'colorsaturation' then Settings.ColorSaturation := StrToFloatDef(ValUnq, 1.0, FS)
+      else if LowerKey = 'colorvibrance' then Settings.ColorVibrance := StrToFloatDef(ValUnq, 0.0, FS)
+      else if LowerKey = 'colortemperature' then Settings.ColorTemperature := StrToFloatDef(ValUnq, 0.0, FS)
+      else if LowerKey = 'lutfile' then Settings.LutFile := ValUnq
+      else if LowerKey = 'reshadeincludepath' then Settings.ReshadeIncludePath := ValUnq
+      else if LowerKey = 'reshadetexturepath' then Settings.ReshadeTexturePath := ValUnq
+      else
+      begin
+        // Distinguish .fx shader path mappings from uniform overrides
+        if EndsText('.fx', ValUnq) then
+        begin
+          if Assigned(Settings.ReshadeEffects) then
+            Settings.ReshadeEffects.Add(Key + ' = ' + ValUnq);
+        end
+        else if Assigned(Settings.ReshadeUniforms) then
+          Settings.ReshadeUniforms.Add(Key + ' = ' + ValUnq);
+      end;
+    end;
+    Result := True;
+  finally
+    EffectsList.Free;
+    Lines.Free;
+  end;
+end;
+
+function ParseReshadeFxUniformsFromText(const ASource: string): TVkPostFxUniformArray;
+var
+  Len, P, BlockEnd, SemiPos, EqPos, ParenL, ParenR, i, k: Integer;
+  TypeTok, KeyTok, MetaBlock, DefExpr, Line, TrimL, AnnotKey, AnnotVal: string;
+  Ch: Char;
+  FS: TFormatSettings;
+  U: TVkPostFxUniform;
+  HasSource, IsCombo: Boolean;
+  UiType: string;
+  RawItems: string;
+  ItemsList, VecParts: TStringList;
+
+  procedure SkipWhitespaceAndComments;
+  begin
+    while P <= Len do
+    begin
+      if ASource[P] in [' ', #9, #10, #13] then
+        Inc(P)
+      else if (P < Len) and (ASource[P] = '/') and (ASource[P + 1] = '/') then
+      begin
+        while (P <= Len) and (ASource[P] <> #10) do Inc(P);
+      end
+      else if (P < Len) and (ASource[P] = '/') and (ASource[P + 1] = '*') then
+      begin
+        Inc(P, 2);
+        while (P < Len) and not ((ASource[P] = '*') and (ASource[P + 1] = '/')) do Inc(P);
+        if P < Len then Inc(P, 2);
+      end
+      else
+        Break;
+    end;
+  end;
+
+  function ReadIdent: string;
+  var
+    StartP: Integer;
+  begin
+    SkipWhitespaceAndComments;
+    StartP := P;
+    while (P <= Len) and (ASource[P] in ['A'..'Z', 'a'..'z', '0'..'9', '_']) do
+      Inc(P);
+    Result := Copy(ASource, StartP, P - StartP);
+  end;
+
+  function StripFloatSuffix(const S: string): string;
+  begin
+    Result := Trim(S);
+    if (Length(Result) > 1) and (Result[Length(Result)] in ['f', 'F']) then
+      Delete(Result, Length(Result), 1);
+  end;
+
+  procedure AppendUniform(const AItem: TVkPostFxUniform);
+  var
+    N: Integer;
+  begin
+    N := Length(Result);
+    SetLength(Result, N + 1);
+    Result[N] := AItem;
+  end;
+
+  function ParseQuotedString(const S: string): string;
+  var
+    Q1, Q2: Integer;
+  begin
+    Result := Trim(S);
+    Q1 := Pos('"', Result);
+    if Q1 > 0 then
+    begin
+      Q2 := Length(Result);
+      while (Q2 > Q1) and (Result[Q2] <> '"') do Dec(Q2);
+      if Q2 > Q1 then
+        Result := Copy(Result, Q1 + 1, Q2 - Q1 - 1);
+    end;
+  end;
+
+begin
+  SetLength(Result, 0);
+  Len := Length(ASource);
+  if Len = 0 then Exit;
+
+  FS := DefaultFormatSettings;
+  FS.DecimalSeparator := '.';
+
+  P := 1;
+  while P <= Len do
+  begin
+    SkipWhitespaceAndComments;
+    if P > Len then Break;
+
+    Ch := ASource[P];
+    if not (Ch in ['A'..'Z', 'a'..'z', '_']) then
+    begin
+      Inc(P);
+      Continue;
+    end;
+
+    TypeTok := ReadIdent;
+    if TypeTok <> 'uniform' then Continue;
+
+    TypeTok := LowerCase(ReadIdent);
+    if (TypeTok <> 'float') and (TypeTok <> 'int') and (TypeTok <> 'bool') and
+       (TypeTok <> 'float2') and (TypeTok <> 'float3') then
+      Continue;
+
+    KeyTok := ReadIdent;
+    if KeyTok = '' then Continue;
+
+    SkipWhitespaceAndComments;
+    MetaBlock := '';
+    if (P <= Len) and (ASource[P] = '<') then
+    begin
+      Inc(P);
+      BlockEnd := P;
+      while (BlockEnd <= Len) and (ASource[BlockEnd] <> '>') do
+        Inc(BlockEnd);
+      if BlockEnd <= Len then
+      begin
+        MetaBlock := Copy(ASource, P, BlockEnd - P);
+        P := BlockEnd + 1;
+      end;
+    end;
+
+    SkipWhitespaceAndComments;
+    DefExpr := '';
+    if (P <= Len) and (ASource[P] = '=') then
+    begin
+      Inc(P);
+      SemiPos := P;
+      while (SemiPos <= Len) and (ASource[SemiPos] <> ';') do
+        Inc(SemiPos);
+      DefExpr := Trim(Copy(ASource, P, SemiPos - P));
+      if SemiPos <= Len then P := SemiPos + 1;
+    end;
+
+    // Initialize default uniform record
+    U := Default(TVkPostFxUniform);
+    U.Key := KeyTok;
+    U.ULabel := KeyTok;
+    U.MinVal := 0.0;
+    U.MaxVal := 1.0;
+    U.StepVal := 0.01;
+    HasSource := False;
+    IsCombo := False;
+    UiType := '';
+    RawItems := '';
+
+    // Parse annotation lines inside < ... >
+    if MetaBlock <> '' then
+    begin
+      ItemsList := TStringList.Create;
+      try
+        ItemsList.Delimiter := ';';
+        ItemsList.StrictDelimiter := True;
+        ItemsList.DelimitedText := MetaBlock;
+        for i := 0 to ItemsList.Count - 1 do
+        begin
+          Line := Trim(ItemsList[i]);
+          if Line = '' then Continue;
+          EqPos := Pos('=', Line);
+          if EqPos = 0 then Continue;
+          AnnotKey := LowerCase(Trim(Copy(Line, 1, EqPos - 1)));
+          AnnotVal := Trim(Copy(Line, EqPos + 1, MaxInt));
+          if AnnotKey = 'source' then
+            HasSource := True
+          else if AnnotKey = 'ui_label' then
+            U.ULabel := ParseQuotedString(AnnotVal)
+          else if AnnotKey = 'ui_tooltip' then
+            U.Tooltip := ParseQuotedString(AnnotVal)
+          else if AnnotKey = 'ui_category' then
+            U.Category := ParseQuotedString(AnnotVal)
+          else if AnnotKey = 'ui_type' then
+            UiType := LowerCase(ParseQuotedString(AnnotVal))
+          else if AnnotKey = 'ui_min' then
+            U.MinVal := StrToFloatDef(StripFloatSuffix(AnnotVal), U.MinVal, FS)
+          else if AnnotKey = 'ui_max' then
+            U.MaxVal := StrToFloatDef(StripFloatSuffix(AnnotVal), U.MaxVal, FS)
+          else if AnnotKey = 'ui_step' then
+            U.StepVal := StrToFloatDef(StripFloatSuffix(AnnotVal), U.StepVal, FS)
+          else if AnnotKey = 'ui_items' then
+            RawItems := ParseQuotedString(AnnotVal);
+        end;
+      finally
+        ItemsList.Free;
+      end;
+    end;
+
+    // Skip engine-driven uniforms (frametime, framecount, pingpong, etc.)
+    if HasSource then Continue;
+
+    // Parse combo items separated by literal "\0"
+    if RawItems <> '' then
+    begin
+      TrimL := StringReplace(RawItems, '\0', #1, [rfReplaceAll]);
+      ItemsList := TStringList.Create;
+      try
+        ItemsList.Delimiter := #1;
+        ItemsList.StrictDelimiter := True;
+        ItemsList.DelimitedText := TrimL;
+        for i := 0 to ItemsList.Count - 1 do
+        begin
+          Line := Trim(ItemsList[i]);
+          if Line <> '' then
+          begin
+            k := Length(U.ComboItems);
+            SetLength(U.ComboItems, k + 1);
+            U.ComboItems[k] := Line;
+          end;
+        end;
+      finally
+        ItemsList.Free;
+      end;
+      if Length(U.ComboItems) > 0 then
+        IsCombo := True;
+    end;
+
+    if (UiType = 'combo') and (Length(U.ComboItems) > 0) then
+      IsCombo := True;
+
+    if TypeTok = 'bool' then
+    begin
+      U.Kind := ufkBool;
+      U.DefaultBool := SameText(Trim(DefExpr), 'true') or (Trim(DefExpr) = '1');
+    end
+    else if (TypeTok = 'int') and IsCombo then
+    begin
+      U.Kind := ufkCombo;
+      U.DefaultInt := StrToIntDef(Trim(DefExpr), 0);
+    end
+    else if TypeTok = 'int' then
+    begin
+      U.Kind := ufkInt;
+      U.DefaultInt := StrToIntDef(Trim(DefExpr), 0);
+      if U.StepVal < 1.0 then U.StepVal := 1.0;
+    end
+    else if (TypeTok = 'float2') or (TypeTok = 'float3') then
+    begin
+      if TypeTok = 'float2' then U.Kind := ufkFloat2 else U.Kind := ufkFloat3;
+      U.DefaultVec[0] := 1.0;
+      U.DefaultVec[1] := 1.0;
+      U.DefaultVec[2] := 1.0;
+      ParenL := Pos('(', DefExpr);
+      ParenR := Pos(')', DefExpr);
+      if (ParenL > 0) and (ParenR > ParenL) then
+      begin
+        VecParts := TStringList.Create;
+        try
+          VecParts.Delimiter := ',';
+          VecParts.StrictDelimiter := True;
+          VecParts.DelimitedText := Copy(DefExpr, ParenL + 1, ParenR - ParenL - 1);
+          for i := 0 to VecParts.Count - 1 do
+          begin
+            if i > 2 then Break;
+            U.DefaultVec[i] := StrToFloatDef(StripFloatSuffix(VecParts[i]), U.DefaultVec[i], FS);
+          end;
+        finally
+          VecParts.Free;
+        end;
+      end;
+    end
+    else
+    begin
+      U.Kind := ufkFloat;
+      U.DefaultFloat := StrToFloatDef(StripFloatSuffix(DefExpr), U.MinVal, FS);
+    end;
+
+    if U.ULabel = '' then U.ULabel := U.Key;
+    AppendUniform(U);
+  end;
+end;
+
+function ParseReshadeFxUniforms(const AFxPath: string): TVkPostFxUniformArray;
+var
+  SL: TStringList;
+begin
+  SetLength(Result, 0);
+  if (AFxPath = '') or (not FileExists(AFxPath)) then Exit;
+  SL := TStringList.Create;
+  try
+    try
+      SL.LoadFromFile(AFxPath);
+      Result := ParseReshadeFxUniformsFromText(SL.Text);
+    except
+      SetLength(Result, 0);
+    end;
+  finally
+    SL.Free;
+  end;
 end;
 
 function SaveVkBasaltConfig(const Settings: TVkBasaltSettings; out ErrMsg: string): Boolean;

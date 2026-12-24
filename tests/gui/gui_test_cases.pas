@@ -1087,6 +1087,33 @@ begin
   try
     AssertEquals('GOVERLAY_RESHADE="0" when vkBasalt active', '0', Ini.ReadString('Config', 'GOVERLAY_RESHADE', ''));
     AssertEquals('GOVERLAY_VKBASALT="1" when vkBasalt active', '1', Ini.ReadString('Config', 'GOVERLAY_VKBASALT', ''));
+    AssertEquals('GOVERLAY_VKPOST="0" when vkBasalt active', '0', Ini.ReadString('Config', 'GOVERLAY_VKPOST', ''));
+  finally
+    Ini.Free;
+  end;
+
+  // Select vkPost and verify mutual exclusion + 4th column + redesigned 3-sub-tab UI
+  AssertTrue('VkPostRadio exists', Assigned(Helper.VkPostRadio));
+  AssertTrue('VkPostLogoImg exists', Assigned(Helper.VkPostLogoImg));
+  AssertFalse('VkBasaltSubLbl disables ShowAccelChar', Helper.VkBasaltSubLbl.ShowAccelChar);
+  Helper.SelectMethod(rmVkPost);
+  Helper.SaveConfig;
+
+  AssertTrue('VkPostHelper exists', Assigned(Helper.VkPostHelper));
+  AssertEquals('vkPost has exactly 3 sub-tabs (no Presets tab)', 3, Helper.VkPostHelper.SubTabs.PageCount);
+  AssertTrue('Persistent PipelineCard visible on Built-in tab', Helper.VkPostHelper.PipelineCard.Visible);
+  Helper.VkPostHelper.SubTabs.ActivePageIndex := 1;
+  AssertTrue('Persistent PipelineCard visible on ReShade FX tab', Helper.VkPostHelper.PipelineCard.Visible);
+  Helper.VkPostHelper.SubTabs.ActivePageIndex := 2;
+  AssertTrue('Persistent PipelineCard visible on Hotkeys tab', Helper.VkPostHelper.PipelineCard.Visible);
+  Helper.VkPostHelper.SubTabs.ActivePageIndex := 0;
+  AssertEquals('VkPost PipelineCard uses DARK_CARD_BG in dark theme', DARK_CARD_BG, Helper.VkPostHelper.PipelineCard.Color);
+
+  Ini := TIniFile.Create(ActualConfPath);
+  try
+    AssertEquals('GOVERLAY_RESHADE="0" when vkPost active', '0', Ini.ReadString('Config', 'GOVERLAY_RESHADE', ''));
+    AssertEquals('GOVERLAY_VKBASALT="0" when vkPost active', '0', Ini.ReadString('Config', 'GOVERLAY_VKBASALT', ''));
+    AssertEquals('GOVERLAY_VKPOST="1" when vkPost active', '1', Ini.ReadString('Config', 'GOVERLAY_VKPOST', ''));
   finally
     Ini.Free;
   end;
@@ -1099,6 +1126,7 @@ begin
   try
     AssertEquals('GOVERLAY_RESHADE="0" after None', '0', Ini.ReadString('Config', 'GOVERLAY_RESHADE', ''));
     AssertEquals('GOVERLAY_VKBASALT="0" after None', '0', Ini.ReadString('Config', 'GOVERLAY_VKBASALT', ''));
+    AssertEquals('GOVERLAY_VKPOST="0" after None', '0', Ini.ReadString('Config', 'GOVERLAY_VKPOST', ''));
   finally
     Ini.Free;
   end;
@@ -6921,7 +6949,7 @@ begin
   AssertTrue('creditsLabel mentions lonewolf0622', Pos('lonewolf0622', aboutForm.creditsLabel.Caption) > 0);
   AssertTrue('creditsLabel mentions HelixSR', Pos('HelixSR', aboutForm.creditsLabel.Caption) > 0);
   AssertTrue('creditsLabel mentions saaaaaaaaaaaaaaaaaas', Pos('saaaaaaaaaaaaaaaaaas', aboutForm.creditsLabel.Caption) > 0);
-  AssertEquals('About credits has 15 clickable project links', 15, aboutForm.CreditLinkCount);
+  AssertEquals('About credits has 16 clickable project links', 16, aboutForm.CreditLinkCount);
   AssertEquals('First credit link is MangoHud', 'MangoHud', aboutForm.GetCreditLinkLabel(0).Caption);
   AssertEquals('First credit link URL is MangoHud repo', URL_MANGOHUD_REPO, aboutForm.GetCreditLinkUrl(0));
   AssertEquals('HelixSR credit link is HelixSR', 'HelixSR', aboutForm.GetCreditLinkLabel(4).Caption);
@@ -11054,7 +11082,7 @@ begin
     AssertTrue('HeaderIconBox exists', Assigned(Dlg.HeaderIconBox));
     AssertTrue('HeaderIconImg exists', Assigned(Dlg.HeaderIconImg));
     AssertTrue('TotalCountLabel exists', Assigned(Dlg.TotalCountLabel));
-    AssertEquals('CardCount is 11', 11, Dlg.CardCount);
+    AssertEquals('CardCount is 12', 12, Dlg.CardCount);
     AssertTrue('MangoHud toggle switch exists and is checked', Assigned(Dlg.GetCardToggle(0)) and Dlg.GetCardToggle(0).Checked);
     AssertEquals('Toggle switch has empty caption', '', Dlg.GetCardToggle(0).Caption);
     AssertEquals('Toggle switch placed on left side', 16, Dlg.GetCardToggle(0).Left);
@@ -12608,9 +12636,9 @@ begin
   AssertTrue('NoneSubLbl assigned', Assigned(Helper.NoneSubLbl));
   AssertTrue('ReshadeSubLbl assigned', Assigned(Helper.ReshadeSubLbl));
   AssertTrue('VkBasaltSubLbl assigned', Assigned(Helper.VkBasaltSubLbl));
-  AssertEquals('None subtitle', 'Disabled', Helper.NoneSubLbl.Caption);
-  AssertEquals('ReShade subtitle', 'Windows / Proton', Helper.ReshadeSubLbl.Caption);
-  AssertEquals('vkBasalt subtitle', 'Native & Proton', Helper.VkBasaltSubLbl.Caption);
+  AssertEquals('None subtitle', '', Helper.NoneSubLbl.Caption);
+  AssertEquals('ReShade subtitle', 'Proton', Helper.ReshadeSubLbl.Caption);
+  AssertEquals('vkBasalt subtitle', 'Native / Proton', Helper.VkBasaltSubLbl.Caption);
   AssertTrue('ReShade logo ShowHint enabled', Helper.ReshadeLogoImg.ShowHint);
   AssertTrue('ReShade logo Hint non-empty', Helper.ReshadeLogoImg.Hint <> '');
   AssertTrue('vkBasalt logo ShowHint enabled', Helper.VkBasaltLogoImg.ShowHint);

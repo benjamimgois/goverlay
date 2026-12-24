@@ -927,8 +927,10 @@ type
     function  GetMangoHudConfigEnvPrefix: string;
     function  GetMangoHudLaunchEnv: string;
     function  GetVkBasaltConfigEnvPrefix: string;
+    function  GetVkPostConfigEnvPrefix: string;
     function  GetVkSumiConfigEnvPrefix: string;
     function  GetVkBasaltLaunchEnv: string;
+    function  GetVkPostLaunchEnv: string;
     function  GetVkSumiLaunchEnv: string;
     function  GetLosslessScalingLaunchEnv: string;
     function  GetTweaksLaunchEnv: string;
@@ -1015,6 +1017,7 @@ type
     function  GetOptiScalerProxyDll: string;
     function  IsReshadeActive: Boolean;
     function  IsVkBasaltActive: Boolean;
+    function  IsVkPostActive: Boolean;
     function  IsVkSumiActive: Boolean;
     function  IsLsfgActive: Boolean;
     procedure WarnIfVkSumiLsfgConflict;
@@ -1106,8 +1109,8 @@ type
 
     // Home tab fields (moved from private)
     FHomeTabSheet:     TTabSheet;
-    FHomeModDots:      array[0..11] of TShape;   // status dots: MangoHud, vkBasalt, OptiScaler, DLSS Enabler, vkSumi, lsfg-vk, MAKO, ReShade, afmf-linux, HelixSR, DLSS-NR, vkNemu
-    FHomeModVerLbls:   array[0..11] of TLabel;   // version text
+    FHomeModDots:      array[0..12] of TShape;   // status dots: MangoHud..vkNemu, vkPost
+    FHomeModVerLbls:   array[0..12] of TLabel;   // version text
     FHomeOptiLbls:     array[0..4] of TLabel;   // library version labels: FakeNvAPI, Optipatcher, FSR, XeSS, DLSS
     FHomeLibDots:      array[0..4] of TShape;   // library status dots
     FHomeDepDots:      array[0..7] of TShape;
@@ -5195,14 +5198,14 @@ begin
   begin
       // FLATPAK MODE
       if IsPasCubeAvailable then
-         ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + GetGOverlayPackageEnv + GetPasCubeCommand + ' --version "' + GVERSION + '"' + GetPasCubeNicknameParam + ' &')
+         ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkPostLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + GetGOverlayPackageEnv + GetPasCubeCommand + ' --version "' + GVERSION + '"' + GetPasCubeNicknameParam + ' &')
       else if IsCommandAvailable('vkcube') then
       begin
          SendNotification('Goverlay', 'PasCube was not located, using vkcube instead', GetIconFile);
          if (USERSESSION = 'wayland') and IsCommandAvailable('vkcube-wayland') then
-            ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + 'vkcube-wayland &')
+            ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkPostLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + 'vkcube-wayland &')
          else
-    ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkSumiLaunchEnv + GetVkNemuLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + 'vkcube &');
+    ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkPostLaunchEnv + GetVkSumiLaunchEnv + GetVkNemuLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + 'vkcube &');
       end
       else
          SendNotification('Goverlay', 'PasCube and VkCube were not located.', GetIconFile);
@@ -5211,14 +5214,14 @@ begin
   begin
       // NATIVE MODE
       if IsPasCubeAvailable then
-         ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + GetGOverlayPackageEnv + GetPasCubeCommand + ' --version "' + GVERSION + '"' + GetPasCubeNicknameParam + ' &')
+         ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkPostLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + GetGOverlayPackageEnv + GetPasCubeCommand + ' --version "' + GVERSION + '"' + GetPasCubeNicknameParam + ' &')
       else if IsCommandAvailable('vkcube') then
       begin
         SendNotification('Goverlay', 'PasCube was not located, using vkcube instead', GetIconFile);
         if USERSESSION = 'wayland' then
-          ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + 'vkcube --wsi wayland &')
+          ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkPostLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + 'vkcube --wsi wayland &')
         else
-          ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + 'vkcube &');
+          ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkPostLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + 'vkcube &');
       end
       else
          SendNotification('Goverlay', 'PasCube and VkCube were not located.', GetIconFile);
@@ -7826,6 +7829,30 @@ begin
       Ini := TIniFile.Create(ConfPath);
       try
         Result := Ini.ReadString('Config', 'GOVERLAY_VKBASALT', '0') = '1';
+      finally
+        Ini.Free;
+      end;
+    end;
+  end;
+end;
+
+function Tgoverlayform.IsVkPostActive: Boolean;
+var
+  ConfPath: string;
+  Ini: TIniFile;
+begin
+  if not FNavToolEnabled[1] then Exit(False);
+  if Assigned(FReshadeHelper) then
+    Result := TReshadeTabHelper(FReshadeHelper).SelectedMethod = rmVkPost
+  else
+  begin
+    ConfPath := GetEffectiveConfigDir + 'bgmod.conf';
+    Result := False;
+    if FileExists(ConfPath) then
+    begin
+      Ini := TIniFile.Create(ConfPath);
+      try
+        Result := Ini.ReadString('Config', 'GOVERLAY_VKPOST', '0') = '1';
       finally
         Ini.Free;
       end;
@@ -11514,6 +11541,23 @@ begin
     Result := GetVkBasaltConfigEnvPrefix + 'ENABLE_VKBASALT=1 ';
 end;
 
+// Returns VKPOST_CONFIG_FILE + ENABLE_VKPOST=1 only when vkPost is enabled and active.
+function Tgoverlayform.GetVkPostLaunchEnv: string;
+begin
+  if not IsVkPostActive then
+    Result := 'ENABLE_VKPOST=0 DISABLE_VKPOST=1 '
+  else
+    Result := GetVkPostConfigEnvPrefix + 'ENABLE_VKPOST=1 ';
+end;
+
+function Tgoverlayform.GetVkPostConfigEnvPrefix: string;
+begin
+  if IsActiveGameUsingCustomProfile then
+    Result := 'VKPOST_CONFIG_FILE="' + GetGameConfigDir(FActiveGameName) + 'vkPost.conf" '
+  else
+    Result := 'VKPOST_CONFIG_FILE="' + TConfigManager.GetVkPostConfigFile + '" ';
+end;
+
 // Returns VKSUMI_CONFIG_FILE + ENABLE_VKSUMI=1 only when vkSumi is enabled and customized.
 function Tgoverlayform.GetVkSumiLaunchEnv: string;
 begin
@@ -11702,7 +11746,7 @@ begin
     RestoreIfMaximized;
     ExecuteGUICommand('killall pascube vkcube 2>/dev/null; true');
     Sleep(100);
-    ExecuteGUICommand(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkSumiLaunchEnv + GetVkNemuLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + GetGOverlayPackageEnv + GetPasCubeCommand + ' --version "' + GVERSION + '"' + GetPasCubeNicknameParam + GetPasCubeUncappedParam + GetPasCubeLosslessParam + ' &');
+    ExecuteGUICommand(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkPostLaunchEnv + GetVkSumiLaunchEnv + GetVkNemuLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + GetGOverlayPackageEnv + GetPasCubeCommand + ' --version "' + GVERSION + '"' + GetPasCubeNicknameParam + GetPasCubeUncappedParam + GetPasCubeLosslessParam + ' &');
     FBenchmarkWasRunning := True;
     FBenchmarkStarted := False;
     FBenchmarkStartTicks := 0;
@@ -11713,7 +11757,7 @@ begin
   else if IsCommandAvailable('vkcube') then
   begin
     RestoreIfMaximized;
-    ExecuteGUICommand(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + 'vkcube &');
+    ExecuteGUICommand(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkPostLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + 'vkcube &');
     FBenchmarkWasRunning := True;
     FBenchmarkStarted := False;
     FBenchmarkStartTicks := 0;
@@ -12899,6 +12943,10 @@ begin
       CheckAndInstallVkBasalt(False, @OnDownloadProgress);                       // vkBasalt runtime (64-bit/32-bit layers)
       CheckAndInstallVkBasaltShaders(False, @OnDownloadProgress, FFailedFiles); // vkBasalt ReShade Shaders (95% - 99%)
     end;
+
+    if (GetEnvironmentVariable('GOVERLAY_TEST') <> '1') and
+       TConfigManager.IsModuleEnabled(MODULE_VKPOST) then
+      CheckAndInstallVkPost(False, @OnDownloadProgress);                         // vkPost Vulkan/OpenGL layer
 
     if TConfigManager.IsModuleEnabled(MODULE_MAKO) then
       CheckAndInstallMako(False, @OnDownloadProgress);                      // MAKO layer (68% - 78%)

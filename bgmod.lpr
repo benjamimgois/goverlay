@@ -5451,7 +5451,7 @@ var
   HasNonPreviewProfile, InProfileSection: Boolean;
   LsfgMult: Integer;
   TomlLines: TStringList;
-  GOverlayMangoHud, GOverlayVkBasalt, GOverlayVkSumi, GOverlayVkNemu, GOverlayOptiscaler, GOverlayTweaks, GOverlayLossless, PreserveIni, UnmanagedIni: Boolean;
+  GOverlayMangoHud, GOverlayVkBasalt, GOverlayVkPost, GOverlayVkSumi, GOverlayVkNemu, GOverlayOptiscaler, GOverlayTweaks, GOverlayLossless, PreserveIni, UnmanagedIni: Boolean;
   GOverlayMangoHudBackend: string;
   PreloadVal: string;
   InstalledUpscaler: Integer;
@@ -5856,6 +5856,7 @@ begin
   GOverlayMangoHud := False;
   GOverlayMangoHudBackend := 'classic';
   GOverlayVkBasalt := False;
+  GOverlayVkPost := False;
   GOverlayVkSumi := False;
   GOverlayVkNemu := False;
   VkNemuIdleFps := '30';
@@ -5901,6 +5902,7 @@ begin
       GOverlayMangoHudBackend := LowerCase(Trim(Ini.ReadString('Config', 'GOVERLAY_MANGOHUD_BACKEND', 'classic')));
       if GOverlayMangoHudBackend <> 'next' then GOverlayMangoHudBackend := 'classic';
       GOverlayVkBasalt := Ini.ReadString('Config', 'GOVERLAY_VKBASALT', '0') = '1';
+      GOverlayVkPost := Ini.ReadString('Config', 'GOVERLAY_VKPOST', '0') = '1';
       GOverlayVkSumi := Ini.ReadString('Config', 'GOVERLAY_VKSUMI', '0') = '1';
       GOverlayVkNemu := Ini.ReadString('Config', 'GOVERLAY_VKNEMU', '0') = '1';
       VkNemuIdleFps := Ini.ReadString('Config', 'VKNEMU_IDLE_FPS', '30');
@@ -6125,6 +6127,7 @@ begin
   Log('Game directory: ' + GameDir);
   Log('Config: MangoHud=' + BoolToStr(GOverlayMangoHud, '1', '0') + 
       ', vkBasalt=' + BoolToStr(GOverlayVkBasalt, '1', '0') + 
+      ', vkPost=' + BoolToStr(GOverlayVkPost, '1', '0') + 
       ', vkSumi=' + BoolToStr(GOverlayVkSumi, '1', '0') + 
       ', vkNemu=' + BoolToStr(GOverlayVkNemu, '1', '0') +
       ', ReShade=' + BoolToStr(GOverlayReshade, '1', '0') +
@@ -7289,6 +7292,65 @@ begin
       Log('Export: VKBASALT_LOG_FILE=' + IncludeTrailingPathDelimiter(CentralLogDir) + 'vkbasalt.log');
     end;
   end;
+  if GOverlayVkPost then
+  begin
+    SetEnvVarInList(EnvStrings, 'ENABLE_VKPOST', '1');
+    SetEnvVarInList(EnvStrings, 'ENABLE_VKBASALT', '0');
+    SetEnvVarInList(EnvStrings, 'DISABLE_VKBASALT', '1');
+    Log('Export: ENABLE_VKPOST=1 (vkBasalt disabled)');
+    if FileExists(IncludeTrailingPathDelimiter(ConfigDir) + 'vkPost.conf') then
+    begin
+      SetEnvVarInList(EnvStrings, 'VKPOST_CONFIG_FILE', IncludeTrailingPathDelimiter(ConfigDir) + 'vkPost.conf');
+      Log('Export: VKPOST_CONFIG_FILE=' + IncludeTrailingPathDelimiter(ConfigDir) + 'vkPost.conf');
+    end
+    else if FileExists(IncludeTrailingPathDelimiter(GameDir) + 'vkPost.conf') then
+    begin
+      SetEnvVarInList(EnvStrings, 'VKPOST_CONFIG_FILE', IncludeTrailingPathDelimiter(GameDir) + 'vkPost.conf');
+      Log('Export: VKPOST_CONFIG_FILE=' + IncludeTrailingPathDelimiter(GameDir) + 'vkPost.conf');
+    end;
+    if CentralLogDir <> '' then
+    begin
+      SetEnvVarInList(EnvStrings, 'VKPOST_LOG_LEVEL', 'info');
+      SetEnvVarInList(EnvStrings, 'VKPOST_LOG_FILE', IncludeTrailingPathDelimiter(CentralLogDir) + 'vkpost.log');
+    end;
+    // Automatically inject libvkpost-gl.so for native Linux games outside Flatpak
+    if IsNativeExecutable(TargetExeName) and (GetEnvironmentVariable('FLATPAK_ID') = '') then
+    begin
+      PreloadVal := GetEnvVarFromList(EnvStrings, 'LD_PRELOAD');
+      if Pos('libvkpost-gl.so', PreloadVal) = 0 then
+      begin
+        if FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME')) + '.local/lib/vkpost-gl/lib64/libvkpost-gl.so') or
+           FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME')) + '.local/lib/vkpost-gl/lib/libvkpost-gl.so') or
+           FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME')) + '.local/lib/vkpost-gl/lib/x86_64-linux-gnu/libvkpost-gl.so') then
+        begin
+          if PreloadVal <> '' then
+            PreloadVal := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME')) + '.local/lib/vkpost-gl/$LIB/libvkpost-gl.so:' + PreloadVal
+          else
+            PreloadVal := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME')) + '.local/lib/vkpost-gl/$LIB/libvkpost-gl.so';
+          SetEnvVarInList(EnvStrings, 'LD_PRELOAD', PreloadVal);
+          Log('Export: LD_PRELOAD += user libvkpost-gl.so ($LIB)');
+        end
+        else if FileExists('/usr/lib/vkpost/libvkpost-gl.so') or FileExists('/usr/lib64/vkpost/libvkpost-gl.so') then
+        begin
+          if PreloadVal <> '' then
+            PreloadVal := '/usr/$LIB/vkpost/libvkpost-gl.so:' + PreloadVal
+          else
+            PreloadVal := '/usr/$LIB/vkpost/libvkpost-gl.so';
+          SetEnvVarInList(EnvStrings, 'LD_PRELOAD', PreloadVal);
+          Log('Export: LD_PRELOAD += system libvkpost-gl.so ($LIB)');
+        end
+        else if FileExists('/usr/lib/libvkpost-gl.so') or FileExists('/usr/lib64/libvkpost-gl.so') then
+        begin
+          if PreloadVal <> '' then
+            PreloadVal := 'libvkpost-gl.so:' + PreloadVal
+          else
+            PreloadVal := 'libvkpost-gl.so';
+          SetEnvVarInList(EnvStrings, 'LD_PRELOAD', PreloadVal);
+          Log('Export: LD_PRELOAD += libvkpost-gl.so');
+        end;
+      end;
+    end;
+  end;
   if GOverlayVkSumi then
   begin
     SetEnvVarInList(EnvStrings, 'ENABLE_VKSUMI', '1');
@@ -8021,7 +8083,7 @@ begin
           Log('MAKO Steam Overlay isolation skipped (MAKO_DISABLE_STEAM_OVERLAY=0)');
 
         // Vulkan implicit-layer isolation: standalone vs Goverlay-managed layer coexistence
-        HasOtherGoverlayVkLayers := GOverlayMangoHud or GOverlayVkBasalt or GOverlayVkSumi or
+        HasOtherGoverlayVkLayers := GOverlayMangoHud or GOverlayVkBasalt or GOverlayVkPost or GOverlayVkSumi or
           GOverlayVkNemu or (GOverlayOptiscaler and (UpscalerType = 4));
         MakoEnvHome := GetEnvVarFromList(EnvStrings, 'HOME');
         if MakoEnvHome = '' then
@@ -8510,7 +8572,7 @@ begin
     end;
   end;
 
-  HasAnyToolLogging := GOverlayMangoHud or (GOverlayLossless and ((InterpolationMethod = 'mako') or (InterpolationMethod = 'lsfg') or (InterpolationMethod = 'afmf'))) or GOverlayOptiscaler or GOverlayVkSumi or GOverlayVkBasalt or GOverlayReshade;
+  HasAnyToolLogging := GOverlayMangoHud or (GOverlayLossless and ((InterpolationMethod = 'mako') or (InterpolationMethod = 'lsfg') or (InterpolationMethod = 'afmf'))) or GOverlayOptiscaler or GOverlayVkSumi or GOverlayVkBasalt or GOverlayVkPost or GOverlayReshade;
 
   LoggerPid := -1;
   GamePid := -1;

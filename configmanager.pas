@@ -11,6 +11,7 @@ const
   MODULE_MANGOHUD = 'MangoHud';
   MODULE_VKNEMU = 'vkNemu';
   MODULE_VKBASALT = 'vkBasalt';
+  MODULE_VKPOST = 'vkPost';
   MODULE_RESHADE = 'ReShade';
   MODULE_VKSUMI = 'vkSumi';
   MODULE_OPTISCALER = 'OptiScaler';
@@ -94,6 +95,16 @@ type
     /// </summary>
     /// <returns>Full path to vkBasalt.conf</returns>
     class function GetVkBasaltConfigFile: string;
+
+    /// <summary>
+    /// Gets the vkPost configuration folder path
+    /// </summary>
+    class function GetVkPostFolder: string;
+
+    /// <summary>
+    /// Gets the vkPost configuration file path
+    /// </summary>
+    class function GetVkPostConfigFile: string;
 
     /// <summary>
     /// Gets the ReShade shaders repository folder path
@@ -407,6 +418,16 @@ end;
 class function TConfigManager.GetVkBasaltConfigFile: string;
 begin
   Result := IncludeTrailingPathDelimiter(GetVkBasaltFolder) + VKBASALT_CONFIG_FILE;
+end;
+
+class function TConfigManager.GetVkPostFolder: string;
+begin
+  Result := IncludeTrailingPathDelimiter(GetHostConfigDir) + 'vkPost';
+end;
+
+class function TConfigManager.GetVkPostConfigFile: string;
+begin
+  Result := IncludeTrailingPathDelimiter(GetVkPostFolder) + 'vkPost.conf';
 end;
 
 class function TConfigManager.GetReshadeFolder: string;

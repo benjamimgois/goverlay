@@ -577,6 +577,8 @@ begin
          (Pos('MANGOHUD_CONFIGFILE=', EnvVar) <> 1) and
          (Pos('ENABLE_VKBASALT=', EnvVar) <> 1) and
          (Pos('VKBASALT_CONFIG_FILE=', EnvVar) <> 1) and
+         (Pos('ENABLE_VKPOST=', EnvVar) <> 1) and
+         (Pos('VKPOST_CONFIG_FILE=', EnvVar) <> 1) and
          (Pos('ENABLE_VKSUMI=', EnvVar) <> 1) and
          (Pos('VKSUMI_CONFIG_FILE=', EnvVar) <> 1) then begin
         AProcess.Environment.Add(EnvVar);
@@ -770,6 +772,8 @@ begin
          (Pos('MANGOHUD_CONFIGFILE=', EnvVar) <> 1) and
          (Pos('ENABLE_VKBASALT=', EnvVar) <> 1) and
          (Pos('VKBASALT_CONFIG_FILE=', EnvVar) <> 1) and
+         (Pos('ENABLE_VKPOST=', EnvVar) <> 1) and
+         (Pos('VKPOST_CONFIG_FILE=', EnvVar) <> 1) and
          (Pos('ENABLE_VKSUMI=', EnvVar) <> 1) and
          (Pos('VKSUMI_CONFIG_FILE=', EnvVar) <> 1) then begin
         AProcess.Environment.Add(EnvVar);
@@ -4304,6 +4308,8 @@ begin
        (Pos('MANGOHUD_CONFIGFILE=', EnvVar) <> 1) and
        (Pos('ENABLE_VKBASALT=', EnvVar) <> 1) and
        (Pos('VKBASALT_CONFIG_FILE=', EnvVar) <> 1) and
+       (Pos('ENABLE_VKPOST=', EnvVar) <> 1) and
+       (Pos('VKPOST_CONFIG_FILE=', EnvVar) <> 1) and
        (Pos('ENABLE_VKSUMI=', EnvVar) <> 1) and
        (Pos('VKSUMI_CONFIG_FILE=', EnvVar) <> 1) then begin
       AProcess.Environment.Add(EnvVar);

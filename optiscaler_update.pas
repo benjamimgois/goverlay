@@ -174,6 +174,27 @@ function VkBasaltSystemLayersPresent: Boolean;
 // Check whether vkBasalt is installed (system or user space)
 function IsVkBasaltInstalled: Boolean;
 
+// Check whether vkPost is installed as a system-wide Vulkan layer or Flatpak extension
+function VkPostSystemLayersPresent: Boolean;
+
+// Check whether vkPost is installed (system or user space)
+function IsVkPostInstalled: Boolean;
+
+// Read the locally recorded vkPost version
+function ReadLocalVkPostVersion: string;
+
+// Parse GitHub releases/latest JSON for vkPost tag and Linux tarball URL
+function ParseVkPostReleaseJson(const AJson: string; out ATag, ATarballUrl: string): Boolean;
+
+// Query latest remote vkPost tag and tarball URL
+function GetVkPostLatestRemoteTag(out AUrl: string): string;
+
+// Check whether a newer vkPost release is available
+function IsVkPostUpdateAvailable: Boolean;
+
+// Check and automatically install vkPost multi-arch Vulkan + OpenGL runtime in user space
+function CheckAndInstallVkPost(AForce: Boolean = False; AOnProgress: TDownloadProgressProc = nil): Boolean;
+
 // Sanitize implicit Vulkan layer manifests (removes stale/corrupted manifests)
 procedure SanitizeImplicitVulkanLayers;
 
@@ -3775,6 +3796,56 @@ begin
       end;
     end;
 
+    // 2b. Sanitize vkPost.x86_64.json and vkPost.x86.json
+    ManifestNames[0] := 'vkPost.x86_64.json';
+    ManifestNames[1] := 'vkPost.x86.json';
+    for ManifestIdx := 0 to 1 do
+    begin
+      CandidateJson := CandidateDir + ManifestNames[ManifestIdx];
+      if not FileExists(CandidateJson) then Continue;
+      TargetSo := '';
+      try
+        SL := TStringList.Create;
+        try
+          SL.LoadFromFile(CandidateJson);
+          JsonContent := SL.Text;
+        finally
+          SL.Free;
+        end;
+        if JsonContent <> '' then
+        begin
+          JsonData := GetJSON(JsonContent);
+          try
+            if Assigned(JsonData) then
+            begin
+              LayerObj := JsonData.FindPath('layer');
+              if Assigned(LayerObj) then
+              begin
+                PathData := LayerObj.FindPath('library_path');
+                if Assigned(PathData) then
+                  TargetSo := PathData.AsString;
+              end;
+            end;
+          finally
+            JsonData.Free;
+          end;
+        end;
+      except
+        TargetSo := '';
+      end;
+
+      if (TargetSo = '') or (not FileExists(TargetSo)) or (not IsValidSharedLibrary(TargetSo)) then
+      begin
+        WriteLn('[CLEANUP] Removing corrupted or invalid vkPost Vulkan layer manifest: ', CandidateJson);
+        DeleteFile(CandidateJson);
+        if (TargetSo <> '') and FileExists(TargetSo) and (not IsValidSharedLibrary(TargetSo)) then
+        begin
+          WriteLn('[CLEANUP] Removing corrupted vkPost shared library file: ', TargetSo);
+          DeleteFile(TargetSo);
+        end;
+      end;
+    end;
+
     // 3. Sanitize MAKO implicit layers: check if library is missing
     if FileExists(CandidateDir + 'VkLayer_MAKO_render.json') then
     begin
@@ -5378,6 +5449,414 @@ begin
   Result := FileExists(TargetJson64) and FileExists(TargetSo64) and IsValidSharedLibrary(TargetSo64);
 end;
 
+function VkPostSystemLayersPresent: Boolean;
+begin
+  Result :=
+    FileExists('/usr/share/vulkan/implicit_layer.d/vkPost.json') or
+    FileExists('/usr/share/vulkan/implicit_layer.d/vkPost.x86_64.json') or
+    FileExists('/etc/vulkan/implicit_layer.d/vkPost.json') or
+    FileExists('/etc/vulkan/implicit_layer.d/vkPost.x86_64.json') or
+    FileExists('/usr/local/share/vulkan/implicit_layer.d/vkPost.json') or
+    FileExists('/usr/local/share/vulkan/implicit_layer.d/vkPost.x86_64.json') or
+    FileExists('/usr/lib/extensions/vulkan/vkPost/lib/x86_64-linux-gnu/vkpost/libvkpost.so') or
+    FileExists('/usr/lib/extensions/vulkan/vkPost/lib/i386-linux-gnu/vkpost/libvkpost.so') or
+    FileExists('/app/lib/extensions/vulkan/vkPost/lib/x86_64-linux-gnu/vkpost/libvkpost.so') or
+    FileExists('/app/lib/extensions/vulkan/vkPost/lib/i386-linux-gnu/vkpost/libvkpost.so') or
+    FileExists('/app/lib/extensions/vulkan/vkPost/share/vulkan/implicit_layer.d/vkPost.x86_64.json') or
+    FileExists('/usr/lib/libvkpost.so') or
+    FileExists('/usr/lib64/libvkpost.so') or
+    FileExists('/usr/lib/x86_64-linux-gnu/libvkpost.so');
+end;
+
+function IsVkPostInstalled: Boolean;
+var
+  TargetSo64, TargetJson64: string;
+begin
+  if VkPostSystemLayersPresent then
+    Exit(True);
+
+  TargetJson64 := GetUserVulkanImplicitDir + 'vkPost.x86_64.json';
+  TargetSo64 := IncludeTrailingPathDelimiter(GetUserDir) + '.local/lib/vkpost/libvkpost.so';
+
+  Result := FileExists(TargetJson64) and FileExists(TargetSo64) and IsValidSharedLibrary(TargetSo64);
+end;
+
+function ReadLocalVkPostVersion: string;
+var
+  VerFile: string;
+  SL: TStringList;
+begin
+  Result := '';
+  VerFile := IncludeTrailingPathDelimiter(GetUserDir) + '.local/lib/vkpost/version.txt';
+  if FileExists(VerFile) then
+  begin
+    SL := TStringList.Create;
+    try
+      SL.LoadFromFile(VerFile);
+      Result := Trim(SL.Text);
+    except
+      Result := '';
+    end;
+    SL.Free;
+  end;
+end;
+
+function ParseVkPostReleaseJson(const AJson: string; out ATag, ATarballUrl: string): Boolean;
+var
+  JsonData, AssetsData, AssetItem, FieldData: TJSONData;
+  i: Integer;
+  AssetName, DownloadUrl: string;
+begin
+  Result := False;
+  ATag := '';
+  ATarballUrl := '';
+  if Trim(AJson) = '' then Exit;
+
+  try
+    JsonData := GetJSON(AJson);
+    try
+      if not Assigned(JsonData) then Exit;
+      FieldData := JsonData.FindPath('tag_name');
+      if Assigned(FieldData) then
+        ATag := Trim(FieldData.AsString);
+
+      AssetsData := JsonData.FindPath('assets');
+      if Assigned(AssetsData) and (AssetsData.JSONType = jtArray) then
+      begin
+        for i := 0 to AssetsData.Count - 1 do
+        begin
+          AssetItem := AssetsData.Items[i];
+          if not Assigned(AssetItem) then Continue;
+          FieldData := AssetItem.FindPath('name');
+          if not Assigned(FieldData) then Continue;
+          AssetName := LowerCase(Trim(FieldData.AsString));
+          if (Pos('vkpost-', AssetName) = 1) and (Pos('-linux.tar.gz', AssetName) > 0) then
+          begin
+            FieldData := AssetItem.FindPath('browser_download_url');
+            if Assigned(FieldData) then
+            begin
+              DownloadUrl := Trim(FieldData.AsString);
+              if DownloadUrl <> '' then
+              begin
+                ATarballUrl := DownloadUrl;
+                Break;
+              end;
+            end;
+          end;
+        end;
+      end;
+      Result := (ATag <> '') and (ATarballUrl <> '');
+    finally
+      JsonData.Free;
+    end;
+  except
+    Result := False;
+  end;
+end;
+
+function GetVkPostLatestRemoteTag(out AUrl: string): string;
+var
+  Process: TProcess;
+  RespFile, RespText: string;
+  OutputList: TStringList;
+begin
+  Result := '';
+  AUrl := '';
+  RespFile := IncludeTrailingPathDelimiter(GetTempDir) + 'vkpost_release.json';
+  if FileExists(RespFile) then DeleteFile(RespFile);
+  RespText := '';
+  Process := TProcess.Create(nil);
+  try
+    Process.Executable := 'curl';
+    Process.Parameters.Add('-sL');
+    Process.Parameters.Add('--max-time');
+    Process.Parameters.Add('10');
+    Process.Parameters.Add('-H');
+    Process.Parameters.Add('User-Agent: ' + HTTP_USER_AGENT);
+    Process.Parameters.Add('-o');
+    Process.Parameters.Add(RespFile);
+    Process.Parameters.Add(URL_VKPOST_RELEASES_API);
+    Process.Options := [poWaitOnExit];
+    Process.Execute;
+    if FileExists(RespFile) then
+    begin
+      OutputList := TStringList.Create;
+      try
+        OutputList.LoadFromFile(RespFile);
+        RespText := OutputList.Text;
+      finally
+        OutputList.Free;
+        DeleteFile(RespFile);
+      end;
+    end;
+  finally
+    Process.Free;
+  end;
+  if RespText <> '' then
+    ParseVkPostReleaseJson(RespText, Result, AUrl);
+end;
+
+function IsVkPostUpdateAvailable: Boolean;
+var
+  LocalVer, RemoteVer, Url: string;
+begin
+  Result := False;
+  LocalVer := ReadLocalVkPostVersion;
+  if LocalVer = '' then Exit;
+  RemoteVer := GetVkPostLatestRemoteTag(Url);
+  if RemoteVer = '' then Exit;
+  if (Length(LocalVer) > 0) and (LocalVer[1] = 'v') then Delete(LocalVer, 1, 1);
+  if (Length(RemoteVer) > 0) and (RemoteVer[1] = 'v') then Delete(RemoteVer, 1, 1);
+  Result := (LocalVer <> RemoteVer);
+end;
+
+function CheckAndInstallVkPost(AForce: Boolean = False; AOnProgress: TDownloadProgressProc = nil): Boolean;
+var
+  HomeDir, LocalLib64, LocalLib32, GlBaseDir, BinDir: string;
+  TargetSo64, TargetSo32, TargetLauncher: string;
+  UserVulkanImplicitDir, TargetJson64, TargetJson32: string;
+  TempTarFile, TempExtractDir, RemoteTag, TarballUrl: string;
+  SrcSo64, SrcSo32, SrcGl64, SrcGl32, SrcLauncher, PathLower, DstPath: string;
+  FoundFiles: TStringList;
+  JsonSL: TStringList;
+  i: Integer;
+begin
+  Result := False;
+
+  if IsRunningInFlatpak then
+  begin
+    WriteLn('[AUTO-INSTALL] Flatpak environment detected; skipping vkPost host layer installation');
+    if Assigned(AOnProgress) then
+      AOnProgress(99, 'vkPost runtime ready');
+    Exit(True);
+  end;
+
+  HomeDir := IncludeTrailingPathDelimiter(GetUserDir);
+  LocalLib64 := HomeDir + '.local/lib/vkpost/';
+  LocalLib32 := HomeDir + '.local/lib32/vkpost/';
+  GlBaseDir := HomeDir + '.local/lib/vkpost-gl/';
+  BinDir := HomeDir + '.local/bin/';
+  TargetSo64 := LocalLib64 + 'libvkpost.so';
+  TargetSo32 := LocalLib32 + 'libvkpost.so';
+  TargetLauncher := BinDir + 'vkpost';
+  UserVulkanImplicitDir := GetUserVulkanImplicitDir;
+  TargetJson64 := UserVulkanImplicitDir + 'vkPost.x86_64.json';
+  TargetJson32 := UserVulkanImplicitDir + 'vkPost.x86.json';
+
+  if not AForce then
+  begin
+    if VkPostSystemLayersPresent then
+    begin
+      WriteLn('[AUTO-INSTALL] vkPost layer is already available (system)');
+      Exit(True);
+    end;
+    if FileExists(TargetSo64) and IsValidSharedLibrary(TargetSo64) and FileExists(TargetJson64) then
+    begin
+      WriteLn('[AUTO-INSTALL] vkPost runtime is already available (user)');
+      Exit(True);
+    end;
+  end;
+
+  if Assigned(AOnProgress) then
+    AOnProgress(10, 'Checking latest vkPost release...');
+
+  RemoteTag := GetVkPostLatestRemoteTag(TarballUrl);
+  if (RemoteTag = '') or (TarballUrl = '') then
+  begin
+    WriteLn('[AUTO-INSTALL] ERROR: Could not resolve latest vkPost release tarball URL');
+    Exit(False);
+  end;
+
+  try
+    ForceDirectories(LocalLib64);
+    ForceDirectories(LocalLib32);
+    ForceDirectories(GlBaseDir + 'lib64');
+    ForceDirectories(GlBaseDir + 'lib');
+    ForceDirectories(GlBaseDir + 'lib/x86_64-linux-gnu');
+    ForceDirectories(GlBaseDir + 'lib32');
+    ForceDirectories(GlBaseDir + 'lib/i386-linux-gnu');
+    ForceDirectories(BinDir);
+    ForceDirectories(UserVulkanImplicitDir);
+
+    TempTarFile := IncludeTrailingPathDelimiter(GetTempDir) + 'vkpost_download.tar.gz';
+    TempExtractDir := IncludeTrailingPathDelimiter(GetTempDir) + 'vkpost_extract';
+    if DirectoryExists(TempExtractDir) then
+      DeleteDirectory(TempExtractDir, False);
+
+    RunCurlWithProgress(TarballUrl, TempTarFile, 20, 80, 'Downloading vkPost ' + RemoteTag, AOnProgress);
+    if not FileExists(TempTarFile) then
+      Exit(False);
+
+    if Assigned(AOnProgress) then
+      AOnProgress(85, 'Extracting vkPost runtime...');
+    ExtractTarArchive(TempTarFile, TempExtractDir, 0);
+
+    SrcSo64 := ''; SrcSo32 := '';
+    SrcGl64 := ''; SrcGl32 := '';
+    SrcLauncher := '';
+
+    FoundFiles := FindAllFiles(TempExtractDir, '*', True);
+    try
+      for i := 0 to FoundFiles.Count - 1 do
+      begin
+        PathLower := LowerCase(StringReplace(FoundFiles[i], '\', '/', [rfReplaceAll]));
+        if EndsText('/libvkpost.so', PathLower) then
+        begin
+          if (Pos('/lib32/', PathLower) > 0) or (Pos('/x86/', PathLower) > 0) or (Pos('/i386/', PathLower) > 0) then
+          begin
+            if SrcSo32 = '' then SrcSo32 := FoundFiles[i];
+          end
+          else if SrcSo64 = '' then
+            SrcSo64 := FoundFiles[i];
+        end
+        else if EndsText('/libvkpost-gl.so', PathLower) then
+        begin
+          if (Pos('/lib32/', PathLower) > 0) or (Pos('/x86/', PathLower) > 0) or (Pos('/i386/', PathLower) > 0) then
+          begin
+            if SrcGl32 = '' then SrcGl32 := FoundFiles[i];
+          end
+          else if SrcGl64 = '' then
+            SrcGl64 := FoundFiles[i];
+        end
+        else if EndsText('/vkpost', PathLower) and (Pos('/bin/', PathLower) > 0) then
+        begin
+          if SrcLauncher = '' then SrcLauncher := FoundFiles[i];
+        end;
+      end;
+      if (SrcLauncher = '') and FileExists(IncludeTrailingPathDelimiter(TempExtractDir) + 'vkpost') then
+        SrcLauncher := IncludeTrailingPathDelimiter(TempExtractDir) + 'vkpost';
+    finally
+      FoundFiles.Free;
+    end;
+
+    if (SrcSo64 <> '') and IsValidSharedLibrary(SrcSo64) then
+    begin
+      CopyFile(SrcSo64, TargetSo64);
+      FpChmod(TargetSo64, &755);
+    end;
+    if (SrcSo32 <> '') and IsValidSharedLibrary(SrcSo32) then
+    begin
+      CopyFile(SrcSo32, TargetSo32);
+      FpChmod(TargetSo32, &755);
+    end;
+
+    if (SrcGl64 <> '') and IsValidSharedLibrary(SrcGl64) then
+    begin
+      DstPath := GlBaseDir + 'lib64/libvkpost-gl.so';
+      CopyFile(SrcGl64, DstPath); FpChmod(DstPath, &755);
+      DstPath := GlBaseDir + 'lib/libvkpost-gl.so';
+      CopyFile(SrcGl64, DstPath); FpChmod(DstPath, &755);
+      DstPath := GlBaseDir + 'lib/x86_64-linux-gnu/libvkpost-gl.so';
+      CopyFile(SrcGl64, DstPath); FpChmod(DstPath, &755);
+    end;
+    if (SrcGl32 <> '') and IsValidSharedLibrary(SrcGl32) then
+    begin
+      DstPath := GlBaseDir + 'lib32/libvkpost-gl.so';
+      CopyFile(SrcGl32, DstPath); FpChmod(DstPath, &755);
+      DstPath := GlBaseDir + 'lib/i386-linux-gnu/libvkpost-gl.so';
+      CopyFile(SrcGl32, DstPath); FpChmod(DstPath, &755);
+    end;
+
+    if (SrcLauncher <> '') and FileExists(SrcLauncher) then
+    begin
+      CopyFile(SrcLauncher, TargetLauncher);
+      FpChmod(TargetLauncher, &755);
+    end;
+
+    DeleteFile(TempTarFile);
+    if DirectoryExists(TempExtractDir) then
+      DeleteDirectory(TempExtractDir, False);
+
+    if FileExists(TargetSo64) and IsValidSharedLibrary(TargetSo64) then
+    begin
+      JsonSL := TStringList.Create;
+      try
+        JsonSL.Add('{');
+        JsonSL.Add('    "file_format_version": "1.0.0",');
+        JsonSL.Add('    "layer": {');
+        JsonSL.Add('        "name": "VK_LAYER_VKPOST_post_processing_x86_64",');
+        JsonSL.Add('        "type": "GLOBAL",');
+        JsonSL.Add('        "library_path": "' + TargetSo64 + '",');
+        JsonSL.Add('        "api_version": "1.4.372",');
+        JsonSL.Add('        "implementation_version": "1",');
+        JsonSL.Add('        "description": "vkPost post-processing layer (64-bit)",');
+        JsonSL.Add('        "functions": {');
+        JsonSL.Add('            "vkGetInstanceProcAddr": "vkPost_GetInstanceProcAddr",');
+        JsonSL.Add('            "vkGetDeviceProcAddr": "vkPost_GetDeviceProcAddr"');
+        JsonSL.Add('        },');
+        JsonSL.Add('        "enable_environment": {');
+        JsonSL.Add('            "ENABLE_VKPOST": "1"');
+        JsonSL.Add('        },');
+        JsonSL.Add('        "disable_environment": {');
+        JsonSL.Add('            "DISABLE_VKPOST": "1"');
+        JsonSL.Add('        }');
+        JsonSL.Add('    }');
+        JsonSL.Add('}');
+        JsonSL.SaveToFile(TargetJson64);
+      finally
+        JsonSL.Free;
+      end;
+
+      if FileExists(TargetSo32) and IsValidSharedLibrary(TargetSo32) then
+      begin
+        JsonSL := TStringList.Create;
+        try
+          JsonSL.Add('{');
+          JsonSL.Add('    "file_format_version": "1.0.0",');
+          JsonSL.Add('    "layer": {');
+          JsonSL.Add('        "name": "VK_LAYER_VKPOST_post_processing_x86",');
+          JsonSL.Add('        "type": "GLOBAL",');
+          JsonSL.Add('        "library_path": "' + TargetSo32 + '",');
+          JsonSL.Add('        "api_version": "1.4.372",');
+          JsonSL.Add('        "implementation_version": "1",');
+          JsonSL.Add('        "description": "vkPost post-processing layer (32-bit)",');
+          JsonSL.Add('        "functions": {');
+          JsonSL.Add('            "vkGetInstanceProcAddr": "vkPost_GetInstanceProcAddr",');
+          JsonSL.Add('            "vkGetDeviceProcAddr": "vkPost_GetDeviceProcAddr"');
+          JsonSL.Add('        },');
+          JsonSL.Add('        "enable_environment": {');
+          JsonSL.Add('            "ENABLE_VKPOST": "1"');
+          JsonSL.Add('        },');
+          JsonSL.Add('        "disable_environment": {');
+          JsonSL.Add('            "DISABLE_VKPOST": "1"');
+          JsonSL.Add('        }');
+          JsonSL.Add('    }');
+          JsonSL.Add('}');
+          JsonSL.SaveToFile(TargetJson32);
+        finally
+          JsonSL.Free;
+        end;
+      end
+      else if FileExists(TargetJson32) then
+        DeleteFile(TargetJson32);
+
+      JsonSL := TStringList.Create;
+      try
+        JsonSL.Text := RemoteTag;
+        JsonSL.SaveToFile(LocalLib64 + 'version.txt');
+      finally
+        JsonSL.Free;
+      end;
+
+      WriteLn('[AUTO-INSTALL] vkPost ', RemoteTag, ' installed successfully');
+      if Assigned(AOnProgress) then
+        AOnProgress(100, 'vkPost ' + RemoteTag + ' installed');
+      Result := True;
+    end
+    else
+    begin
+      if FileExists(TargetSo64) then DeleteFile(TargetSo64);
+      if FileExists(TargetSo32) then DeleteFile(TargetSo32);
+      if FileExists(TargetJson64) then DeleteFile(TargetJson64);
+      if FileExists(TargetJson32) then DeleteFile(TargetJson32);
+      WriteLn('[AUTO-INSTALL] ERROR: Failed to install a valid vkPost runtime');
+    end;
+  except
+    on E: Exception do
+      WriteLn('[AUTO-INSTALL] ERROR in CheckAndInstallVkPost: ', E.Message);
+  end;
+end;
+
 function IsVkSumiInstalled: Boolean;
 var
   TargetSoFile, TargetJsonFile: string;
@@ -5708,6 +6187,13 @@ begin
       AMissingList.Add('vkBasalt Vulkan layer');
     if not DirectoryExists(IncludeTrailingPathDelimiter(GetVkBasaltConfigDir) + 'reshade-shaders') then
       AMissingList.Add('vkBasalt ReShade Shaders');
+  end;
+
+  // vkPost
+  if TConfigManager.IsModuleEnabled(MODULE_VKPOST) then
+  begin
+    if not IsVkPostInstalled then
+      AMissingList.Add('vkPost Vulkan/OpenGL layer');
   end;
 
   // vkSumi
@@ -10959,6 +11445,31 @@ begin
     SafeDeleteDir(LocalShare + 'vkBasalt');
     SafeDeleteDir(LocalShare + 'vkBasalt/reshade-shaders');
     SafeDeleteDir(IncludeTrailingPathDelimiter(GetVkBasaltConfigDir) + 'reshade-shaders');
+  end;
+
+  if (AModuleName = MODULE_VKPOST) or (AModuleName = 'ALL') then
+  begin
+    SafeDeleteFile(UserLayerDir + 'vkPost.x86_64.json');
+    SafeDeleteFile(UserLayerDir + 'vkPost.x86.json');
+    SafeDeleteFile(XdgLayerDir + 'vkPost.x86_64.json');
+    SafeDeleteFile(XdgLayerDir + 'vkPost.x86.json');
+    SafeDeleteDir(LocalLib + 'vkpost');
+    SafeDeleteDir(LocalLib32 + 'vkpost');
+    SafeDeleteDir(LocalLib + 'vkpost-gl');
+    if FileExists(HomeDir + '.local/bin/vkpost') then
+    begin
+      try
+        with TStringList.Create do
+        try
+          LoadFromFile(HomeDir + '.local/bin/vkpost');
+          if Pos('ENABLE_VKPOST', Text) > 0 then
+            SafeDeleteFile(HomeDir + '.local/bin/vkpost');
+        finally
+          Free;
+        end;
+      except
+      end;
+    end;
   end;
 end;
 

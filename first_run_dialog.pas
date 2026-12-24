@@ -49,6 +49,7 @@ type
     FMangoCheck: TCheckBox;
     FVkNemuCheck: TCheckBox;
     FVkBasaltCheck: TCheckBox;
+    FVkPostCheck: TCheckBox;
     FReShadeCheck: TCheckBox;
     FVkSumiCheck: TCheckBox;
     FOptiScalerCheck: TCheckBox;
@@ -93,6 +94,7 @@ type
     property MangoCheck: TCheckBox read FMangoCheck;
     property VkNemuCheck: TCheckBox read FVkNemuCheck;
     property VkBasaltCheck: TCheckBox read FVkBasaltCheck;
+    property VkPostCheck: TCheckBox read FVkPostCheck;
     property ReShadeCheck: TCheckBox read FReShadeCheck;
     property VkSumiCheck: TCheckBox read FVkSumiCheck;
     property OptiScalerCheck: TCheckBox read FOptiScalerCheck;
@@ -252,6 +254,7 @@ begin
       TConfigManager.SetFirstRunWizardCompleted(True);
       TConfigManager.SetModuleEnabled(MODULE_VKNEMU, False);
       TConfigManager.SetModuleEnabled(MODULE_VKBASALT, False);
+      TConfigManager.SetModuleEnabled(MODULE_VKPOST, False);
       TConfigManager.SetModuleEnabled(MODULE_RESHADE, False);
       TConfigManager.SetModuleEnabled(MODULE_VKSUMI, False);
       TConfigManager.SetModuleEnabled(MODULE_OPTISCALER, False);
@@ -720,6 +723,7 @@ begin
 
   TConfigManager.SetModuleEnabled(MODULE_VKNEMU, FVkNemuCheck.Checked);
   TConfigManager.SetModuleEnabled(MODULE_VKBASALT, FVkBasaltCheck.Checked);
+  TConfigManager.SetModuleEnabled(MODULE_VKPOST, FVkPostCheck.Checked);
   TConfigManager.SetModuleEnabled(MODULE_RESHADE, FReShadeCheck.Checked);
   TConfigManager.SetModuleEnabled(MODULE_VKSUMI, FVkSumiCheck.Checked);
 
@@ -731,7 +735,7 @@ begin
   TConfigManager.SetModuleEnabled(MODULE_MAKO, FMakoCheck.Checked);
   TConfigManager.SetModuleEnabled(MODULE_AFMF, FAfmfCheck.Checked);
 
-  PPEnabled := FVkBasaltCheck.Checked or FReShadeCheck.Checked or FVkSumiCheck.Checked;
+  PPEnabled := FVkBasaltCheck.Checked or FVkPostCheck.Checked or FReShadeCheck.Checked or FVkSumiCheck.Checked;
   UpscalersEnabled := FOptiScalerCheck.Checked or FDlssEnablerCheck.Checked or FHelixSRCheck.Checked;
   FGEnabled := FLsfgVkCheck.Checked or FMakoCheck.Checked or FAfmfCheck.Checked;
 
@@ -741,6 +745,7 @@ begin
 
   // Remove user-space layers and binaries for unselected modules
   if not FVkBasaltCheck.Checked then UninstallUserModule(MODULE_VKBASALT);
+  if not FVkPostCheck.Checked then UninstallUserModule(MODULE_VKPOST);
   if not FReShadeCheck.Checked then UninstallUserModule(MODULE_RESHADE);
   if not FVkSumiCheck.Checked then UninstallUserModule(MODULE_VKSUMI);
 
@@ -1024,6 +1029,9 @@ begin
   CreateLibraryCard('vkBasalt',
     'Vulkan post-processing layer for Native Linux & Proton games (CAS, FXAA, custom shaders).',
     FVkBasaltCheck, False, TConfigManager.IsModuleEnabled(MODULE_VKBASALT, False));
+  CreateLibraryCard('vkPost',
+    'Modern Vulkan, OpenGL & Proton post-processing layer (ReShade 6.9, Wayland, live reload).',
+    FVkPostCheck, False, TConfigManager.IsModuleEnabled(MODULE_VKPOST, False));
   CreateLibraryCard('ReShade',
     'ReShade 64-bit runtime and shader packages for Windows / Proton games only.',
     FReShadeCheck, False, TConfigManager.IsModuleEnabled(MODULE_RESHADE, False));
