@@ -814,8 +814,9 @@ type
     FCaptureForm:       TForm;
     FCaptureRightShift: Boolean;
     FCaptureRightCtrl:  Boolean;
-    FCaptureRightAlt:   Boolean;
-    FCaptureRightSuper: Boolean;
+    FCaptureRightAlt:         Boolean;
+    FCaptureRightSuper:       Boolean;
+    FCaptureLastNativeKeySym: LongWord;
     {$IFDEF LCLqt6}
     FCaptureEventHook:  QObject_hookH;
     {$ENDIF}
@@ -9884,10 +9885,11 @@ end;
 
 procedure Tgoverlayform.ResetCaptureModifierState;
 begin
-  FCaptureRightShift := False;
-  FCaptureRightCtrl  := False;
-  FCaptureRightAlt   := False;
-  FCaptureRightSuper := False;
+  FCaptureRightShift       := False;
+  FCaptureRightCtrl        := False;
+  FCaptureRightAlt         := False;
+  FCaptureRightSuper       := False;
+  FCaptureLastNativeKeySym := 0;
 end;
 
 procedure Tgoverlayform.TrackCaptureNativeKeySym(ANativeVirtualKey: LongWord; AIsPress: Boolean);
@@ -9899,6 +9901,10 @@ begin
     $FE03: FCaptureRightAlt   := AIsPress; // XK_Alt_R / XK_ISO_Level3_Shift
     $FFEC: FCaptureRightSuper := AIsPress; // XK_Super_R
   end;
+  if AIsPress and (ANativeVirtualKey <> 0) and
+     not (((ANativeVirtualKey >= $FFE1) and (ANativeVirtualKey <= $FFEE)) or
+          (ANativeVirtualKey = $FE03) or (ANativeVirtualKey = $FF7E)) then
+    FCaptureLastNativeKeySym := ANativeVirtualKey;
 end;
 
 {$IFDEF LCLqt6}
@@ -9917,6 +9923,7 @@ end;
 procedure Tgoverlayform.CaptureFormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
 var
   KeyStr, ModStr, FinalStr: string;
+  SymPtr: PChar;
 begin
   KeyStr := '';
   ModStr := '';
@@ -10001,37 +10008,19 @@ begin
       ModStr := ModStr + 'Super_L+';
   end;
 
-  if (Key >= VK_A) and (Key <= VK_Z) then
-    KeyStr := Chr(Key)
-  else if (Key >= VK_0) and (Key <= VK_9) then
-    KeyStr := Chr(Key)
-  else if (Key >= VK_NUMPAD0) and (Key <= VK_NUMPAD9) then
-    KeyStr := 'KP_' + IntToStr(Key - VK_NUMPAD0)
-  else if (Key >= VK_F1) and (Key <= VK_F24) then
-    KeyStr := 'F' + IntToStr(Key - VK_F1 + 1)
-  else
+  KeyStr := VirtualKeyToX11KeySymName(Key);
+  if (KeyStr = '') and (FCaptureLastNativeKeySym <> 0) then
   begin
-    case Key of
-      VK_SPACE:  KeyStr := 'space';
-      VK_RETURN: KeyStr := 'Return';
-      VK_TAB:    KeyStr := 'Tab';
-      VK_INSERT: KeyStr := 'Insert';
-      VK_DELETE: KeyStr := 'Delete';
-      VK_HOME:   KeyStr := 'Home';
-      VK_END:    KeyStr := 'End';
-      VK_PRIOR:  KeyStr := 'Page_Up';
-      VK_NEXT:   KeyStr := 'Page_Down';
-      VK_UP:     KeyStr := 'Up';
-      VK_DOWN:   KeyStr := 'Down';
-      VK_LEFT:   KeyStr := 'Left';
-      VK_RIGHT:  KeyStr := 'Right';
-      186:       KeyStr := 'semicolon';
-      188:       KeyStr := 'comma';
-      190:       KeyStr := 'period';
-    else
-      Exit;
+    SymPtr := XKeysymToString(FCaptureLastNativeKeySym);
+    if SymPtr <> nil then
+    begin
+      KeyStr := string(SymPtr);
+      if (KeyStr = 'NoSymbol') or (KeyStr = 'Escape') then
+        KeyStr := '';
     end;
   end;
+  if KeyStr = '' then
+    Exit;
 
   FinalStr := ModStr + KeyStr;
 

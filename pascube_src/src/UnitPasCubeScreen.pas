@@ -478,10 +478,20 @@ begin
 end;
 
 function GetLogDir: string;
+var
+  DataHome, HomeDir: string;
 begin
-  Result := GetEnvironmentVariable('HOME') + '/.local/share/goverlay/logs';
-  if Result = '/.local/share/goverlay/logs' then
-    Result := '/tmp/goverlay/logs';
+  DataHome := GetEnvironmentVariable('XDG_DATA_HOME');
+  if DataHome <> '' then
+    Result := IncludeTrailingPathDelimiter(DataHome) + 'goverlay/logs'
+  else
+  begin
+    HomeDir := GetEnvironmentVariable('HOME');
+    if HomeDir <> '' then
+      Result := IncludeTrailingPathDelimiter(HomeDir) + '.local/share/goverlay/logs'
+    else
+      Result := '/tmp/goverlay/logs';
+  end;
 end;
 
 function GetLogFilePath(const AFileName: string): string;

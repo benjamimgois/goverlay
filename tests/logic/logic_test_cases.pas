@@ -286,6 +286,7 @@ type
     procedure TestUninstallUserModulesAndLayers;
     procedure TestCleanProfileDefaultsUpscalerToNone;
     procedure TestFlatpakLayerAndExtensionDetection;
+    procedure TestVirtualKeyToX11KeySymName;
   end;
 
   TOptiScalerNightlyUpdateTests = class(TTestCase)
@@ -310,6 +311,8 @@ type
   published
     procedure TestSharedHostConfigAlignedInsideFlatpak;
     procedure TestAppDataAlignedToXdgDataHomeInsideFlatpak;
+    procedure TestAppCacheAlignedToXdgCacheHomeInsideFlatpak;
+    procedure TestUserConfigDirHonorsNonExistentXdgConfigHome;
     procedure TestHostXdgOverridesHonored;
   end;
 
@@ -421,7 +424,7 @@ type
 implementation
 
 uses
-  themeunit, configfile, configkeys, test_isolation, overlay_config, overlay_utils, configmanager, IniFiles, optiscaler_update, apputils, bgmod_resources, Process, BaseUnix, systemdetector, mangohud_ui, mangohud_next_config, mangohud_next_themes, mangohud_next_discovery, lossless_scaling_tab, Graphics, FileUtil, constants, game_discovery, tzguard, gamepad_input, fpjson;
+  themeunit, configfile, configkeys, test_isolation, overlay_config, overlay_utils, configmanager, IniFiles, optiscaler_update, apputils, bgmod_resources, Process, BaseUnix, systemdetector, mangohud_ui, mangohud_next_config, mangohud_next_themes, mangohud_next_discovery, lossless_scaling_tab, Graphics, LCLType, FileUtil, constants, game_discovery, tzguard, gamepad_input, fpjson;
 
 procedure TDriverPreferenceTests.TestRoundTrip;
 begin
@@ -9669,6 +9672,44 @@ begin
   end;
 end;
 
+procedure TGoverlayLogicTests.TestVirtualKeyToX11KeySymName;
+begin
+  // Issue #533 reported keys
+  AssertEquals('VK_OEM_3 maps to grave', 'grave', VirtualKeyToX11KeySymName(VK_OEM_3));
+  AssertEquals('VK_OEM_2 maps to slash', 'slash', VirtualKeyToX11KeySymName(VK_OEM_2));
+  AssertEquals('VK_OEM_5 maps to backslash', 'backslash', VirtualKeyToX11KeySymName(VK_OEM_5));
+  AssertEquals('VK_PAUSE maps to Pause', 'Pause', VirtualKeyToX11KeySymName(VK_PAUSE));
+  AssertEquals('VK_OEM_MINUS maps to minus', 'minus', VirtualKeyToX11KeySymName(VK_OEM_MINUS));
+  AssertEquals('VK_OEM_PLUS maps to equal', 'equal', VirtualKeyToX11KeySymName(VK_OEM_PLUS));
+  AssertEquals('VK_OEM_4 maps to bracketleft', 'bracketleft', VirtualKeyToX11KeySymName(VK_OEM_4));
+  AssertEquals('VK_OEM_6 maps to bracketright', 'bracketright', VirtualKeyToX11KeySymName(VK_OEM_6));
+  AssertEquals('VK_BACK maps to BackSpace', 'BackSpace', VirtualKeyToX11KeySymName(VK_BACK));
+  AssertEquals('VK_OEM_7 maps to apostrophe', 'apostrophe', VirtualKeyToX11KeySymName(VK_OEM_7));
+
+  // Numpad operators and special keys
+  AssertEquals('VK_ADD maps to KP_Add', 'KP_Add', VirtualKeyToX11KeySymName(VK_ADD));
+  AssertEquals('VK_SUBTRACT maps to KP_Subtract', 'KP_Subtract', VirtualKeyToX11KeySymName(VK_SUBTRACT));
+  AssertEquals('VK_MULTIPLY maps to KP_Multiply', 'KP_Multiply', VirtualKeyToX11KeySymName(VK_MULTIPLY));
+  AssertEquals('VK_DIVIDE maps to KP_Divide', 'KP_Divide', VirtualKeyToX11KeySymName(VK_DIVIDE));
+  AssertEquals('VK_DECIMAL maps to KP_Decimal', 'KP_Decimal', VirtualKeyToX11KeySymName(VK_DECIMAL));
+  AssertEquals('VK_SNAPSHOT maps to Print', 'Print', VirtualKeyToX11KeySymName(VK_SNAPSHOT));
+  AssertEquals('VK_SCROLL maps to Scroll_Lock', 'Scroll_Lock', VirtualKeyToX11KeySymName(VK_SCROLL));
+
+  // Existing core keys
+  AssertEquals('VK_A maps to A', 'A', VirtualKeyToX11KeySymName(VK_A));
+  AssertEquals('VK_0 maps to 0', '0', VirtualKeyToX11KeySymName(VK_0));
+  AssertEquals('VK_F12 maps to F12', 'F12', VirtualKeyToX11KeySymName(VK_F12));
+  AssertEquals('VK_NUMPAD5 maps to KP_5', 'KP_5', VirtualKeyToX11KeySymName(VK_NUMPAD5));
+  AssertEquals('VK_SPACE maps to space', 'space', VirtualKeyToX11KeySymName(VK_SPACE));
+  AssertEquals('VK_OEM_1 maps to semicolon', 'semicolon', VirtualKeyToX11KeySymName(VK_OEM_1));
+  AssertEquals('VK_OEM_COMMA maps to comma', 'comma', VirtualKeyToX11KeySymName(VK_OEM_COMMA));
+  AssertEquals('VK_OEM_PERIOD maps to period', 'period', VirtualKeyToX11KeySymName(VK_OEM_PERIOD));
+
+  // Modifiers and unknown keys return empty string
+  AssertEquals('VK_SHIFT returns empty', '', VirtualKeyToX11KeySymName(VK_SHIFT));
+  AssertEquals('Unknown key 0 returns empty', '', VirtualKeyToX11KeySymName(0));
+end;
+
 procedure TOptiScalerNightlyUpdateTests.TestNormalizeOptiScalerTagPrefixes;
 begin
   AssertEquals('nightly- prefix stripped', '20261126',
@@ -10060,6 +10101,57 @@ begin
     setenv('FLATPAK_ID', PChar(OldFlatpakId), 1);
     setenv('HOST_XDG_DATA_HOME', PChar(OldHostData), 1);
     setenv('XDG_DATA_HOME', PChar(OldXdgData), 1);
+  end;
+end;
+
+procedure TFlatpakPathAlignmentTests.TestAppCacheAlignedToXdgCacheHomeInsideFlatpak;
+var
+  OldFlatpakId, OldHostCache, OldXdgCache, SandboxCache, CustomCache: string;
+begin
+  OldFlatpakId := GetEnvironmentVariable('FLATPAK_ID');
+  OldHostCache := GetEnvironmentVariable('HOST_XDG_CACHE_HOME');
+  OldXdgCache := GetEnvironmentVariable('XDG_CACHE_HOME');
+  SandboxCache := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME')) +
+    '.var/app/io.github.benjamimgois.goverlay/cache';
+  CustomCache := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME')) + 'custom_host_cache';
+  try
+    setenv('FLATPAK_ID', 'io.github.benjamimgois.goverlay', 1);
+    setenv('HOST_XDG_CACHE_HOME', '', 1);
+    setenv('XDG_CACHE_HOME', PChar(SandboxCache), 1);
+
+    AssertEquals('GetGOverlayCacheDir resolves to XDG_CACHE_HOME/goverlay',
+      IncludeTrailingPathDelimiter(SandboxCache) + 'goverlay',
+      GetGOverlayCacheDir());
+
+    setenv('HOST_XDG_CACHE_HOME', PChar(CustomCache), 1);
+    AssertEquals('HOST_XDG_CACHE_HOME honored by GetGOverlayCacheDir',
+      IncludeTrailingPathDelimiter(CustomCache) + 'goverlay',
+      GetGOverlayCacheDir());
+  finally
+    setenv('FLATPAK_ID', PChar(OldFlatpakId), 1);
+    setenv('HOST_XDG_CACHE_HOME', PChar(OldHostCache), 1);
+    setenv('XDG_CACHE_HOME', PChar(OldXdgCache), 1);
+  end;
+end;
+
+procedure TFlatpakPathAlignmentTests.TestUserConfigDirHonorsNonExistentXdgConfigHome;
+var
+  OldXdgCfg, MissingCfg: string;
+begin
+  OldXdgCfg := GetEnvironmentVariable('XDG_CONFIG_HOME');
+  MissingCfg := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME')) +
+    'definitely_nonexistent_xdg_config_home';
+  try
+    if DirectoryExists(MissingCfg) then
+      RemoveDir(MissingCfg);
+    setenv('XDG_CONFIG_HOME', PChar(MissingCfg), 1);
+
+    AssertEquals('TConfigManager.GetGoverlayFolder honors non-existent XDG_CONFIG_HOME',
+      IncludeTrailingPathDelimiter(MissingCfg) + 'goverlay', TConfigManager.GetGoverlayFolder);
+    AssertEquals('overlay_utils.GetUserConfigDir honors non-existent XDG_CONFIG_HOME',
+      MissingCfg, overlay_utils.GetUserConfigDir());
+  finally
+    setenv('XDG_CONFIG_HOME', PChar(OldXdgCfg), 1);
   end;
 end;
 

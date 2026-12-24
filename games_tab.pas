@@ -920,7 +920,7 @@ begin
   Result := False;
 
   HomeDir := IncludeTrailingPathDelimiter(GetUserDir);
-  CustomDir := HomeDir + '.cache/goverlay/custom_covers/';
+  CustomDir := IncludeTrailingPathDelimiter(GetGOverlayCacheDir()) + 'custom_covers/';
 
   Exts[0] := '.png';
   Exts[1] := '.jpg';
@@ -962,7 +962,7 @@ begin
     if FileExists(Candidate) and (FileSize(Candidate) > 0) then Exit(Candidate);
   end;
 
-  Candidate := IncludeTrailingPathDelimiter(AHomeDir) + '.cache/goverlay/covers/' + AAppID + '.jpg';
+  Candidate := IncludeTrailingPathDelimiter(GetGOverlayCacheDir()) + 'covers/' + AAppID + '.jpg';
   if FileExists(Candidate) and (FileSize(Candidate) > 0) then
     Result := Candidate;
 end;
@@ -1266,7 +1266,7 @@ begin
   end;
 
   // 6. GOverlay automatic non-Steam cover cache (fallback after launcher covers)
-  NonSteamDir := HomeDir + '.cache/goverlay/nonsteam_covers/';
+  NonSteamDir := IncludeTrailingPathDelimiter(GetGOverlayCacheDir()) + 'nonsteam_covers/';
   if CheckExts(NonSteamDir + SanitizedName) then Exit(True);
   if (SanitizedName <> AGameName) and CheckExts(NonSteamDir + AGameName) then Exit(True);
 end;
@@ -2776,9 +2776,9 @@ begin
       FBuildHomeDir := IncludeTrailingPathDelimiter(GetUserDir)
     else
       FBuildHomeDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME'));
-    FBuildCacheDir := FBuildHomeDir + '.cache/goverlay/covers/';
+    FBuildCacheDir := IncludeTrailingPathDelimiter(GetGOverlayCacheDir()) + 'covers/';
     ForceDirectories(FBuildCacheDir);
-    FBuildNonSteamCacheDir := GetUserDir + '.cache/goverlay/nonsteam_covers/';
+    FBuildNonSteamCacheDir := IncludeTrailingPathDelimiter(GetGOverlayCacheDir()) + 'nonsteam_covers/';
     ForceDirectories(FBuildNonSteamCacheDir);
 
     if Length(AGames) = 0 then
@@ -2912,9 +2912,9 @@ begin
     HomeDir := IncludeTrailingPathDelimiter(GetUserDir)
   else
     HomeDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME'));
-  CacheDir := HomeDir + '.cache/goverlay/covers/';
+  CacheDir := IncludeTrailingPathDelimiter(GetGOverlayCacheDir()) + 'covers/';
   ForceDirectories(CacheDir);
-  NonSteamCacheDir := GetUserDir + '.cache/goverlay/nonsteam_covers/';
+  NonSteamCacheDir := IncludeTrailingPathDelimiter(GetGOverlayCacheDir()) + 'nonsteam_covers/';
   ForceDirectories(NonSteamCacheDir);
 
   SetLength(DiscoveredGames, 0);
@@ -4639,8 +4639,8 @@ begin
       Exit;
     end;
 
-    CustomCacheDir := IncludeTrailingPathDelimiter(GetUserDir) + '.cache/goverlay/custom_covers/';
-    NonSteamCacheDir := IncludeTrailingPathDelimiter(GetUserDir) + '.cache/goverlay/nonsteam_covers/';
+    CustomCacheDir := IncludeTrailingPathDelimiter(GetGOverlayCacheDir()) + 'custom_covers/';
+    NonSteamCacheDir := IncludeTrailingPathDelimiter(GetGOverlayCacheDir()) + 'nonsteam_covers/';
     ForceDirectories(CustomCacheDir);
     ForceDirectories(NonSteamCacheDir);
     SanitizedName := SanitizeFileName(GameName);
@@ -4723,8 +4723,8 @@ begin
       Exit;
     end;
 
-    CustomCacheDir := IncludeTrailingPathDelimiter(GetUserDir) + '.cache/goverlay/custom_covers/';
-    NonSteamCacheDir := IncludeTrailingPathDelimiter(GetUserDir) + '.cache/goverlay/nonsteam_covers/';
+    CustomCacheDir := IncludeTrailingPathDelimiter(GetGOverlayCacheDir()) + 'custom_covers/';
+    NonSteamCacheDir := IncludeTrailingPathDelimiter(GetGOverlayCacheDir()) + 'nonsteam_covers/';
     ForceDirectories(CustomCacheDir);
     ForceDirectories(NonSteamCacheDir);
     SanitizedName := SanitizeFileName(GameName);
@@ -4879,8 +4879,8 @@ begin
     else
       HomeDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME'));
 
-    CustomCacheDir := IncludeTrailingPathDelimiter(GetUserDir) + '.cache/goverlay/custom_covers/';
-    NonSteamCacheDir := IncludeTrailingPathDelimiter(GetUserDir) + '.cache/goverlay/nonsteam_covers/';
+    CustomCacheDir := IncludeTrailingPathDelimiter(GetGOverlayCacheDir()) + 'custom_covers/';
+    NonSteamCacheDir := IncludeTrailingPathDelimiter(GetGOverlayCacheDir()) + 'nonsteam_covers/';
     SanitizedName := SanitizeFileName(GameName);
 
     Exts[0] := '.png';

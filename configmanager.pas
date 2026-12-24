@@ -260,15 +260,26 @@ type
 
 implementation
 
+function c_getenv(name: PChar): PChar; cdecl; external 'c' name 'getenv';
+
+function GetLiveEnv(const AName: string): string;
+var
+  Val: PChar;
+begin
+  Val := c_getenv(PChar(AName));
+  if Val <> nil then
+    Result := string(Val)
+  else
+    Result := '';
+end;
+
 class function TConfigManager.GetUserConfigDir: string;
 var
   UserConfig: String;
 begin
-  UserConfig := GetEnvironmentVariable('XDG_CONFIG_HOME');
-  if not DirectoryExists(UserConfig) then
-  begin
+  UserConfig := GetLiveEnv('XDG_CONFIG_HOME');
+  if UserConfig = '' then
     UserConfig := GetUserDir + '.config';
-  end;
   Result := UserConfig;
 end;
 
@@ -709,19 +720,6 @@ end;
 // ============================================================================
 // XDG / Flatpak-Aware Path Helpers
 // ============================================================================
-
-function c_getenv(name: PChar): PChar; cdecl; external 'c' name 'getenv';
-
-function GetLiveEnv(const AName: string): string;
-var
-  Val: PChar;
-begin
-  Val := c_getenv(PChar(AName));
-  if Val <> nil then
-    Result := string(Val)
-  else
-    Result := '';
-end;
 
 class function TConfigManager.GetHostConfigDir: string;
 var

@@ -5,7 +5,7 @@ unit overlay_utils;
 interface
 
 uses
-  Classes, SysUtils, StdCtrls, Graphics, Types, FileUtil, StrUtils, process,
+  Classes, SysUtils, StdCtrls, Graphics, Types, FileUtil, StrUtils, process, LCLType,
   systemdetector, apputils;
 
 var
@@ -18,7 +18,9 @@ function GetVkPostConfigDir(): String;
 function GetVkSumiConfigDir(): String;
 function GetGOverlayConfigDir(): String;
 function GetGOverlayDataDir(): String;
+function GetGOverlayCacheDir(): String;
 function GetEnvironmentDConfigDir(): String;
+function VirtualKeyToX11KeySymName(AKey: Word): String;
 
 function IsMangoHudGloballyEnabled(AUseNext: Boolean = False): Boolean;
 procedure EnableMangoHudGlobally(AUseNext: Boolean = False);
@@ -33,18 +35,6 @@ procedure GetNetworkInterfaces(ComboBox: TComboBox);
 
 implementation
 
-function GetUserConfigDir(): String;
-var
-  UserConfig: String;
-begin
-  UserConfig := GetEnvironmentVariable('XDG_CONFIG_HOME');
-  if not DirectoryExists(UserConfig) then
-  begin
-    UserConfig := GetUserDir + '.config';
-  end;
-  Result := UserConfig;
-end;
-
 function c_getenv(name: PChar): PChar; cdecl; external 'c' name 'getenv';
 
 function GetLiveEnv(const AName: string): String;
@@ -56,6 +46,16 @@ begin
     Result := string(Val)
   else
     Result := '';
+end;
+
+function GetUserConfigDir(): String;
+var
+  UserConfig: String;
+begin
+  UserConfig := GetLiveEnv('XDG_CONFIG_HOME');
+  if UserConfig = '' then
+    UserConfig := GetUserDir + '.config';
+  Result := UserConfig;
 end;
 
 function ResolveSharedHostConfigDir(const SubDir: String): String;
@@ -101,9 +101,9 @@ function GetGOverlayConfigDir(): String;
 var
   ConfigHome: String;
 begin
-  ConfigHome := GetEnvironmentVariable('HOST_XDG_CONFIG_HOME');
+  ConfigHome := GetLiveEnv('HOST_XDG_CONFIG_HOME');
   if ConfigHome = '' then
-    ConfigHome := GetEnvironmentVariable('XDG_CONFIG_HOME');
+    ConfigHome := GetLiveEnv('XDG_CONFIG_HOME');
   if ConfigHome = '' then
     ConfigHome := GetUserDir + '.config';
   Result := IncludeTrailingPathDelimiter(ConfigHome) + 'goverlay';
@@ -119,6 +119,18 @@ begin
   if DataHome = '' then
     DataHome := GetUserDir + '.local/share';
   Result := IncludeTrailingPathDelimiter(DataHome) + 'goverlay';
+end;
+
+function GetGOverlayCacheDir(): String;
+var
+  CacheHome: String;
+begin
+  CacheHome := GetLiveEnv('HOST_XDG_CACHE_HOME');
+  if CacheHome = '' then
+    CacheHome := GetLiveEnv('XDG_CACHE_HOME');
+  if CacheHome = '' then
+    CacheHome := GetUserDir + '.cache';
+  Result := IncludeTrailingPathDelimiter(CacheHome) + 'goverlay';
 end;
 
 function GetEnvironmentDConfigDir(): String;
@@ -336,6 +348,57 @@ begin
       end;
     finally
       FontDirs.Free;
+    end;
+  end;
+end;
+
+function VirtualKeyToX11KeySymName(AKey: Word): String;
+begin
+  Result := '';
+  if (AKey >= VK_A) and (AKey <= VK_Z) then
+    Result := Chr(AKey)
+  else if (AKey >= VK_0) and (AKey <= VK_9) then
+    Result := Chr(AKey)
+  else if (AKey >= VK_NUMPAD0) and (AKey <= VK_NUMPAD9) then
+    Result := 'KP_' + IntToStr(AKey - VK_NUMPAD0)
+  else if (AKey >= VK_F1) and (AKey <= VK_F24) then
+    Result := 'F' + IntToStr(AKey - VK_F1 + 1)
+  else
+  begin
+    case AKey of
+      VK_BACK:       Result := 'BackSpace';
+      VK_TAB:        Result := 'Tab';
+      VK_RETURN:     Result := 'Return';
+      VK_PAUSE:      Result := 'Pause';
+      VK_SPACE:      Result := 'space';
+      VK_PRIOR:      Result := 'Page_Up';
+      VK_NEXT:       Result := 'Page_Down';
+      VK_END:        Result := 'End';
+      VK_HOME:       Result := 'Home';
+      VK_LEFT:       Result := 'Left';
+      VK_UP:         Result := 'Up';
+      VK_RIGHT:      Result := 'Right';
+      VK_DOWN:       Result := 'Down';
+      VK_SNAPSHOT:   Result := 'Print';
+      VK_INSERT:     Result := 'Insert';
+      VK_DELETE:     Result := 'Delete';
+      VK_MULTIPLY:   Result := 'KP_Multiply';
+      VK_ADD:        Result := 'KP_Add';
+      VK_SUBTRACT:   Result := 'KP_Subtract';
+      VK_DECIMAL:    Result := 'KP_Decimal';
+      VK_DIVIDE:     Result := 'KP_Divide';
+      VK_SCROLL:     Result := 'Scroll_Lock';
+      VK_OEM_1:      Result := 'semicolon';
+      VK_OEM_PLUS:   Result := 'equal';
+      VK_OEM_COMMA:  Result := 'comma';
+      VK_OEM_MINUS:  Result := 'minus';
+      VK_OEM_PERIOD: Result := 'period';
+      VK_OEM_2:      Result := 'slash';
+      VK_OEM_3:      Result := 'grave';
+      VK_OEM_4:      Result := 'bracketleft';
+      VK_OEM_5:      Result := 'backslash';
+      VK_OEM_6:      Result := 'bracketright';
+      VK_OEM_7:      Result := 'apostrophe';
     end;
   end;
 end;

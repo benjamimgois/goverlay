@@ -1310,7 +1310,7 @@ end;
 
 function TVkPostTabHelper.GetShadersRootDir: string;
 begin
-  Result := IncludeTrailingPathDelimiter(GetUserDir) + '.local/share/goverlay/reshade/shaders';
+  Result := IncludeTrailingPathDelimiter(GetGOverlayDataDir()) + 'reshade/shaders';
 end;
 
 procedure TVkPostTabHelper.ClearFxUniformCache;

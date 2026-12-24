@@ -1282,7 +1282,7 @@ begin
   FS := DefaultFormatSettings;
   FS.DecimalSeparator := '.';
 
-  ShadersRoot := IncludeTrailingPathDelimiter(GetUserDir) + '.local/share/goverlay/reshade/shaders';
+  ShadersRoot := IncludeTrailingPathDelimiter(GetGOverlayDataDir()) + 'reshade/shaders';
   if Trim(Settings.ReshadeIncludePath) <> '' then
     IncPath := Trim(Settings.ReshadeIncludePath)
   else
