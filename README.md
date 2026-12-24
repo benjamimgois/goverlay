@@ -156,6 +156,9 @@ goverlay
 
 ## Uninstalling
 
+<details>
+<summary><strong>Click to view manual uninstall instructions</strong></summary>
+
 To completely remove Goverlay and every layer/runtime it downloaded or installed in your user directory:
 
 ### 1. Remove Goverlay
@@ -287,6 +290,8 @@ rm -rf \
 
 > [!TIP]
 > If you configured games in Steam, Lutris, or Heroic with the `bgmod` wrapper (`...bgmod %command%`), remove it from each game's launch options as well. You can also run `bgmod-uninstaller` beforehand to remove injected DLLs and restore original backups in game folders.
+
+</details>
 
 ---
 
