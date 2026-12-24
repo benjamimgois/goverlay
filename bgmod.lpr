@@ -5510,7 +5510,8 @@ var
   ReExecArgs: array of PChar;
   ReExecStrs: array of string;
   IsUnifiedLaunch, RuntimeProfileOn, GameDirResolved: Boolean;
-  GameConfigRoot, IdentityReason, SteamIdVal, HeroicIdVal, UmuIdVal, MatchedPath, CustomOverrideDir: string;
+  GameConfigRoot, IdentityReason, SteamIdVal, SteamIdSource, HeroicIdVal, UmuIdVal, MatchedPath, CustomOverrideDir: string;
+  ArgAppIdVal, FallbackArgAppId, SteamGameIdRaw, SteamGameIdShortcutVal, SteamGameIdPlainVal, EnvSteamAppId, EnvCompatAppId: string;
   GamesIndex: TBgmodGameIndexArray;
   IdxPos: Integer;
   GameId64: QWord;
@@ -5684,37 +5685,80 @@ begin
     IdentityReason := '';
     MatchedPath := '';
 
-    // Layer 1: Steam AppID (native/Proton or non-Steam shortcut AppId= / 64-bit SteamGameId)
-    SteamIdVal := Trim(GetEnvironmentVariable('SteamAppId'));
-    if (SteamIdVal = '') or (SteamIdVal = '0') then
-      SteamIdVal := Trim(GetEnvironmentVariable('STEAM_COMPAT_APP_ID'));
-    if (SteamIdVal = '') or (SteamIdVal = '0') then
+    // Layer 1: Steam AppID (prefer authoritative AppId= arg and 64-bit shortcut SteamGameId over env vars)
+    ArgAppIdVal := '';
+    FallbackArgAppId := '';
+    for IdxPos := 1 to ParamCount do
     begin
-      for IdxPos := 1 to ParamCount do
+      TempStr := Trim(ParamStr(IdxPos));
+      if (Length(TempStr) > 6) and SameText(Copy(TempStr, 1, 6), 'AppId=') then
       begin
-        TempStr := Trim(ParamStr(IdxPos));
-        if (Length(TempStr) > 6) and SameText(Copy(TempStr, 1, 6), 'AppId=') then
+        TempStr := Trim(Copy(TempStr, 7, MaxInt));
+        if (TempStr <> '') and (TempStr <> '0') then
         begin
-          TempStr := Trim(Copy(TempStr, 7, MaxInt));
-          if (TempStr <> '') and (TempStr <> '0') then
+          if (IdxPos > 1) and SameText(Trim(ParamStr(IdxPos - 1)), 'SteamLaunch') then
           begin
-            SteamIdVal := TempStr;
+            ArgAppIdVal := TempStr;
             Break;
-          end;
+          end
+          else if FallbackArgAppId = '' then
+            FallbackArgAppId := TempStr;
         end;
       end;
     end;
-    if (SteamIdVal = '') or (SteamIdVal = '0') then
+    if ArgAppIdVal = '' then
+      ArgAppIdVal := FallbackArgAppId;
+
+    SteamGameIdShortcutVal := '';
+    SteamGameIdPlainVal := '';
+    SteamGameIdRaw := Trim(GetEnvironmentVariable('SteamGameId'));
+    if (SteamGameIdRaw <> '') and TryStrToQWord(SteamGameIdRaw, GameId64) and
+       ((GameId64 and QWord($FFFFFFFF)) = QWord($02000000)) then
     begin
-      SteamIdVal := Trim(GetEnvironmentVariable('SteamGameId'));
-      if (SteamIdVal <> '') and TryStrToQWord(SteamIdVal, GameId64) then
-      begin
-        if (GameId64 and QWord($FFFFFFFF)) = QWord($02000000) then
-          SteamIdVal := IntToStr(GameId64 shr 32);
-      end;
+      TempStr := IntToStr(GameId64 shr 32);
+      if (TempStr <> '') and (TempStr <> '0') then
+        SteamGameIdShortcutVal := TempStr;
+    end
+    else if (SteamGameIdRaw <> '') and (SteamGameIdRaw <> '0') then
+      SteamGameIdPlainVal := SteamGameIdRaw;
+
+    EnvSteamAppId := Trim(GetEnvironmentVariable('SteamAppId'));
+    EnvCompatAppId := Trim(GetEnvironmentVariable('STEAM_COMPAT_APP_ID'));
+
+    if (ArgAppIdVal <> '') or (SteamGameIdRaw <> '') or
+       (EnvSteamAppId <> '') or (EnvCompatAppId <> '') then
+      Log('Steam identity candidates: AppIdArg=' + ArgAppIdVal +
+        ', SteamGameId=' + SteamGameIdRaw +
+        ', SteamAppId=' + EnvSteamAppId +
+        ', STEAM_COMPAT_APP_ID=' + EnvCompatAppId);
+
+    SteamIdVal := '';
+    SteamIdSource := '';
+    if ArgAppIdVal <> '' then
+    begin
+      SteamIdVal := ArgAppIdVal;
+      SteamIdSource := 'AppId';
+    end
+    else if SteamGameIdShortcutVal <> '' then
+    begin
+      SteamIdVal := SteamGameIdShortcutVal;
+      SteamIdSource := 'SteamGameId';
+    end
+    else if (EnvSteamAppId <> '') and (EnvSteamAppId <> '0') then
+    begin
+      SteamIdVal := EnvSteamAppId;
+      SteamIdSource := 'SteamAppId';
+    end
+    else if (EnvCompatAppId <> '') and (EnvCompatAppId <> '0') then
+    begin
+      SteamIdVal := EnvCompatAppId;
+      SteamIdSource := 'STEAM_COMPAT_APP_ID';
+    end
+    else if SteamGameIdPlainVal <> '' then
+    begin
+      SteamIdVal := SteamGameIdPlainVal;
+      SteamIdSource := 'SteamGameId';
     end;
-    if SteamIdVal = '0' then
-      SteamIdVal := '';
 
     if SteamIdVal <> '' then
     begin
@@ -5726,7 +5770,7 @@ begin
         begin
           GameKey := GamesIndex[IdxPos].GameKey;
           GameDisplayName := GamesIndex[IdxPos].DisplayName;
-          IdentityReason := 'SteamAppId=' + SteamIdVal;
+          IdentityReason := SteamIdSource + '=' + SteamIdVal;
           Break;
         end;
       end;

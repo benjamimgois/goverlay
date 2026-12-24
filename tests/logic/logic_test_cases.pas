@@ -343,6 +343,7 @@ type
     procedure TestRuntimeProfileZeroOptOutAndLegacyExplicitPath;
     procedure TestConfigAppliedWrappersAndArgs;
     procedure TestSteamShortcutAppIdAndExeSubdirFallback;
+    procedure TestShortcutAppIdOverridesSteamAppIdEnv;
     procedure TestSystemFolderCandidatesIgnoredInPathMatch;
   end;
 
@@ -10908,6 +10909,113 @@ begin
     FileExists(DataRoot + 'logs/Other Old Game/bgmod.log'));
   AssertFalse('Unscanned .../EXE/ does not create logs/EXE/bgmod.log',
     FileExists(DataRoot + 'logs/EXE/bgmod.log'));
+end;
+
+procedure TBgmodUnifiedLauncherTests.TestShortcutAppIdOverridesSteamAppIdEnv;
+var
+  ExeDir, OutFile, Script, ReaperScript, ShortcutLogPath, BaseLogPath, OutText: string;
+  Entries: TGameIndexArray;
+  Proc: TProcess;
+  GameId64: QWord;
+  Lines: TStringList;
+begin
+  PrepareUnifiedBgmod('', []);
+  ExeDir := IsolatedHome + '/Games/Renegade Redux';
+  OutFile := IsolatedHome + '/ul_shortcut_override_out.txt';
+  Script := CreateGameScript(ExeDir, OutFile);
+  ReaperScript := IsolatedHome + '/fake_reaper.sh';
+  WriteTextFile(ReaperScript, ['#!' + FindTestHelperExecutable('sh'),
+    'while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done',
+    'if [ "$1" = "--" ]; then shift; fi',
+    'exec "$@"']);
+  fpChmod(PChar(ReaperScript), &755);
+
+  PrepareCustomProfile('Shortcut Mod', ExeDir, '', True);
+
+  SetLength(Entries, 2);
+  Entries[0] := Default(TGameIndexEntry);
+  Entries[0].GameKey := 'Base Steam Game';
+  Entries[0].DisplayName := 'Base Steam Game';
+  Entries[0].Source := 'steam';
+  Entries[0].LauncherId := '2229890';
+  Entries[0].InstallPath := IsolatedHome + '/Steam/steamapps/common/BaseGame';
+  Entries[0].RealPath := Entries[0].InstallPath;
+
+  Entries[1] := Default(TGameIndexEntry);
+  Entries[1].GameKey := 'Shortcut Mod';
+  Entries[1].DisplayName := 'Shortcut Mod';
+  Entries[1].Source := 'steam-shortcut';
+  Entries[1].LauncherId := '3434833610';
+  Entries[1].InstallPath := ExeDir;
+  Entries[1].RealPath := ResolveRealPathSafe(ExeDir);
+  AssertTrue(WriteGamesIndex(GetGamesIndexPath, Entries));
+
+  ShortcutLogPath := DataRoot + 'logs/Shortcut Mod/bgmod.log';
+  BaseLogPath := DataRoot + 'logs/Base Steam Game/bgmod.log';
+
+  // 1. CLI reaper SteamLaunch AppId= beats SteamAppId and STEAM_COMPAT_APP_ID env vars
+  if FileExists(OutFile) then DeleteFile(OutFile);
+  if FileExists(ShortcutLogPath) then DeleteFile(ShortcutLogPath);
+  if FileExists(BaseLogPath) then DeleteFile(BaseLogPath);
+  Proc := TProcess.Create(nil);
+  try
+    Proc.Executable := DataRoot + 'bgmod/bgmod';
+    Proc.Parameters.Add(ReaperScript);
+    Proc.Parameters.Add('SteamLaunch');
+    Proc.Parameters.Add('AppId=3434833610');
+    Proc.Parameters.Add('--');
+    Proc.Parameters.Add(Script);
+    Proc.Options := [poWaitOnExit];
+    Proc.Environment.Add('HOME=' + IsolatedHome);
+    Proc.Environment.Add('XDG_DATA_HOME=' + IsolatedHome + '/.local/share');
+    Proc.Environment.Add('XDG_CONFIG_HOME=' + IsolatedHome + '/.config');
+    Proc.Environment.Add('SteamAppId=2229890');
+    Proc.Environment.Add('STEAM_COMPAT_APP_ID=2229890');
+    Proc.Execute;
+    AssertEquals('bgmod should exit 0 for shortcut AppId= override', 0, Proc.ExitStatus);
+  finally
+    Proc.Free;
+  end;
+  AssertTrue('game script should write output file', FileExists(OutFile));
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(OutFile);
+    OutText := Trim(Lines.Text);
+    AssertTrue('Custom shortcut profile env should be applied via AppId= arg',
+      Pos(UL_GAME_MARKER_PREFIX + 'Shortcut Mod', OutText) = 1);
+    AssertTrue('AppId= arg resolves to Shortcut Mod log', FileExists(ShortcutLogPath));
+    AssertFalse('Base Steam Game log must not be created when AppId= identifies shortcut',
+      FileExists(BaseLogPath));
+    Lines.LoadFromFile(ShortcutLogPath);
+    AssertTrue('Log records AppId=3434833610 as match source',
+      Pos('AppId=3434833610', Lines.Text) > 0);
+    AssertTrue('Log records raw Steam identity candidates',
+      Pos('Steam identity candidates:', Lines.Text) > 0);
+  finally
+    Lines.Free;
+  end;
+
+  // 2. 64-bit shortcut SteamGameId beats SteamAppId and STEAM_COMPAT_APP_ID when AppId= arg is absent
+  if FileExists(ShortcutLogPath) then DeleteFile(ShortcutLogPath);
+  if FileExists(BaseLogPath) then DeleteFile(BaseLogPath);
+  GameId64 := (QWord(3434833610) shl 32) or QWord($02000000);
+  OutText := RunBgmodAt(DataRoot + 'bgmod/bgmod', Script, OutFile,
+    ['SteamAppId=2229890', 'STEAM_COMPAT_APP_ID=2229890', 'SteamGameId=' + UIntToStr(GameId64)]);
+  AssertTrue('Custom shortcut profile env should be applied via 64-bit SteamGameId',
+    Pos(UL_GAME_MARKER_PREFIX + 'Shortcut Mod', OutText) = 1);
+  AssertTrue('64-bit SteamGameId resolves to Shortcut Mod log', FileExists(ShortcutLogPath));
+  AssertFalse('Base Steam Game log must not be created when shortcut SteamGameId is present',
+    FileExists(BaseLogPath));
+
+  // 3. Regular Steam game still resolves via SteamAppId when no shortcut ID is present
+  if FileExists(ShortcutLogPath) then DeleteFile(ShortcutLogPath);
+  if FileExists(BaseLogPath) then DeleteFile(BaseLogPath);
+  OutText := RunBgmodAt(DataRoot + 'bgmod/bgmod', Script, OutFile,
+    ['SteamAppId=2229890']);
+  AssertTrue('Base Steam Game log should be created when only SteamAppId is set',
+    FileExists(BaseLogPath));
+  AssertEquals('Shortcut custom profile env should not be applied for base Steam game',
+    0, Pos(UL_GAME_MARKER_PREFIX + 'Shortcut Mod', OutText));
 end;
 
 procedure TBgmodUnifiedLauncherTests.TestSystemFolderCandidatesIgnoredInPathMatch;
