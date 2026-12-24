@@ -26,10 +26,25 @@ type
     CachePath: string;
     CardIndex: Integer;
   end;
+  TNonSteamCoverItemArray = array of TNonSteamCoverItem;
 
   TPortMapping = record
     PortName: string;
     GameName: string;
+  end;
+
+  TGamesTabHelper = class;
+
+  TGameDiscoveryThread = class(TThread)
+  private
+    FHelper: TGamesTabHelper;
+    FForm: Tgoverlayform;
+    FDisplayGames: TGameDiscoveryArray;
+    procedure DoDeliverResults;
+  protected
+    procedure Execute; override;
+  public
+    constructor Create(AHelper: TGamesTabHelper; AForm: Tgoverlayform);
   end;
 
   TCoverDownloadThread = class(TThread)
@@ -70,6 +85,28 @@ type
   private
     FForm: Tgoverlayform;
     FModMarkerCache: TStringList;
+    FBadgeIconCache: TStringList;
+    FPreDiscoveredGames: TGameDiscoveryArray;
+    FHasPreDiscoveredGames: Boolean;
+    FBuildGames: TGameDiscoveryArray;
+    FBuildIndex: Integer;
+    FBuildCardsPerRow: Integer;
+    FBuildRowMargin: Integer;
+    FBuildHomeDir: string;
+    FBuildCacheDir: string;
+    FBuildNonSteamCacheDir: string;
+    FBuildPendingIDs: TStringList;
+    FBuildPendingImages: TList;
+    FBuildPendingItems: TNonSteamCoverItemArray;
+    FBuildPendingCount: Integer;
+    FCardBuildGen: PtrInt;
+    FIsBuildingCards: Boolean;
+    function  LoadCachedBadgeIcon(const AIconPath: string; ATargetImg: TImage): Boolean;
+    procedure CreateSingleGameCard(const AGame: TGameDiscoveryItem;
+      AIndex, ACardsPerRow, ARowMargin: Integer;
+      const AHomeDir, ACacheDir, ANonSteamCacheDir: string;
+      APendingIDs: TStringList; APendingImages: TList;
+      var APendingItems: TNonSteamCoverItemArray; var APendingCount: Integer);
   public
     constructor Create(AForm: Tgoverlayform);
     destructor Destroy; override;
@@ -84,6 +121,13 @@ type
     procedure DiscoverFaugusGames(var AGames: TGameDiscoveryArray);
     procedure DiscoverNonSteamGames(var AGames: TGameDiscoveryArray);
     procedure SortDiscoveredGames(var AGames: TGameDiscoveryArray);
+    procedure StartBackgroundDiscovery;
+    procedure DiscoveryThreadTerminated(Sender: TObject);
+    procedure OnDiscoveryComplete(const AGames: TGameDiscoveryArray);
+    procedure EnsureGamesLoadedOnTabOpen;
+    procedure StartChunkedCardBuild(const AGames: TGameDiscoveryArray);
+    procedure BuildNextGameCardsBatch(AGen: PtrInt);
+    procedure CancelPendingGameLoads;
     procedure LoadSteamGames;
     procedure LoadNonSteamFolders(var ACardIndex: Integer; const ACardsPerRow, ARowMargin: Integer);
     procedure CoverThreadTerminated(Sender: TObject);
@@ -272,12 +316,118 @@ begin
   FForm := AForm;
   FModMarkerCache := TStringList.Create;
   FModMarkerCache.NameValueSeparator := #9;
+  FBadgeIconCache := TStringList.Create;
+  FBadgeIconCache.OwnsObjects := True;
+  FHasPreDiscoveredGames := False;
+  FBuildIndex := 0;
+  FBuildCardsPerRow := 1;
+  FBuildRowMargin := 4;
+  FBuildPendingIDs := nil;
+  FBuildPendingImages := nil;
+  SetLength(FBuildPendingItems, 0);
+  FBuildPendingCount := 0;
+  FCardBuildGen := 0;
+  FIsBuildingCards := False;
 end;
 
 destructor TGamesTabHelper.Destroy;
 begin
+  CancelPendingGameLoads;
+  FreeAndNil(FBadgeIconCache);
   FreeAndNil(FModMarkerCache);
   inherited Destroy;
+end;
+
+{ TGameDiscoveryThread }
+
+constructor TGameDiscoveryThread.Create(AHelper: TGamesTabHelper; AForm: Tgoverlayform);
+begin
+  inherited Create(True);
+  FreeOnTerminate := True;
+  FHelper := AHelper;
+  FForm := AForm;
+  SetLength(FDisplayGames, 0);
+  OnTerminate := @AHelper.DiscoveryThreadTerminated;
+end;
+
+procedure TGameDiscoveryThread.DoDeliverResults;
+begin
+  if Terminated or not Assigned(FForm) or (FForm.FGameDiscoveryThread <> Self) then Exit;
+  FHelper.OnDiscoveryComplete(FDisplayGames);
+end;
+
+procedure TGameDiscoveryThread.Execute;
+var
+  AllGames: TGameDiscoveryArray;
+  j: Integer;
+begin
+  if Terminated or not Assigned(FHelper) then Exit;
+  SetLength(AllGames, 0);
+  try
+    FHelper.DiscoverSteamGames(AllGames);
+    if Terminated then Exit;
+    FHelper.DiscoverSteamShortcuts(AllGames);
+    if Terminated then Exit;
+    FHelper.DiscoverHeroicGames(AllGames);
+    if Terminated then Exit;
+    FHelper.DiscoverFaugusGames(AllGames);
+    if Terminated then Exit;
+    FHelper.DiscoverNonSteamGames(AllGames);
+    if Terminated then Exit;
+    LinkSteamShortcutsToHeroic(AllGames);
+    FHelper.SortDiscoveredGames(AllGames);
+    // games.index keeps every entry (including linked shortcut AppIds); only the
+    // duplicate shortcut cards are suppressed from the visual grid.
+    WriteGamesIndex(GetGamesIndexPath, BuildGamesIndexEntries(AllGames));
+
+    SetLength(FDisplayGames, 0);
+    for j := 0 to High(AllGames) do
+      if not AllGames[j].LinkedToHeroic then
+      begin
+        SetLength(FDisplayGames, Length(FDisplayGames) + 1);
+        FDisplayGames[High(FDisplayGames)] := AllGames[j];
+      end;
+  except
+    on E: Exception do
+      WriteLn('[GOVERLAY] Game discovery thread error: ', E.Message);
+  end;
+
+  if not Terminated then
+    Synchronize(@DoDeliverResults);
+end;
+
+function TGamesTabHelper.LoadCachedBadgeIcon(const AIconPath: string; ATargetImg: TImage): Boolean;
+var
+  Idx: Integer;
+  CachedPic: TPicture;
+begin
+  Result := False;
+  if (AIconPath = '') or not Assigned(ATargetImg) then Exit;
+  if not Assigned(FBadgeIconCache) then Exit;
+
+  Idx := FBadgeIconCache.IndexOf(AIconPath);
+  if Idx >= 0 then
+  begin
+    CachedPic := TPicture(FBadgeIconCache.Objects[Idx]);
+    if Assigned(CachedPic) then
+    begin
+      ATargetImg.Picture.Assign(CachedPic);
+      Result := True;
+    end;
+    Exit;
+  end;
+
+  if not FileExists(AIconPath) then Exit;
+  CachedPic := TPicture.Create;
+  try
+    CachedPic.LoadFromFile(AIconPath);
+    FBadgeIconCache.AddObject(AIconPath, CachedPic);
+    ATargetImg.Picture.Assign(CachedPic);
+    Result := True;
+  except
+    CachedPic.Free;
+    Result := False;
+  end;
 end;
 
 procedure TGamesTabHelper.InvalidateModMarkerCache(const AGamePath: string = '');
@@ -2137,16 +2287,13 @@ begin
     QuickSortGameDiscovery(AGames, 0, High(AGames));
 end;
 
-procedure TGamesTabHelper.LoadSteamGames;
+procedure TGamesTabHelper.CreateSingleGameCard(const AGame: TGameDiscoveryItem;
+  AIndex, ACardsPerRow, ARowMargin: Integer;
+  const AHomeDir, ACacheDir, ANonSteamCacheDir: string;
+  APendingIDs: TStringList; APendingImages: TList;
+  var APendingItems: TNonSteamCoverItemArray; var APendingCount: Integer);
 var
-  DiscoveredGames: TGameDiscoveryArray;
-  DisplayGames: TGameDiscoveryArray;
-  PendingIDs: TStringList;
-  PendingImages: TList;
-  PendingItems: array of TNonSteamCoverItem;
-  PendingCount: Integer;
-  CacheDir, NonSteamCacheDir, HomeDir: string;
-  j, CardX, CardY, CardsPerRow, TotalRows, RowMargin: Integer;
+  CardX, CardY: Integer;
   AppID, GameName, ImagePath, CustomImagePath, InstallDir, IconPath, SubPath: string;
   LibPath, GameCfgDir, CachePath: string;
   ResolvedCover, CoverMarkerPath: string;
@@ -2154,12 +2301,605 @@ var
   CardImage: TImage;
   BdgLbl: TLabel;
   BdgImg: TImage;
-  NoGamesLabel: TLabel;
   ScaledBmp: TBitmap;
   HasMango, HasVkBasalt, HasOptiScaler, HasTweaks, HasCover, IsAppImage: Boolean;
   TweakLines: TStringList;
   k, BadgeCount: Integer;
   BdgHint: string;
+begin
+  with FForm do
+  begin
+    // Card position (dynamic margin distributes leftover space evenly)
+    CardX := ARowMargin + (AIndex mod ACardsPerRow) * (CARD_W + ARowMargin);
+    CardY := ARowMargin + (AIndex div ACardsPerRow) * (CARD_H + ARowMargin);
+
+    CardPanel := TPanel.Create(FForm);
+    CardPanel.Parent := FGamesPanel;
+    CardPanel.SetBounds(CardX, CardY, CARD_W, CARD_H);
+    CardPanel.BevelOuter := bvNone;
+    CardPanel.BevelInner := bvNone;
+    CardPanel.BorderWidth := 0;
+    CardPanel.Caption := '';
+    CardPanel.Color := RGBToColor(22, 26, 40);  // modern card elevation (matches rounded-corner bg)
+    CardPanel.ShowHint := True;
+    CardPanel.OnMouseEnter := @GameCardMouseEnter;
+    CardPanel.OnMouseLeave := @GameCardMouseLeave;
+    CardPanel.OnClick := @GameCardClick;
+    CardPanel.OnMouseUp := @GameCardMouseUp;
+
+    CardImage := TImage.Create(CardPanel);
+    CardImage.Parent := CardPanel;
+    CardImage.Tag := 9995;
+    CardImage.SetBounds(0, 0, CARD_W, CARD_H);
+    CardImage.Stretch := True;
+    CardImage.Proportional := False;
+    CardImage.Center := False;
+    CardImage.AntialiasingMode := amOn;
+    CardImage.ShowHint := True;
+    CardImage.OnMouseEnter := @GameCardMouseEnter;
+    CardImage.OnMouseLeave := @GameCardMouseLeave;
+    CardImage.OnClick := @GameCardClick;
+    CardImage.OnMouseUp := @GameCardMouseUp;
+
+    HasCover := False;
+
+    if AGame.Kind = gkSteam then
+    begin
+      AppID      := AGame.AppID;
+      GameName   := AGame.Name;
+      InstallDir := AGame.InstallDir;
+      LibPath    := AGame.LibPath;
+
+      CardPanel.Tag := 9999;  // marker: game card — excluded from theme color override
+      CardPanel.Hint := '(' + AppID + ') ' + GameName + LineEnding + LibPath + '/common/' + InstallDir;
+      CardImage.Hint := CardPanel.Hint;
+
+      // Steam icon badge (top-left corner, light gray)
+      BdgImg := TImage.Create(CardPanel);
+      BdgImg.AntialiasingMode := amOn;
+      BdgImg.Tag := 1;  // platform badge — preserve on uninstall
+      BdgImg.Parent       := CardPanel;
+      BdgImg.AutoSize     := False;
+      BdgImg.SetBounds(6, 6, 22, 22);
+      BdgImg.Stretch      := True;
+      BdgImg.Proportional := True;
+      BdgImg.Center       := True;
+      BdgImg.Transparent  := True;
+      IconPath := GetAppBaseDir + 'assets/icons/steam-icon.png';
+      LoadCachedBadgeIcon(IconPath, BdgImg);
+      BdgImg.Hint         := 'Steam Game';
+      BdgImg.ShowHint     := True;
+      BdgImg.BringToFront;
+      BdgImg.OnMouseEnter := @GameCardMouseEnter;
+      BdgImg.OnMouseLeave := @GameCardMouseLeave;
+      BdgImg.OnClick      := @GameCardClick;
+      BdgImg.OnMouseUp    := @GameCardMouseUp;
+
+      // Look for a custom cover first; otherwise use Steam's local cover and
+      // queue a CDN download when neither is available.
+      if FindCustomCover(AppID, GameName, CustomImagePath) then
+        ImagePath := CustomImagePath
+      else
+      begin
+        ImagePath := AHomeDir + '.steam/steam/appcache/librarycache/' + AppID + '/library_600x900.jpg';
+        if not FileExists(ImagePath) then
+          ImagePath := AHomeDir + '.steam/steam/appcache/librarycache/' + AppID + '/header.jpg';
+        if not FileExists(ImagePath) then
+          ImagePath := AHomeDir + '.steam/root/appcache/librarycache/' + AppID + '/library_600x900.jpg';
+        if not FileExists(ImagePath) then
+          ImagePath := AHomeDir + '.steam/root/appcache/librarycache/' + AppID + '/header.jpg';
+        if not FileExists(ImagePath) then
+          ImagePath := AHomeDir + '.steam/debian-installation/appcache/librarycache/' + AppID + '/library_600x900.jpg';
+        if not FileExists(ImagePath) then
+          ImagePath := AHomeDir + '.steam/debian-installation/appcache/librarycache/' + AppID + '/header.jpg';
+        if not FileExists(ImagePath) then
+          ImagePath := AHomeDir + '.local/share/Steam/appcache/librarycache/' + AppID + '/library_600x900.jpg';
+        if not FileExists(ImagePath) then
+          ImagePath := AHomeDir + '.local/share/Steam/appcache/librarycache/' + AppID + '/header.jpg';
+        if not FileExists(ImagePath) then
+          ImagePath := AHomeDir + '.var/app/com.valvesoftware.Steam/data/Steam/appcache/librarycache/' + AppID + '/library_600x900.jpg';
+        if not FileExists(ImagePath) then
+          ImagePath := AHomeDir + '.var/app/com.valvesoftware.Steam/data/Steam/appcache/librarycache/' + AppID + '/header.jpg';
+        if not FileExists(ImagePath) then
+          ImagePath := AHomeDir + '.var/app/com.valvesoftware.Steam/.local/share/Steam/appcache/librarycache/' + AppID + '/library_600x900.jpg';
+        if not FileExists(ImagePath) then
+          ImagePath := AHomeDir + '.var/app/com.valvesoftware.Steam/.local/share/Steam/appcache/librarycache/' + AppID + '/header.jpg';
+        // Also check the persistent cache from previous downloads
+        if not FileExists(ImagePath) then
+          ImagePath := ACacheDir + AppID + '.jpg';
+      end;
+
+      if FileExists(ImagePath) and (FileSize(ImagePath) > 0) then
+      begin
+        if FileExists(ImagePath + '.fallback') then
+          GenerateFallbackCover(ImagePath, FForm);
+        LoadPictureByMagic(CardImage.Picture, ImagePath);
+      end
+      else if Assigned(APendingIDs) and Assigned(APendingImages) then
+      begin
+        // No local image — will be downloaded by background thread
+        APendingIDs.Add(AppID + '=' + GameName);
+        APendingImages.Add(CardImage);
+      end;
+    end
+    else
+    begin
+      // Non-Steam Game
+      GameName   := AGame.Name;
+      SubPath    := AGame.SubPath;
+      IsAppImage := AGame.IsAppImage;
+
+      CardPanel.Tag := 9997;  // marker: non-Steam card
+      CardPanel.Hint := GameName + LineEnding + SubPath;
+      CardImage.Hint := CardPanel.Hint;
+
+      // Platform / launcher badge (top-left corner)
+      BdgImg := TImage.Create(CardPanel);
+      BdgImg.AntialiasingMode := amOn;
+      BdgImg.Tag := 1;  // platform badge — preserve on uninstall
+      BdgImg.Parent       := CardPanel;
+      BdgImg.AutoSize     := False;
+      BdgImg.SetBounds(6, 6, 22, 22);
+      BdgImg.Stretch      := True;
+      BdgImg.Proportional := True;
+      BdgImg.Center       := True;
+      BdgImg.Transparent  := True;
+
+      IconPath := '';
+      case AGame.Source of
+        gsSteamShortcut:
+        begin
+          IconPath := GetAppBaseDir + 'assets/icons/steam-icon.png';
+          if AGame.IsNativeLinux then
+            BdgImg.Hint := 'Steam Non-Steam Shortcut (Native Linux)'
+          else
+            BdgImg.Hint := 'Steam Non-Steam Shortcut';
+        end;
+        gsHeroic:
+        begin
+          IconPath := GetAppBaseDir + 'assets/icons/heroic-icon.png';
+          if AGame.IsNativeLinux then
+            BdgImg.Hint := 'Heroic Games Launcher (Native Linux)'
+          else
+            BdgImg.Hint := 'Heroic Games Launcher';
+        end;
+        gsFaugus:
+        begin
+          IconPath := GetAppBaseDir + 'assets/icons/faugus-icon.png';
+          BdgImg.Hint := 'Faugus Launcher';
+        end;
+      else
+        if AGame.IsNativeLinux then
+        begin
+          IconPath := GetAppBaseDir + 'assets/icons/linux-badge.png';
+          BdgImg.Hint := 'Native Linux Game';
+        end
+        else
+          BdgImg.Hint := 'Non-Steam Game (Wine/Proton)';
+      end;
+
+      if (IconPath <> '') and LoadCachedBadgeIcon(IconPath, BdgImg) then
+      begin
+        // Loaded from cache or disk
+      end
+      else if Assigned(iconsImageList) then
+        iconsImageList.GetBitmap(38, BdgImg.Picture.Bitmap)
+      else
+        LoadCachedBadgeIcon(GetAppBaseDir + 'assets/icons/game.png', BdgImg);
+
+      BdgImg.ShowHint     := True;
+      BdgImg.BringToFront;
+      BdgImg.OnMouseEnter := @GameCardMouseEnter;
+      BdgImg.OnMouseLeave := @GameCardMouseLeave;
+      BdgImg.OnClick      := @GameCardClick;
+      BdgImg.OnMouseUp    := @GameCardMouseUp;
+
+      // Game name label at bottom
+      BdgLbl := TLabel.Create(CardPanel);
+      BdgLbl.Parent := CardPanel;
+      BdgLbl.AutoSize := False;
+      BdgLbl.SetBounds(4, CARD_H - 40, CARD_W - 8, 36);
+      BdgLbl.Caption := GameName;
+      BdgLbl.Font.Color := clWhite;
+      BdgLbl.Font.Size := 9;
+      BdgLbl.Font.Style := [fsBold];
+      BdgLbl.Alignment := taCenter;
+      BdgLbl.Layout := tlCenter;
+      BdgLbl.WordWrap := True;
+      BdgLbl.Transparent := True;
+      BdgLbl.OnMouseEnter := @GameCardMouseEnter;
+      BdgLbl.OnMouseLeave := @GameCardMouseLeave;
+      BdgLbl.OnClick := @GameCardClick;
+      BdgLbl.OnMouseUp := @GameCardMouseUp;
+      BdgLbl.Tag := 9991;  // marker: non-Steam card title label
+      BdgLbl.Hint := CardPanel.Hint;
+      BdgLbl.ShowHint := True;
+
+      // Try local artwork first (cache, game folder, Heroic, Lutris);
+      // if missing queue async download.
+      CachePath := ANonSteamCacheDir + SanitizeFileName(GameName) + '.jpg';
+      HasCover := False;
+      ResolvedCover := '';
+
+      // Drop a corrupt/truncated legacy .jpg so resolution can retry.
+      if FileExists(CachePath) and (FileSize(CachePath) <= 2048) then
+      begin
+        DeleteFile(CachePath);
+        DeleteFile(CachePath + '.fallback');
+      end;
+
+      if FindCustomCover('', GameName, ResolvedCover) or
+         ((AGame.CoverPath <> '') and
+          TryLocalCoverFile(AGame.CoverPath, ResolvedCover)) or
+         ResolveNonSteamLocalCover(GameName, SubPath, ResolvedCover) then
+      begin
+        if SameFileName(ResolvedCover, CachePath) and
+           FileExists(CachePath + '.fallback') then
+          GenerateFallbackCover(CachePath, FForm);
+        HasCover := LoadPictureByMagic(CardImage.Picture, ResolvedCover);
+      end;
+
+      if IsAppImage and not HasCover then
+      begin
+        GenerateFallbackCover(CachePath, FForm);
+        if FileExists(CachePath) and (FileSize(CachePath) > 0) then
+          HasCover := LoadPictureByMagic(CardImage.Picture, CachePath);
+      end;
+
+      if HasCover then
+        CoverMarkerPath := ResolvedCover
+      else
+        CoverMarkerPath := CachePath;
+      BdgLbl.Visible := not (HasCover and not FileExists(CoverMarkerPath + '.fallback'));
+    end;
+
+    // Compute badges from game-specific config dir (if user configured it)
+    GameCfgDir := GetGameConfigDir(GameName);
+    HasMango      := FileExists(GameCfgDir + 'MangoHud.conf');
+    HasVkBasalt   := FileExists(GameCfgDir + 'vkBasalt.conf') or FileExists(GameCfgDir + 'vkSumi.conf');
+    HasOptiScaler := FileExists(GameCfgDir + 'OptiScaler.ini');
+    HasTweaks := False;
+    if FileExists(GameCfgDir + 'bgmod.conf') then
+    begin
+      TweakLines := TStringList.Create;
+      try
+        TweakLines.LoadFromFile(GameCfgDir + 'bgmod.conf');
+        for k := 0 to TweakLines.Count - 1 do
+          if Pos('GOVERLAY_TWEAKS=1', StringReplace(TweakLines[k], ' ', '', [rfReplaceAll])) > 0 then
+          begin
+            HasTweaks := True;
+            Break;
+          end;
+      finally
+        TweakLines.Free;
+      end;
+    end;
+
+    BadgeCount := 0;
+    if HasMango      then Inc(BadgeCount, 1);
+    if HasVkBasalt   then Inc(BadgeCount, 2);
+    if HasOptiScaler then Inc(BadgeCount, 4);
+    if HasTweaks     then Inc(BadgeCount, 8);
+    if BadgeCount > 0 then
+    begin
+      GameCfgDir := GetGameConfigDir(GameName);
+      if IsGameProfileExplicitlyDisabled(GameCfgDir) then
+        BadgeCount := 0;
+    end;
+    CardPanel.Tag := BadgeCount;
+
+    if BadgeCount > 0 then
+    begin
+      BdgImg := TImage.Create(CardPanel);
+      BdgImg.AntialiasingMode := amOn;
+      BdgImg.Tag := 2;  // GOverlay badge — remove on uninstall
+      BdgImg.Parent      := CardPanel;
+      BdgImg.AutoSize    := False;
+      BdgImg.SetBounds(CARD_W - 28, 6, 22, 22);
+      BdgImg.BorderSpacing.Right := 6;
+      BdgImg.BorderSpacing.Top   := 6;
+      BdgImg.AnchorSide[akRight].Control := CardPanel;
+      BdgImg.AnchorSide[akRight].Side    := asrBottom;
+      BdgImg.AnchorSide[akTop].Control   := CardPanel;
+      BdgImg.AnchorSide[akTop].Side      := asrTop;
+      BdgImg.Anchors                     := [akTop, akRight];
+      BdgImg.Stretch     := True;
+      BdgImg.Proportional := True;
+      BdgImg.Center      := True;
+      BdgImg.Transparent := True;
+
+      IconPath := GetAppBaseDir + 'assets/icons/goverlay.png';
+      if not FileExists(IconPath) then
+        IconPath := GetAppBaseDir + 'data/icons/128x128/goverlay.png';
+      if not FileExists(IconPath) then
+        IconPath := GetIconFile();
+
+      LoadCachedBadgeIcon(IconPath, BdgImg);
+
+      BdgHint := 'Enabled Goverlay Tools:';
+      if HasMango then BdgHint := BdgHint + LineEnding + '• MangoHud: Enabled';
+      if HasVkBasalt then BdgHint := BdgHint + LineEnding + '• vkBasalt: Enabled';
+      if HasOptiScaler then BdgHint := BdgHint + LineEnding + '• OptiScaler: Enabled';
+      if HasTweaks then BdgHint := BdgHint + LineEnding + '• Tweaks: Enabled';
+
+      CardPanel.Hint := CardPanel.Hint + LineEnding + LineEnding + BdgHint;
+      CardImage.Hint := CardPanel.Hint;
+      BdgImg.Hint := CardPanel.Hint;
+      BdgImg.ShowHint := True;
+
+      BdgImg.BringToFront;
+      BdgImg.OnMouseEnter := @GameCardMouseEnter;
+      BdgImg.OnMouseLeave := @GameCardMouseLeave;
+      BdgImg.OnClick      := @GameCardClick;
+      BdgImg.OnMouseUp    := @GameCardMouseUp;
+    end;
+
+    // Store card and original image; apply gradient
+    FCardPanels.Add(CardPanel);
+    if (AGame.Kind = gkSteam) then
+    begin
+      if (CardImage.Picture.Graphic <> nil) and
+         (CardImage.Picture.Graphic.Width > 0) then
+      begin
+        ScaledBmp := TBitmap.Create;
+        try
+          ScaledBmp.SetSize(CARD_W, CARD_H);
+          DrawCoverAspectFill(ScaledBmp, CardImage.Picture.Graphic);
+          ProcessCoverBitmap(ScaledBmp, GRAD_H);
+          CardImage.Picture.Bitmap.Assign(ScaledBmp);
+          FOrigCovers.Add(ScaledBmp.CreateIntfImage);
+        finally
+          ScaledBmp.Free;
+        end;
+        ApplyCardBrightness(CardPanel, 100);
+      end
+      else
+        FOrigCovers.Add(nil);
+    end
+    else
+    begin
+      // Non-Steam
+      if HasCover then
+      begin
+        ScaledBmp := TBitmap.Create;
+        try
+          ScaledBmp.SetSize(CARD_W, CARD_H);
+          DrawCoverAspectFill(ScaledBmp, CardImage.Picture.Graphic);
+          ProcessCoverBitmap(ScaledBmp, GRAD_H);
+          CardImage.Picture.Bitmap.Assign(ScaledBmp);
+          FOrigCovers.Add(ScaledBmp.CreateIntfImage);
+        finally
+          ScaledBmp.Free;
+        end;
+      end
+      else
+      begin
+        // Solid-colour fallback immediately so UI stays responsive
+        ScaledBmp := TBitmap.Create;
+        try
+          ScaledBmp.SetSize(CARD_W, CARD_H);
+          ScaledBmp.Canvas.Brush.Color := $303030;
+          ScaledBmp.Canvas.FillRect(Rect(0, 0, CARD_W, CARD_H));
+          ProcessCoverBitmap(ScaledBmp, GRAD_H);
+          CardImage.Picture.Bitmap.Assign(ScaledBmp);
+          FOrigCovers.Add(ScaledBmp.CreateIntfImage);
+        finally
+          ScaledBmp.Free;
+        end;
+        // Queue for background cover download thread
+        SetLength(APendingItems, APendingCount + 1);
+        APendingItems[APendingCount].GameName  := GameName;
+        APendingItems[APendingCount].SubPath   := SubPath;
+        APendingItems[APendingCount].CachePath := CachePath;
+        APendingItems[APendingCount].CardIndex := FCardPanels.Count - 1;
+        Inc(APendingCount);
+      end;
+      ApplyCardBrightness(CardPanel, 100);
+    end;
+
+    CreateActionPanel(CardPanel);
+  end;
+end;
+
+procedure TGamesTabHelper.StartBackgroundDiscovery;
+begin
+  if not Assigned(FForm) or Assigned(FForm.FGameDiscoveryThread) then Exit;
+  FForm.FGameDiscoveryThread := TGameDiscoveryThread.Create(Self, FForm);
+  FForm.FGameDiscoveryThread.Start;
+end;
+
+procedure TGamesTabHelper.DiscoveryThreadTerminated(Sender: TObject);
+begin
+  if Assigned(FForm) and (Sender = FForm.FGameDiscoveryThread) then
+    FForm.FGameDiscoveryThread := nil;
+end;
+
+procedure TGamesTabHelper.OnDiscoveryComplete(const AGames: TGameDiscoveryArray);
+begin
+  FPreDiscoveredGames := AGames;
+  FHasPreDiscoveredGames := True;
+  if Assigned(FForm) then
+    FForm.FGameDiscoveryThread := nil;
+  if Assigned(FForm) and (FForm.goverlayPageControl.ActivePage = FForm.gamesTabSheet) and
+     (not FForm.FGamesLoaded) then
+    StartChunkedCardBuild(FPreDiscoveredGames);
+end;
+
+procedure TGamesTabHelper.EnsureGamesLoadedOnTabOpen;
+begin
+  if not Assigned(FForm) then Exit;
+  if FForm.FGamesLoaded or FIsBuildingCards then Exit;
+  if FHasPreDiscoveredGames then
+    StartChunkedCardBuild(FPreDiscoveredGames)
+  else if not Assigned(FForm.FGameDiscoveryThread) then
+    StartBackgroundDiscovery;
+end;
+
+procedure TGamesTabHelper.CancelPendingGameLoads;
+begin
+  Inc(FCardBuildGen);
+  FIsBuildingCards := False;
+  FreeAndNil(FBuildPendingIDs);
+  FreeAndNil(FBuildPendingImages);
+  SetLength(FBuildPendingItems, 0);
+  FBuildPendingCount := 0;
+  SetLength(FBuildGames, 0);
+  FBuildIndex := 0;
+  if Assigned(FForm) and Assigned(FForm.FGameDiscoveryThread) then
+  begin
+    FForm.FGameDiscoveryThread.Terminate;
+    FForm.FGameDiscoveryThread := nil; // thread frees itself (FreeOnTerminate = True)
+  end;
+end;
+
+procedure TGamesTabHelper.StartChunkedCardBuild(const AGames: TGameDiscoveryArray);
+var
+  TotalRows: Integer;
+  NoGamesLabel: TLabel;
+begin
+  with FForm do
+  begin
+    if not Assigned(FGamesScrollBox) or not Assigned(FGamesPanel) then
+      Exit;
+
+    Inc(FCardBuildGen);
+    FIsBuildingCards := False;
+    FreeAndNil(FBuildPendingIDs);
+    FreeAndNil(FBuildPendingImages);
+    SetLength(FBuildPendingItems, 0);
+    FBuildPendingCount := 0;
+
+    FGamesLoaded := True;
+    InvalidateModMarkerCache;
+
+    if IsRunningInFlatpak then
+      FBuildHomeDir := IncludeTrailingPathDelimiter(GetUserDir)
+    else
+      FBuildHomeDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME'));
+    FBuildCacheDir := FBuildHomeDir + '.cache/goverlay/covers/';
+    ForceDirectories(FBuildCacheDir);
+    FBuildNonSteamCacheDir := GetUserDir + '.cache/goverlay/nonsteam_covers/';
+    ForceDirectories(FBuildNonSteamCacheDir);
+
+    if Length(AGames) = 0 then
+    begin
+      FGamesPanel.Width := FGamesScrollBox.ClientWidth;
+      FGamesPanel.Height := Max(300, FGamesScrollBox.ClientHeight);
+
+      NoGamesLabel := TLabel.Create(FForm);
+      NoGamesLabel.Parent := FGamesPanel;
+      NoGamesLabel.Caption := '󰊴  No games detected in Steam or custom folders.' + LineEnding +
+                              'Right-click anywhere in the library to add custom game directories.';
+      NoGamesLabel.Font.Color := RGBToColor(140, 150, 175);
+      NoGamesLabel.Font.Size := 10;
+      NoGamesLabel.Alignment := taCenter;
+      NoGamesLabel.Layout := tlCenter;
+      NoGamesLabel.SetBounds(0, Max(40, (FGamesPanel.Height - 60) div 2), FGamesPanel.Width, 60);
+      Exit;
+    end;
+
+    FBuildCardsPerRow := Max(1, FGamesScrollBox.Width div (CARD_W + CARD_MARGIN));
+    FBuildRowMargin := (FGamesScrollBox.Width - FBuildCardsPerRow * CARD_W) div (FBuildCardsPerRow + 1);
+    if FBuildRowMargin < 4 then FBuildRowMargin := 4;
+
+    TotalRows := (Length(AGames) + FBuildCardsPerRow - 1) div FBuildCardsPerRow;
+    FGamesPanel.Width := FGamesScrollBox.Width;
+    FGamesPanel.Height := FBuildRowMargin + TotalRows * (CARD_H + FBuildRowMargin);
+
+    FBuildGames := AGames;
+    FBuildIndex := 0;
+    FBuildPendingIDs := TStringList.Create;
+    FBuildPendingImages := TList.Create;
+    SetLength(FBuildPendingItems, 0);
+    FBuildPendingCount := 0;
+    FIsBuildingCards := True;
+
+    Application.QueueAsyncCall(@FForm.BuildNextGameCardsBatchAsync, FCardBuildGen);
+  end;
+end;
+
+procedure TGamesTabHelper.BuildNextGameCardsBatch(AGen: PtrInt);
+var
+  StartTick: QWord;
+  Built: Integer;
+begin
+  if (AGen <> FCardBuildGen) or (not FIsBuildingCards) then Exit;
+  if not Assigned(FForm) or FForm.FClosing then Exit;
+  if not Assigned(FForm.FGamesScrollBox) or not Assigned(FForm.FGamesPanel) then Exit;
+
+  StartTick := GetTickCount64;
+  Built := 0;
+  while (FBuildIndex < Length(FBuildGames)) and
+        ((Built = 0) or (GetTickCount64 - StartTick < 12)) do
+  begin
+    CreateSingleGameCard(
+      FBuildGames[FBuildIndex], FBuildIndex, FBuildCardsPerRow, FBuildRowMargin,
+      FBuildHomeDir, FBuildCacheDir, FBuildNonSteamCacheDir,
+      FBuildPendingIDs, FBuildPendingImages, FBuildPendingItems, FBuildPendingCount);
+    Inc(FBuildIndex);
+    Inc(Built);
+  end;
+
+  if FBuildIndex < Length(FBuildGames) then
+  begin
+    Application.QueueAsyncCall(@FForm.BuildNextGameCardsBatchAsync, FCardBuildGen);
+    Exit;
+  end;
+
+  FIsBuildingCards := False;
+  with FForm do
+  begin
+    // Launch background thread to download missing covers from Steam CDN
+    if Assigned(FBuildPendingIDs) and (FBuildPendingIDs.Count > 0) then
+    begin
+      if Assigned(FCoverThread) then
+      begin
+        FCoverThread.Terminate;
+        FCoverThread := nil;
+      end;
+      // Thread takes ownership of FBuildPendingIDs and FBuildPendingImages
+      FCoverThread := TCoverDownloadThread.Create(
+        FBuildPendingIDs, FBuildPendingImages, FBuildCacheDir, FForm);
+      FBuildPendingIDs    := nil;
+      FBuildPendingImages := nil;
+      FCoverThread.Start;
+    end;
+
+    // Launch background thread to download missing non-Steam covers
+    if FBuildPendingCount > 0 then
+    begin
+      if Assigned(FNonSteamCoverThread) then
+      begin
+        FNonSteamCoverThread.Terminate;
+        FNonSteamCoverThread := nil;
+      end;
+      FNonSteamCoverThread := TNonSteamCoverThread.Create(FBuildPendingItems, FForm);
+      FNonSteamCoverThread.Start;
+    end;
+
+    FreeAndNil(FBuildPendingIDs);
+    FreeAndNil(FBuildPendingImages);
+    SetLength(FBuildPendingItems, 0);
+    FBuildPendingCount := 0;
+    SetLength(FBuildGames, 0);
+    FBuildIndex := 0;
+
+    if Assigned(FGamesScrollBox) and (FGamesScrollBox.ClientWidth > 0) then
+      ReflowGamesGrid;
+  end;
+end;
+
+procedure TGamesTabHelper.LoadSteamGames;
+var
+  DiscoveredGames: TGameDiscoveryArray;
+  DisplayGames: TGameDiscoveryArray;
+  PendingIDs: TStringList;
+  PendingImages: TList;
+  PendingItems: TNonSteamCoverItemArray;
+  PendingCount: Integer;
+  CacheDir, NonSteamCacheDir, HomeDir: string;
+  j, CardsPerRow, TotalRows, RowMargin: Integer;
+  NoGamesLabel: TLabel;
 begin
   with FForm do
   begin
@@ -2225,405 +2965,10 @@ begin
   SetLength(PendingItems, 0);
   try
     for j := 0 to High(DiscoveredGames) do
-    begin
-      // Card position (dynamic margin distributes leftover space evenly)
-      CardX := RowMargin + (j mod CardsPerRow) * (CARD_W + RowMargin);
-      CardY := RowMargin + (j div CardsPerRow) * (CARD_H + RowMargin);
-
-      CardPanel := TPanel.Create(FForm);
-      CardPanel.Parent := FGamesPanel;
-      CardPanel.SetBounds(CardX, CardY, CARD_W, CARD_H);
-      CardPanel.BevelOuter := bvNone;
-      CardPanel.BevelInner := bvNone;
-      CardPanel.BorderWidth := 0;
-      CardPanel.Caption := '';
-      CardPanel.Color := RGBToColor(22, 26, 40);  // modern card elevation (matches rounded-corner bg)
-      CardPanel.ShowHint := True;
-      CardPanel.OnMouseEnter := @GameCardMouseEnter;
-      CardPanel.OnMouseLeave := @GameCardMouseLeave;
-      CardPanel.OnClick := @GameCardClick;
-      CardPanel.OnMouseUp := @GameCardMouseUp;
-
-      CardImage := TImage.Create(CardPanel);
-      CardImage.Parent := CardPanel;
-      CardImage.Tag := 9995;
-      CardImage.SetBounds(0, 0, CARD_W, CARD_H);
-      CardImage.Stretch := True;
-      CardImage.Proportional := False;
-      CardImage.Center := False;
-      CardImage.AntialiasingMode := amOn;
-      CardImage.ShowHint := True;
-      CardImage.OnMouseEnter := @GameCardMouseEnter;
-      CardImage.OnMouseLeave := @GameCardMouseLeave;
-      CardImage.OnClick := @GameCardClick;
-      CardImage.OnMouseUp := @GameCardMouseUp;
-
-      if DiscoveredGames[j].Kind = gkSteam then
-      begin
-        AppID      := DiscoveredGames[j].AppID;
-        GameName   := DiscoveredGames[j].Name;
-        InstallDir := DiscoveredGames[j].InstallDir;
-        LibPath    := DiscoveredGames[j].LibPath;
-
-        CardPanel.Tag := 9999;  // marker: game card — excluded from theme color override
-        CardPanel.Hint := '(' + AppID + ') ' + GameName + LineEnding + LibPath + '/common/' + InstallDir;
-        CardImage.Hint := CardPanel.Hint;
-
-        // Steam icon badge (top-left corner, light gray)
-        BdgImg := TImage.Create(CardPanel);
-        BdgImg.AntialiasingMode := amOn;
-        BdgImg.Tag := 1;  // platform badge — preserve on uninstall
-        BdgImg.Parent       := CardPanel;
-        BdgImg.AutoSize     := False;
-        BdgImg.SetBounds(6, 6, 22, 22);
-        BdgImg.Stretch      := True;
-        BdgImg.Proportional := True;
-        BdgImg.Center       := True;
-        BdgImg.Transparent  := True;
-        IconPath := GetAppBaseDir + 'assets/icons/steam-icon.png';
-        if FileExists(IconPath) then
-          try BdgImg.Picture.LoadFromFile(IconPath); except end;
-        BdgImg.Hint         := 'Steam Game';
-        BdgImg.ShowHint     := True;
-        BdgImg.BringToFront;
-        BdgImg.OnMouseEnter := @GameCardMouseEnter;
-        BdgImg.OnMouseLeave := @GameCardMouseLeave;
-        BdgImg.OnClick      := @GameCardClick;
-        BdgImg.OnMouseUp    := @GameCardMouseUp;
-
-        // Look for a custom cover first; otherwise use Steam's local cover and
-        // queue a CDN download when neither is available.
-        if FindCustomCover(AppID, GameName, CustomImagePath) then
-          ImagePath := CustomImagePath
-        else
-        begin
-          ImagePath := HomeDir + '.steam/steam/appcache/librarycache/' + AppID + '/library_600x900.jpg';
-          if not FileExists(ImagePath) then
-            ImagePath := HomeDir + '.steam/steam/appcache/librarycache/' + AppID + '/header.jpg';
-          if not FileExists(ImagePath) then
-            ImagePath := HomeDir + '.steam/root/appcache/librarycache/' + AppID + '/library_600x900.jpg';
-          if not FileExists(ImagePath) then
-            ImagePath := HomeDir + '.steam/root/appcache/librarycache/' + AppID + '/header.jpg';
-          if not FileExists(ImagePath) then
-            ImagePath := HomeDir + '.steam/debian-installation/appcache/librarycache/' + AppID + '/library_600x900.jpg';
-          if not FileExists(ImagePath) then
-            ImagePath := HomeDir + '.steam/debian-installation/appcache/librarycache/' + AppID + '/header.jpg';
-          if not FileExists(ImagePath) then
-            ImagePath := HomeDir + '.local/share/Steam/appcache/librarycache/' + AppID + '/library_600x900.jpg';
-          if not FileExists(ImagePath) then
-            ImagePath := HomeDir + '.local/share/Steam/appcache/librarycache/' + AppID + '/header.jpg';
-          if not FileExists(ImagePath) then
-            ImagePath := HomeDir + '.var/app/com.valvesoftware.Steam/data/Steam/appcache/librarycache/' + AppID + '/library_600x900.jpg';
-          if not FileExists(ImagePath) then
-            ImagePath := HomeDir + '.var/app/com.valvesoftware.Steam/data/Steam/appcache/librarycache/' + AppID + '/header.jpg';
-          if not FileExists(ImagePath) then
-            ImagePath := HomeDir + '.var/app/com.valvesoftware.Steam/.local/share/Steam/appcache/librarycache/' + AppID + '/library_600x900.jpg';
-          if not FileExists(ImagePath) then
-            ImagePath := HomeDir + '.var/app/com.valvesoftware.Steam/.local/share/Steam/appcache/librarycache/' + AppID + '/header.jpg';
-          // Also check the persistent cache from previous downloads
-          if not FileExists(ImagePath) then
-            ImagePath := CacheDir + AppID + '.jpg';
-        end;
-
-        if FileExists(ImagePath) and (FileSize(ImagePath) > 0) then
-        begin
-          if FileExists(ImagePath + '.fallback') then
-            GenerateFallbackCover(ImagePath, FForm);
-          LoadPictureByMagic(CardImage.Picture, ImagePath);
-        end
-        else
-        begin
-          // No local image — will be downloaded by background thread
-          PendingIDs.Add(AppID + '=' + GameName);
-          PendingImages.Add(CardImage);
-        end;
-      end
-      else
-      begin
-        // Non-Steam Game
-        GameName   := DiscoveredGames[j].Name;
-        SubPath    := DiscoveredGames[j].SubPath;
-        IsAppImage := DiscoveredGames[j].IsAppImage;
-
-        CardPanel.Tag := 9997;  // marker: non-Steam card
-        CardPanel.Hint := GameName + LineEnding + SubPath;
-        CardImage.Hint := CardPanel.Hint;
-
-        // Platform / launcher badge (top-left corner)
-        BdgImg := TImage.Create(CardPanel);
-        BdgImg.AntialiasingMode := amOn;
-        BdgImg.Tag := 1;  // platform badge — preserve on uninstall
-        BdgImg.Parent       := CardPanel;
-        BdgImg.AutoSize     := False;
-        BdgImg.SetBounds(6, 6, 22, 22);
-        BdgImg.Stretch      := True;
-        BdgImg.Proportional := True;
-        BdgImg.Center       := True;
-        BdgImg.Transparent  := True;
-
-        IconPath := '';
-        case DiscoveredGames[j].Source of
-          gsSteamShortcut:
-          begin
-            IconPath := GetAppBaseDir + 'assets/icons/steam-icon.png';
-            if DiscoveredGames[j].IsNativeLinux then
-              BdgImg.Hint := 'Steam Non-Steam Shortcut (Native Linux)'
-            else
-              BdgImg.Hint := 'Steam Non-Steam Shortcut';
-          end;
-          gsHeroic:
-          begin
-            IconPath := GetAppBaseDir + 'assets/icons/heroic-icon.png';
-            if DiscoveredGames[j].IsNativeLinux then
-              BdgImg.Hint := 'Heroic Games Launcher (Native Linux)'
-            else
-              BdgImg.Hint := 'Heroic Games Launcher';
-          end;
-          gsFaugus:
-          begin
-            IconPath := GetAppBaseDir + 'assets/icons/faugus-icon.png';
-            BdgImg.Hint := 'Faugus Launcher';
-          end;
-        else
-          if DiscoveredGames[j].IsNativeLinux then
-          begin
-            IconPath := GetAppBaseDir + 'assets/icons/linux-badge.png';
-            BdgImg.Hint := 'Native Linux Game';
-          end
-          else
-            BdgImg.Hint := 'Non-Steam Game (Wine/Proton)';
-        end;
-
-        if (IconPath <> '') and FileExists(IconPath) then
-        begin
-          try
-            BdgImg.Picture.LoadFromFile(IconPath);
-          except
-          end;
-        end
-        else if Assigned(iconsImageList) then
-          iconsImageList.GetBitmap(38, BdgImg.Picture.Bitmap)
-        else if FileExists(GetAppBaseDir + 'assets/icons/game.png') then
-        begin
-          try
-            BdgImg.Picture.LoadFromFile(GetAppBaseDir + 'assets/icons/game.png');
-          except
-          end;
-        end;
-
-        BdgImg.ShowHint     := True;
-        BdgImg.BringToFront;
-        BdgImg.OnMouseEnter := @GameCardMouseEnter;
-        BdgImg.OnMouseLeave := @GameCardMouseLeave;
-        BdgImg.OnClick      := @GameCardClick;
-        BdgImg.OnMouseUp    := @GameCardMouseUp;
-
-        // Game name label at bottom
-        BdgLbl := TLabel.Create(CardPanel);
-        BdgLbl.Parent := CardPanel;
-        BdgLbl.AutoSize := False;
-        BdgLbl.SetBounds(4, CARD_H - 40, CARD_W - 8, 36);
-        BdgLbl.Caption := GameName;
-        BdgLbl.Font.Color := clWhite;
-        BdgLbl.Font.Size := 9;
-        BdgLbl.Font.Style := [fsBold];
-        BdgLbl.Alignment := taCenter;
-        BdgLbl.Layout := tlCenter;
-        BdgLbl.WordWrap := True;
-        BdgLbl.Transparent := True;
-        BdgLbl.OnMouseEnter := @GameCardMouseEnter;
-        BdgLbl.OnMouseLeave := @GameCardMouseLeave;
-        BdgLbl.OnClick := @GameCardClick;
-        BdgLbl.OnMouseUp := @GameCardMouseUp;
-        BdgLbl.Tag := 9991;  // marker: non-Steam card title label
-        BdgLbl.Hint := CardPanel.Hint;
-        BdgLbl.ShowHint := True;
-
-        // Try local artwork first (cache, game folder, Heroic, Lutris);
-        // if missing queue async download.
-        CachePath := NonSteamCacheDir + SanitizeFileName(GameName) + '.jpg';
-        HasCover := False;
-        ResolvedCover := '';
-
-        // Drop a corrupt/truncated legacy .jpg so resolution can retry.
-        if FileExists(CachePath) and (FileSize(CachePath) <= 2048) then
-        begin
-          DeleteFile(CachePath);
-          DeleteFile(CachePath + '.fallback');
-        end;
-
-        if FindCustomCover('', GameName, ResolvedCover) or
-           ((DiscoveredGames[j].CoverPath <> '') and
-            TryLocalCoverFile(DiscoveredGames[j].CoverPath, ResolvedCover)) or
-           ResolveNonSteamLocalCover(GameName, SubPath, ResolvedCover) then
-        begin
-          if SameFileName(ResolvedCover, CachePath) and
-             FileExists(CachePath + '.fallback') then
-            GenerateFallbackCover(CachePath, FForm);
-          HasCover := LoadPictureByMagic(CardImage.Picture, ResolvedCover);
-        end;
-
-        if IsAppImage and not HasCover then
-        begin
-          GenerateFallbackCover(CachePath, FForm);
-          if FileExists(CachePath) and (FileSize(CachePath) > 0) then
-            HasCover := LoadPictureByMagic(CardImage.Picture, CachePath);
-        end;
-
-        if HasCover then
-          CoverMarkerPath := ResolvedCover
-        else
-          CoverMarkerPath := CachePath;
-        BdgLbl.Visible := not (HasCover and not FileExists(CoverMarkerPath + '.fallback'));
-      end;
-
-      // Compute badges from game-specific config dir (if user configured it)
-      GameCfgDir := GetGameConfigDir(GameName);
-      HasMango      := FileExists(GameCfgDir + 'MangoHud.conf');
-      HasVkBasalt   := FileExists(GameCfgDir + 'vkBasalt.conf') or FileExists(GameCfgDir + 'vkSumi.conf');
-      HasOptiScaler := FileExists(GameCfgDir + 'OptiScaler.ini');
-      HasTweaks := False;
-      if FileExists(GameCfgDir + 'bgmod.conf') then
-      begin
-        TweakLines := TStringList.Create;
-        try
-          TweakLines.LoadFromFile(GameCfgDir + 'bgmod.conf');
-          for k := 0 to TweakLines.Count - 1 do
-            if Pos('GOVERLAY_TWEAKS=1', StringReplace(TweakLines[k], ' ', '', [rfReplaceAll])) > 0 then
-            begin
-              HasTweaks := True;
-              Break;
-            end;
-        finally
-          TweakLines.Free;
-        end;
-      end;
-
-      BadgeCount := 0;
-      if HasMango      then Inc(BadgeCount, 1);
-      if HasVkBasalt   then Inc(BadgeCount, 2);
-      if HasOptiScaler then Inc(BadgeCount, 4);
-      if HasTweaks     then Inc(BadgeCount, 8);
-      if BadgeCount > 0 then
-      begin
-        GameCfgDir := GetGameConfigDir(GameName);
-        if IsGameProfileExplicitlyDisabled(GameCfgDir) then
-          BadgeCount := 0;
-      end;
-      CardPanel.Tag := BadgeCount;
-
-      if BadgeCount > 0 then
-      begin
-        BdgImg := TImage.Create(CardPanel);
-        BdgImg.AntialiasingMode := amOn;
-        BdgImg.Tag := 2;  // GOverlay badge — remove on uninstall
-        BdgImg.Parent      := CardPanel;
-        BdgImg.AutoSize    := False;
-        BdgImg.SetBounds(CARD_W - 28, 6, 22, 22);
-        BdgImg.BorderSpacing.Right := 6;
-        BdgImg.BorderSpacing.Top   := 6;
-        BdgImg.AnchorSide[akRight].Control := CardPanel;
-        BdgImg.AnchorSide[akRight].Side    := asrBottom;
-        BdgImg.AnchorSide[akTop].Control   := CardPanel;
-        BdgImg.AnchorSide[akTop].Side      := asrTop;
-        BdgImg.Anchors                     := [akTop, akRight];
-        BdgImg.Stretch     := True;
-        BdgImg.Proportional := True;
-        BdgImg.Center      := True;
-        BdgImg.Transparent := True;
-
-        IconPath := GetAppBaseDir + 'assets/icons/goverlay.png';
-        if not FileExists(IconPath) then
-          IconPath := GetAppBaseDir + 'data/icons/128x128/goverlay.png';
-        if not FileExists(IconPath) then
-          IconPath := GetIconFile();
-
-        if FileExists(IconPath) then
-          try BdgImg.Picture.LoadFromFile(IconPath); except end;
-
-        BdgHint := 'Enabled Goverlay Tools:';
-        if HasMango then BdgHint := BdgHint + LineEnding + '• MangoHud: Enabled';
-        if HasVkBasalt then BdgHint := BdgHint + LineEnding + '• vkBasalt: Enabled';
-        if HasOptiScaler then BdgHint := BdgHint + LineEnding + '• OptiScaler: Enabled';
-        if HasTweaks then BdgHint := BdgHint + LineEnding + '• Tweaks: Enabled';
-
-        CardPanel.Hint := CardPanel.Hint + LineEnding + LineEnding + BdgHint;
-        CardImage.Hint := CardPanel.Hint;
-        BdgImg.Hint := CardPanel.Hint;
-        BdgImg.ShowHint := True;
-
-        BdgImg.BringToFront;
-        BdgImg.OnMouseEnter := @GameCardMouseEnter;
-        BdgImg.OnMouseLeave := @GameCardMouseLeave;
-        BdgImg.OnClick      := @GameCardClick;
-        BdgImg.OnMouseUp    := @GameCardMouseUp;
-      end;
-
-      // Store card and original image; apply gradient
-      FCardPanels.Add(CardPanel);
-      if (DiscoveredGames[j].Kind = gkSteam) then
-      begin
-        if (CardImage.Picture.Graphic <> nil) and
-           (CardImage.Picture.Graphic.Width > 0) then
-        begin
-          ScaledBmp := TBitmap.Create;
-          try
-            ScaledBmp.SetSize(CARD_W, CARD_H);
-            DrawCoverAspectFill(ScaledBmp, CardImage.Picture.Graphic);
-            ProcessCoverBitmap(ScaledBmp, GRAD_H);
-            CardImage.Picture.Bitmap.Assign(ScaledBmp);
-            FOrigCovers.Add(ScaledBmp.CreateIntfImage);
-          finally
-            ScaledBmp.Free;
-          end;
-          ApplyCardBrightness(CardPanel, 100);
-        end
-        else
-          FOrigCovers.Add(nil);
-      end
-      else
-      begin
-        // Non-Steam
-        if HasCover then
-        begin
-          ScaledBmp := TBitmap.Create;
-          try
-            ScaledBmp.SetSize(CARD_W, CARD_H);
-            DrawCoverAspectFill(ScaledBmp, CardImage.Picture.Graphic);
-            ProcessCoverBitmap(ScaledBmp, GRAD_H);
-            CardImage.Picture.Bitmap.Assign(ScaledBmp);
-            FOrigCovers.Add(ScaledBmp.CreateIntfImage);
-          finally
-            ScaledBmp.Free;
-          end;
-        end
-        else
-        begin
-          // Solid-colour fallback immediately so UI stays responsive
-          ScaledBmp := TBitmap.Create;
-          try
-            ScaledBmp.SetSize(CARD_W, CARD_H);
-            ScaledBmp.Canvas.Brush.Color := $303030;
-            ScaledBmp.Canvas.FillRect(Rect(0, 0, CARD_W, CARD_H));
-            ProcessCoverBitmap(ScaledBmp, GRAD_H);
-            CardImage.Picture.Bitmap.Assign(ScaledBmp);
-            FOrigCovers.Add(ScaledBmp.CreateIntfImage);
-          finally
-            ScaledBmp.Free;
-          end;
-          // Queue for background cover download thread
-          SetLength(PendingItems, PendingCount + 1);
-          PendingItems[PendingCount].GameName  := GameName;
-          PendingItems[PendingCount].SubPath   := SubPath;
-          PendingItems[PendingCount].CachePath := CachePath;
-          PendingItems[PendingCount].CardIndex := FCardPanels.Count - 1;
-          Inc(PendingCount);
-        end;
-        ApplyCardBrightness(CardPanel, 100);
-      end;
-
-      CreateActionPanel(CardPanel);
-    end;
+      CreateSingleGameCard(
+        DiscoveredGames[j], j, CardsPerRow, RowMargin,
+        HomeDir, CacheDir, NonSteamCacheDir,
+        PendingIDs, PendingImages, PendingItems, PendingCount);
 
     // Recalculate panel size based on loaded game cards
     if Length(DiscoveredGames) > 0 then
@@ -4894,6 +5239,9 @@ var
 begin
   with FForm do
   begin
+  CancelPendingGameLoads;
+  FHasPreDiscoveredGames := False;
+  SetLength(FPreDiscoveredGames, 0);
   // Stop any running cover download thread (don't WaitFor — blocks UI)
   if Assigned(FCoverThread) then
   begin

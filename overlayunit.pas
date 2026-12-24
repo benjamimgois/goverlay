@@ -923,6 +923,7 @@ type
     procedure ShowChangelogAsync(Data: PtrInt);
     procedure DeferredShowChangelogPopup(Data: PtrInt);
     procedure RefreshGameCardsAsync(Data: PtrInt);
+    procedure BuildNextGameCardsBatchAsync(Data: PtrInt);
     function  GetMangoHudConfigEnvPrefix: string;
     function  GetMangoHudLaunchEnv: string;
     function  GetVkBasaltConfigEnvPrefix: string;
@@ -1342,6 +1343,7 @@ type
     FGamesPanel: TPanel;
     FGamesLoaded: Boolean;
     FCoverThread: TThread;
+    FGameDiscoveryThread: TThread;
   FClosing: Boolean;  // true when form is closing — threads check this
     FHoveredCard:    TPanel;    // card currently under mouse
     FHoverBrightness: Integer; // 0..100 (0=35% dim, 100=full bright)
@@ -3388,6 +3390,8 @@ begin
   if not FClearedConfig then
     SaveWindowGeometry;
   FClosing := True;
+  if Assigned(FGamesHelper) then
+    TGamesTabHelper(FGamesHelper).CancelPendingGameLoads;
   if Assigned(FCoverThread) then
   begin
     FCoverThread.Terminate;
@@ -4360,9 +4364,10 @@ begin
   FBenchmarkTimer.OnTimer := @BenchmarkTimerTick;
   FBenchmarkWasRunning := False;
 
-  // Initialize Games tab container (games are loaded on FormShow)
+  // Initialize Games tab container (discovery runs on a worker thread after FormShow)
   InitGamesTab;
   FGamesLoaded := False;
+  FGameDiscoveryThread := nil;
 
   // Initialize Visual tab card layout
   InitVisualTab;
@@ -5310,15 +5315,14 @@ begin
   if (not TestMode) and (not TConfigManager.IsFirstRunWizardCompleted) then
     ShowFirstRunSetupDialog(Self, True);
 
-  // Scan the game library after the first frame is painted. The games tab is
-  // not the initial tab, and discovery can be slow on large libraries. Queue
-  // it after the modal wizard so the scan does not run behind the dialog.
-  Application.QueueAsyncCall(@LoadSteamGamesAsync, 0);
+  // Discover game library on a background worker thread after the first frame
+  // is painted so startup never blocks the UI thread (#525). Card widgets are
+  // built lazily in small chunks when the Games tab is opened.
+  if (not TestMode) and (not FGamesLoaded) and Assigned(FGamesHelper) then
+    TGamesTabHelper(FGamesHelper).StartBackgroundDiscovery;
 
   CleanupUnsolicitedDesktopFiles;
   UpdateTabModulePlaceholders;
-  if Assigned(FHomeHelper) then
-    THomeTabHelper(FHomeHelper).RefreshHomeModuleStatus;
 
   // Auto-install OptiScaler & DLSS Enabler if missing — deferred via QueueAsyncCall so
   // the window is fully painted before the splash appears.
@@ -6176,6 +6180,9 @@ begin
 
   // Floating dock configured for Games tab
   if Assigned(FFADock) then FFADock.UpdateForTab(False, True, True, True, False, '+ Add Folder');
+
+  if Visible and (not FGamesLoaded) and Assigned(FGamesHelper) then
+    TGamesTabHelper(FGamesHelper).EnsureGamesLoadedOnTabOpen;
 
   if FGamesLoaded and Assigned(FGamesScrollBox) and (FGamesScrollBox.ClientWidth > 0) then
     ReflowGamesGrid;
@@ -13116,6 +13123,12 @@ end;
 procedure Tgoverlayform.RefreshGameCardsAsync(Data: PtrInt);
 begin
   TGamesTabHelper(FGamesHelper).RefreshGameCardsAsync(Data);
+end;
+
+procedure Tgoverlayform.BuildNextGameCardsBatchAsync(Data: PtrInt);
+begin
+  if Assigned(FGamesHelper) then
+    TGamesTabHelper(FGamesHelper).BuildNextGameCardsBatch(Data);
 end;
 
 procedure Tgoverlayform.PatchGameFGModWineDllOverrides(const AFGModFile: string; AEnabled: Boolean);

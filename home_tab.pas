@@ -517,7 +517,10 @@ begin
     MangoOK := (Missing.IndexOf(DEP_MANGOHUD) < 0) and
                (Missing.IndexOf(DEP_MANGOHUD_RUNTIME) < 0);
     MangoSystem := MangoOK and not FileExists(LocalBin + 'mangohud');
-    MangoVer := Self.GetMangoHudVersion;
+    if MangoOK then
+      MangoVer := Self.GetMangoHudVersion
+    else
+      MangoVer := '';
     SetModuleStatus(0, MangoOK, MangoSystem, MangoVer);
 
     // 1. vkBasalt
@@ -538,7 +541,10 @@ begin
               DirectoryExists(LocalLib + 'vkbasalt');
     VkOK := VkSystem or VkUser or optiscaler_update.IsVkBasaltInstalled or
             ((Missing.IndexOf(DEP_VKBASALT) < 0) and (Missing.IndexOf(DEP_VKBASALT_RUNTIME) < 0));
-    VkVer := Self.GetVkBasaltVersion;
+    if VkOK then
+      VkVer := Self.GetVkBasaltVersion
+    else
+      VkVer := '';
     SetModuleStatus(1, VkOK, VkSystem, VkVer);
 
     // 2. OptiScaler
@@ -561,7 +567,10 @@ begin
                 FileExists(XdgLayerDir + 'vksumi.json') or
                 FileExists(IncludeTrailingPathDelimiter(GetGOverlayDataPath) + 'layers/vksumi/libVkLayer_vksumi.so');
     SumiOK := SumiSystem or (SumiUser and IsVkSumiInstalled);
-    SumiVer := Self.GetVkSumiVersion;
+    if SumiOK then
+      SumiVer := Self.GetVkSumiVersion
+    else
+      SumiVer := '';
     SetModuleStatus(4, SumiOK, SumiSystem, SumiVer);
 
     // 5. lsfg-vk
@@ -721,7 +730,10 @@ begin
                   FileExists(XdgLayerDir + 'vknemu.json') or
                   FileExists(IncludeTrailingPathDelimiter(GetGOverlayDataPath) + 'layers/vknemu/libVkLayer_vknemu.so');
     VkNemuOK := VkNemuSystem or (VkNemuUser and IsVkNemuInstalled);
-    VkNemuVer := Self.GetVkNemuVersion;
+    if VkNemuOK then
+      VkNemuVer := Self.GetVkNemuVersion
+    else
+      VkNemuVer := '';
     while (VkNemuVer <> '') and (VkNemuVer[1] in ['v', 'V']) do
       Delete(VkNemuVer, 1, 1);
     SetModuleStatus(11, VkNemuOK, VkNemuSystem, VkNemuVer);

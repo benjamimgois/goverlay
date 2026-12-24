@@ -31,6 +31,7 @@ type
     procedure CycleBtnUntilTag(ABtn: TBitBtn; ATag, AMaxClicks: Integer);
   published
     procedure TestFormCreated;
+    procedure TestStartupDefersGamesCardBuild;
     procedure TestDriverToggleRoundTrip;
     procedure TestNavigateOptiScalerTab;
     procedure TestNavigateLosslessScalingTab;
@@ -136,6 +137,7 @@ type
     procedure TestNonSteamRemoveFoldersMenu;
     procedure TestHomeTabHidesToggles;
     procedure TestHomeTabLibraries;
+    procedure TestChunkedGameCardBuildAndCancel;
     procedure TestWindowResizabilityAndGeometry;
     procedure TestSidebarTabPathResetGlobalMode;
     procedure TestTweaksResetOnMissingConfig;
@@ -246,7 +248,7 @@ type
 implementation
 
 uses
-  overlayunit, games_tab, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, mangohud_next_themes, mangohud_next_yaml_editor, mangohud_next_designer_canvas, mangohud_next_designer_model, mangohud_next_discovery, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys, profile_pill, Spin;
+  overlayunit, games_tab, game_discovery, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, mangohud_next_themes, mangohud_next_yaml_editor, mangohud_next_designer_canvas, mangohud_next_designer_model, mangohud_next_discovery, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys, profile_pill, Spin;
 
 const
   // State the MangoHud toggle buttons already carry: the click handlers switch
@@ -14152,6 +14154,83 @@ begin
     goverlayform.FMangoHudEnginePill.SetEngine(OrigEngine, True);
     goverlayform.gamesLabelClick(nil);
   end;
+end;
+
+procedure TGoverlayGuiTests.TestStartupDefersGamesCardBuild;
+begin
+  // On startup in test mode, the initial tab is MangoHud and the Games card
+  // build is no longer run synchronously on FormShow.
+  AssertFalse('Games tab is not loaded eagerly on startup', goverlayform.FGamesLoaded);
+end;
+
+procedure TGoverlayGuiTests.TestChunkedGameCardBuildAndCancel;
+var
+  Helper: TGamesTabHelper;
+  Games: TGameDiscoveryArray;
+  i, OldCount, SavedGen: Integer;
+begin
+  Helper := TGamesTabHelper(goverlayform.FGamesHelper);
+  AssertTrue('Games helper assigned', Assigned(Helper));
+
+  // Remember and clear any existing cards cleanly.
+  Helper.CancelPendingGameLoads;
+  if Assigned(goverlayform.FCardPanels) then
+  begin
+    for i := 0 to goverlayform.FCardPanels.Count - 1 do
+      TPanel(goverlayform.FCardPanels[i]).Free;
+    goverlayform.FCardPanels.Clear;
+  end;
+  if Assigned(goverlayform.FOrigCovers) then
+  begin
+    for i := 0 to goverlayform.FOrigCovers.Count - 1 do
+      if goverlayform.FOrigCovers[i] <> nil then
+        TObject(goverlayform.FOrigCovers[i]).Free;
+    goverlayform.FOrigCovers.Clear;
+  end;
+
+  SetLength(Games, 5);
+  for i := 0 to High(Games) do
+  begin
+    Games[i] := Default(TGameDiscoveryItem);
+    Games[i].Kind := gkSteam;
+    Games[i].Source := gsSteam;
+    Games[i].Name := Format('Chunk Test Game %d', [i + 1]);
+    Games[i].AppID := IntToStr(999900 + i);
+    Games[i].InstallDir := Format('chunk_game_%d', [i + 1]);
+    Games[i].LibPath := '/tmp/nonexistent_steamapps';
+  end;
+
+  // 1. Start chunked build and pump messages until all 5 cards exist.
+  Helper.StartChunkedCardBuild(Games);
+  AssertTrue('FGamesLoaded set when chunked build starts', goverlayform.FGamesLoaded);
+  for i := 0 to 20 do
+  begin
+    Application.ProcessMessages;
+    if goverlayform.FCardPanels.Count = 5 then
+      Break;
+  end;
+  AssertEquals('Chunked build created all 5 game cards', 5, goverlayform.FCardPanels.Count);
+
+  // 2. Start another chunked build, immediately cancel it, and verify pumping
+  //    messages does not append stale cards.
+  OldCount := goverlayform.FCardPanels.Count;
+  Helper.StartChunkedCardBuild(Games);
+  Helper.CancelPendingGameLoads;
+  SavedGen := OldCount;
+  for i := 0 to 5 do
+    Application.ProcessMessages;
+  AssertEquals('Cancelled chunked build does not add stale cards', SavedGen, goverlayform.FCardPanels.Count);
+
+  // Clean up test cards so subsequent tests start cleanly.
+  if Assigned(goverlayform.FCardPanels) then
+  begin
+    for i := 0 to goverlayform.FCardPanels.Count - 1 do
+      TPanel(goverlayform.FCardPanels[i]).Free;
+    goverlayform.FCardPanels.Clear;
+  end;
+  if Assigned(goverlayform.FOrigCovers) then
+    goverlayform.FOrigCovers.Clear;
+  goverlayform.FGamesLoaded := False;
 end;
 
 initialization
