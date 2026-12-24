@@ -1,0 +1,117 @@
+{
+  "version": 1,
+  "canvas_width": 1920,
+  "canvas_height": 1080,
+  "windows": [
+    {
+      "title": "Horizon Strip",
+      "pos_x": 32,
+      "pos_y": 16,
+      "anchor": "top_left",
+      "margin_x": 32,
+      "margin_y": 16,
+      "background": false,
+      "section_direction": "horizontal",
+      "section_gap": 0,
+      "window_accent_edge": "top",
+      "window_accent_color": "22d3ee99",
+      "window_accent_thickness": 1,
+      "sections": [
+        {
+          "title": "FPS",
+          "bg_color": "0b0e14d8",
+          "padding": 7,
+          "col_gap": 8,
+          "row_gap": 0,
+          "separator_after": true,
+          "separator_color": "334155",
+          "separator_thickness": 1,
+          "rows": [
+            {
+              "chips": [
+                { "kind": "metric", "metric_key": "FPS", "precision": 0, "unit_mode": "custom", "custom_unit": "FPS", "color": "fbbf24", "font_size": 16, "value_reserve": 0, "role": "engine" },
+                { "kind": "metric", "metric_key": "FRAMETIME", "precision": 1, "color": "e2e8f0", "font_size": 15, "value_reserve": 0, "role": "text" },
+                { "kind": "metric", "metric_key": "ENGINE_NAME", "color": "64748b", "font_size": 14, "role": "text" }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "GPU",
+          "bg_color": "0b0e14d8",
+          "padding": 7,
+          "col_gap": 8,
+          "row_gap": 0,
+          "separator_after": true,
+          "separator_color": "334155",
+          "separator_thickness": 1,
+          "rows": [
+            {
+              "chips": [
+                { "kind": "text", "text": "GPU", "color": "34d399", "font_size": 15, "role": "gpu" },
+                { "kind": "progress", "metric_key": "GPU.LOAD", "color": "10b981", "bg_color": "1e293b", "font_size": 10, "padding": 3, "role": "gpu" },
+                { "kind": "metric", "metric_key": "GPU.LOAD", "precision": 0, "color": "f8fafc", "font_size": 15, "value_reserve": 0, "role": "text" },
+                { "kind": "metric", "metric_key": "GPU.TEMP", "precision": 0, "color": "cbd5e1", "font_size": 15, "value_reserve": 0, "role": "text" },
+                { "kind": "metric", "metric_key": "GPU.POWER", "precision": 0, "color": "94a3b8", "font_size": 15, "value_reserve": 0, "role": "text" }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "VRAM",
+          "bg_color": "0b0e14d8",
+          "padding": 7,
+          "col_gap": 8,
+          "row_gap": 0,
+          "separator_after": true,
+          "separator_color": "334155",
+          "separator_thickness": 1,
+          "rows": [
+            {
+              "chips": [
+                { "kind": "text", "text": "VRAM", "color": "a78bfa", "font_size": 15, "role": "vram" },
+                { "kind": "metric", "metric_key": "GPU.VRAM_USED", "precision": 1, "color": "e2e8f0", "font_size": 15, "value_reserve": 0, "role": "text" }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "CPU",
+          "bg_color": "0b0e14d8",
+          "padding": 7,
+          "col_gap": 8,
+          "row_gap": 0,
+          "separator_after": true,
+          "separator_color": "334155",
+          "separator_thickness": 1,
+          "rows": [
+            {
+              "chips": [
+                { "kind": "text", "text": "CPU", "color": "38bdf8", "font_size": 15, "role": "cpu" },
+                { "kind": "progress", "metric_key": "CPU.LOAD", "color": "38bdf8", "bg_color": "1e293b", "font_size": 10, "padding": 3, "role": "cpu" },
+                { "kind": "metric", "metric_key": "CPU.LOAD", "precision": 0, "color": "f8fafc", "font_size": 15, "value_reserve": 0, "role": "text" },
+                { "kind": "metric", "metric_key": "CPU.TEMP", "precision": 0, "color": "cbd5e1", "font_size": 15, "value_reserve": 0, "role": "text" }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "RAM",
+          "bg_color": "0b0e14d8",
+          "padding": 7,
+          "col_gap": 8,
+          "row_gap": 0,
+          "separator_after": false,
+          "rows": [
+            {
+              "chips": [
+                { "kind": "text", "text": "RAM", "color": "f472b6", "font_size": 15, "role": "ram" },
+                { "kind": "metric", "metric_key": "RAM.USED", "precision": 1, "color": "e2e8f0", "font_size": 15, "value_reserve": 0, "role": "text" }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

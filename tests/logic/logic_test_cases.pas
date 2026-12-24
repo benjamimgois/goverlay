@@ -11819,7 +11819,7 @@ begin
     // Verify all 12 bundled themes (4 Stock + 8 stylized) in repo
     RepoThemeDir := ExpandFileName(ExtractFilePath(ParamStr(0)) + '../../data/mangohud-next/themes');
     Reg.ScanDirectories(RepoThemeDir, '');
-    AssertEquals('All 12 bundled themes (4 Stock + 8 stylized) discovered', 12, Reg.Count);
+    AssertEquals('All 14 bundled themes (4 Stock + 10 stylized) discovered', 14, Reg.Count);
     AssertTrue('stock-basic is pinned at index 0', Reg.GetTheme(0).IsStock);
     AssertEquals('stock-basic id at index 0', STOCK_BASIC_THEME_ID, Reg.GetTheme(0).Id);
     AssertTrue('stock-basic is editable in Designer', Reg.GetTheme(0).IsEditable);
@@ -11868,7 +11868,7 @@ begin
       if Theme.MatchesQuery('', 'vertical') then Inc(VertCount);
       if Theme.MatchesQuery('', 'minimal') then Inc(MinCount);
     end;
-    AssertEquals('Horizontal category/tag matches 5 themes', 5, HorizCount);
+    AssertEquals('Horizontal category/tag matches 7 themes', 7, HorizCount);
     AssertEquals('Vertical category matches 4 themes', 4, VertCount);
     AssertTrue('Minimal tag/category matches at least 4 themes', MinCount >= 4);
   finally
@@ -12529,9 +12529,11 @@ end;
 
 procedure TMangoHudNextDesignerModelTests.TestBundledThemesLayoutJsonAndSaveUserPreset;
 const
-  BUNDLED: array[0..7] of string = (
+  BUNDLED: array[0..9] of string = (
     'horizontal-clean',
     'horizontal-compact-ribbon',
+    'horizontal-horizon-strip',
+    'horizontal-pulse-pills',
     'horizontal-telemetry-deck',
     'horizontal-trio-cards',
     'vertical-minimal-stack',

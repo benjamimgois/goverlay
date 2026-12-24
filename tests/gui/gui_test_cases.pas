@@ -13568,7 +13568,7 @@ begin
     AssertTrue('horizontal-clean mural card present',
       goverlayform.FMangoHudNextUi.MuralCardIndexOfTheme('horizontal-clean') >= 0);
     AssertEquals('Horizontal section header shows bundled count',
-      'Horizontal · 4', goverlayform.FMangoHudNextUi.GetMuralHeaderCaption('horizontal'));
+      'Horizontal · 6', goverlayform.FMangoHudNextUi.GetMuralHeaderCaption('horizontal'));
     AssertTrue('Horizontal preview area is shorter than Vertical preview area',
       (goverlayform.FMangoHudNextUi.MuralCardImageHeight('horizontal-clean') >= 0) and
       (goverlayform.FMangoHudNextUi.MuralCardImageHeight('horizontal-clean') <

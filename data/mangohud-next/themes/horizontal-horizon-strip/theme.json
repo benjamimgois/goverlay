@@ -1,0 +1,11 @@
+{
+  "name": "Horizon Strip",
+  "author": "GOverlay",
+  "description": "Ultra-slim single-row stealth horizontal bar with inline GPU and CPU load progress bars, VRAM, RAM, and FPS.",
+  "category": "horizontal",
+  "tags": ["horizontal", "minimal", "compact", "bars", "stealth"],
+  "featured": true,
+  "layout": "layout.json",
+  "yaml": "theme.yml",
+  "preview": "preview.png"
+}
