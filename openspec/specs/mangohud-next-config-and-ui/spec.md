@@ -846,7 +846,7 @@ GOverlay SHALL bundle a vertical MangoHud Next theme at `data/mangohud-next/them
 - **THEN** the Designer loads its `layout.json` (Solar Gold header strip with `ENGINE_NAME` and `RESOLUTION`, hero `FPS` + `FRAMETIME` + `FRAMETIMES` graph, and `GPU`, `CPU`, `VRAM`, `RAM` sections with `progress` bars) and compiles a valid `MangoHud.yml` with top-level `windows:`.
 
 ### Requirement: Bundled Stock layout themes
-GOverlay SHALL ship four bundled editable Stock layout themes (`stock-basic`, `stock-full`, `stock-horizontal`, `stock-fps-only`) under `data/mangohud-next/themes/`, each containing `theme.json` (with category `stock`), `layout.json`, `theme.yml`, and `preview.png`, and using dynamic GPU/CPU metric bindings.
+GOverlay SHALL ship four bundled editable Stock layout themes (`stock-basic`, `stock-full`, `stock-horizontal`, `stock-fps-only`) under `data/mangohud-next/themes/`, each containing `theme.json` (with category `stock`), `layout.json`, `theme.yml`, and `preview.png`, and using dynamic GPU/CPU metric bindings. For `stock-full`, `layout.json` serves only as fallback metadata; selecting or refreshing `stock-full` generates the live layout dynamically via `BuildFullDesignerDoc`.
 
 #### Scenario: Bundled Stock themes are discovered and editable
 - **WHEN** GOverlay loads the bundled MangoHud Next theme registry
@@ -866,3 +866,39 @@ Switching category filters or search queries on the `Themes` mural SHALL animate
 #### Scenario: Automated tests snap without animation delay
 - **WHEN** `GOVERLAY_TEST=1` is set and the user switches category filters
 - **THEN** all cards snap immediately to their final visibility and grid coordinates
+
+### Requirement: Dynamic Full theme covers all catalog and discovered metrics
+When the bundled `stock-full` (`Full`) theme is selected or refreshed, GOverlay SHALL generate its Designer document dynamically via a hybrid builder that combines curated Classic-Full-style sections (`GPU`, `VRAM`, `CPU`, per-core `CPU`, `RAM`, `Performance`, `Engine & Display`, `System & Media`) with an automatic append pass covering every remaining non-redundant metric chip in the built-in catalog and any runtime-discovered metrics from `mangohud-next`.
+
+#### Scenario: Selecting Full includes all built-in metrics
+- **WHEN** the user selects the `Full` (`stock-full`) theme on the `Themes` tab
+- **THEN** GOverlay populates the `Designer` document with every non-redundant metric chip from the built-in catalog (excluding layout-only widgets and the redundant extra frametime graph chips `APP_FRAMETIMES`, `HUD_FRAMETIMES`, `REFRESH_FRAMETIMES`) and compiles `MangoHud.yml`
+
+#### Scenario: Newly added catalog or runtime-discovered metric appears automatically
+- **WHEN** a new metric chip exists in the built-in catalog or is added by runtime discovery (`get_metrics` / binary fallback) and is not placed by the curated sections
+- **THEN** `BuildFullDesignerDoc` automatically appends that chip into its matching category section (or a trailing `Discovered` section when the category has no curated section)
+
+### Requirement: Dynamic per-core CPU expansion in Full theme
+The dynamically generated `stock-full` layout SHALL emit one row per detected CPU core pairing `CPU.CORE_LOAD` and `CPU.CORE_FREQ` for the host machine (or the supplied core count parameter in tests).
+
+#### Scenario: Per-core rows match detected core count
+- **WHEN** `BuildFullDesignerDoc` runs with a core count of `N` (with `N >= 1`)
+- **THEN** the `CPU` section contains `N` per-core rows referencing cores `0..N-1` for both load and frequency
+
+### Requirement: Single frametime graph with compact numeric rows in Full theme
+The dynamically generated `stock-full` layout SHALL include only the primary `FRAMETIMES` graph chip, while representing `APP`, `HUD`, and `REFRESH` FPS and frametime metrics as compact numeric rows.
+
+#### Scenario: Extra graph chips are excluded from auto-append
+- **WHEN** `BuildFullDesignerDoc` runs with the full built-in catalog
+- **THEN** the document contains `FRAMETIMES` as its frametime graph and does NOT auto-append `APP_FRAMETIMES`, `HUD_FRAMETIMES`, or `REFRESH_FRAMETIMES`
+
+### Requirement: Runtime discovery refresh preserves manual Designer edits
+When runtime metric discovery finishes while `stock-full` is the active theme and the user has NOT manually edited the layout in Designer, GOverlay SHALL regenerate the `stock-full` document and recompile `MangoHud.yml`. When the user edits the layout in Designer, GOverlay SHALL detach `ActiveTheme` from `stock-full` so future discovery runs do not overwrite user modifications.
+
+#### Scenario: Active unmodified Full refreshes on new discovered metric
+- **WHEN** `stock-full` is active with no user edits and runtime discovery adds a new metric
+- **THEN** GOverlay rebuilds the `Designer` document via `BuildFullDesignerDoc`, updates the canvas, and recompiles `MangoHud.yml`
+
+#### Scenario: Editing Full in Designer detaches auto-regeneration
+- **WHEN** the user modifies the `stock-full` layout in `Designer` (e.g., moves, deletes, or adds a chip)
+- **THEN** `ActiveTheme` is cleared from `stock-full` and subsequent runtime discovery runs leave the user's customized layout untouched

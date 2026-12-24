@@ -248,6 +248,12 @@ type
     function Redo(ADoc: TMhDesignerDoc): Boolean;
   end;
 
+const
+  STOCK_FULL_THEME_ID = 'stock-full';
+
+function GetDetectedCpuCoreCount: Integer;
+procedure BuildFullDesignerDoc(ADoc: TMhDesignerDoc; ACoreCount: Integer = -1);
+
 function GetChipCatalogCount: Integer;
 function GetChipCatalogItem(AIndex: Integer): TMhChipCatalogItem;
 function GetBuiltInChipCatalogCount: Integer;
@@ -2754,6 +2760,375 @@ begin
       W.AddSection(S);
       ADoc.AddWindow(W);
     end;
+  end;
+end;
+
+function GetDetectedCpuCoreCount: Integer;
+var
+  SL: TStringList;
+  i, Count: Integer;
+  Line: string;
+begin
+  Result := 1;
+  if not FileExists('/proc/cpuinfo') then Exit;
+  SL := TStringList.Create;
+  try
+    try
+      SL.LoadFromFile('/proc/cpuinfo');
+      Count := 0;
+      for i := 0 to SL.Count - 1 do
+      begin
+        Line := LowerCase(Trim(SL[i]));
+        if (Pos('processor', Line) = 1) and (Pos(':', Line) > 0) then
+          Inc(Count);
+      end;
+      if Count >= 1 then
+        Result := Count;
+    except
+      Result := 1;
+    end;
+  finally
+    SL.Free;
+  end;
+end;
+
+procedure BuildFullDesignerDoc(ADoc: TMhDesignerDoc; ACoreCount: Integer = -1);
+var
+  W: TMhWindow;
+  SecGpu, SecVram, SecCpu, SecRam, SecPerf, SecDisplay, SecSys, SecDisc: TMhSection;
+  R: TMhRow;
+  CoveredKeys: TStringList;
+  CoreCount, c, i: Integer;
+  Item: TMhChipCatalogItem;
+  MK: string;
+  TargetSec: TMhSection;
+  Chip: TMhChip;
+
+  function NewSection(const ATitle: string): TMhSection;
+  begin
+    Result := TMhSection.Create;
+    Result.Title := ATitle;
+    Result.Padding := 6;
+    Result.ColGap := 8;
+    Result.RowGap := 0;
+  end;
+
+  function MakeSpacer: TMhChip;
+  begin
+    Result := TMhChip.Create;
+    Result.Kind := mckSpacer;
+  end;
+
+  procedure MarkKeyCovered(const AMetricKey: string);
+  var
+    U: string;
+  begin
+    U := UpperCase(Trim(AMetricKey));
+    if U = '' then Exit;
+    CoveredKeys.Add(U);
+    if U = 'GPU.VRAM_USED_TOTAL' then
+    begin
+      CoveredKeys.Add('GPU.VRAM_USED');
+      CoveredKeys.Add('GPU.VRAM_TOTAL');
+    end
+    else if U = 'RAM.USED_TOTAL' then
+    begin
+      CoveredKeys.Add('RAM.USED');
+      CoveredKeys.Add('RAM.TOTAL');
+    end;
+  end;
+
+  procedure AddCatalogMetric(ARow: TMhRow; const ACatId: string;
+    ACoreIdx: Integer = -1; const AColorOverride: string = ''; AColSpan: Integer = 1);
+  var
+    C: TMhChip;
+  begin
+    C := CreateChipFromCatalog(ACatId);
+    if not Assigned(C) then Exit;
+    if ACoreIdx >= 0 then
+      C.CoreIndex := ACoreIdx;
+    if AColorOverride <> '' then
+      C.Color := AColorOverride;
+    if AColSpan > 1 then
+      C.ColSpan := AColSpan;
+    MarkKeyCovered(C.MetricKey);
+    ARow.AddChip(C);
+  end;
+
+  function StartRow(ASec: TMhSection): TMhRow;
+  begin
+    Result := TMhRow.Create;
+    ASec.AddRow(Result);
+  end;
+
+begin
+  if not Assigned(ADoc) then Exit;
+  CoreCount := ACoreCount;
+  if CoreCount <= 0 then
+    CoreCount := GetDetectedCpuCoreCount;
+
+  ADoc.Clear;
+  CoveredKeys := TStringList.Create;
+  try
+    CoveredKeys.Sorted := True;
+    CoveredKeys.Duplicates := dupIgnore;
+
+    W := TMhWindow.Create;
+    W.Title := 'Full HUD';
+    W.PosX := 10;
+    W.PosY := 10;
+    W.Background := True;
+
+    SecGpu := NewSection('GPU');
+    SecVram := NewSection('VRAM');
+    SecCpu := NewSection('CPU');
+    SecRam := NewSection('RAM');
+    SecPerf := NewSection('Performance');
+    SecDisplay := NewSection('Engine & Display');
+    SecSys := NewSection('System & Extras');
+    SecDisc := NewSection('Discovered');
+
+    // GPU
+    R := StartRow(SecGpu);
+    R.AddChip(MakeLabelChip('GPU', '2e9762', 'gpu', False, ''));
+    AddCatalogMetric(R, 'gpu_load');
+    AddCatalogMetric(R, 'gpu_temp');
+
+    R := StartRow(SecGpu);
+    R.AddChip(MakeSpacer);
+    AddCatalogMetric(R, 'gpu_junc');
+    AddCatalogMetric(R, 'gpu_clock');
+
+    R := StartRow(SecGpu);
+    R.AddChip(MakeSpacer);
+    AddCatalogMetric(R, 'gpu_power');
+    AddCatalogMetric(R, 'gpu_power_lim');
+
+    R := StartRow(SecGpu);
+    R.AddChip(MakeSpacer);
+    AddCatalogMetric(R, 'gpu_volt');
+    AddCatalogMetric(R, 'gpu_fan');
+
+    R := StartRow(SecGpu);
+    R.AddChip(MakeSpacer);
+    AddCatalogMetric(R, 'proc_gpu_load');
+
+    // VRAM
+    R := StartRow(SecVram);
+    R.AddChip(MakeLabelChip('VRAM', 'ad64c1', 'vram', False, ''));
+    AddCatalogMetric(R, 'vram_used_total');
+    AddCatalogMetric(R, 'vram_clock');
+
+    R := StartRow(SecVram);
+    R.AddChip(MakeSpacer);
+    AddCatalogMetric(R, 'vram_temp');
+    AddCatalogMetric(R, 'gtt_used');
+
+    R := StartRow(SecVram);
+    R.AddChip(MakeSpacer);
+    AddCatalogMetric(R, 'proc_vram');
+    AddCatalogMetric(R, 'proc_gtt');
+
+    // CPU
+    R := StartRow(SecCpu);
+    R.AddChip(MakeLabelChip('CPU', '2e97cb', 'cpu', False, ''));
+    AddCatalogMetric(R, 'cpu_load');
+    AddCatalogMetric(R, 'cpu_temp');
+
+    R := StartRow(SecCpu);
+    R.AddChip(MakeSpacer);
+    AddCatalogMetric(R, 'cpu_max_load');
+    AddCatalogMetric(R, 'cpu_freq');
+
+    R := StartRow(SecCpu);
+    R.AddChip(MakeSpacer);
+    AddCatalogMetric(R, 'cpu_power');
+    AddCatalogMetric(R, 'cpu_uncore');
+
+    R := StartRow(SecCpu);
+    R.AddChip(MakeSpacer);
+    AddCatalogMetric(R, 'cpu_governor');
+
+    for c := 0 to CoreCount - 1 do
+    begin
+      R := StartRow(SecCpu);
+      R.AddChip(MakeLabelChip('CPU ' + IntToStr(c), '2e97cb', 'cpu', False, ''));
+      AddCatalogMetric(R, 'cpu_core_load', c);
+      AddCatalogMetric(R, 'cpu_core_freq', c);
+    end;
+
+    // RAM
+    R := StartRow(SecRam);
+    R.AddChip(MakeLabelChip('RAM', 'c26693', 'ram', False, ''));
+    AddCatalogMetric(R, 'ram_used_total');
+    AddCatalogMetric(R, 'swap_used');
+
+    R := StartRow(SecRam);
+    R.AddChip(MakeSpacer);
+    AddCatalogMetric(R, 'ram_temp');
+
+    // Performance (single primary FRAMETIMES graph + compact APP/HUD/REFRESH rows)
+    R := StartRow(SecPerf);
+    AddCatalogMetric(R, 'engine_name', -1, 'eb5b5b');
+    AddCatalogMetric(R, 'fps');
+    AddCatalogMetric(R, 'frametime');
+
+    R := StartRow(SecPerf);
+    R.AddChip(MakeLabelChip('Min/Max', 'eb5b5b', 'engine', False, ''));
+    AddCatalogMetric(R, 'frametime_min');
+    AddCatalogMetric(R, 'frametime_max');
+
+    R := StartRow(SecPerf);
+    AddCatalogMetric(R, 'graph', -1, '', 3);
+
+    R := StartRow(SecPerf);
+    R.AddChip(MakeLabelChip('App', 'eb5b5b', 'engine', False, ''));
+    AddCatalogMetric(R, 'app_fps');
+    AddCatalogMetric(R, 'app_frametime');
+
+    R := StartRow(SecPerf);
+    R.AddChip(MakeSpacer);
+    AddCatalogMetric(R, 'app_frametime_min');
+    AddCatalogMetric(R, 'app_frametime_max');
+
+    R := StartRow(SecPerf);
+    R.AddChip(MakeLabelChip('HUD', 'eb5b5b', 'engine', False, ''));
+    AddCatalogMetric(R, 'hud_fps');
+    AddCatalogMetric(R, 'hud_frametime');
+
+    R := StartRow(SecPerf);
+    R.AddChip(MakeSpacer);
+    AddCatalogMetric(R, 'hud_frametime_min');
+    AddCatalogMetric(R, 'hud_frametime_max');
+
+    R := StartRow(SecPerf);
+    R.AddChip(MakeLabelChip('Refresh', 'eb5b5b', 'engine', False, ''));
+    AddCatalogMetric(R, 'refresh_fps');
+    AddCatalogMetric(R, 'refresh_frametime');
+
+    R := StartRow(SecPerf);
+    R.AddChip(MakeSpacer);
+    AddCatalogMetric(R, 'refresh_frametime_min');
+    AddCatalogMetric(R, 'refresh_frametime_max');
+
+    R := StartRow(SecPerf);
+    R.AddChip(MakeLabelChip('Frames', 'ffffff', 'text', False, ''));
+    AddCatalogMetric(R, 'frame_count');
+
+    // Engine & Display
+    R := StartRow(SecDisplay);
+    R.AddChip(MakeLabelChip('Driver', 'ffffff', 'text', False, ''));
+    AddCatalogMetric(R, 'vulkan_driver');
+    AddCatalogMetric(R, 'resolution');
+
+    R := StartRow(SecDisplay);
+    R.AddChip(MakeLabelChip('Display', 'ffffff', 'text', False, ''));
+    AddCatalogMetric(R, 'hdr');
+    AddCatalogMetric(R, 'anti_lag');
+
+    R := StartRow(SecDisplay);
+    R.AddChip(MakeLabelChip('Focus', 'ffffff', 'text', False, ''));
+    AddCatalogMetric(R, 'focused');
+    AddCatalogMetric(R, 'focused_seats');
+
+    // System & Extras
+    R := StartRow(SecSys);
+    R.AddChip(MakeLabelChip('OS', 'ffffff', 'text', False, ''));
+    AddCatalogMetric(R, 'os_name');
+    AddCatalogMetric(R, 'arch');
+
+    R := StartRow(SecSys);
+    R.AddChip(MakeLabelChip('System', 'ffffff', 'text', False, ''));
+    AddCatalogMetric(R, 'kernel');
+    AddCatalogMetric(R, 'desktop_session');
+
+    R := StartRow(SecSys);
+    R.AddChip(MakeLabelChip('Power', 'ffffff', 'text', False, ''));
+    AddCatalogMetric(R, 'power_profile');
+    AddCatalogMetric(R, 'client_exe');
+
+    R := StartRow(SecSys);
+    R.AddChip(MakeLabelChip('Wine', 'ffffff', 'text', False, ''));
+    AddCatalogMetric(R, 'wine_version');
+    AddCatalogMetric(R, 'winesync');
+
+    R := StartRow(SecSys);
+    R.AddChip(MakeLabelChip('Layers', 'ffffff', 'text', False, ''));
+    AddCatalogMetric(R, 'gamemode');
+    AddCatalogMetric(R, 'vkbasalt');
+
+    R := StartRow(SecSys);
+    R.AddChip(MakeLabelChip('Media', 'ffffff', 'text', False, ''));
+    AddCatalogMetric(R, 'media');
+    AddCatalogMetric(R, 'media_artist');
+
+    R := StartRow(SecSys);
+    R.AddChip(MakeSpacer);
+    AddCatalogMetric(R, 'media_album');
+
+    // Auto-append pass: include every remaining built-in or runtime-discovered
+    // metric chip not yet placed by the curated sections.
+    for i := 0 to GetChipCatalogCount - 1 do
+    begin
+      Item := GetChipCatalogItem(i);
+      MK := UpperCase(Trim(Item.MetricKey));
+      if MK = '' then Continue;
+      if Item.Kind in [mckText, mckIcon, mckDivider, mckSpacer, mckExec] then Continue;
+      if SameText(Item.Category, 'Widgets & Layout') then Continue;
+      if (MK = 'APP_FRAMETIMES') or (MK = 'HUD_FRAMETIMES') or (MK = 'REFRESH_FRAMETIMES') or
+         (MK = 'GPU.NAME') or (MK = 'CPU_NAME') then
+        Continue;
+      if CoveredKeys.IndexOf(MK) >= 0 then Continue;
+      MarkKeyCovered(MK);
+
+      if SameText(Item.Category, 'GPU') then
+        TargetSec := SecGpu
+      else if SameText(Item.Category, 'CPU & RAM') then
+      begin
+        if (Pos('RAM', MK) > 0) or (Pos('SWAP', MK) > 0) then
+          TargetSec := SecRam
+        else
+          TargetSec := SecCpu;
+      end
+      else if SameText(Item.Category, 'Performance') then
+        TargetSec := SecPerf
+      else if SameText(Item.Category, 'Engine & Display') then
+        TargetSec := SecDisplay
+      else if SameText(Item.Category, 'System & Extras') then
+        TargetSec := SecSys
+      else
+        TargetSec := SecDisc;
+
+      Chip := CreateChipFromCatalog(Item.Id);
+      if not Assigned(Chip) then Continue;
+      R := StartRow(TargetSec);
+      if Chip.Kind = mckGraph then
+      begin
+        Chip.ColSpan := 3;
+        R.AddChip(Chip);
+      end
+      else
+      begin
+        R.AddChip(MakeLabelChip(Item.Title, 'ffffff', 'text', False, ''));
+        R.AddChip(Chip);
+      end;
+    end;
+
+    W.AddSection(SecGpu);
+    W.AddSection(SecVram);
+    W.AddSection(SecCpu);
+    W.AddSection(SecRam);
+    W.AddSection(SecPerf);
+    W.AddSection(SecDisplay);
+    W.AddSection(SecSys);
+    if SecDisc.RowCount > 0 then
+      W.AddSection(SecDisc)
+    else
+      SecDisc.Free;
+
+    ADoc.AddWindow(W);
+  finally
+    CoveredKeys.Free;
   end;
 end;
 

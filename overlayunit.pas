@@ -581,6 +581,7 @@ type
     procedure openLogFileMenuItemClick(Sender: TObject);
     procedure lsfgMigrationMenuItemClick(Sender: TObject);
     procedure TargetExeMenuItemClick(Sender: TObject);
+    procedure UserThemesFolderMenuItemClick(Sender: TObject);
     procedure CloneGlobalDockMenuItemClick(Sender: TObject);
     procedure loadconfigMenuItemClick(Sender: TObject);
     procedure saveoptionsItemClick(Sender: TObject);
@@ -1327,6 +1328,7 @@ type
     FLaunchSplashItem:   TMenuItem;  // settings menu toggle for launch splash screen
     FModulesMenuItem:    TMenuItem;  // settings menu item to manage integrations / modules
     FTargetExeMenuItem:  TMenuItem;  // per-game manual target exe item inside popsaveMenu
+    FUserThemesFolderMenuItem: TMenuItem; // MangoHud Next user themes folder item inside popsaveMenu
     FOptiScalerPlaceholder: TPanel;
     FLosslessPlaceholder:   TPanel;
     FVkBasaltPlaceholder:   TPanel;
@@ -4254,6 +4256,14 @@ begin
     TargetIntf.Free;
   end;
   popsaveMenu.Items.Add(FTargetExeMenuItem);
+
+  FUserThemesFolderMenuItem := TMenuItem.Create(popsaveMenu);
+  FUserThemesFolderMenuItem.Caption := rsMhThemesOpenUserFolder;
+  if Assigned(openConfigFileMenuItem) then
+    FUserThemesFolderMenuItem.ImageIndex := openConfigFileMenuItem.ImageIndex;
+  FUserThemesFolderMenuItem.Visible := False;
+  FUserThemesFolderMenuItem.OnClick := @UserThemesFolderMenuItemClick;
+  popsaveMenu.Items.Add(FUserThemesFolderMenuItem);
 
   savedStatusLabel := TLabel.Create(Self);
   savedStatusLabel.Parent := goverlaybarPanel;
@@ -7997,6 +8007,12 @@ begin
 
   if Assigned(cloneGlobalDockMenuItem) then
     cloneGlobalDockMenuItem.Visible := (FActiveGameName <> '');
+
+  if Assigned(FUserThemesFolderMenuItem) then
+    FUserThemesFolderMenuItem.Visible :=
+      (goverlayPageControl.ActivePage = nextPresetTabSheet) or
+      (goverlayPageControl.ActivePage = nextDesignerTabSheet) or
+      (goverlayPageControl.ActivePage = nextSettingsTabSheet);
 end;
 
 procedure Tgoverlayform.popupBitBtnClick(Sender: TObject);
@@ -8512,6 +8528,12 @@ end;
 procedure Tgoverlayform.lsfgMigrationMenuItemClick(Sender: TObject);
 begin
   ShowLsfgMigrationDialog(Self, FLosslessScalingHelper);
+end;
+
+procedure Tgoverlayform.UserThemesFolderMenuItemClick(Sender: TObject);
+begin
+  if Assigned(FMangoHudNextUi) then
+    FMangoHudNextUi.OpenUserThemesFolder;
 end;
 
 procedure Tgoverlayform.TargetExeMenuItemClick(Sender: TObject);

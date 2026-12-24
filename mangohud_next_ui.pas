@@ -56,8 +56,7 @@ type
     // Themes mural (first subtab; replaces the old Presets gallery strip)
     FMuralToolbar: TPanel;
     FMuralSearchEdit: TEdit;
-    FMuralChips: array[0..5] of TBitBtn;
-    FMuralFolderBtn: TBitBtn;
+    FMuralChips: array[0..3] of TBitBtn;
     FMuralHintPanel: TPanel;
     FMuralFocusThemeId: string;
     FMuralNavActive: Boolean;
@@ -73,7 +72,6 @@ type
       Img: TImage;
       NameLbl: TLabel;
       MetaLbl: TLabel;
-      YamlBtn: TBitBtn;
       IsMatched: Boolean;
       WasVisible: Boolean;
       FromLeft: Integer;
@@ -381,7 +379,6 @@ type
     procedure DrawMuralMatte(P: TPanel; const R: TRect);
     procedure MuralSearchChange(Sender: TObject);
     procedure MuralChipClick(Sender: TObject);
-    procedure MuralEditYamlClick(Sender: TObject);
     procedure MuralOpenFolderClick(Sender: TObject);
     procedure UpdateMuralChips;
     procedure PaletteSearchRowResize(Sender: TObject);
@@ -559,7 +556,7 @@ type
     function GetMuralCardThemeId(AIndex: Integer): string;
     function GetMuralHeaderCaption(const ASection: string): string;
     function MuralCardImageHeight(const AThemeId: string): Integer;
-    property MuralFolderBtn: TBitBtn read FMuralFolderBtn;
+    procedure OpenUserThemesFolder;
     property MuralScrollBox: TScrollBox read FPresetsScrollBox;
     property MuralFocusThemeId: string read FMuralFocusThemeId;
     property MuralNavActive: Boolean read FMuralNavActive;
@@ -892,17 +889,15 @@ end;
 procedure TMangoHudNextUiHelper.BuildPresetsTab;
 var
   i: Integer;
-  ChipCaps: array[0..5] of string;
+  ChipCaps: array[0..3] of string;
   Lbl: TLabel;
 begin
   ChipCaps[0] := rsMhThemesCatAll;
-  ChipCaps[1] := rsMhThemesCatStock;
-  ChipCaps[2] := rsMhThemesCatVertical;
-  ChipCaps[3] := rsMhThemesCatHorizontal;
-  ChipCaps[4] := rsMhThemesCatMinimal;
-  ChipCaps[5] := rsMhThemesCatUser;
+  ChipCaps[1] := rsMhThemesCatVertical;
+  ChipCaps[2] := rsMhThemesCatHorizontal;
+  ChipCaps[3] := rsMhThemesCatUser;
 
-  // Fixed toolbar: search + category chips + user-themes folder.
+  // Fixed toolbar: search + category chips.
   FMuralToolbar := TPanel.Create(FPresetTab);
   FMuralToolbar.Parent := FPresetTab;
   FMuralToolbar.Align := alTop;
@@ -917,7 +912,7 @@ begin
   FMuralSearchEdit.SetBounds(12, 9, 250, 28);
   FMuralSearchEdit.OnChange := @MuralSearchChange;
 
-  for i := 0 to 5 do
+  for i := 0 to 3 do
   begin
     FMuralChips[i] := TBitBtn.Create(FMuralToolbar);
     FMuralChips[i].Parent := FMuralToolbar;
@@ -926,20 +921,6 @@ begin
     FMuralChips[i].Cursor := crHandPoint;
     FMuralChips[i].SetBounds(270 + i * 84, 9, 78, 28);
     FMuralChips[i].OnClick := @MuralChipClick;
-  end;
-
-  FMuralFolderBtn := TBitBtn.Create(FMuralToolbar);
-  with FMuralFolderBtn do
-  begin
-    Parent := FMuralToolbar;
-    Caption := rsMhThemesOpenUserFolder;
-    Cursor := crHandPoint;
-    Anchors := [akRight, akTop];
-    BorderSpacing.Right := 12;
-    BorderSpacing.Top := 9;
-    Width := 176;
-    Height := 28;
-    OnClick := @MuralOpenFolderClick;
   end;
 
   // Keyboard/gamepad navigation hint bar (shown only in nav mode).
@@ -4302,10 +4283,27 @@ begin
 end;
 
 procedure TMangoHudNextUiHelper.DiscoveryScanDone(Sender: TObject);
+var
+  PrevJson: string;
 begin
   FDiscoveryThread := nil; // worker frees itself (FreeOnTerminate)
   LoadDiscoveryState(FDiscoveryState);
   ApplyDiscoveredItemsToCatalog(FDiscoveryState.Items, FDiscoveryState.PendingIds);
+  if Assigned(FConfig) and SameText(Trim(FConfig.ActiveTheme), STOCK_FULL_THEME_ID) then
+  begin
+    PrevJson := FConfig.DesignerDoc.SaveToJson;
+    BuildFullDesignerDoc(FConfig.DesignerDoc, GetDetectedCpuCoreCount);
+    if FConfig.DesignerDoc.SaveToJson <> PrevJson then
+    begin
+      FConfig.UseDesignerLayout := True;
+      RecalculateAnchoredWindows(FConfig.DesignerDoc, FCanvasCtrl.RefWidth, FCanvasCtrl.RefHeight);
+      FUndoStack.Push(FConfig.DesignerDoc);
+      FCanvasCtrl.SetDocument(FConfig.DesignerDoc);
+      UpdateUndoRedoButtons;
+      SyncInspectorFromSelection;
+      ScheduleAutosave;
+    end;
+  end;
   RebuildDiscoveredOptionsCard;
   if Assigned(FSettingsScroll) then
     ReflowSettingsTab(FSettingsScroll.ClientWidth);
@@ -4374,7 +4372,8 @@ end;
 
 procedure TMangoHudNextUiHelper.CommitDesignerMutation;
 begin
-  if (Trim(FConfig.ActiveTheme) <> '') and (not FConfig.ActiveThemeIsEditable) then
+  if (Trim(FConfig.ActiveTheme) <> '') and
+     ((not FConfig.ActiveThemeIsEditable) or SameText(Trim(FConfig.ActiveTheme), STOCK_FULL_THEME_ID)) then
     FConfig.ActiveTheme := '';
   FConfig.UseDesignerLayout := True;
   FUndoStack.Push(FConfig.DesignerDoc);
@@ -4392,7 +4391,8 @@ procedure TMangoHudNextUiHelper.CommitDesignerMutationPushless;
 begin
   // Same as CommitDesignerMutation minus the undo push: used while a field
   // edit session is in flight (see FlushUndoCoalesce).
-  if (Trim(FConfig.ActiveTheme) <> '') and (not FConfig.ActiveThemeIsEditable) then
+  if (Trim(FConfig.ActiveTheme) <> '') and
+     ((not FConfig.ActiveThemeIsEditable) or SameText(Trim(FConfig.ActiveTheme), STOCK_FULL_THEME_ID)) then
     FConfig.ActiveTheme := '';
   FConfig.UseDesignerLayout := True;
   UpdateYamlBanner;
@@ -4963,7 +4963,15 @@ begin
   if not Assigned(Theme) then Exit;
 
   FConfig.ActiveTheme := Theme.Id;
-  if Theme.IsEditable and FConfig.DesignerDoc.LoadFromFile(Theme.LayoutPath) then
+  if SameText(Trim(Theme.Id), STOCK_FULL_THEME_ID) then
+  begin
+    BuildFullDesignerDoc(FConfig.DesignerDoc, GetDetectedCpuCoreCount);
+    FConfig.UseDesignerLayout := True;
+    RecalculateAnchoredWindows(FConfig.DesignerDoc, FCanvasCtrl.RefWidth, FCanvasCtrl.RefHeight);
+    FUndoStack.Push(FConfig.DesignerDoc);
+    FCanvasCtrl.SetDocument(FConfig.DesignerDoc);
+  end
+  else if Theme.IsEditable and FConfig.DesignerDoc.LoadFromFile(Theme.LayoutPath) then
   begin
     FConfig.UseDesignerLayout := True;
     RecalculateAnchoredWindows(FConfig.DesignerDoc, FCanvasCtrl.RefWidth, FCanvasCtrl.RefHeight);
@@ -7389,7 +7397,6 @@ var
   Card: TPanel;
   Img: TImage;
   NameLbl, MetaLbl: TLabel;
-  YamlBtn: TBitBtn;
   SecLbl: TLabel;
   SecCaps: array[0..4] of string;
 begin
@@ -7490,19 +7497,10 @@ begin
     MetaLbl.OnMouseLeave := @PresetCardMouseLeave;
     FMuralCards[Idx].MetaLbl := MetaLbl;
 
-    YamlBtn := TBitBtn.Create(Card);
-    YamlBtn.Parent := Card;
-    YamlBtn.Caption := rsMhThemesEditYaml;
-    YamlBtn.Tag := 6000 + Idx;
-    YamlBtn.Cursor := crHandPoint;
-    YamlBtn.OnClick := @MuralEditYamlClick;
-    FMuralCards[Idx].YamlBtn := YamlBtn;
-
     Card.OnMouseWheel := @MuralMouseWheel;
     Img.OnMouseWheel := @MuralMouseWheel;
     NameLbl.OnMouseWheel := @MuralMouseWheel;
     MetaLbl.OnMouseWheel := @MuralMouseWheel;
-    YamlBtn.OnMouseWheel := @MuralMouseWheel;
 
     Inc(Idx);
   end;
@@ -7781,16 +7779,14 @@ begin
     GridW := Max(680, ViewW - 2 * PRESET_OUTER_PAD);
 
   // Single toolbar row: search flexes to fill the space left by the
-  // fixed chips (6*84) and the right-anchored folder button (176+12).
+  // fixed chips (4*84).
   if Assigned(FMuralToolbar) and Assigned(FMuralSearchEdit) then
   begin
-    SearchW := Max(140, FMuralToolbar.ClientWidth - 724);
+    SearchW := Max(140, FMuralToolbar.ClientWidth - 360);
     FMuralSearchEdit.SetBounds(12, 9, SearchW, 28);
-    for i := 0 to 5 do
+    for i := 0 to 3 do
       if Assigned(FMuralChips[i]) then
         FMuralChips[i].Left := 12 + SearchW + 8 + i * 84;
-    if Assigned(FMuralFolderBtn) then
-      FMuralFolderBtn.SetBounds(FMuralToolbar.ClientWidth - 188, 9, 176, 28);
   end;
 
   Y := ATopPad;
@@ -7843,11 +7839,9 @@ begin
       if Assigned(FMuralCards[i].Img) then
         FMuralCards[i].Img.SetBounds(6, 6, Max(10, CW - 12), PrevH);
       if Assigned(FMuralCards[i].NameLbl) then
-        FMuralCards[i].NameLbl.SetBounds(10, PrevH + 9, Max(10, CW - 104), 18);
+        FMuralCards[i].NameLbl.SetBounds(10, PrevH + 9, Max(10, CW - 20), 18);
       if Assigned(FMuralCards[i].MetaLbl) then
-        FMuralCards[i].MetaLbl.SetBounds(10, PrevH + 29, Max(10, CW - 104), 16);
-      if Assigned(FMuralCards[i].YamlBtn) then
-        FMuralCards[i].YamlBtn.SetBounds(Max(10, CW - 94), PrevH + 10, 84, 24);
+        FMuralCards[i].MetaLbl.SetBounds(10, PrevH + 29, Max(10, CW - 20), 16);
       Inc(Col);
       X := X + CW + MURAL_GAP;
       if Col >= Cols then
@@ -8179,12 +8173,12 @@ end;
 
 procedure TMangoHudNextUiHelper.UpdateMuralChips;
 const
-  CHIP_KEYS: array[0..5] of string =
-    ('all', 'stock', 'vertical', 'horizontal', 'minimal', 'user');
+  CHIP_KEYS: array[0..3] of string =
+    ('all', 'vertical', 'horizontal', 'user');
 var
   i: Integer;
 begin
-  for i := 0 to 5 do
+  for i := 0 to 3 do
     if Assigned(FMuralChips[i]) then
     begin
       if SameText(CHIP_KEYS[i], FMuralFilter) then
@@ -8197,32 +8191,17 @@ end;
 
 procedure TMangoHudNextUiHelper.MuralChipClick(Sender: TObject);
 const
-  CHIP_KEYS: array[0..5] of string =
-    ('all', 'stock', 'vertical', 'horizontal', 'minimal', 'user');
+  CHIP_KEYS: array[0..3] of string =
+    ('all', 'vertical', 'horizontal', 'user');
 var
   Idx: Integer;
 begin
   if not (Sender is TControl) then Exit;
   Idx := TControl(Sender).Tag;
-  if (Idx < 0) or (Idx > 5) then Exit;
+  if (Idx < 0) or (Idx > 3) then Exit;
   FMuralFilter := CHIP_KEYS[Idx];
   UpdateMuralChips;
   ApplyMuralFilter(True);
-end;
-
-procedure TMangoHudNextUiHelper.MuralEditYamlClick(Sender: TObject);
-var
-  SenderTag, Idx: Integer;
-begin
-  if not (Sender is TControl) then Exit;
-  SenderTag := TControl(Sender).Tag;
-  if (SenderTag >= 6000) and (SenderTag < 6999) then
-  begin
-    Idx := SenderTag - 6000;
-    if (Idx >= 0) and (Idx <= High(FMuralCards)) and
-       Assigned(FMuralCards[Idx].Theme) then
-      EditThemeInYaml(FMuralCards[Idx].Theme.Id);
-  end;
 end;
 
 procedure TMangoHudNextUiHelper.MuralOpenFolderClick(Sender: TObject);
@@ -8234,6 +8213,11 @@ begin
   if not DirectoryExists(UserDir) then ForceDirectories(UserDir);
   OpenDocument(UserDir);
   ReloadThemes;
+end;
+
+procedure TMangoHudNextUiHelper.OpenUserThemesFolder;
+begin
+  MuralOpenFolderClick(nil);
 end;
 
 function TMangoHudNextUiHelper.GetMuralCardThemeId(AIndex: Integer): string;

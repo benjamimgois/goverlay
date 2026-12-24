@@ -1008,6 +1008,7 @@ begin
   FS.DecimalSeparator := '.';
 
   Ini := TIniFile.Create(AStateFile);
+  Ini.CacheUpdates := True;
   try
     Ini.WriteString('Meta', 'ActivePreset', PresetToString(ActivePreset));
     Ini.WriteString('Meta', 'ActiveTheme', ActiveTheme);
@@ -1123,6 +1124,15 @@ begin
     Ini.WriteBool('Extras', 'ShowMedia', ShowMedia);
     Ini.WriteString('Extras', 'CustomExecLabel', CustomExecLabel);
     Ini.WriteString('Extras', 'CustomExecCommand', CustomExecCommand);
+    try
+      Ini.UpdateFile;
+    except
+      on E: Exception do
+      begin
+        Sleep(15);
+        Ini.UpdateFile;
+      end;
+    end;
   finally
     Ini.Free;
   end;

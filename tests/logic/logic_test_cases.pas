@@ -413,6 +413,7 @@ type
     procedure TestGetOptionsJsonParsing;
     procedure TestExtraOptionsYamlEmissionAndPersistence;
     procedure TestInventoryImplementedAndPending;
+    procedure TestDynamicFullThemeCoverageAndAutoAppend;
   end;
 
 implementation
@@ -13941,6 +13942,92 @@ begin
   AssertTrue('fourth item implemented', Inv[3].Implemented);
   AssertEquals('fourth item kind is option', 'option', Inv[3].Kind);
   AssertEquals('fourth item key', 'fps_limit', Inv[3].Key);
+end;
+
+procedure TMangoHudNextDiscoveryTests.TestDynamicFullThemeCoverageAndAutoAppend;
+var
+  Doc: TMhDesignerDoc;
+  DiscItems: array[0..0] of TMhChipCatalogItem;
+  FoundKeys: TStringList;
+  wi, si, ri, ci, i, CoreLoadCount, CoreFreqCount: Integer;
+  C: TMhChip;
+  Item: TMhChipCatalogItem;
+  MK, Yaml: string;
+begin
+  FillChar(DiscItems[0], SizeOf(DiscItems[0]), 0);
+  DiscItems[0].Id := 'disc:gpu:hotspot_power';
+  DiscItems[0].Title := 'GPU Hotspot Power';
+  DiscItems[0].Category := 'GPU';
+  DiscItems[0].Kind := mckMetric;
+  DiscItems[0].MetricKey := 'GPU.HOTSPOT_POWER';
+  DiscItems[0].DefaultColor := 'ffffff';
+  DiscItems[0].DefaultRole := 'gpu';
+  DiscItems[0].DefaultPrecision := 1;
+  DiscItems[0].DefaultUnitMode := mumCustom;
+  DiscItems[0].DefaultCustomUnit := 'W';
+
+  Doc := TMhDesignerDoc.Create;
+  FoundKeys := TStringList.Create;
+  try
+    FoundKeys.Sorted := True;
+    FoundKeys.Duplicates := dupIgnore;
+    SetDiscoveredChipCatalogItems(DiscItems);
+    BuildFullDesignerDoc(Doc, 4);
+
+    CoreLoadCount := 0;
+    CoreFreqCount := 0;
+    for wi := 0 to Doc.WindowCount - 1 do
+      for si := 0 to Doc.Windows[wi].SectionCount - 1 do
+        for ri := 0 to Doc.Windows[wi].Sections[si].RowCount - 1 do
+          for ci := 0 to Doc.Windows[wi].Sections[si].Rows[ri].ChipCount - 1 do
+          begin
+            C := Doc.Windows[wi].Sections[si].Rows[ri].Chips[ci];
+            MK := UpperCase(Trim(C.MetricKey));
+            if MK <> '' then
+              FoundKeys.Add(MK);
+            if MK = 'CPU.CORE_LOAD' then Inc(CoreLoadCount);
+            if MK = 'CPU.CORE_FREQ' then Inc(CoreFreqCount);
+          end;
+
+    // Every non-redundant built-in metric is covered
+    for i := 0 to GetBuiltInChipCatalogCount - 1 do
+    begin
+      Item := GetBuiltInChipCatalogItem(i);
+      MK := UpperCase(Trim(Item.MetricKey));
+      if MK = '' then Continue;
+      if Item.Kind in [mckText, mckIcon, mckDivider, mckSpacer, mckExec] then Continue;
+      if SameText(Item.Category, 'Widgets & Layout') then Continue;
+      if (MK = 'APP_FRAMETIMES') or (MK = 'HUD_FRAMETIMES') or (MK = 'REFRESH_FRAMETIMES') or
+         (MK = 'GPU.NAME') or (MK = 'CPU_NAME') then
+      begin
+        AssertTrue('excluded from dynamic Full: ' + MK, FoundKeys.IndexOf(MK) < 0);
+        Continue;
+      end;
+      if (MK = 'GPU.VRAM_USED') or (MK = 'GPU.VRAM_TOTAL') then
+      begin
+        AssertTrue('VRAM used/total covered by VRAM_USED_TOTAL', FoundKeys.IndexOf('GPU.VRAM_USED_TOTAL') >= 0);
+        Continue;
+      end;
+      if (MK = 'RAM.USED') or (MK = 'RAM.TOTAL') then
+      begin
+        AssertTrue('RAM used/total covered by RAM_USED_TOTAL', FoundKeys.IndexOf('RAM.USED_TOTAL') >= 0);
+        Continue;
+      end;
+      AssertTrue('built-in metric covered in dynamic Full: ' + MK, FoundKeys.IndexOf(MK) >= 0);
+    end;
+
+    AssertEquals('4 per-core CPU load chips', 4, CoreLoadCount);
+    AssertEquals('4 per-core CPU freq chips', 4, CoreFreqCount);
+    AssertTrue('runtime-discovered chip auto-appended', FoundKeys.IndexOf('GPU.HOTSPOT_POWER') >= 0);
+
+    Yaml := Doc.CompileHudYaml(0, 'ffffff', 24);
+    AssertTrue('compiled YAML contains discovered metric', Pos('HOTSPOT_POWER', Yaml) > 0);
+    AssertTrue('compiled YAML contains per-core index 3', Pos('[CPU, 3, LOAD]', Yaml) > 0);
+  finally
+    ClearDiscoveredChipCatalogItems;
+    FoundKeys.Free;
+    Doc.Free;
+  end;
 end;
 
 initialization

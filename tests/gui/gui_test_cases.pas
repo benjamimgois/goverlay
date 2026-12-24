@@ -13596,13 +13596,11 @@ begin
       goverlayform.FMangoHudNextUi.GetMuralCardPanel(STOCK_BASIC_THEME_ID).Parent.Width > 1400);
     AssertTrue('Mural search flexes wider at wide window width',
       goverlayform.FMangoHudNextUi.MuralSearchEdit.Width > SearchBefore + 100);
-    AssertEquals('User Themes Folder shares the toolbar row',
-      goverlayform.FMangoHudNextUi.MuralSearchEdit.Top,
-      goverlayform.FMangoHudNextUi.MuralFolderBtn.Top);
-    AssertTrue('Folder button sits right of the search field',
-      goverlayform.FMangoHudNextUi.MuralFolderBtn.Left >
-      goverlayform.FMangoHudNextUi.MuralSearchEdit.Left +
-      goverlayform.FMangoHudNextUi.MuralSearchEdit.Width);
+    goverlayform.UpdateDockMenuItemsVisibility;
+    AssertTrue('User Themes Folder menu item present in popsaveMenu',
+      Assigned(goverlayform.FUserThemesFolderMenuItem));
+    AssertTrue('User Themes Folder menu item visible on Next Themes tab',
+      goverlayform.FUserThemesFolderMenuItem.Visible);
     goverlayform.Width := OrigFormWidth;
     goverlayform.Height := OrigFormHeight;
     Application.ProcessMessages;
@@ -13857,6 +13855,20 @@ begin
       goverlayform.FMangoHudNextUi.Config.EngineColor);
     AssertEquals('SelectTheme(Stock) restores TextColor', 'ffffff',
       goverlayform.FMangoHudNextUi.Config.TextColor);
+
+    // Dynamic Full theme builds complete layout and detaches on Designer edit
+    goverlayform.FMangoHudNextUi.SelectTheme('stock-full');
+    goverlayform.FMangoHudNextUi.FlushPendingAutosave;
+    AssertEquals('SelectTheme(stock-full) activates stock-full',
+      'stock-full', goverlayform.FMangoHudNextUi.Config.ActiveTheme);
+    SL.LoadFromFile(YamlPath);
+    AssertTrue('Dynamic stock-full YAML includes CPU core load',
+      Pos('CORE_LOAD', SL.Text) > 0);
+    AssertTrue('Dynamic stock-full YAML includes MEDIA_TITLE',
+      Pos('MEDIA_TITLE', SL.Text) > 0);
+    goverlayform.FMangoHudNextUi.InsertPaletteChip('fps');
+    AssertEquals('Editing stock-full in Designer detaches ActiveTheme',
+      '', goverlayform.FMangoHudNextUi.Config.ActiveTheme);
 
     // SelectPreset exits YAML-only Theme Mode
     goverlayform.FMangoHudNextUi.SelectTheme('z-custom-user-theme');
