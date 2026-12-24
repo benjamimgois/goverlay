@@ -1,6 +1,6 @@
 {
   "name": "Pulse Pills",
-  "author": "GOverlay",
+  "author": "Goverlay",
   "description": "Four floating modular horizontal cards with semantic left accent bars for FPS, GPU/VRAM, CPU/RAM, and frametime graph.",
   "category": "horizontal",
   "tags": ["horizontal", "cards", "pills", "graph", "modern"],
