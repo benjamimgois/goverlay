@@ -35,6 +35,7 @@
 - [Installation](#installation)
 - [Prerequisites](#prerequisites)
 - [Building from Source](#building-from-source)
+- [Uninstalling](#uninstalling)
 - [Architecture & How It Works](#architecture--how-it-works)
 - [Credits](#credits)
 - [Donations](#donations)
@@ -150,6 +151,142 @@ make
 sudo make install
 goverlay
 ```
+
+---
+
+## Uninstalling
+
+To completely remove Goverlay and every layer/runtime it downloaded or installed in your user directory:
+
+### 1. Remove Goverlay
+
+Run the command that matches how you installed Goverlay:
+
+```bash
+# Arch / CachyOS
+sudo pacman -Rns goverlay
+
+# Debian / Ubuntu
+sudo apt remove goverlay
+
+# Fedora
+sudo dnf remove goverlay
+
+# openSUSE
+sudo zypper remove goverlay
+
+# Flatpak
+flatpak uninstall --delete-data io.github.benjamimgois.goverlay
+
+# AppImage: simply delete the .AppImage file you downloaded
+
+# Manual install from source (from the cloned repo)
+sudo make uninstall
+```
+
+If you no longer have the cloned repo for a manual `sudo make install`:
+
+```bash
+sudo rm -f \
+  /usr/local/bin/goverlay \
+  /usr/local/libexec/goverlay \
+  /usr/local/libexec/pascube \
+  /usr/local/libexec/bgmod \
+  /usr/local/libexec/bgmod-uninstaller \
+  /usr/local/libexec/bgmod-splash \
+  /usr/local/share/applications/io.github.benjamimgois.goverlay.desktop \
+  /usr/local/share/metainfo/io.github.benjamimgois.goverlay.metainfo.xml \
+  /usr/local/share/man/man1/goverlay.1 \
+  /usr/local/share/icons/hicolor/*/apps/io.github.benjamimgois.goverlay.*
+sudo rm -rf /usr/local/share/goverlay
+```
+
+### 2. Remove Vulkan / OpenGL layers and downloaded runtimes
+
+```bash
+# Implicit Vulkan layer manifests (user)
+rm -f \
+  ~/.local/share/vulkan/implicit_layer.d/vkPost.x86_64.json \
+  ~/.local/share/vulkan/implicit_layer.d/vkPost.x86.json \
+  ~/.local/share/vulkan/implicit_layer.d/vkBasalt.json \
+  ~/.local/share/vulkan/implicit_layer.d/vkBasalt.x86.json \
+  ~/.local/share/vulkan/implicit_layer.d/vksumi.json \
+  ~/.local/share/vulkan/implicit_layer.d/vknemu.json \
+  ~/.local/share/vulkan/implicit_layer.d/afmf-linux.json \
+  ~/.local/share/vulkan/implicit_layer.d/VkLayer_LSFGVK*.json \
+  ~/.local/share/vulkan/implicit_layer.d/VkLayer_LS_frame_generation.json \
+  ~/.local/share/vulkan/implicit_layer.d/VkLayer_MAKO_*.json
+
+# 64-bit and 32-bit shared libraries (.so)
+rm -rf \
+  ~/.local/lib/vkpost \
+  ~/.local/lib32/vkpost \
+  ~/.local/lib/vkpost-gl \
+  ~/.local/lib/vkbasalt \
+  ~/.local/lib32/vkbasalt \
+  ~/.local/lib/afmf-linux \
+  ~/.local/lib/helixsr
+
+rm -f \
+  ~/.local/lib/libafmf.so \
+  ~/.local/lib/libVkLayer_vksumi.so \
+  ~/.local/lib64/libVkLayer_vksumi.so \
+  ~/.local/lib32/libVkLayer_vksumi.so \
+  ~/.local/lib/libVkLayer_vknemu.so \
+  ~/.local/lib64/libVkLayer_vknemu.so \
+  ~/.local/lib32/libVkLayer_vknemu.so \
+  ~/.local/lib/libVkLayer_LSFGVK_frame_generation.so \
+  ~/.local/lib32/libVkLayer_LSFGVK_frame_generation.so \
+  ~/.local/lib/liblsfg-vk-layer.so \
+  ~/.local/lib/liblsfg-vk-layer.x86.so \
+  ~/.local/lib32/liblsfg-vk-layer.so \
+  ~/.local/lib/libVkLayer_MAKO_render.so \
+  ~/.local/lib32/libVkLayer_MAKO_render.so \
+  ~/.local/lib/libVkLayer_MAKO_spatial_scaling.so \
+  ~/.local/lib32/libVkLayer_MAKO_spatial_scaling.so \
+  ~/.local/lib/libmako-render.so \
+  ~/.local/lib/libmako-render-scaling.so \
+  ~/.local/lib32/libmako-render.so \
+  ~/.local/lib32/libmako-render-scaling.so
+
+# Helper binaries and desktop shortcuts
+rm -f \
+  ~/.local/bin/vkpost \
+  ~/.local/bin/mako \
+  ~/.local/bin/mako-launch \
+  ~/.local/share/applications/mako.desktop \
+  ~/.local/share/applications/mako-renderer.desktop \
+  ~/Desktop/mako.desktop
+
+# Downloaded runtimes & data (OptiScaler, ReShade, DLSS-Enabler, HelixSR, vkBasalt shaders, bgmod, logs)
+rm -rf \
+  ~/.local/share/goverlay \
+  ~/.local/share/vkBasalt \
+  ~/.local/share/lsfg-vk \
+  ~/.local/share/mako-render \
+  ~/.local/share/HelixSR
+```
+
+### 3. Remove user configuration and cache
+
+```bash
+rm -rf \
+  ~/.config/goverlay \
+  ~/.cache/goverlay \
+  ~/.config/vkPost \
+  ~/.config/vkBasalt \
+  ~/.config/lsfg-vk \
+  ~/.config/MangoHud
+
+# Flatpak Steam mirrored configs (if applicable)
+rm -rf \
+  ~/.var/app/com.valvesoftware.Steam/config/MangoHud \
+  ~/.var/app/com.valvesoftware.Steam/config/vkBasalt \
+  ~/.var/app/com.valvesoftware.Steam/config/vkPost
+```
+
+> [!TIP]
+> If you configured games in Steam, Lutris, or Heroic with the `bgmod` wrapper (`...bgmod %command%`), remove it from each game's launch options as well. You can also run `bgmod-uninstaller` beforehand to remove injected DLLs and restore original backups in game folders.
 
 ---
 
