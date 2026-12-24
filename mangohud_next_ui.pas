@@ -72,6 +72,9 @@ type
       Img: TImage;
       NameLbl: TLabel;
       MetaLbl: TLabel;
+      ScaleDownBtn: TBitBtn;
+      ScaleUpBtn: TBitBtn;
+      ScaleLbl: TLabel;
       IsMatched: Boolean;
       WasVisible: Boolean;
       FromLeft: Integer;
@@ -379,6 +382,8 @@ type
     procedure DrawMuralMatte(P: TPanel; const R: TRect);
     procedure MuralSearchChange(Sender: TObject);
     procedure MuralChipClick(Sender: TObject);
+    procedure MuralScaleBtnClick(Sender: TObject);
+    procedure UpdateMuralScaleLabels;
     procedure MuralOpenFolderClick(Sender: TObject);
     procedure UpdateMuralChips;
     procedure PaletteSearchRowResize(Sender: TObject);
@@ -5554,16 +5559,29 @@ procedure TMangoHudNextUiHelper.UpdatePresetCardStyles;
 var
   i: Integer;
   TitleCol, SubCol: TColor;
+  {$IFDEF LCLqt6}
+  ScaleBtnSS: WideString;
+  {$ENDIF}
 begin
   if CurrentTheme = tmLight then
   begin
     TitleCol := LightTextColor;
     SubCol := RGBToColor(71, 85, 105);
+    {$IFDEF LCLqt6}
+    ScaleBtnSS := 'QPushButton { background-color: rgb(241,245,249); color: rgb(30,41,59); border: 1px solid rgb(203,213,225); border-radius: 4px; padding: 0px; min-height: 0px; min-width: 0px; font-weight: 700; font-size: 11px; } ' +
+                  'QPushButton:hover { background-color: rgb(226,232,240); } ' +
+                  'QPushButton:disabled { color: rgb(148,163,184); }';
+    {$ENDIF}
   end
   else
   begin
     TitleCol := DarkTextColor;
     SubCol := RGBToColor(170, 170, 204);
+    {$IFDEF LCLqt6}
+    ScaleBtnSS := 'QPushButton { background-color: rgb(39,45,62); color: rgb(226,232,240); border: 1px solid rgb(62,72,96); border-radius: 4px; padding: 0px; min-height: 0px; min-width: 0px; font-weight: 700; font-size: 11px; } ' +
+                  'QPushButton:hover { background-color: rgb(52,62,84); } ' +
+                  'QPushButton:disabled { color: rgb(100,116,139); }';
+    {$ENDIF}
   end;
 
   if Assigned(FMuralEmptyLbl) then
@@ -5578,7 +5596,16 @@ begin
       FMuralCards[i].NameLbl.Font.Color := TitleCol;
     if Assigned(FMuralCards[i].MetaLbl) then
       FMuralCards[i].MetaLbl.Font.Color := SubCol;
+    if Assigned(FMuralCards[i].ScaleLbl) then
+      FMuralCards[i].ScaleLbl.Font.Color := TitleCol;
+    {$IFDEF LCLqt6}
+    if Assigned(FMuralCards[i].ScaleDownBtn) and FMuralCards[i].ScaleDownBtn.HandleAllocated then
+      QWidget_setStyleSheet(TQtWidget(FMuralCards[i].ScaleDownBtn.Handle).Widget, @ScaleBtnSS);
+    if Assigned(FMuralCards[i].ScaleUpBtn) and FMuralCards[i].ScaleUpBtn.HandleAllocated then
+      QWidget_setStyleSheet(TQtWidget(FMuralCards[i].ScaleUpBtn.Handle).Widget, @ScaleBtnSS);
+    {$ENDIF}
   end;
+  UpdateMuralScaleLabels;
 end;
 
 procedure TMangoHudNextUiHelper.StyleActiveThemeButtons;
@@ -7396,7 +7423,8 @@ var
   Meta, SrcPart: string;
   Card: TPanel;
   Img: TImage;
-  NameLbl, MetaLbl: TLabel;
+  NameLbl, MetaLbl, ScaleLbl: TLabel;
+  ScaleDownBtn, ScaleUpBtn: TBitBtn;
   SecLbl: TLabel;
   SecCaps: array[0..4] of string;
 begin
@@ -7496,6 +7524,41 @@ begin
     MetaLbl.OnMouseEnter := @PresetCardMouseEnter;
     MetaLbl.OnMouseLeave := @PresetCardMouseLeave;
     FMuralCards[Idx].MetaLbl := MetaLbl;
+
+    ScaleDownBtn := TBitBtn.Create(Card);
+    ScaleDownBtn.Parent := Card;
+    ScaleDownBtn.Caption := '-';
+    ScaleDownBtn.Tag := 7000 + Idx;
+    ScaleDownBtn.Hint := 'Decrease HUD scale (-25%)';
+    ScaleDownBtn.ShowHint := True;
+    ScaleDownBtn.Cursor := crHandPoint;
+    ScaleDownBtn.OnClick := @MuralScaleBtnClick;
+    ScaleDownBtn.OnMouseWheel := @MuralMouseWheel;
+    FMuralCards[Idx].ScaleDownBtn := ScaleDownBtn;
+
+    ScaleLbl := TLabel.Create(Card);
+    ScaleLbl.Parent := Card;
+    ScaleLbl.Caption := IntToStr(EnsureRange(FConfig.GlobalScalePercent, 50, 200)) + '%';
+    ScaleLbl.Alignment := taCenter;
+    ScaleLbl.Layout := tlCenter;
+    ScaleLbl.AutoSize := False;
+    ScaleLbl.Transparent := True;
+    ScaleLbl.ShowAccelChar := False;
+    ScaleLbl.Font.Size := 8;
+    ScaleLbl.Font.Style := [fsBold];
+    ScaleLbl.OnMouseWheel := @MuralMouseWheel;
+    FMuralCards[Idx].ScaleLbl := ScaleLbl;
+
+    ScaleUpBtn := TBitBtn.Create(Card);
+    ScaleUpBtn.Parent := Card;
+    ScaleUpBtn.Caption := '+';
+    ScaleUpBtn.Tag := 8000 + Idx;
+    ScaleUpBtn.Hint := 'Increase HUD scale (+25%)';
+    ScaleUpBtn.ShowHint := True;
+    ScaleUpBtn.Cursor := crHandPoint;
+    ScaleUpBtn.OnClick := @MuralScaleBtnClick;
+    ScaleUpBtn.OnMouseWheel := @MuralMouseWheel;
+    FMuralCards[Idx].ScaleUpBtn := ScaleUpBtn;
 
     Card.OnMouseWheel := @MuralMouseWheel;
     Img.OnMouseWheel := @MuralMouseWheel;
@@ -7839,9 +7902,15 @@ begin
       if Assigned(FMuralCards[i].Img) then
         FMuralCards[i].Img.SetBounds(6, 6, Max(10, CW - 12), PrevH);
       if Assigned(FMuralCards[i].NameLbl) then
-        FMuralCards[i].NameLbl.SetBounds(10, PrevH + 9, Max(10, CW - 20), 18);
+        FMuralCards[i].NameLbl.SetBounds(10, PrevH + 9, Max(10, CW - 98), 18);
       if Assigned(FMuralCards[i].MetaLbl) then
         FMuralCards[i].MetaLbl.SetBounds(10, PrevH + 29, Max(10, CW - 20), 16);
+      if Assigned(FMuralCards[i].ScaleDownBtn) then
+        FMuralCards[i].ScaleDownBtn.SetBounds(Max(10, CW - 86), PrevH + 9, 20, 18);
+      if Assigned(FMuralCards[i].ScaleLbl) then
+        FMuralCards[i].ScaleLbl.SetBounds(Max(10, CW - 66), PrevH + 9, 36, 18);
+      if Assigned(FMuralCards[i].ScaleUpBtn) then
+        FMuralCards[i].ScaleUpBtn.SetBounds(Max(10, CW - 30), PrevH + 9, 20, 18);
       Inc(Col);
       X := X + CW + MURAL_GAP;
       if Col >= Cols then
@@ -8202,6 +8271,67 @@ begin
   FMuralFilter := CHIP_KEYS[Idx];
   UpdateMuralChips;
   ApplyMuralFilter(True);
+end;
+
+procedure TMangoHudNextUiHelper.UpdateMuralScaleLabels;
+var
+  i, Pct: Integer;
+  Txt: string;
+begin
+  if not Assigned(FConfig) then Exit;
+  Pct := EnsureRange(FConfig.GlobalScalePercent, 50, 200);
+  Txt := IntToStr(Pct) + '%';
+  for i := 0 to High(FMuralCards) do
+  begin
+    if Assigned(FMuralCards[i].ScaleLbl) then
+      FMuralCards[i].ScaleLbl.Caption := Txt;
+    if Assigned(FMuralCards[i].ScaleDownBtn) then
+      FMuralCards[i].ScaleDownBtn.Enabled := Pct > 50;
+    if Assigned(FMuralCards[i].ScaleUpBtn) then
+      FMuralCards[i].ScaleUpBtn.Enabled := Pct < 200;
+  end;
+end;
+
+procedure TMangoHudNextUiHelper.MuralScaleBtnClick(Sender: TObject);
+var
+  SenderTag, Idx, Delta, NewScale: Integer;
+begin
+  if not (Sender is TControl) then Exit;
+  SenderTag := TControl(Sender).Tag;
+  if (SenderTag >= 7000) and (SenderTag < 8000) then
+  begin
+    Idx := SenderTag - 7000;
+    Delta := -25;
+  end
+  else if (SenderTag >= 8000) and (SenderTag < 9000) then
+  begin
+    Idx := SenderTag - 8000;
+    Delta := 25;
+  end
+  else
+    Exit;
+
+  if (Idx < 0) or (Idx > High(FMuralCards)) or (not Assigned(FMuralCards[Idx].Theme)) then Exit;
+  if not SameText(Trim(FConfig.ActiveTheme), FMuralCards[Idx].Theme.Id) then
+    SelectTheme(FMuralCards[Idx].Theme.Id);
+
+  NewScale := EnsureRange(FConfig.GlobalScalePercent + Delta, 50, 200);
+  FConfig.GlobalScalePercent := NewScale;
+  if Assigned(FGlobalScaleTrack) then
+  begin
+    FUpdating := True;
+    try
+      FGlobalScaleTrack.Position := NewScale;
+    finally
+      FUpdating := False;
+    end;
+  end;
+  if Assigned(FGlobalScaleValLbl) then
+    FGlobalScaleValLbl.Caption := IntToStr(NewScale) + '%';
+  if Assigned(FCanvasCtrl) then
+    FCanvasCtrl.SetGlobalScale(NewScale);
+  UpdateMuralScaleLabels;
+  ScheduleAutosave;
 end;
 
 procedure TMangoHudNextUiHelper.MuralOpenFolderClick(Sender: TObject);
@@ -8986,6 +9116,9 @@ begin
     FGlobalScaleValLbl.Caption := IntToStr(FGlobalScaleTrack.Position) + '%';
   if Assigned(FCanvasCtrl) and Assigned(FGlobalScaleTrack) then
     FCanvasCtrl.SetGlobalScale(FGlobalScaleTrack.Position);
+  if Assigned(FConfig) and Assigned(FGlobalScaleTrack) and (not FUpdating) then
+    FConfig.GlobalScalePercent := FGlobalScaleTrack.Position;
+  UpdateMuralScaleLabels;
   SettingsControlChanged(Sender);
 end;
 

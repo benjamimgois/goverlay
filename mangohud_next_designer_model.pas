@@ -1960,6 +1960,7 @@ var
   DefTxtCol: string;
   CurWinScale, CurSecScale: Double;
   CurSecBg: string;
+  CurSecBgOnCell: Boolean;
 
   function ScaleGuard(AValue: Double): Double;
   begin
@@ -2087,9 +2088,11 @@ var
 
       EffBg := Trim(AChip.BgColor);
       if EffBg = '' then EffBg := Trim(ARowBg);
-      // Section background reaches the runtime per-cell: mangohud-next
-      // paints cell background_color, not the table-level key.
-      if EffBg = '' then EffBg := Trim(CurSecBg);
+      // Section background reaches the runtime per-cell: when the section
+      // itself is wrapped in a cell (accented or multi-section), emit it on
+      // that outer cell so col_gap/row_gap are painted uniformly without
+      // dark vertical dividers between chips.
+      if (EffBg = '') and (not CurSecBgOnCell) then EffBg := Trim(CurSecBg);
       if EffBg <> '' then
       begin
         ColStr := DesignerSanitizeHex(EffBg, '');
@@ -2216,6 +2219,7 @@ var
     if AForceNoAccent then
       Accent := maeNone;
     HasHorizontalAccent := Accent in [maeLeft, maeRight, maeLeftRight];
+    CurSecBgOnCell := AAsCellItem or (Accent = maeTop) or HasHorizontalAccent;
     // Content indent inside the emitted `table:` map. For a cell item the
     // `table` key sits 2 columns right of the dash, so its map must indent
     // 4 from AIndent; indenting by only 2 leaves `table:` null and flattens
@@ -2317,7 +2321,7 @@ var
     else
     begin
       if ASec.BgColor <> '' then
-        SL.Add(BodyIndent + 'background_color: "' + DesignerSanitizeHex(ASec.BgColor, '14171ae8') + '"');
+        SL.Add(TableIndent + '    background_color: "' + DesignerSanitizeHex(ASec.BgColor, '14171ae8') + '"');
       if Accent in [maeRight, maeLeftRight] then
       begin
         SL.Add(AIndent + '    - table:');

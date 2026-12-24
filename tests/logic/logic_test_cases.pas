@@ -387,6 +387,7 @@ type
     procedure TestChipBorderYamlEmission;
     procedure TestCoreFreqYamlRef;
     procedure TestMockSampleDiscoveredUnitFallback;
+    procedure TestMinimalStackNoChipBgDividers;
   end;
 
   TMangoHudNextDiscoveryTests = class(TTestCase)
@@ -13942,6 +13943,29 @@ begin
   AssertTrue('fourth item implemented', Inv[3].Implemented);
   AssertEquals('fourth item kind is option', 'option', Inv[3].Kind);
   AssertEquals('fourth item key', 'fps_limit', Inv[3].Key);
+end;
+
+procedure TMangoHudNextDesignerModelTests.TestMinimalStackNoChipBgDividers;
+var
+  Doc: TMhDesignerDoc;
+  LayoutPath, YamlOut: string;
+begin
+  LayoutPath := ExtractFilePath(ParamStr(0)) + '..' + DirectorySeparator + '..' +
+    DirectorySeparator + 'data' + DirectorySeparator + 'mangohud-next' +
+    DirectorySeparator + 'themes' + DirectorySeparator + 'vertical-minimal-stack' +
+    DirectorySeparator + 'layout.json';
+  AssertTrue('vertical-minimal-stack layout.json exists', FileExists(LayoutPath));
+  Doc := TMhDesignerDoc.Create;
+  try
+    AssertTrue('vertical-minimal-stack layout loads', Doc.LoadFromFile(LayoutPath));
+    YamlOut := Doc.CompileHudYaml(0, 'ffffff', 24);
+    AssertTrue('section bg emitted on outer cell',
+      Pos('            background_color: "11141ae0"', YamlOut) > 0);
+    AssertFalse('individual GPU chip does not stamp section bg',
+      Pos('{text: "GPU", color: "34d399", background_color: "11141ae0"', YamlOut) > 0);
+  finally
+    Doc.Free;
+  end;
 end;
 
 procedure TMangoHudNextDiscoveryTests.TestDynamicFullThemeCoverageAndAutoAppend;
