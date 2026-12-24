@@ -9929,6 +9929,17 @@ begin
     Exit;
   end;
 
+  // Allow clearing vkPost hotkeys with Backspace
+  if (Key = VK_BACK) and Assigned(FCaptureBtn) and (FCaptureBtn.Tag in [8, 9, 10, 11]) then
+  begin
+    if Assigned(FReshadeHelper) and Assigned(TReshadeTabHelper(FReshadeHelper).VkPostHelper) then
+      TReshadeTabHelper(FReshadeHelper).VkPostHelper.ApplyCapturedKey(FCaptureBtn.Tag, '');
+    if Assigned(FCaptureForm) then
+      FCaptureForm.ModalResult := mrOk;
+    Key := 0;
+    Exit;
+  end;
+
   // Ignore pure modifier presses until a real key is pressed
   if (Key = VK_SHIFT) or (Key = VK_CONTROL) or (Key = VK_MENU) or (Key = VK_LWIN) or (Key = VK_RWIN) then
     Exit;
@@ -10026,18 +10037,26 @@ begin
 
   if Assigned(FCaptureBtn) then
   begin
-    FCaptureBtn.Caption := '⌨ ' + FinalStr;
-    if FCaptureBtn.Tag = 1 then hudonoffComboBox.Text      := FinalStr
-    else if FCaptureBtn.Tag = 2 then fpslimtoggleComboBox.Text := FinalStr
-    else if FCaptureBtn.Tag = 3 then logtoggleComboBox.Text    := FinalStr
-    else if FCaptureBtn.Tag = 4 then vkbtogglekeyCombobox.Text := FinalStr
-    else if FCaptureBtn.Tag = 6 then FVsToggleEdit.Text        := FinalStr;
-
-    if (FCaptureBtn.Tag in [1, 2, 3, 4, 6]) and not FLoadingConfig then
+    if FCaptureBtn.Tag in [8, 9, 10, 11] then
     begin
-      if Assigned(autoSaveTimer) then
-        autoSaveTimer.Enabled := False;
-      TriggerAutoSave;
+      if Assigned(FReshadeHelper) and Assigned(TReshadeTabHelper(FReshadeHelper).VkPostHelper) then
+        TReshadeTabHelper(FReshadeHelper).VkPostHelper.ApplyCapturedKey(FCaptureBtn.Tag, FinalStr);
+    end
+    else
+    begin
+      FCaptureBtn.Caption := '⌨ ' + FinalStr;
+      if FCaptureBtn.Tag = 1 then hudonoffComboBox.Text      := FinalStr
+      else if FCaptureBtn.Tag = 2 then fpslimtoggleComboBox.Text := FinalStr
+      else if FCaptureBtn.Tag = 3 then logtoggleComboBox.Text    := FinalStr
+      else if FCaptureBtn.Tag = 4 then vkbtogglekeyCombobox.Text := FinalStr
+      else if FCaptureBtn.Tag = 6 then FVsToggleEdit.Text        := FinalStr;
+
+      if (FCaptureBtn.Tag in [1, 2, 3, 4, 6]) and not FLoadingConfig then
+      begin
+        if Assigned(autoSaveTimer) then
+          autoSaveTimer.Enabled := False;
+        TriggerAutoSave;
+      end;
     end;
   end;
 
@@ -10090,7 +10109,10 @@ begin
     Lbl.Font.Name := 'Noto Sans';
     Lbl.Font.Size := 10;
     Lbl.Font.Color := IfThen(CurrentTheme = tmLight, LightTextColor, DarkTextColor);
-    Lbl.Caption := 'Press the key combination you want to use as shortcut.' + sLineBreak + '(Press ESC to cancel)';
+    if FCaptureBtn.Tag in [8, 9, 10, 11] then
+      Lbl.Caption := 'Press the key combination you want to use as shortcut.' + sLineBreak + '(Press Backspace to clear, ESC to cancel)'
+    else
+      Lbl.Caption := 'Press the key combination you want to use as shortcut.' + sLineBreak + '(Press ESC to cancel)';
 
     ResetCaptureModifierState;
     {$IFDEF LCLqt6}

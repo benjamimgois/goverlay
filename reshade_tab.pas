@@ -808,6 +808,7 @@ begin
   // Build dedicated vkPost configuration cards
   FVkPostHelper := TVkPostTabHelper.Create(FForm, FBgPanel);
   FVkPostHelper.OnGetCfgPath := @GetVkPostEffectiveCfgPath;
+  FVkPostHelper.OnCaptureKeyClick := @MainForm.CaptureBtnClick;
   FVkPostHelper.BuildCards;
 
   // Informational label for None state

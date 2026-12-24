@@ -39,6 +39,7 @@ type
     FLoading: Boolean;
     FRebuildingUniforms: Boolean;
     FGetCfgPath: TVkPostGetCfgPathProc;
+    FOnCaptureKeyClick: TNotifyEvent;
     FVersion: string;
     FChannel: string;
     FActiveGameName: string;
@@ -168,16 +169,20 @@ type
     FHotkeysCard: TPanel;
     FOsdCard: TPanel;
     FBypassCard: TPanel;
-    FToggleKeyEdit: TEdit;
+    FToggleKeyBtn: TBitBtn;
+    FToggleKeyVal: string;
     FToggleModeCombo: TComboBox;
     FEnableOnLaunchSwitch: TToggleSwitch;
     FReloadOnChangeSwitch: TToggleSwitch;
-    FReloadKeyEdit: TEdit;
-    FSplitKeyEdit: TEdit;
+    FReloadKeyBtn: TBitBtn;
+    FReloadKeyVal: string;
+    FSplitKeyBtn: TBitBtn;
+    FSplitKeyVal: string;
     FSplitPosBar: TTrackBar;
     FSplitPosVal: TLabel;
     FSplitOnLaunchSwitch: TToggleSwitch;
-    FScreenshotKeyEdit: TEdit;
+    FScreenshotKeyBtn: TBitBtn;
+    FScreenshotKeyVal: string;
     FScreenshotDirEdit: TEdit;
     FScreenshotDirBtn: TBitBtn;
     FScreenshotOrigSwitch: TToggleSwitch;
@@ -204,6 +209,7 @@ type
     function MkAccentVal(AParent: TWinControl; const ACaption: string; X, Y, W: Integer): TLabel;
     function MkEdit(AParent: TWinControl; X, Y, W: Integer; const AText: string = ''): TEdit;
     function MkBtn(AParent: TWinControl; const ACaption: string; X, Y, W, H: Integer): TBitBtn;
+    procedure SyncHotkeyButton(ABtn: TBitBtn; const AVal: string);
     function MkSwitch(AParent: TWinControl; X, Y: Integer; AChecked: Boolean; ATag: PtrInt = 0): TToggleSwitch;
     function MkSlider(AParent: TWinControl; X, Y, W, AMin, AMax, APos: Integer; ATag: PtrInt = 0): TTrackBar;
     function MkFloatSpin(AParent: TWinControl; X, Y, W: Integer; AMin, AMax, AInc, AVal: Double; ADec: Integer = 2): TFloatSpinEdit;
@@ -271,8 +277,10 @@ type
     procedure LoadConfig;
     procedure SaveConfig;
     procedure UpdateTheme;
+    procedure ApplyCapturedKey(ATag: PtrInt; const AKeyStr: string);
 
     property OnGetCfgPath: TVkPostGetCfgPathProc read FGetCfgPath write FGetCfgPath;
+    property OnCaptureKeyClick: TNotifyEvent read FOnCaptureKeyClick write FOnCaptureKeyClick;
     property Version: string read FVersion write FVersion;
     property Channel: string read FChannel write FChannel;
     property ActiveGameName: string read FActiveGameName write FActiveGameName;
@@ -286,6 +294,10 @@ type
     property HotkeysCard: TPanel read FHotkeysCard;
     property OsdCard: TPanel read FOsdCard;
     property BypassCard: TPanel read FBypassCard;
+    property ToggleKeyBtn: TBitBtn read FToggleKeyBtn;
+    property ReloadKeyBtn: TBitBtn read FReloadKeyBtn;
+    property SplitKeyBtn: TBitBtn read FSplitKeyBtn;
+    property ScreenshotKeyBtn: TBitBtn read FScreenshotKeyBtn;
   end;
 
 implementation
@@ -464,6 +476,51 @@ begin
   Result.SetBounds(X, Y, W, H);
   Result.Cursor := crHandPoint;
   StyleActionButton(Result);
+end;
+
+procedure TVkPostTabHelper.SyncHotkeyButton(ABtn: TBitBtn; const AVal: string);
+var
+  S: string;
+begin
+  if not Assigned(ABtn) then Exit;
+  S := Trim(AVal);
+  if S = '' then
+    ABtn.Caption := '⌨ None'
+  else
+    ABtn.Caption := '⌨ ' + S;
+end;
+
+procedure TVkPostTabHelper.ApplyCapturedKey(ATag: PtrInt; const AKeyStr: string);
+var
+  CleanVal: string;
+begin
+  CleanVal := Trim(AKeyStr);
+  case ATag of
+    8:
+      begin
+        FToggleKeyVal := CleanVal;
+        SyncHotkeyButton(FToggleKeyBtn, FToggleKeyVal);
+      end;
+    9:
+      begin
+        FReloadKeyVal := CleanVal;
+        SyncHotkeyButton(FReloadKeyBtn, FReloadKeyVal);
+      end;
+    10:
+      begin
+        FSplitKeyVal := CleanVal;
+        SyncHotkeyButton(FSplitKeyBtn, FSplitKeyVal);
+      end;
+    11:
+      begin
+        FScreenshotKeyVal := CleanVal;
+        SyncHotkeyButton(FScreenshotKeyBtn, FScreenshotKeyVal);
+      end;
+  else
+    Exit;
+  end;
+  if not FLoading then
+    SaveConfig;
 end;
 
 function TVkPostTabHelper.MkSwitch(AParent: TWinControl; X, Y: Integer; AChecked: Boolean; ATag: PtrInt): TToggleSwitch;
@@ -808,10 +865,17 @@ begin
 
   // Hotkeys & Behavior
   FHotkeysCard := MkCard(FHotkeysScroll, 'Hotkeys & Behavior', 180);
+  FToggleKeyVal := 'Home';
+  FReloadKeyVal := '';
+  FSplitKeyVal := '';
+  FScreenshotKeyVal := '';
+
   MkLbl(FHotkeysCard, 'Toggle Key', CARD_PAD, 40, True);
-  FToggleKeyEdit := MkEdit(FHotkeysCard, 108, 36, 150, 'Home');
-  FToggleKeyEdit.Hint := 'Single key or combo (e.g. Control_L+F12). Works on X11 and native Wayland.';
-  FToggleKeyEdit.ShowHint := True;
+  FToggleKeyBtn := MkBtn(FHotkeysCard, '⌨ Home', 108, 36, 150, 28);
+  FToggleKeyBtn.Tag := 8;
+  FToggleKeyBtn.OnClick := FOnCaptureKeyClick;
+  FToggleKeyBtn.Hint := 'Click to capture a key or combo (e.g. Control_L+F12). Press Backspace in the dialog to clear.';
+  FToggleKeyBtn.ShowHint := True;
 
   MkLbl(FHotkeysCard, 'Mode', 278, 40, True);
   FToggleModeCombo := TComboBox.Create(FHotkeysCard);
@@ -833,9 +897,17 @@ begin
   MkLbl(FHotkeysCard, 'Live Reload', 672, 40, True);
 
   MkLbl(FHotkeysCard, 'Reload Key', CARD_PAD, 76, True);
-  FReloadKeyEdit := MkEdit(FHotkeysCard, 108, 72, 150, '');
+  FReloadKeyBtn := MkBtn(FHotkeysCard, '⌨ None', 108, 72, 150, 28);
+  FReloadKeyBtn.Tag := 9;
+  FReloadKeyBtn.OnClick := FOnCaptureKeyClick;
+  FReloadKeyBtn.Hint := 'Click to capture Reload hotkey (Backspace to clear).';
+  FReloadKeyBtn.ShowHint := True;
   MkLbl(FHotkeysCard, 'Split Key', 278, 76, True);
-  FSplitKeyEdit := MkEdit(FHotkeysCard, 342, 72, 120, '');
+  FSplitKeyBtn := MkBtn(FHotkeysCard, '⌨ None', 342, 72, 126, 28);
+  FSplitKeyBtn.Tag := 10;
+  FSplitKeyBtn.OnClick := FOnCaptureKeyClick;
+  FSplitKeyBtn.Hint := 'Click to capture Split View hotkey (Backspace to clear).';
+  FSplitKeyBtn.ShowHint := True;
   MkLbl(FHotkeysCard, 'Split Pos', 478, 76, True);
   FSplitPosBar := MkSlider(FHotkeysCard, 540, 72, 100, 0, 100, 50);
   FSplitPosVal := MkAccentVal(FHotkeysCard, '0.50', 644, 76, 40);
@@ -845,7 +917,11 @@ begin
   MkLbl(FHotkeysCard, 'Split View on Launch', 56, 112, True);
 
   MkLbl(FHotkeysCard, 'Shot Key', 220, 112, True);
-  FScreenshotKeyEdit := MkEdit(FHotkeysCard, 286, 108, 150, '');
+  FScreenshotKeyBtn := MkBtn(FHotkeysCard, '⌨ None', 286, 108, 150, 28);
+  FScreenshotKeyBtn.Tag := 11;
+  FScreenshotKeyBtn.OnClick := FOnCaptureKeyClick;
+  FScreenshotKeyBtn.Hint := 'Click to capture Screenshot hotkey (Backspace to clear).';
+  FScreenshotKeyBtn.ShowHint := True;
 
   FScreenshotOrigSwitch := MkSwitch(FHotkeysCard, 456, 111, False);
   FScreenshotOrigSwitch.OnChange := @OnAnyChange;
@@ -2182,15 +2258,19 @@ begin
     if FileExists(CfgFile) then
       LoadVkPostConfig(CfgFile, S);
 
-    FToggleKeyEdit.Text := S.ToggleKey;
+    FToggleKeyVal := S.ToggleKey;
+    SyncHotkeyButton(FToggleKeyBtn, FToggleKeyVal);
     FToggleModeCombo.ItemIndex := IfThen(SameText(S.ToggleMode, 'hold'), 1, 0);
     FEnableOnLaunchSwitch.Checked := S.EnableOnLaunch;
     FReloadOnChangeSwitch.Checked := S.ReloadOnConfigChange;
-    FReloadKeyEdit.Text := S.ReloadKey;
-    FSplitKeyEdit.Text := S.SplitKey;
+    FReloadKeyVal := S.ReloadKey;
+    SyncHotkeyButton(FReloadKeyBtn, FReloadKeyVal);
+    FSplitKeyVal := S.SplitKey;
+    SyncHotkeyButton(FSplitKeyBtn, FSplitKeyVal);
     FSplitPosBar.Position := EnsureRange(Round(S.SplitPosition * 100), 0, 100);
     FSplitOnLaunchSwitch.Checked := S.SplitViewOnLaunch;
-    FScreenshotKeyEdit.Text := S.ScreenshotKey;
+    FScreenshotKeyVal := S.ScreenshotKey;
+    SyncHotkeyButton(FScreenshotKeyBtn, FScreenshotKeyVal);
     FScreenshotDirEdit.Text := S.ScreenshotDir;
     FScreenshotOrigSwitch.Checked := S.ScreenshotOriginal;
     FPresetKeyEdit.Text := S.PresetKey;
@@ -2309,15 +2389,15 @@ begin
   S.Channel := FChannel;
   S.ActiveGameName := FActiveGameName;
 
-  S.ToggleKey := Trim(FToggleKeyEdit.Text);
+  S.ToggleKey := Trim(FToggleKeyVal);
   S.ToggleMode := IfThen(FToggleModeCombo.ItemIndex = 1, 'hold', 'press');
   S.EnableOnLaunch := FEnableOnLaunchSwitch.Checked;
   S.ReloadOnConfigChange := FReloadOnChangeSwitch.Checked;
-  S.ReloadKey := Trim(FReloadKeyEdit.Text);
-  S.SplitKey := Trim(FSplitKeyEdit.Text);
+  S.ReloadKey := Trim(FReloadKeyVal);
+  S.SplitKey := Trim(FSplitKeyVal);
   S.SplitPosition := FSplitPosBar.Position / 100.0;
   S.SplitViewOnLaunch := FSplitOnLaunchSwitch.Checked;
-  S.ScreenshotKey := Trim(FScreenshotKeyEdit.Text);
+  S.ScreenshotKey := Trim(FScreenshotKeyVal);
   S.ScreenshotDir := Trim(FScreenshotDirEdit.Text);
   S.ScreenshotOriginal := FScreenshotOrigSwitch.Checked;
   S.PresetKey := Trim(FPresetKeyEdit.Text);
