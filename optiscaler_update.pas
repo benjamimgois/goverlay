@@ -6189,6 +6189,13 @@ begin
       AMissingList.Add('vkBasalt ReShade Shaders');
   end;
 
+  // vkPost
+  if TConfigManager.IsModuleEnabled(MODULE_VKPOST) then
+  begin
+    if not IsVkPostInstalled then
+      AMissingList.Add('vkPost Vulkan/OpenGL layer');
+  end;
+
   // vkSumi
   if TConfigManager.IsModuleEnabled(MODULE_VKSUMI) then
   begin

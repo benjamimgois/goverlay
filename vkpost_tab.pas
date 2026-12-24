@@ -6,11 +6,29 @@ interface
 
 uses
   Classes, SysUtils, StrUtils, FileUtil, Forms, Controls, Graphics, Dialogs,
-  ExtCtrls, StdCtrls, Buttons, ComCtrls, CheckLst, Spin, Math,
-  themeunit, constants, overlay_config, overlay_utils, configmanager;
+  ExtCtrls, StdCtrls, Buttons, ComCtrls, Spin, Math, Types,
+  themeunit, overlay_config, overlay_utils, configmanager, toggle_switch;
 
 type
   TVkPostGetCfgPathProc = function: string of object;
+
+  TVkPostChipHit = record
+    Rect: TRect;
+    LeftBtnRect: TRect;
+    RightBtnRect: TRect;
+    CloseBtnRect: TRect;
+  end;
+
+  TVkPostHoverBtn = (vphNone, vphLeft, vphRight, vphClose, vphChip);
+
+  TBuiltinRow = record
+    Panel: TPanel;
+    AdvPanel: TPanel;
+    AdvBtn: TBitBtn;
+    AdvExpanded: Boolean;
+    BaseH: Integer;
+    AdvH: Integer;
+  end;
 
   { TVkPostTabHelper }
 
@@ -19,128 +37,237 @@ type
     FOwnerForm: TForm;
     FParentPanel: TPanel;
     FLoading: Boolean;
+    FRebuildingUniforms: Boolean;
     FGetCfgPath: TVkPostGetCfgPathProc;
     FVersion: string;
     FChannel: string;
     FActiveGameName: string;
 
-    // 5 full-width cards
-    FHotkeysCard: TPanel;
-    FOsdCard: TPanel;
-    FBuiltinCard: TPanel;
-    FShadersCard: TPanel;
+    // Top-level layout
+    FSubTabs: TPageControl;
+    FBuiltinsSheet: TTabSheet;
+    FReshadeSheet: TTabSheet;
+    FHotkeysSheet: TTabSheet;
     FPipelineCard: TPanel;
+    FPipelineTitleLbl: TLabel;
+    FPipelineHintLbl: TLabel;
+    FPipelineSyncBtn: TBitBtn;
+    FPipelinePB: TPaintBox;
+    FPipelineSB: TScrollBar;
+    FChipHits: array of TVkPostChipHit;
+    FDragIdx: Integer;
+    FDragStartX: Integer;
+    FDragCurrentX: Integer;
+    FHoverChipIdx: Integer;
+    FHoverBtn: TVkPostHoverBtn;
+    FPipelineScrollPos: Integer;
 
-    // Card 1: Hotkeys & Behavior
-    FToggleKeyEdit: TEdit;
-    FToggleModeCombo: TComboBox;
-    FEnableOnLaunchCheck: TCheckBox;
-    FReloadOnChangeCheck: TCheckBox;
-    FReloadKeyEdit: TEdit;
-    FSplitKeyEdit: TEdit;
-    FSplitPosEdit: TFloatSpinEdit;
-    FSplitOnLaunchCheck: TCheckBox;
-    FScreenshotKeyEdit: TEdit;
-    FScreenshotDirEdit: TEdit;
-    FScreenshotDirBtn: TBitBtn;
-    FScreenshotOrigCheck: TCheckBox;
+    // Silent data preservation
+    FPresetsRaw: TStringList;
+    FPipelineEffects: TStringList;
+    FEnabledFxRelPaths: TStringList;
+    FAllFxRelPaths: TStringList;
+    FUniformOverrides: TStringList;
+    FSelectedFxRelPath: string;
+    FCurrentUniforms: TVkPostFxUniformArray;
+    FFxUniformCachePaths: TStringList;
+    FFxUniformCacheData: array of TVkPostFxUniformArray;
 
-    // Card 2: OSD & Bypass
-    FOsdCheck: TCheckBox;
-    FOsdPosCombo: TComboBox;
-    FOsdDurationEdit: TFloatSpinEdit;
-    FOsdScaleSpin: TSpinEdit;
-    FOsdOnLaunchCheck: TCheckBox;
-    FBypassAppsEdit: TEdit;
-    FBypassCheck: TCheckBox;
+    // Sub-tab 1: Built-in Effects
+    FBuiltinsScroll: TScrollBox;
+    FBuiltinRows: array[0..7] of TBuiltinRow; // 0:CAS 1:DLS 2:FXAA 3:SMAA 4:Deband 5:Color 6:LUT 7:Depth
 
-    // Card 3: Built-in Effects
-    FCasCheck: TCheckBox;
-    FCasSharpEdit: TFloatSpinEdit;
-    FCasAntiHaloEdit: TFloatSpinEdit;
-    FCasLumaOnlyCheck: TCheckBox;
-    FCasDenoiseEdit: TFloatSpinEdit;
+    FCasSwitch: TToggleSwitch;
+    FCasSharpBar: TTrackBar;
+    FCasSharpVal: TLabel;
+    FCasHaloBar: TTrackBar;
+    FCasHaloVal: TLabel;
+    FCasDenBar: TTrackBar;
+    FCasDenVal: TLabel;
+    FCasLumaSwitch: TToggleSwitch;
 
-    FDlsCheck: TCheckBox;
-    FDlsSharpEdit: TFloatSpinEdit;
-    FDlsDenoiseEdit: TFloatSpinEdit;
+    FDlsSwitch: TToggleSwitch;
+    FDlsSharpBar: TTrackBar;
+    FDlsSharpVal: TLabel;
+    FDlsDenLbl: TLabel;
+    FDlsDenBar: TTrackBar;
+    FDlsDenVal: TLabel;
 
-    FFxaaCheck: TCheckBox;
-    FFxaaSubpixEdit: TFloatSpinEdit;
+    FFxaaSwitch: TToggleSwitch;
+    FFxaaSubpixBar: TTrackBar;
+    FFxaaSubpixVal: TLabel;
     FFxaaEdgeEdit: TFloatSpinEdit;
     FFxaaEdgeMinEdit: TFloatSpinEdit;
 
-    FSmaaCheck: TCheckBox;
+    FSmaaSwitch: TToggleSwitch;
     FSmaaEdgeCombo: TComboBox;
-    FSmaaThreshEdit: TFloatSpinEdit;
+    FSmaaThreshBar: TTrackBar;
+    FSmaaThreshVal: TLabel;
     FSmaaDepthThreshEdit: TFloatSpinEdit;
     FSmaaStepsSpin: TSpinEdit;
     FSmaaDiagSpin: TSpinEdit;
     FSmaaCornerSpin: TSpinEdit;
 
-    FDepthCaptureCheck: TCheckBox;
-    FDepthFlipCheck: TCheckBox;
-    FDepthRevCheck: TCheckBox;
-    FDepthLogCheck: TCheckBox;
-    FDepthMultEdit: TFloatSpinEdit;
-    FDepthFarEdit: TFloatSpinEdit;
-
-    FDebandCheck: TCheckBox;
+    FDebandSwitch: TToggleSwitch;
+    FDebandRangeBar: TTrackBar;
+    FDebandRangeVal: TLabel;
+    FDebandIterLbl: TLabel;
+    FDebandIterSpin: TSpinEdit;
     FDebandAvgEdit: TFloatSpinEdit;
     FDebandMaxEdit: TFloatSpinEdit;
     FDebandMidEdit: TFloatSpinEdit;
-    FDebandRangeEdit: TFloatSpinEdit;
-    FDebandIterSpin: TSpinEdit;
 
-    FColorCheck: TCheckBox;
-    FColorBrightEdit: TFloatSpinEdit;
-    FColorContrastEdit: TFloatSpinEdit;
-    FColorGammaEdit: TFloatSpinEdit;
-    FColorSatEdit: TFloatSpinEdit;
-    FColorVibEdit: TFloatSpinEdit;
-    FColorTempEdit: TFloatSpinEdit;
+    FColorSwitch: TToggleSwitch;
+    FColorBriLbl: TLabel;
+    FColorBriBar: TTrackBar;
+    FColorBriVal: TLabel;
+    FColorConLbl: TLabel;
+    FColorConBar: TTrackBar;
+    FColorConVal: TLabel;
+    FColorGamLbl: TLabel;
+    FColorGamBar: TTrackBar;
+    FColorGamVal: TLabel;
+    FColorSatLbl: TLabel;
+    FColorSatBar: TTrackBar;
+    FColorSatVal: TLabel;
+    FColorVibLbl: TLabel;
+    FColorVibBar: TTrackBar;
+    FColorVibVal: TLabel;
+    FColorTmpLbl: TLabel;
+    FColorTmpBar: TTrackBar;
+    FColorTmpVal: TLabel;
 
-    FLutCheck: TCheckBox;
+    FLutSwitch: TToggleSwitch;
     FLutFileEdit: TEdit;
     FLutBrowseBtn: TBitBtn;
+    FLutClearBtn: TBitBtn;
 
-    // Card 4: ReShade FX Shaders
+    FDepthSwitch: TToggleSwitch;
+    FDepthFlipSwitch: TToggleSwitch;
+    FDepthRevSwitch: TToggleSwitch;
+    FDepthLogSwitch: TToggleSwitch;
+    FDepthMultEdit: TFloatSpinEdit;
+    FDepthFarEdit: TFloatSpinEdit;
+
+    // Sub-tab 2: ReShade FX
+    FReshadeTopPanel: TPanel;
+    FIncPathLbl: TLabel;
     FIncPathEdit: TEdit;
+    FTexPathLbl: TLabel;
     FTexPathEdit: TEdit;
-    FFxCheckList: TCheckListBox;
-    FUniformsMemo: TMemo;
+    FFxLeftHeaderLbl: TLabel;
+    FFxFilterEdit: TEdit;
+    FFxListScroll: TScrollBox;
+    FFxRightHeaderLbl: TLabel;
+    FFxResetBtn: TBitBtn;
+    FShaderUniformsBox: TScrollBox;
+    FUniformPreviewLbl: TLabel;
 
-    // Card 5: Effect Pipeline & Presets
-    FPipelineList: TListBox;
-    FPipeUpBtn: TBitBtn;
-    FPipeDownBtn: TBitBtn;
-    FPipeSyncBtn: TBitBtn;
+    // Sub-tab 3: Hotkeys, OSD & Bypass
+    FHotkeysScroll: TScrollBox;
+    FHotkeysCard: TPanel;
+    FOsdCard: TPanel;
+    FBypassCard: TPanel;
+    FToggleKeyEdit: TEdit;
+    FToggleModeCombo: TComboBox;
+    FEnableOnLaunchSwitch: TToggleSwitch;
+    FReloadOnChangeSwitch: TToggleSwitch;
+    FReloadKeyEdit: TEdit;
+    FSplitKeyEdit: TEdit;
+    FSplitPosBar: TTrackBar;
+    FSplitPosVal: TLabel;
+    FSplitOnLaunchSwitch: TToggleSwitch;
+    FScreenshotKeyEdit: TEdit;
+    FScreenshotDirEdit: TEdit;
+    FScreenshotDirBtn: TBitBtn;
+    FScreenshotOrigSwitch: TToggleSwitch;
     FPresetKeyEdit: TEdit;
     FDefaultPresetEdit: TEdit;
-    FPresetsMemo: TMemo;
 
-    function MkCard(const ATitle: string; AHeight: Integer): TPanel;
-    function MkLbl(AParent: TWinControl; const ACaption: string; X, Y: Integer): TLabel;
+    FOsdSwitch: TToggleSwitch;
+    FOsdOnLaunchSwitch: TToggleSwitch;
+    FOsdPosCombo: TComboBox;
+    FOsdDurationEdit: TFloatSpinEdit;
+    FOsdScaleSpin: TSpinEdit;
+
+    FBypassSwitch: TToggleSwitch;
+    FBypassAppsEdit: TEdit;
+
+    // Tracked bounds state
+    FLastCardW: Integer;
+    FLastBuiltinsW: Integer;
+    FLastUniformPaneW: Integer;
+
+    procedure CardPaint(Sender: TObject);
+    function MkCard(AParent: TWinControl; const ATitle: string; AHeight: Integer): TPanel;
+    function MkLbl(AParent: TWinControl; const ACaption: string; X, Y: Integer; AMuted: Boolean = False; ABold: Boolean = False): TLabel;
+    function MkAccentVal(AParent: TWinControl; const ACaption: string; X, Y, W: Integer): TLabel;
     function MkEdit(AParent: TWinControl; X, Y, W: Integer; const AText: string = ''): TEdit;
-    function MkCheck(AParent: TWinControl; const ACaption: string; X, Y: Integer; AChecked: Boolean = False): TCheckBox;
+    function MkBtn(AParent: TWinControl; const ACaption: string; X, Y, W, H: Integer): TBitBtn;
+    function MkSwitch(AParent: TWinControl; X, Y: Integer; AChecked: Boolean; ATag: PtrInt = 0): TToggleSwitch;
+    function MkSlider(AParent: TWinControl; X, Y, W, AMin, AMax, APos: Integer; ATag: PtrInt = 0): TTrackBar;
     function MkFloatSpin(AParent: TWinControl; X, Y, W: Integer; AMin, AMax, AInc, AVal: Double; ADec: Integer = 2): TFloatSpinEdit;
     function MkIntSpin(AParent: TWinControl; X, Y, W: Integer; AMin, AMax, AVal: Integer): TSpinEdit;
-    procedure OnAnyChange(Sender: TObject);
-    procedure OnBrowseLutClick(Sender: TObject);
-    procedure OnBrowseScreenshotDirClick(Sender: TObject);
-    procedure OnPipeUpClick(Sender: TObject);
-    procedure OnPipeDownClick(Sender: TObject);
-    procedure OnPipeSyncClick(Sender: TObject);
-    procedure PopulateAvailableShaders;
-    procedure SyncPipelineFromToggles;
+
     function GetEffectiveCfgFile: string;
+    function GetShadersRootDir: string;
+    function GetCachedFxUniforms(const ARelPath: string): TVkPostFxUniformArray;
+    procedure ClearFxUniformCache;
+    function IsBuiltinEffectOn(const AName: string): Boolean;
+    procedure SetBuiltinEffectSwitch(const AName: string; AOn: Boolean);
+    function IsFxShaderOn(const ABaseName: string): Boolean;
+    procedure SetFxShaderByBaseName(const ABaseName: string; AOn: Boolean);
+    procedure AddToPipeline(const AName: string);
+    procedure RemoveFromPipeline(const AName: string);
+    procedure MovePipelineEffect(AFromIdx, AToIdx: Integer);
+    procedure DisablePipelineEffect(const AEff: string);
+    procedure RebuildPipelineChips;
+    procedure UpdateReshadeTabBadge;
+
+    procedure BuildBuiltinsTab;
+    procedure BuildReshadeTab;
+    procedure BuildHotkeysTab;
+    procedure BuildPipelineCard;
+    procedure ReflowBuiltins(AAvailW: Integer = 0);
+    procedure ReflowReshade(AW, AH: Integer);
+    procedure ReflowUniformControls(APaneW: Integer);
+    procedure ReflowHotkeys(AW: Integer);
+    procedure PopulateAvailableShaders;
+    procedure RebuildFxShaderList;
+    procedure UpdateFxRowSelectionVisuals;
+    procedure RebuildUniformControls;
+    procedure UpdateBuiltinReadouts;
+    procedure SyncPipelineFromToggles;
+    procedure ThemeControlTree(AControl: TControl);
+
+    // Events
+    procedure OnAnyChange(Sender: TObject);
+    procedure OnBuiltinSwitchChange(Sender: TObject);
+    procedure OnDepthSwitchChange(Sender: TObject);
+    procedure OnAdvToggleClick(Sender: TObject);
+    procedure OnBrowseLutClick(Sender: TObject);
+    procedure OnClearLutClick(Sender: TObject);
+    procedure OnBrowseScreenshotDirClick(Sender: TObject);
+    procedure OnPipeSyncClick(Sender: TObject);
+    procedure PipelinePBPaint(Sender: TObject);
+    procedure PipelinePBMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure PipelinePBMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+    procedure PipelinePBMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure PipelinePBMouseLeave(Sender: TObject);
+    procedure PipelinePBMouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+    procedure PipelineSBScroll(Sender: TObject; ScrollCode: TScrollCode; var ScrollPos: Integer);
+    procedure OnFxFilterChange(Sender: TObject);
+    procedure OnFxSwitchChange(Sender: TObject);
+    procedure OnFxRowClick(Sender: TObject);
+    procedure OnFxResetClick(Sender: TObject);
+    procedure OnDynamicUniformChange(Sender: TObject);
   public
     constructor Create(AOwnerForm: TForm; AParentPanel: TPanel);
     destructor Destroy; override;
 
     procedure BuildCards;
     procedure SetVisible(AVisible: Boolean);
-    function ReflowLayout(AMargin, ACardW, ATopY: Integer): Integer;
+    function ReflowLayout(AMargin, ACardW, ATopY: Integer; AAvailableH: Integer = 0): Integer;
     procedure LoadConfig;
     procedure SaveConfig;
     procedure UpdateTheme;
@@ -150,17 +277,72 @@ type
     property Channel: string read FChannel write FChannel;
     property ActiveGameName: string read FActiveGameName write FActiveGameName;
 
+    property SubTabs: TPageControl read FSubTabs;
+    property BuiltinsSheet: TTabSheet read FBuiltinsSheet;
+    property ReshadeSheet: TTabSheet read FReshadeSheet;
+    property HotkeysSheet: TTabSheet read FHotkeysSheet;
+    property PipelineCard: TPanel read FPipelineCard;
+    property ShaderUniformsBox: TScrollBox read FShaderUniformsBox;
     property HotkeysCard: TPanel read FHotkeysCard;
     property OsdCard: TPanel read FOsdCard;
-    property BuiltinCard: TPanel read FBuiltinCard;
-    property ShadersCard: TPanel read FShadersCard;
-    property PipelineCard: TPanel read FPipelineCard;
+    property BypassCard: TPanel read FBypassCard;
   end;
 
 implementation
 
+uses
+  {$IFDEF LCLqt6}
+  qt6,
+  qtobjects,
+  {$ELSE}
+  qt5,
+  {$ENDIF}
+  qtwidgets;
+
 const
-  CARD_PAD = 14;
+  CARD_PAD = 12;
+  ROW_GAP = 6;
+  PIPELINE_H = 80;
+
+function ThemeCardBg: TColor;
+begin
+  if CurrentTheme = tmLight then Result := LightBackgroundColor else Result := DARK_CARD_BG;
+end;
+
+function ThemeDrawerBg: TColor;
+begin
+  if CurrentTheme = tmLight then Result := RGBToColor(245, 246, 250) else Result := RGBToColor(21, 25, 39);
+end;
+
+function ThemeBorderClr: TColor;
+begin
+  if CurrentTheme = tmLight then Result := LightBorderColor else Result := DARK_CARD_BORDER;
+end;
+
+function ThemeInputBorderClr: TColor;
+begin
+  if CurrentTheme = tmLight then Result := RGBToColor(190, 196, 210) else Result := DARK_INPUT_BORDER;
+end;
+
+function ThemeTabBg: TColor;
+begin
+  if CurrentTheme = tmLight then Result := $00F0F0F0 else Result := DARK_TAB_BG;
+end;
+
+function ThemeTextPrimary: TColor;
+begin
+  if CurrentTheme = tmLight then Result := LightTextColor else Result := CLR_TEXT_PRIMARY;
+end;
+
+function ThemeTextMuted: TColor;
+begin
+  if CurrentTheme = tmLight then Result := clGray else Result := CLR_TEXT_MUTED;
+end;
+
+function ThemeAccent: TColor;
+begin
+  if CurrentTheme = tmLight then Result := RGBToColor(2, 132, 199) else Result := CLR_TEXT_ACCENT;
+end;
 
 constructor TVkPostTabHelper.Create(AOwnerForm: TForm; AParentPanel: TPanel);
 begin
@@ -168,65 +350,145 @@ begin
   FOwnerForm := AOwnerForm;
   FParentPanel := AParentPanel;
   FLoading := False;
+  FRebuildingUniforms := False;
   FVersion := '';
   FChannel := '';
   FActiveGameName := '';
+  FLastCardW := 760;
+  FLastBuiltinsW := 740;
+  FLastUniformPaneW := 340;
+  FDragIdx := -1;
+  FDragStartX := 0;
+  FDragCurrentX := 0;
+  FHoverChipIdx := -1;
+  FHoverBtn := vphNone;
+  FPipelineScrollPos := 0;
+  FPresetsRaw := TStringList.Create;
+  FPipelineEffects := TStringList.Create;
+  FEnabledFxRelPaths := TStringList.Create;
+  FAllFxRelPaths := TStringList.Create;
+  FUniformOverrides := TStringList.Create;
+  FUniformOverrides.NameValueSeparator := '=';
+  FFxUniformCachePaths := TStringList.Create;
+  FSelectedFxRelPath := '';
 end;
 
 destructor TVkPostTabHelper.Destroy;
 begin
+  FFxUniformCachePaths.Free;
+  FPresetsRaw.Free;
+  FPipelineEffects.Free;
+  FEnabledFxRelPaths.Free;
+  FAllFxRelPaths.Free;
+  FUniformOverrides.Free;
   inherited Destroy;
 end;
 
-function TVkPostTabHelper.MkCard(const ATitle: string; AHeight: Integer): TPanel;
+procedure TVkPostTabHelper.CardPaint(Sender: TObject);
+var
+  P: TPanel;
+begin
+  if not (Sender is TPanel) then Exit;
+  P := TPanel(Sender);
+  P.Canvas.Brush.Color := P.Color;
+  P.Canvas.Pen.Color := ThemeBorderClr;
+  P.Canvas.Pen.Width := 1;
+  P.Canvas.RoundRect(0, 0, P.Width, P.Height, 8, 8);
+end;
+
+function TVkPostTabHelper.MkCard(AParent: TWinControl; const ATitle: string; AHeight: Integer): TPanel;
 var
   TitleLbl: TLabel;
 begin
-  Result := TPanel.Create(FParentPanel);
-  Result.Parent := FParentPanel;
+  Result := TPanel.Create(AParent);
+  Result.Parent := AParent;
   Result.Height := AHeight;
   Result.BevelOuter := bvNone;
-  Result.Visible := False;
+  Result.Color := ThemeCardBg;
+  Result.Caption := '';
+  Result.OnPaint := @CardPaint;
   TitleLbl := TLabel.Create(Result);
   TitleLbl.Parent := Result;
+  TitleLbl.ShowAccelChar := False;
   StyleMainCard(Result, TitleLbl, ATitle);
 end;
 
-function TVkPostTabHelper.MkLbl(AParent: TWinControl; const ACaption: string; X, Y: Integer): TLabel;
+function TVkPostTabHelper.MkLbl(AParent: TWinControl; const ACaption: string; X, Y: Integer; AMuted, ABold: Boolean): TLabel;
 begin
   Result := TLabel.Create(AParent);
   Result.Parent := AParent;
   Result.Caption := ACaption;
+  Result.ShowAccelChar := False;
   Result.Left := X;
-  Result.Top := Y + 4;
+  Result.Top := Y;
   Result.AutoSize := True;
   Result.Transparent := True;
   Result.Font.Name := UI_FONT_FAMILY;
-  Result.Font.Size := 9;
-  Result.Font.Color := IfThen(CurrentTheme = tmLight, clBlack, clWhite);
+  Result.Font.Size := FONT_SZ_CONTROL;
+  if ABold then Result.Font.Style := [fsBold];
+  if AMuted then Result.Font.Color := ThemeTextMuted
+  else Result.Font.Color := ThemeTextPrimary;
+end;
+
+function TVkPostTabHelper.MkAccentVal(AParent: TWinControl; const ACaption: string; X, Y, W: Integer): TLabel;
+begin
+  Result := TLabel.Create(AParent);
+  Result.Parent := AParent;
+  Result.Caption := ACaption;
+  Result.ShowAccelChar := False;
+  Result.AutoSize := False;
+  Result.Alignment := taRightJustify;
+  Result.SetBounds(X, Y, W, 18);
+  Result.Transparent := True;
+  Result.Font.Name := 'Monospace';
+  Result.Font.Size := FONT_SZ_CONTROL;
+  Result.Font.Style := [fsBold];
+  Result.Font.Color := ThemeAccent;
 end;
 
 function TVkPostTabHelper.MkEdit(AParent: TWinControl; X, Y, W: Integer; const AText: string): TEdit;
 begin
   Result := TEdit.Create(AParent);
   Result.Parent := AParent;
-  Result.Left := X;
-  Result.Top := Y;
-  Result.Width := W;
-  Result.Height := 26;
+  Result.SetBounds(X, Y, W, LAYOUT_ROW_HEIGHT);
   Result.Text := AText;
+  StyleInputControl(Result);
   Result.OnChange := @OnAnyChange;
 end;
 
-function TVkPostTabHelper.MkCheck(AParent: TWinControl; const ACaption: string; X, Y: Integer; AChecked: Boolean): TCheckBox;
+function TVkPostTabHelper.MkBtn(AParent: TWinControl; const ACaption: string; X, Y, W, H: Integer): TBitBtn;
 begin
-  Result := TCheckBox.Create(AParent);
+  Result := TBitBtn.Create(AParent);
   Result.Parent := AParent;
   Result.Caption := ACaption;
-  Result.Left := X;
-  Result.Top := Y + 2;
+  Result.SetBounds(X, Y, W, H);
+  Result.Cursor := crHandPoint;
+  StyleActionButton(Result);
+end;
+
+function TVkPostTabHelper.MkSwitch(AParent: TWinControl; X, Y: Integer; AChecked: Boolean; ATag: PtrInt): TToggleSwitch;
+begin
+  Result := TToggleSwitch.Create(AParent);
+  Result.Parent := AParent;
+  Result.Size := tssCompact;
+  Result.Caption := '';
+  Result.SetBounds(X, Y, 32, 20);
   Result.Checked := AChecked;
-  StyleToggleControl(Result);
+  Result.Tag := ATag;
+  Result.Cursor := crHandPoint;
+end;
+
+function TVkPostTabHelper.MkSlider(AParent: TWinControl; X, Y, W, AMin, AMax, APos: Integer; ATag: PtrInt): TTrackBar;
+begin
+  Result := TTrackBar.Create(AParent);
+  Result.Parent := AParent;
+  Result.SetBounds(X, Y, W, 24);
+  Result.Min := AMin;
+  Result.Max := AMax;
+  Result.Position := APos;
+  Result.TickStyle := tsNone;
+  Result.ShowSelRange := False;
+  Result.Tag := ATag;
   Result.OnChange := @OnAnyChange;
 end;
 
@@ -234,15 +496,13 @@ function TVkPostTabHelper.MkFloatSpin(AParent: TWinControl; X, Y, W: Integer; AM
 begin
   Result := TFloatSpinEdit.Create(AParent);
   Result.Parent := AParent;
-  Result.Left := X;
-  Result.Top := Y;
-  Result.Width := W;
-  Result.Height := 26;
+  Result.SetBounds(X, Y, W, LAYOUT_ROW_HEIGHT);
   Result.MinValue := AMin;
   Result.MaxValue := AMax;
   Result.Increment := AInc;
   Result.DecimalPlaces := ADec;
   Result.Value := AVal;
+  StyleInputControl(Result);
   Result.OnChange := @OnAnyChange;
 end;
 
@@ -250,66 +510,371 @@ function TVkPostTabHelper.MkIntSpin(AParent: TWinControl; X, Y, W: Integer; AMin
 begin
   Result := TSpinEdit.Create(AParent);
   Result.Parent := AParent;
-  Result.Left := X;
-  Result.Top := Y;
-  Result.Width := W;
-  Result.Height := 26;
+  Result.SetBounds(X, Y, W, LAYOUT_ROW_HEIGHT);
   Result.MinValue := AMin;
   Result.MaxValue := AMax;
   Result.Value := AVal;
+  StyleInputControl(Result);
   Result.OnChange := @OnAnyChange;
 end;
 
 procedure TVkPostTabHelper.BuildCards;
 begin
-  // Card 1: Hotkeys & Behavior
-  FHotkeysCard := MkCard('Hotkeys & Behavior', 176);
-  MkLbl(FHotkeysCard, 'Toggle Key:', CARD_PAD, 36);
-  FToggleKeyEdit := MkEdit(FHotkeysCard, 100, 36, 130, 'Home');
+  FSubTabs := TPageControl.Create(FParentPanel);
+  FSubTabs.Parent := FParentPanel;
+  FSubTabs.Visible := False;
+
+  FBuiltinsSheet := TTabSheet.Create(FSubTabs);
+  FBuiltinsSheet.PageControl := FSubTabs;
+  FBuiltinsSheet.Caption := 'Built-in Effects';
+
+  FReshadeSheet := TTabSheet.Create(FSubTabs);
+  FReshadeSheet.PageControl := FSubTabs;
+  FReshadeSheet.Caption := 'ReShade FX';
+
+  FHotkeysSheet := TTabSheet.Create(FSubTabs);
+  FHotkeysSheet.PageControl := FSubTabs;
+  FHotkeysSheet.Caption := 'Hotkeys, OSD && Bypass';
+
+  ApplyTabBarStyleSheet(FSubTabs, CurrentTheme = tmDark);
+
+  BuildBuiltinsTab;
+  BuildReshadeTab;
+  BuildHotkeysTab;
+  BuildPipelineCard;
+
+  PopulateAvailableShaders;
+  UpdateTheme;
+  UpdateBuiltinReadouts;
+end;
+
+procedure TVkPostTabHelper.BuildBuiltinsTab;
+var
+  i: Integer;
+
+  function InitRow(AIdx, ABaseH, AAdvH: Integer): TPanel;
+  begin
+    Result := TPanel.Create(FBuiltinsScroll);
+    Result.Parent := FBuiltinsScroll;
+    Result.BevelOuter := bvNone;
+    Result.Color := ThemeDrawerBg;
+    Result.Caption := '';
+    Result.OnPaint := @CardPaint;
+    FBuiltinRows[AIdx].Panel := Result;
+    FBuiltinRows[AIdx].BaseH := ABaseH;
+    FBuiltinRows[AIdx].AdvH := AAdvH;
+    FBuiltinRows[AIdx].AdvExpanded := False;
+    FBuiltinRows[AIdx].AdvPanel := nil;
+    FBuiltinRows[AIdx].AdvBtn := nil;
+    if AAdvH > 0 then
+    begin
+      FBuiltinRows[AIdx].AdvPanel := TPanel.Create(Result);
+      FBuiltinRows[AIdx].AdvPanel.Parent := Result;
+      FBuiltinRows[AIdx].AdvPanel.BevelOuter := bvNone;
+      FBuiltinRows[AIdx].AdvPanel.Color := ThemeDrawerBg;
+      FBuiltinRows[AIdx].AdvPanel.Visible := False;
+      FBuiltinRows[AIdx].AdvBtn := MkBtn(Result, 'Advanced ▾', 600, 9, 96, 26);
+      FBuiltinRows[AIdx].AdvBtn.Tag := AIdx;
+      FBuiltinRows[AIdx].AdvBtn.OnClick := @OnAdvToggleClick;
+    end;
+  end;
+
+var
+  R, Adv: TPanel;
+begin
+  FBuiltinsScroll := TScrollBox.Create(FBuiltinsSheet);
+  FBuiltinsScroll.Parent := FBuiltinsSheet;
+  FBuiltinsScroll.Align := alClient;
+  FBuiltinsScroll.BorderStyle := bsNone;
+  FBuiltinsScroll.Color := ThemeCardBg;
+  ApplyModernScrollBarStylesheet(FBuiltinsScroll);
+
+  for i := 0 to 7 do
+    FillChar(FBuiltinRows[i], SizeOf(TBuiltinRow), 0);
+
+  // 0: CAS
+  R := InitRow(0, 44, 44);
+  FCasSwitch := MkSwitch(R, 12, 12, True, 0);
+  FCasSwitch.OnChange := @OnBuiltinSwitchChange;
+  MkLbl(R, 'CAS', 58, 13, False, True);
+  MkLbl(R, 'Sharpness', 142, 13, True);
+  FCasSharpBar := MkSlider(R, 212, 10, 220, -100, 300, 50);
+  FCasSharpVal := MkAccentVal(R, '0.50', 440, 13, 46);
+  Adv := FBuiltinRows[0].AdvPanel;
+  MkLbl(Adv, 'Anti-Halo', 14, 12, True);
+  FCasHaloBar := MkSlider(Adv, 80, 9, 130, 0, 100, 0);
+  FCasHaloVal := MkAccentVal(Adv, '0.00', 216, 12, 42);
+  MkLbl(Adv, 'Denoise', 278, 12, True);
+  FCasDenBar := MkSlider(Adv, 334, 9, 130, 0, 100, 0);
+  FCasDenVal := MkAccentVal(Adv, '0.00', 470, 12, 42);
+  FCasLumaSwitch := MkSwitch(Adv, 534, 11, False);
+  FCasLumaSwitch.OnChange := @OnAnyChange;
+  MkLbl(Adv, 'Luma Only', 580, 12, True);
+
+  // 1: DLS
+  R := InitRow(1, 44, 0);
+  FDlsSwitch := MkSwitch(R, 12, 12, False, 1);
+  FDlsSwitch.OnChange := @OnBuiltinSwitchChange;
+  MkLbl(R, 'DLS', 58, 13, False, True);
+  MkLbl(R, 'Sharpness', 142, 13, True);
+  FDlsSharpBar := MkSlider(R, 212, 10, 170, 0, 100, 50);
+  FDlsSharpVal := MkAccentVal(R, '0.50', 388, 13, 42);
+  FDlsDenLbl := MkLbl(R, 'Denoise', 448, 13, True);
+  FDlsDenBar := MkSlider(R, 504, 10, 150, 0, 100, 20);
+  FDlsDenVal := MkAccentVal(R, '0.20', 660, 13, 42);
+
+  // 2: FXAA
+  R := InitRow(2, 44, 44);
+  FFxaaSwitch := MkSwitch(R, 12, 12, False, 2);
+  FFxaaSwitch.OnChange := @OnBuiltinSwitchChange;
+  MkLbl(R, 'FXAA', 58, 13, False, True);
+  MkLbl(R, 'Subpix', 142, 13, True);
+  FFxaaSubpixBar := MkSlider(R, 212, 10, 220, 0, 100, 75);
+  FFxaaSubpixVal := MkAccentVal(R, '0.75', 440, 13, 46);
+  Adv := FBuiltinRows[2].AdvPanel;
+  MkLbl(Adv, 'Edge Threshold', 14, 12, True);
+  FFxaaEdgeEdit := MkFloatSpin(Adv, 114, 9, 92, 0.0, 1.0, 0.01, 0.063, 3);
+  MkLbl(Adv, 'Edge Min', 236, 12, True);
+  FFxaaEdgeMinEdit := MkFloatSpin(Adv, 302, 9, 96, 0.0, 0.5, 0.005, 0.0, 4);
+
+  // 3: SMAA
+  R := InitRow(3, 44, 48);
+  FSmaaSwitch := MkSwitch(R, 12, 12, False, 3);
+  FSmaaSwitch.OnChange := @OnBuiltinSwitchChange;
+  MkLbl(R, 'SMAA', 58, 13, False, True);
+  MkLbl(R, 'Edge', 142, 13, True);
+  FSmaaEdgeCombo := TComboBox.Create(R);
+  FSmaaEdgeCombo.Parent := R;
+  FSmaaEdgeCombo.Style := csDropDownList;
+  FSmaaEdgeCombo.Items.Add('luma');
+  FSmaaEdgeCombo.Items.Add('color');
+  FSmaaEdgeCombo.Items.Add('depth');
+  FSmaaEdgeCombo.ItemIndex := 1;
+  FSmaaEdgeCombo.SetBounds(180, 9, 115, LAYOUT_COMBO_HEIGHT);
+  StyleInputControl(FSmaaEdgeCombo);
+  FSmaaEdgeCombo.OnChange := @OnAnyChange;
+  MkLbl(R, 'Threshold', 312, 13, True);
+  FSmaaThreshBar := MkSlider(R, 378, 10, 140, 0, 50, 1);
+  FSmaaThreshVal := MkAccentVal(R, '0.01', 524, 13, 42);
+  Adv := FBuiltinRows[3].AdvPanel;
+  MkLbl(Adv, 'Depth Thresh', 14, 12, True);
+  FSmaaDepthThreshEdit := MkFloatSpin(Adv, 102, 9, 86, 0.0, 0.1, 0.005, 0.01, 3);
+  MkLbl(Adv, 'Max Steps', 206, 12, True);
+  FSmaaStepsSpin := MkIntSpin(Adv, 276, 9, 72, 0, 112, 112);
+  MkLbl(Adv, 'Diag Steps', 366, 12, True);
+  FSmaaDiagSpin := MkIntSpin(Adv, 440, 9, 68, 0, 20, 20);
+  MkLbl(Adv, 'Corner Round', 526, 12, True);
+  FSmaaCornerSpin := MkIntSpin(Adv, 616, 9, 70, 0, 100, 25);
+
+  // 4: Deband
+  R := InitRow(4, 44, 44);
+  FDebandSwitch := MkSwitch(R, 12, 12, False, 4);
+  FDebandSwitch.OnChange := @OnBuiltinSwitchChange;
+  MkLbl(R, 'Deband', 58, 13, False, True);
+  MkLbl(R, 'Range', 142, 13, True);
+  FDebandRangeBar := MkSlider(R, 212, 10, 180, 1, 64, 16);
+  FDebandRangeVal := MkAccentVal(R, '16.0', 398, 13, 44);
+  FDebandIterLbl := MkLbl(R, 'Iterations', 460, 13, True);
+  FDebandIterSpin := MkIntSpin(R, 526, 9, 76, 1, 16, 4);
+  Adv := FBuiltinRows[4].AdvPanel;
+  MkLbl(Adv, 'Avg Diff', 14, 12, True);
+  FDebandAvgEdit := MkFloatSpin(Adv, 72, 9, 84, 0.0, 64.0, 0.2, 3.4, 1);
+  MkLbl(Adv, 'Max Diff', 180, 12, True);
+  FDebandMaxEdit := MkFloatSpin(Adv, 240, 9, 84, 0.0, 64.0, 0.2, 6.8, 1);
+  MkLbl(Adv, 'Mid Diff', 348, 12, True);
+  FDebandMidEdit := MkFloatSpin(Adv, 406, 9, 84, 0.0, 64.0, 0.2, 3.3, 1);
+
+  // 5: Color Grading (2x3 full-name slider grid expanded by default)
+  R := InitRow(5, 44, 80);
+  FColorSwitch := MkSwitch(R, 12, 12, False, 5);
+  FColorSwitch.OnChange := @OnBuiltinSwitchChange;
+  MkLbl(R, 'Color Grading', 58, 13, False, True);
+  MkLbl(R, 'Built-in (no ReShade needed)', 166, 13, True);
+  FBuiltinRows[5].AdvExpanded := True;
+  FBuiltinRows[5].AdvBtn.Caption := 'Hide sliders ▴';
+  Adv := FBuiltinRows[5].AdvPanel;
+  Adv.Visible := True;
+  // Row 1
+  FColorBriLbl := MkLbl(Adv, 'Brightness', 14, 12, True);
+  FColorBriBar := MkSlider(Adv, 94, 9, 100, -100, 100, 0);
+  FColorBriVal := MkAccentVal(Adv, '0.00', 198, 12, 40);
+  FColorConLbl := MkLbl(Adv, 'Contrast', 252, 12, True);
+  FColorConBar := MkSlider(Adv, 316, 9, 100, 0, 200, 100);
+  FColorConVal := MkAccentVal(Adv, '1.00', 420, 12, 40);
+  FColorGamLbl := MkLbl(Adv, 'Gamma', 474, 12, True);
+  FColorGamBar := MkSlider(Adv, 530, 9, 100, 10, 400, 100);
+  FColorGamVal := MkAccentVal(Adv, '1.00', 634, 12, 40);
+  // Row 2
+  FColorSatLbl := MkLbl(Adv, 'Saturation', 14, 46, True);
+  FColorSatBar := MkSlider(Adv, 94, 43, 100, 0, 200, 100);
+  FColorSatVal := MkAccentVal(Adv, '1.00', 198, 46, 40);
+  FColorVibLbl := MkLbl(Adv, 'Vibrance', 252, 46, True);
+  FColorVibBar := MkSlider(Adv, 316, 43, 100, -100, 100, 0);
+  FColorVibVal := MkAccentVal(Adv, '0.00', 420, 46, 40);
+  FColorTmpLbl := MkLbl(Adv, 'Temperature', 474, 46, True);
+  FColorTmpBar := MkSlider(Adv, 558, 43, 72, -100, 100, 0);
+  FColorTmpVal := MkAccentVal(Adv, '0.00', 634, 46, 40);
+
+  // 6: LUT
+  R := InitRow(6, 44, 0);
+  FLutSwitch := MkSwitch(R, 12, 12, False, 6);
+  FLutSwitch.OnChange := @OnBuiltinSwitchChange;
+  MkLbl(R, 'Color LUT', 58, 13, False, True);
+  FLutFileEdit := MkEdit(R, 142, 9, 390, '');
+  FLutFileEdit.TextHint := '/path/to/look.cube or .png';
+  FLutBrowseBtn := MkBtn(R, 'Browse...', 540, 9, 88, 26);
+  FLutBrowseBtn.OnClick := @OnBrowseLutClick;
+  FLutClearBtn := MkBtn(R, '✕', 634, 9, 30, 26);
+  FLutClearBtn.OnClick := @OnClearLutClick;
+
+  // 7: Depth Capture
+  R := InitRow(7, 44, 46);
+  FDepthSwitch := MkSwitch(R, 12, 12, False, 7);
+  FDepthSwitch.OnChange := @OnDepthSwitchChange;
+  MkLbl(R, 'Depth Capture', 58, 13, False, True);
+  MkLbl(R, 'Required for SMAA depth edges (restart game)', 166, 13, True);
+  FBuiltinRows[7].AdvBtn.Visible := False;
+  Adv := FBuiltinRows[7].AdvPanel;
+  FDepthFlipSwitch := MkSwitch(Adv, 14, 12, False);
+  FDepthFlipSwitch.OnChange := @OnAnyChange;
+  MkLbl(Adv, 'Flip Y', 58, 13, True);
+  FDepthRevSwitch := MkSwitch(Adv, 114, 12, False);
+  FDepthRevSwitch.OnChange := @OnAnyChange;
+  MkLbl(Adv, 'Reverse', 158, 13, True);
+  FDepthLogSwitch := MkSwitch(Adv, 224, 12, False);
+  FDepthLogSwitch.OnChange := @OnAnyChange;
+  MkLbl(Adv, 'Logarithmic', 268, 13, True);
+  MkLbl(Adv, 'Multiplier', 360, 13, True);
+  FDepthMultEdit := MkFloatSpin(Adv, 424, 9, 82, 0.01, 100.0, 0.1, 1.0, 2);
+  MkLbl(Adv, 'Far Plane', 524, 13, True);
+  FDepthFarEdit := MkFloatSpin(Adv, 588, 9, 96, 1.0, 100000.0, 10.0, 1000.0, 1);
+end;
+
+procedure TVkPostTabHelper.BuildReshadeTab;
+begin
+  FReshadeTopPanel := TPanel.Create(FReshadeSheet);
+  FReshadeTopPanel.Parent := FReshadeSheet;
+  FReshadeTopPanel.BevelOuter := bvNone;
+  FReshadeTopPanel.Color := ThemeCardBg;
+  FReshadeTopPanel.SetBounds(0, 0, 740, 70);
+
+  FIncPathLbl := MkLbl(FReshadeTopPanel, 'Include Path', 12, 11, True);
+  FIncPathEdit := MkEdit(FReshadeTopPanel, 104, 7, 600, '');
+  FIncPathEdit.Hint := 'Colon-separated paths, ending in /** to include subfolders.';
+  FIncPathEdit.ShowHint := True;
+
+  FTexPathLbl := MkLbl(FReshadeTopPanel, 'Texture Path', 12, 43, True);
+  FTexPathEdit := MkEdit(FReshadeTopPanel, 104, 39, 600, '');
+
+  // Left pane header + filter + toggle list
+  FFxLeftHeaderLbl := MkLbl(FReshadeSheet, 'Available .fx Shaders', 12, 82, False, True);
+  FFxFilterEdit := TEdit.Create(FReshadeSheet);
+  FFxFilterEdit.Parent := FReshadeSheet;
+  FFxFilterEdit.SetBounds(210, 76, 140, LAYOUT_ROW_HEIGHT);
+  FFxFilterEdit.TextHint := 'Filter shaders...';
+  StyleInputControl(FFxFilterEdit);
+  FFxFilterEdit.OnChange := @OnFxFilterChange;
+
+  FFxListScroll := TScrollBox.Create(FReshadeSheet);
+  FFxListScroll.Parent := FReshadeSheet;
+  FFxListScroll.BorderStyle := bsNone;
+  FFxListScroll.Color := ThemeDrawerBg;
+  ApplyModernScrollBarStylesheet(FFxListScroll);
+
+  // Right pane header + Reset + dynamic uniform controls
+  FFxRightHeaderLbl := MkLbl(FReshadeSheet, 'Shader Settings', 380, 82, False, True);
+  FFxResetBtn := MkBtn(FReshadeSheet, '↻ Reset', 620, 76, 80, 26);
+  FFxResetBtn.OnClick := @OnFxResetClick;
+
+  FShaderUniformsBox := TScrollBox.Create(FReshadeSheet);
+  FShaderUniformsBox.Parent := FReshadeSheet;
+  FShaderUniformsBox.BorderStyle := bsNone;
+  FShaderUniformsBox.Color := ThemeDrawerBg;
+  ApplyModernScrollBarStylesheet(FShaderUniformsBox);
+
+  FUniformPreviewLbl := MkLbl(FReshadeSheet, 'vkPost.conf: (select a shader to tune uniforms)', 380, 320, True);
+  FUniformPreviewLbl.Font.Name := 'Monospace';
+  FUniformPreviewLbl.Font.Size := FONT_SZ_HINT;
+end;
+
+procedure TVkPostTabHelper.BuildHotkeysTab;
+begin
+  FHotkeysScroll := TScrollBox.Create(FHotkeysSheet);
+  FHotkeysScroll.Parent := FHotkeysSheet;
+  FHotkeysScroll.Align := alClient;
+  FHotkeysScroll.BorderStyle := bsNone;
+  FHotkeysScroll.Color := ThemeCardBg;
+  ApplyModernScrollBarStylesheet(FHotkeysScroll);
+
+  // Hotkeys & Behavior
+  FHotkeysCard := MkCard(FHotkeysScroll, 'Hotkeys & Behavior', 180);
+  MkLbl(FHotkeysCard, 'Toggle Key', CARD_PAD, 40, True);
+  FToggleKeyEdit := MkEdit(FHotkeysCard, 108, 36, 150, 'Home');
   FToggleKeyEdit.Hint := 'Single key or combo (e.g. Control_L+F12). Works on X11 and native Wayland.';
   FToggleKeyEdit.ShowHint := True;
 
-  MkLbl(FHotkeysCard, 'Mode:', 245, 36);
+  MkLbl(FHotkeysCard, 'Mode', 278, 40, True);
   FToggleModeCombo := TComboBox.Create(FHotkeysCard);
   FToggleModeCombo.Parent := FHotkeysCard;
   FToggleModeCombo.Style := csDropDownList;
   FToggleModeCombo.Items.Add('press');
   FToggleModeCombo.Items.Add('hold');
   FToggleModeCombo.ItemIndex := 0;
-  FToggleModeCombo.SetBounds(290, 36, 85, 26);
+  FToggleModeCombo.SetBounds(322, 36, 120, LAYOUT_COMBO_HEIGHT);
+  StyleInputControl(FToggleModeCombo);
   FToggleModeCombo.OnChange := @OnAnyChange;
 
-  FEnableOnLaunchCheck := MkCheck(FHotkeysCard, 'Enable on Launch', 392, 36, True);
-  FReloadOnChangeCheck := MkCheck(FHotkeysCard, 'Live Reload', 540, 36, True);
+  FEnableOnLaunchSwitch := MkSwitch(FHotkeysCard, 464, 39, True);
+  FEnableOnLaunchSwitch.OnChange := @OnAnyChange;
+  MkLbl(FHotkeysCard, 'Enable on Launch', 508, 40, True);
 
-  MkLbl(FHotkeysCard, 'Reload Key:', CARD_PAD, 70);
-  FReloadKeyEdit := MkEdit(FHotkeysCard, 100, 70, 130, '');
-  MkLbl(FHotkeysCard, 'Split Key:', 245, 70);
-  FSplitKeyEdit := MkEdit(FHotkeysCard, 315, 70, 105, '');
-  MkLbl(FHotkeysCard, 'Split Pos:', 435, 70);
-  FSplitPosEdit := MkFloatSpin(FHotkeysCard, 500, 70, 70, 0.0, 1.0, 0.05, 0.5, 2);
-  FSplitOnLaunchCheck := MkCheck(FHotkeysCard, 'Split on Launch', 585, 70, False);
+  FReloadOnChangeSwitch := MkSwitch(FHotkeysCard, 628, 39, True);
+  FReloadOnChangeSwitch.OnChange := @OnAnyChange;
+  MkLbl(FHotkeysCard, 'Live Reload', 672, 40, True);
 
-  MkLbl(FHotkeysCard, 'Shot Key:', CARD_PAD, 104);
-  FScreenshotKeyEdit := MkEdit(FHotkeysCard, 100, 104, 130, '');
-  MkLbl(FHotkeysCard, 'Shot Dir:', 245, 104);
-  FScreenshotDirEdit := MkEdit(FHotkeysCard, 315, 104, 240, '');
-  FScreenshotDirBtn := TBitBtn.Create(FHotkeysCard);
-  FScreenshotDirBtn.Parent := FHotkeysCard;
-  FScreenshotDirBtn.Caption := '...';
-  FScreenshotDirBtn.SetBounds(560, 104, 34, 26);
+  MkLbl(FHotkeysCard, 'Reload Key', CARD_PAD, 76, True);
+  FReloadKeyEdit := MkEdit(FHotkeysCard, 108, 72, 150, '');
+  MkLbl(FHotkeysCard, 'Split Key', 278, 76, True);
+  FSplitKeyEdit := MkEdit(FHotkeysCard, 342, 72, 120, '');
+  MkLbl(FHotkeysCard, 'Split Pos', 478, 76, True);
+  FSplitPosBar := MkSlider(FHotkeysCard, 540, 72, 100, 0, 100, 50);
+  FSplitPosVal := MkAccentVal(FHotkeysCard, '0.50', 644, 76, 40);
+
+  FSplitOnLaunchSwitch := MkSwitch(FHotkeysCard, CARD_PAD, 111, False);
+  FSplitOnLaunchSwitch.OnChange := @OnAnyChange;
+  MkLbl(FHotkeysCard, 'Split View on Launch', 56, 112, True);
+
+  MkLbl(FHotkeysCard, 'Shot Key', 220, 112, True);
+  FScreenshotKeyEdit := MkEdit(FHotkeysCard, 286, 108, 150, '');
+
+  FScreenshotOrigSwitch := MkSwitch(FHotkeysCard, 456, 111, False);
+  FScreenshotOrigSwitch.OnChange := @OnAnyChange;
+  MkLbl(FHotkeysCard, 'Save Original PNG', 500, 112, True);
+
+  MkLbl(FHotkeysCard, 'Shot Dir', CARD_PAD, 146, True);
+  FScreenshotDirEdit := MkEdit(FHotkeysCard, 108, 142, 340, '');
+  FScreenshotDirEdit.TextHint := '~/Pictures/vkPost';
+  FScreenshotDirBtn := MkBtn(FHotkeysCard, 'Browse...', 456, 142, 88, 26);
   FScreenshotDirBtn.OnClick := @OnBrowseScreenshotDirClick;
-  FScreenshotOrigCheck := MkCheck(FHotkeysCard, 'Save Original PNG', 605, 104, False);
 
-  MkLbl(FHotkeysCard, 'Preset Key:', CARD_PAD, 138);
-  FPresetKeyEdit := MkEdit(FHotkeysCard, 100, 138, 130, '');
-  MkLbl(FHotkeysCard, 'Start Preset:', 245, 138);
-  FDefaultPresetEdit := MkEdit(FHotkeysCard, 330, 138, 140, '');
+  // Hidden internal preset key / default preset edits (preserved without a raw Presets tab)
+  FPresetKeyEdit := TEdit.Create(FHotkeysCard);
+  FPresetKeyEdit.Parent := FHotkeysCard;
+  FPresetKeyEdit.Visible := False;
+  FDefaultPresetEdit := TEdit.Create(FHotkeysCard);
+  FDefaultPresetEdit.Parent := FHotkeysCard;
+  FDefaultPresetEdit.Visible := False;
 
-  // Card 2: OSD & Bypass
-  FOsdCard := MkCard('OSD & Bypass', 108);
-  FOsdCheck := MkCheck(FOsdCard, 'On-Screen Messages', CARD_PAD, 36, True);
-  MkLbl(FOsdCard, 'Position:', 185, 36);
+  // OSD
+  FOsdCard := MkCard(FHotkeysScroll, 'On-Screen Display (OSD)', 112);
+  FOsdSwitch := MkSwitch(FOsdCard, CARD_PAD, 39, True);
+  FOsdSwitch.OnChange := @OnAnyChange;
+  MkLbl(FOsdCard, 'On-Screen Messages', 56, 40, True);
+  FOsdOnLaunchSwitch := MkSwitch(FOsdCard, 212, 39, False);
+  FOsdOnLaunchSwitch.OnChange := @OnAnyChange;
+  MkLbl(FOsdCard, 'Show on Launch', 256, 40, True);
+
+  MkLbl(FOsdCard, 'Position', CARD_PAD, 76, True);
   FOsdPosCombo := TComboBox.Create(FOsdCard);
   FOsdPosCombo.Parent := FOsdCard;
   FOsdPosCombo.Style := csDropDownList;
@@ -318,177 +883,957 @@ begin
   FOsdPosCombo.Items.Add('bottom-left');
   FOsdPosCombo.Items.Add('bottom-right');
   FOsdPosCombo.ItemIndex := 0;
-  FOsdPosCombo.SetBounds(245, 36, 120, 26);
+  FOsdPosCombo.SetBounds(72, 72, 135, LAYOUT_COMBO_HEIGHT);
+  StyleInputControl(FOsdPosCombo);
   FOsdPosCombo.OnChange := @OnAnyChange;
-  MkLbl(FOsdCard, 'Duration (s):', 380, 36);
-  FOsdDurationEdit := MkFloatSpin(FOsdCard, 465, 36, 65, 0.5, 15.0, 0.5, 2.5, 1);
-  MkLbl(FOsdCard, 'Scale:', 545, 36);
-  FOsdScaleSpin := MkIntSpin(FOsdCard, 590, 36, 55, 0, 8, 0);
-  FOsdOnLaunchCheck := MkCheck(FOsdCard, 'Show on Launch', 660, 36, False);
 
-  MkLbl(FOsdCard, 'Bypass Apps:', CARD_PAD, 70);
-  FBypassAppsEdit := MkEdit(FOsdCard, 105, 70, 340, '');
-  FBypassAppsEdit.Hint := 'Colon-separated executable names to skip (e.g. steamwebhelper:obs).';
-  FBypassAppsEdit.ShowHint := True;
-  FBypassCheck := MkCheck(FOsdCard, 'Bypass This Game (per-game)', 460, 70, False);
+  MkLbl(FOsdCard, 'Duration (s)', 228, 76, True);
+  FOsdDurationEdit := MkFloatSpin(FOsdCard, 312, 72, 85, 0.5, 15.0, 0.5, 2.5, 1);
+  MkLbl(FOsdCard, 'Scale (0 = Auto)', 418, 76, True);
+  FOsdScaleSpin := MkIntSpin(FOsdCard, 526, 72, 76, 0, 8, 0);
 
-  // Card 3: Built-in Effects
-  FBuiltinCard := MkCard('Built-in Effects', 316);
+  // Bypass
+  FBypassCard := MkCard(FHotkeysScroll, 'Bypass', 108);
+  FBypassSwitch := MkSwitch(FBypassCard, CARD_PAD, 39, False);
+  FBypassSwitch.OnChange := @OnAnyChange;
+  MkLbl(FBypassCard, 'Bypass This Game (per-game override)', 56, 40, True);
 
-  // CAS
-  FCasCheck := MkCheck(FBuiltinCard, 'CAS', CARD_PAD, 36, True);
-  MkLbl(FBuiltinCard, 'Sharp:', 80, 36);
-  FCasSharpEdit := MkFloatSpin(FBuiltinCard, 126, 36, 68, -1.0, 3.0, 0.05, 0.5, 2);
-  MkLbl(FBuiltinCard, 'Anti-Halo:', 206, 36);
-  FCasAntiHaloEdit := MkFloatSpin(FBuiltinCard, 272, 36, 68, 0.0, 1.0, 0.05, 0.0, 2);
-  MkLbl(FBuiltinCard, 'Denoise:', 352, 36);
-  FCasDenoiseEdit := MkFloatSpin(FBuiltinCard, 412, 36, 68, 0.0, 1.0, 0.05, 0.0, 2);
-  FCasLumaOnlyCheck := MkCheck(FBuiltinCard, 'Luma Only', 494, 36, False);
+  MkLbl(FBypassCard, 'Bypass Apps', CARD_PAD, 74, True);
+  FBypassAppsEdit := MkEdit(FBypassCard, 108, 70, 400, '');
+  FBypassAppsEdit.TextHint := 'steamwebhelper:obs';
+end;
 
-  // DLS
-  FDlsCheck := MkCheck(FBuiltinCard, 'DLS', CARD_PAD, 70, False);
-  MkLbl(FBuiltinCard, 'Sharp:', 80, 70);
-  FDlsSharpEdit := MkFloatSpin(FBuiltinCard, 126, 70, 68, 0.0, 1.0, 0.05, 0.5, 2);
-  MkLbl(FBuiltinCard, 'Denoise:', 206, 70);
-  FDlsDenoiseEdit := MkFloatSpin(FBuiltinCard, 266, 70, 68, 0.0, 1.0, 0.05, 0.2, 2);
+procedure TVkPostTabHelper.BuildPipelineCard;
+begin
+  FPipelineCard := TPanel.Create(FParentPanel);
+  FPipelineCard.Parent := FParentPanel;
+  FPipelineCard.BevelOuter := bvNone;
+  FPipelineCard.Color := ThemeCardBg;
+  FPipelineCard.Height := PIPELINE_H;
+  FPipelineCard.Caption := '';
+  FPipelineCard.OnPaint := @CardPaint;
+  FPipelineCard.Visible := False;
 
-  // FXAA
-  FFxaaCheck := MkCheck(FBuiltinCard, 'FXAA', CARD_PAD, 104, False);
-  MkLbl(FBuiltinCard, 'Subpix:', 80, 104);
-  FFxaaSubpixEdit := MkFloatSpin(FBuiltinCard, 132, 104, 68, 0.0, 1.0, 0.05, 0.75, 2);
-  MkLbl(FBuiltinCard, 'Edge:', 212, 104);
-  FFxaaEdgeEdit := MkFloatSpin(FBuiltinCard, 252, 104, 72, 0.0, 1.0, 0.01, 0.063, 3);
-  MkLbl(FBuiltinCard, 'EdgeMin:', 336, 104);
-  FFxaaEdgeMinEdit := MkFloatSpin(FBuiltinCard, 398, 104, 78, 0.0, 0.5, 0.005, 0.0, 4);
+  FPipelineTitleLbl := MkLbl(FPipelineCard, 'Effect Pipeline', CARD_PAD, 7, False, True);
+  FPipelineTitleLbl.Font.Size := 9;
+  FPipelineHintLbl := MkLbl(FPipelineCard, 'Always visible • drag or use arrows to reorder', 118, 8, True);
+  FPipelineHintLbl.Font.Size := FONT_SZ_HINT;
 
-  // SMAA + Depth
-  FSmaaCheck := MkCheck(FBuiltinCard, 'SMAA', CARD_PAD, 138, False);
-  MkLbl(FBuiltinCard, 'Edge:', 80, 138);
-  FSmaaEdgeCombo := TComboBox.Create(FBuiltinCard);
-  FSmaaEdgeCombo.Parent := FBuiltinCard;
-  FSmaaEdgeCombo.Style := csDropDownList;
-  FSmaaEdgeCombo.Items.Add('luma');
-  FSmaaEdgeCombo.Items.Add('color');
-  FSmaaEdgeCombo.Items.Add('depth');
-  FSmaaEdgeCombo.ItemIndex := 1;
-  FSmaaEdgeCombo.SetBounds(120, 138, 76, 26);
-  FSmaaEdgeCombo.OnChange := @OnAnyChange;
-  MkLbl(FBuiltinCard, 'Thresh:', 206, 138);
-  FSmaaThreshEdit := MkFloatSpin(FBuiltinCard, 256, 138, 68, 0.0, 0.5, 0.01, 0.01, 3);
-  MkLbl(FBuiltinCard, 'DepthTh:', 334, 138);
-  FSmaaDepthThreshEdit := MkFloatSpin(FBuiltinCard, 392, 138, 68, 0.0, 0.1, 0.005, 0.01, 3);
-  MkLbl(FBuiltinCard, 'Steps:', 468, 138);
-  FSmaaStepsSpin := MkIntSpin(FBuiltinCard, 512, 138, 56, 0, 112, 112);
-  MkLbl(FBuiltinCard, 'Diag:', 576, 138);
-  FSmaaDiagSpin := MkIntSpin(FBuiltinCard, 612, 138, 50, 0, 20, 20);
-  MkLbl(FBuiltinCard, 'Round:', 668, 138);
-  FSmaaCornerSpin := MkIntSpin(FBuiltinCard, 712, 138, 52, 0, 100, 25);
+  FPipelineSyncBtn := MkBtn(FPipelineCard, '↻ Sync', 640, 4, 72, 22);
+  FPipelineSyncBtn.Hint := 'Rebuild pipeline order from active built-in and .fx toggles.';
+  FPipelineSyncBtn.ShowHint := True;
+  FPipelineSyncBtn.OnClick := @OnPipeSyncClick;
 
-  FDepthCaptureCheck := MkCheck(FBuiltinCard, 'Depth Capture', CARD_PAD, 172, False);
-  FDepthFlipCheck := MkCheck(FBuiltinCard, 'Flip Y', 142, 172, False);
-  FDepthRevCheck := MkCheck(FBuiltinCard, 'Reverse', 214, 172, False);
-  FDepthLogCheck := MkCheck(FBuiltinCard, 'Log', 298, 172, False);
-  MkLbl(FBuiltinCard, 'Mult:', 356, 172);
-  FDepthMultEdit := MkFloatSpin(FBuiltinCard, 394, 172, 66, 0.01, 100.0, 0.1, 1.0, 2);
-  MkLbl(FBuiltinCard, 'Far:', 472, 172);
-  FDepthFarEdit := MkFloatSpin(FBuiltinCard, 502, 172, 78, 1.0, 100000.0, 10.0, 1000.0, 1);
+  FPipelinePB := TPaintBox.Create(FPipelineCard);
+  FPipelinePB.Parent := FPipelineCard;
+  FPipelinePB.SetBounds(8, 28, 720, 36);
+  FPipelinePB.OnPaint := @PipelinePBPaint;
+  FPipelinePB.OnMouseDown := @PipelinePBMouseDown;
+  FPipelinePB.OnMouseMove := @PipelinePBMouseMove;
+  FPipelinePB.OnMouseUp := @PipelinePBMouseUp;
+  FPipelinePB.OnMouseLeave := @PipelinePBMouseLeave;
+  FPipelinePB.OnMouseWheel := @PipelinePBMouseWheel;
 
-  // Deband
-  FDebandCheck := MkCheck(FBuiltinCard, 'Deband', CARD_PAD, 206, False);
-  MkLbl(FBuiltinCard, 'Avg:', 94, 206);
-  FDebandAvgEdit := MkFloatSpin(FBuiltinCard, 128, 206, 64, 0.0, 64.0, 0.2, 3.4, 1);
-  MkLbl(FBuiltinCard, 'Max:', 202, 206);
-  FDebandMaxEdit := MkFloatSpin(FBuiltinCard, 238, 206, 64, 0.0, 64.0, 0.2, 6.8, 1);
-  MkLbl(FBuiltinCard, 'Mid:', 312, 206);
-  FDebandMidEdit := MkFloatSpin(FBuiltinCard, 346, 206, 64, 0.0, 64.0, 0.2, 3.3, 1);
-  MkLbl(FBuiltinCard, 'Range:', 420, 206);
-  FDebandRangeEdit := MkFloatSpin(FBuiltinCard, 466, 206, 64, 1.0, 64.0, 1.0, 16.0, 1);
-  MkLbl(FBuiltinCard, 'Iter:', 540, 206);
-  FDebandIterSpin := MkIntSpin(FBuiltinCard, 574, 206, 52, 1, 16, 4);
+  FPipelineSB := TScrollBar.Create(FPipelineCard);
+  FPipelineSB.Parent := FPipelineCard;
+  FPipelineSB.Kind := sbHorizontal;
+  FPipelineSB.SetBounds(8, 64, 720, 12);
+  FPipelineSB.Visible := False;
+  FPipelineSB.OnScroll := @PipelineSBScroll;
+end;
 
-  // Color
-  FColorCheck := MkCheck(FBuiltinCard, 'Color', CARD_PAD, 240, False);
-  MkLbl(FBuiltinCard, 'Bri:', 80, 240);
-  FColorBrightEdit := MkFloatSpin(FBuiltinCard, 108, 240, 62, -1.0, 1.0, 0.05, 0.0, 2);
-  MkLbl(FBuiltinCard, 'Con:', 180, 240);
-  FColorContrastEdit := MkFloatSpin(FBuiltinCard, 214, 240, 62, 0.0, 2.0, 0.05, 1.0, 2);
-  MkLbl(FBuiltinCard, 'Gam:', 286, 240);
-  FColorGammaEdit := MkFloatSpin(FBuiltinCard, 322, 240, 62, 0.1, 10.0, 0.05, 1.0, 2);
-  MkLbl(FBuiltinCard, 'Sat:', 394, 240);
-  FColorSatEdit := MkFloatSpin(FBuiltinCard, 424, 240, 62, 0.0, 2.0, 0.05, 1.0, 2);
-  MkLbl(FBuiltinCard, 'Vib:', 496, 240);
-  FColorVibEdit := MkFloatSpin(FBuiltinCard, 526, 240, 62, -1.0, 1.0, 0.05, 0.0, 2);
-  MkLbl(FBuiltinCard, 'Tmp:', 598, 240);
-  FColorTempEdit := MkFloatSpin(FBuiltinCard, 632, 240, 62, -1.0, 1.0, 0.05, 0.0, 2);
+procedure TVkPostTabHelper.SetVisible(AVisible: Boolean);
+begin
+  if Assigned(FSubTabs) then FSubTabs.Visible := AVisible;
+  if Assigned(FPipelineCard) then FPipelineCard.Visible := AVisible;
+end;
 
-  // LUT
-  FLutCheck := MkCheck(FBuiltinCard, 'LUT', CARD_PAD, 274, False);
-  FLutFileEdit := MkEdit(FBuiltinCard, 80, 274, 480, '');
-  FLutBrowseBtn := TBitBtn.Create(FBuiltinCard);
-  FLutBrowseBtn.Parent := FBuiltinCard;
-  FLutBrowseBtn.Caption := 'Browse...';
-  FLutBrowseBtn.SetBounds(568, 274, 86, 26);
-  FLutBrowseBtn.OnClick := @OnBrowseLutClick;
+procedure TVkPostTabHelper.ReflowBuiltins(AAvailW: Integer);
+var
+  i, Y, W, AdvRight, BarW, HalfW, ColW, ColX, LblW, CurX: Integer;
+  Adv: TPanel;
+begin
+  if not Assigned(FBuiltinsScroll) then Exit;
+  if AAvailW > 0 then
+    FLastBuiltinsW := AAvailW
+  else if FBuiltinsScroll.ClientWidth > 200 then
+    FLastBuiltinsW := FBuiltinsScroll.ClientWidth;
 
-  // Card 4: ReShade FX Shaders
-  FShadersCard := MkCard('ReShade FX Shaders (6.9.1)', 250);
-  MkLbl(FShadersCard, 'Include Path:', CARD_PAD, 36);
-  FIncPathEdit := MkEdit(FShadersCard, 105, 36, 560, '');
-  FIncPathEdit.Hint := 'Colon-separated paths, ending in /** to include subfolders.';
-  FIncPathEdit.ShowHint := True;
+  W := Max(360, FLastBuiltinsW - 16);
+  Y := 8;
+  for i := 0 to 7 do
+  begin
+    if not Assigned(FBuiltinRows[i].Panel) then Continue;
+    FBuiltinRows[i].Panel.Left := 8;
+    FBuiltinRows[i].Panel.Top := Y;
+    FBuiltinRows[i].Panel.Width := W;
+    if Assigned(FBuiltinRows[i].AdvBtn) then
+      FBuiltinRows[i].AdvBtn.Left := W - FBuiltinRows[i].AdvBtn.Width - 12;
+    if FBuiltinRows[i].AdvExpanded and Assigned(FBuiltinRows[i].AdvPanel) then
+    begin
+      FBuiltinRows[i].Panel.Height := FBuiltinRows[i].BaseH + FBuiltinRows[i].AdvH;
+      FBuiltinRows[i].AdvPanel.SetBounds(1, FBuiltinRows[i].BaseH, W - 2, FBuiltinRows[i].AdvH - 1);
+      FBuiltinRows[i].AdvPanel.Visible := True;
+    end
+    else
+    begin
+      FBuiltinRows[i].Panel.Height := FBuiltinRows[i].BaseH;
+      if Assigned(FBuiltinRows[i].AdvPanel) then
+        FBuiltinRows[i].AdvPanel.Visible := False;
+    end;
+    Inc(Y, FBuiltinRows[i].Panel.Height + ROW_GAP);
+  end;
 
-  MkLbl(FShadersCard, 'Texture Path:', CARD_PAD, 70);
-  FTexPathEdit := MkEdit(FShadersCard, 105, 70, 560, '');
+  // Row 0: CAS
+  if Assigned(FCasSharpBar) and Assigned(FBuiltinRows[0].AdvBtn) then
+  begin
+    AdvRight := FBuiltinRows[0].AdvBtn.Left;
+    BarW := Max(60, AdvRight - 206 - 62);
+    FCasSharpBar.SetBounds(206, 10, BarW, 24);
+    FCasSharpVal.Left := FCasSharpBar.Left + FCasSharpBar.Width + 6;
+  end;
 
-  MkLbl(FShadersCard, 'Available .fx Shaders:', CARD_PAD, 104);
-  FFxCheckList := TCheckListBox.Create(FShadersCard);
-  FFxCheckList.Parent := FShadersCard;
-  FFxCheckList.SetBounds(CARD_PAD, 126, 360, 110);
-  FFxCheckList.OnClickCheck := @OnAnyChange;
+  // Row 1: DLS (split remaining space evenly between Sharpness and Denoise)
+  if Assigned(FDlsSharpBar) and Assigned(FDlsDenBar) and Assigned(FDlsDenLbl) then
+  begin
+    HalfW := Max(120, (W - 206 - 24) div 2);
+    BarW := Max(48, HalfW - 56);
+    FDlsSharpBar.SetBounds(206, 10, BarW, 24);
+    FDlsSharpVal.Left := FDlsSharpBar.Left + FDlsSharpBar.Width + 6;
+    CurX := FDlsSharpVal.Left + FDlsSharpVal.Width + 18;
+    FDlsDenLbl.Left := CurX;
+    Inc(CurX, 54);
+    BarW := Max(48, W - CurX - 60);
+    FDlsDenBar.SetBounds(CurX, 10, BarW, 24);
+    FDlsDenVal.Left := FDlsDenBar.Left + FDlsDenBar.Width + 6;
+  end;
 
-  MkLbl(FShadersCard, 'Uniform Overrides (Key = Value):', 392, 104);
-  FUniformsMemo := TMemo.Create(FShadersCard);
-  FUniformsMemo.Parent := FShadersCard;
-  FUniformsMemo.SetBounds(392, 126, 300, 110);
-  FUniformsMemo.ScrollBars := ssAutoBoth;
-  FUniformsMemo.OnChange := @OnAnyChange;
+  // Row 2: FXAA
+  if Assigned(FFxaaSubpixBar) and Assigned(FBuiltinRows[2].AdvBtn) then
+  begin
+    AdvRight := FBuiltinRows[2].AdvBtn.Left;
+    BarW := Max(60, AdvRight - 206 - 62);
+    FFxaaSubpixBar.SetBounds(206, 10, BarW, 24);
+    FFxaaSubpixVal.Left := FFxaaSubpixBar.Left + FFxaaSubpixBar.Width + 6;
+  end;
 
-  // Card 5: Effect Pipeline & Presets
-  FPipelineCard := MkCard('Effect Pipeline & Presets', 196);
-  MkLbl(FPipelineCard, 'Active Pipeline Order:', CARD_PAD, 34);
-  FPipelineList := TListBox.Create(FPipelineCard);
-  FPipelineList.Parent := FPipelineCard;
-  FPipelineList.SetBounds(CARD_PAD, 56, 240, 126);
+  // Row 3: SMAA
+  if Assigned(FSmaaThreshBar) and Assigned(FBuiltinRows[3].AdvBtn) then
+  begin
+    AdvRight := FBuiltinRows[3].AdvBtn.Left;
+    BarW := Max(48, AdvRight - 374 - 62);
+    FSmaaThreshBar.SetBounds(374, 10, BarW, 24);
+    FSmaaThreshVal.Left := FSmaaThreshBar.Left + FSmaaThreshBar.Width + 6;
+  end;
 
-  FPipeUpBtn := TBitBtn.Create(FPipelineCard);
-  FPipeUpBtn.Parent := FPipelineCard;
-  FPipeUpBtn.Caption := 'Up';
-  FPipeUpBtn.SetBounds(262, 56, 68, 28);
-  FPipeUpBtn.OnClick := @OnPipeUpClick;
+  // Row 4: Deband
+  if Assigned(FDebandRangeBar) and Assigned(FBuiltinRows[4].AdvBtn) and Assigned(FDebandIterLbl) then
+  begin
+    AdvRight := FBuiltinRows[4].AdvBtn.Left;
+    BarW := Max(48, AdvRight - 206 - 196);
+    FDebandRangeBar.SetBounds(206, 10, BarW, 24);
+    FDebandRangeVal.Left := FDebandRangeBar.Left + FDebandRangeBar.Width + 6;
+    FDebandIterLbl.Left := FDebandRangeVal.Left + FDebandRangeVal.Width + 16;
+    FDebandIterSpin.Left := FDebandIterLbl.Left + 62;
+  end;
 
-  FPipeDownBtn := TBitBtn.Create(FPipelineCard);
-  FPipeDownBtn.Parent := FPipelineCard;
-  FPipeDownBtn.Caption := 'Down';
-  FPipeDownBtn.SetBounds(262, 90, 68, 28);
-  FPipeDownBtn.OnClick := @OnPipeDownClick;
+  // Row 5: Color Grading (3 equal columns across AdvPanel)
+  Adv := FBuiltinRows[5].AdvPanel;
+  if Assigned(Adv) and Assigned(FColorBriBar) and Assigned(FColorTmpBar) then
+  begin
+    ColW := Max(115, (W - 24 - 24) div 3);
+    LblW := 74;
 
-  FPipeSyncBtn := TBitBtn.Create(FPipelineCard);
-  FPipeSyncBtn.Parent := FPipelineCard;
-  FPipeSyncBtn.Caption := 'Sync';
-  FPipeSyncBtn.SetBounds(262, 124, 68, 28);
-  FPipeSyncBtn.Hint := 'Rebuild pipeline order from checked built-in and .fx effects.';
-  FPipeSyncBtn.ShowHint := True;
-  FPipeSyncBtn.OnClick := @OnPipeSyncClick;
+    // Col 1
+    ColX := 12;
+    FColorBriLbl.Left := ColX;
+    BarW := Max(36, ColW - LblW - 46);
+    FColorBriBar.SetBounds(ColX + LblW, 9, BarW, 24);
+    FColorBriVal.Left := FColorBriBar.Left + FColorBriBar.Width + 4;
+    FColorSatLbl.Left := ColX;
+    FColorSatBar.SetBounds(ColX + LblW, 43, BarW, 24);
+    FColorSatVal.Left := FColorSatBar.Left + FColorSatBar.Width + 4;
 
-  MkLbl(FPipelineCard, 'Presets ([section] blocks):', 350, 34);
-  FPresetsMemo := TMemo.Create(FPipelineCard);
-  FPresetsMemo.Parent := FPipelineCard;
-  FPresetsMemo.SetBounds(350, 56, 340, 126);
-  FPresetsMemo.ScrollBars := ssAutoBoth;
-  FPresetsMemo.OnChange := @OnAnyChange;
+    // Col 2
+    ColX := 12 + ColW + 12;
+    FColorConLbl.Left := ColX;
+    FColorConBar.SetBounds(ColX + LblW, 9, BarW, 24);
+    FColorConVal.Left := FColorConBar.Left + FColorConBar.Width + 4;
+    FColorVibLbl.Left := ColX;
+    FColorVibBar.SetBounds(ColX + LblW, 43, BarW, 24);
+    FColorVibVal.Left := FColorVibBar.Left + FColorVibBar.Width + 4;
 
-  PopulateAvailableShaders;
-  UpdateTheme;
+    // Col 3
+    ColX := 12 + (ColW + 12) * 2;
+    FColorGamLbl.Left := ColX;
+    FColorGamBar.SetBounds(ColX + LblW, 9, BarW, 24);
+    FColorGamVal.Left := FColorGamBar.Left + FColorGamBar.Width + 4;
+    FColorTmpLbl.Left := ColX;
+    FColorTmpBar.SetBounds(ColX + LblW, 43, BarW, 24);
+    FColorTmpVal.Left := FColorTmpBar.Left + FColorTmpBar.Width + 4;
+  end;
+
+  // Row 6: LUT
+  if Assigned(FLutFileEdit) then
+  begin
+    FLutFileEdit.Width := Max(120, W - 142 - 134);
+    FLutBrowseBtn.Left := FLutFileEdit.Left + FLutFileEdit.Width + 6;
+    FLutClearBtn.Left := FLutBrowseBtn.Left + FLutBrowseBtn.Width + 6;
+  end;
+end;
+
+procedure TVkPostTabHelper.ReflowUniformControls(APaneW: Integer);
+var
+  i: Integer;
+  C: TControl;
+  Bar: TTrackBar;
+  ValLbl: TLabel;
+begin
+  if not Assigned(FShaderUniformsBox) then Exit;
+  if APaneW < 140 then APaneW := 140;
+  FShaderUniformsBox.DisableAutoSizing;
+  try
+    for i := 0 to FShaderUniformsBox.ControlCount - 1 do
+    begin
+      C := FShaderUniformsBox.Controls[i];
+      if C is TToggleSwitch then
+        C.Left := Max(120, APaneW - 40)
+      else if C is TComboBox then
+        C.Left := Max(110, APaneW - C.Width - 6)
+      else if C is TTrackBar then
+      begin
+        Bar := TTrackBar(C);
+        if (Bar.Tag mod 10) = 0 then
+        begin
+          Bar.Width := Max(100, APaneW - 14);
+          if Bar.HelpContext <> 0 then
+          begin
+            ValLbl := TLabel(Pointer(Bar.HelpContext));
+            ValLbl.Left := Max(80, APaneW - 54);
+          end;
+        end
+        else
+        begin
+          Bar.Width := Max(80, APaneW - 92);
+          if Bar.HelpContext <> 0 then
+          begin
+            ValLbl := TLabel(Pointer(Bar.HelpContext));
+            ValLbl.Left := Max(120, APaneW - 52);
+          end;
+        end;
+      end;
+    end;
+  finally
+    FShaderUniformsBox.EnableAutoSizing;
+  end;
+end;
+
+procedure TVkPostTabHelper.ReflowReshade(AW, AH: Integer);
+var
+  Pad, HalfW, ListTop, ListH, FilterW, i, RowW: Integer;
+begin
+  Pad := 12;
+  if Assigned(FReshadeTopPanel) then
+  begin
+    FReshadeTopPanel.SetBounds(0, 0, AW, 70);
+    if Assigned(FIncPathEdit) then FIncPathEdit.Width := Max(140, AW - 120);
+    if Assigned(FTexPathEdit) then FTexPathEdit.Width := Max(140, AW - 120);
+  end;
+  HalfW := Max(170, (AW - Pad * 3) div 2);
+  ListTop := 106;
+  ListH := Max(140, AH - ListTop - 32);
+
+  FilterW := Min(150, Max(76, HalfW - 154));
+  if Assigned(FFxLeftHeaderLbl) then FFxLeftHeaderLbl.SetBounds(Pad, 80, Max(90, HalfW - FilterW - 8), 18);
+  if Assigned(FFxFilterEdit) then FFxFilterEdit.SetBounds(Pad + HalfW - FilterW, 75, FilterW, LAYOUT_ROW_HEIGHT);
+  if Assigned(FFxListScroll) then
+  begin
+    FFxListScroll.SetBounds(Pad, ListTop, HalfW, ListH);
+    RowW := Max(140, HalfW - 20);
+    for i := 0 to FFxListScroll.ControlCount - 1 do
+      if FFxListScroll.Controls[i] is TPanel then
+        FFxListScroll.Controls[i].Width := RowW;
+  end;
+
+  if Assigned(FFxRightHeaderLbl) then FFxRightHeaderLbl.SetBounds(Pad * 2 + HalfW, 80, Max(80, HalfW - 92), 18);
+  if Assigned(FFxResetBtn) then FFxResetBtn.SetBounds(Pad * 2 + HalfW + HalfW - 84, 75, 84, LAYOUT_ROW_HEIGHT);
+  if Assigned(FShaderUniformsBox) then
+  begin
+    FShaderUniformsBox.SetBounds(Pad * 2 + HalfW, ListTop, HalfW, ListH);
+    FLastUniformPaneW := Max(140, HalfW - 22);
+    ReflowUniformControls(FLastUniformPaneW);
+  end;
+  if Assigned(FUniformPreviewLbl) then FUniformPreviewLbl.SetBounds(Pad * 2 + HalfW, ListTop + ListH + 6, HalfW, 18);
+end;
+
+procedure TVkPostTabHelper.ReflowHotkeys(AW: Integer);
+var
+  CardW, Y: Integer;
+begin
+  CardW := Max(360, AW - 20);
+  Y := 8;
+  if Assigned(FHotkeysCard) then
+  begin
+    FHotkeysCard.SetBounds(8, Y, CardW, FHotkeysCard.Height);
+    if Assigned(FScreenshotDirEdit) then
+    begin
+      FScreenshotDirEdit.Width := Max(140, CardW - 220);
+      FScreenshotDirBtn.Left := FScreenshotDirEdit.Left + FScreenshotDirEdit.Width + 8;
+    end;
+    Inc(Y, FHotkeysCard.Height + 8);
+  end;
+  if Assigned(FOsdCard) then
+  begin
+    FOsdCard.SetBounds(8, Y, CardW, FOsdCard.Height);
+    Inc(Y, FOsdCard.Height + 8);
+  end;
+  if Assigned(FBypassCard) then
+  begin
+    FBypassCard.SetBounds(8, Y, CardW, FBypassCard.Height);
+    if Assigned(FBypassAppsEdit) then
+      FBypassAppsEdit.Width := Max(140, CardW - 124);
+  end;
+end;
+
+function TVkPostTabHelper.ReflowLayout(AMargin, ACardW, ATopY: Integer; AAvailableH: Integer): Integer;
+var
+  TabsH: Integer;
+begin
+  FLastCardW := ACardW;
+  if AAvailableH > 0 then
+    TabsH := Max(280, AAvailableH - 8 - PIPELINE_H)
+  else
+    TabsH := 470;
+  if Assigned(FSubTabs) then
+  begin
+    FSubTabs.SetBounds(AMargin, ATopY, ACardW, TabsH);
+    ReflowBuiltins(Max(360, ACardW - 12));
+    ReflowReshade(Max(360, ACardW - 12), TabsH - 42);
+    ReflowHotkeys(Max(360, ACardW - 12));
+  end;
+  if Assigned(FPipelineCard) then
+  begin
+    FPipelineCard.SetBounds(AMargin, ATopY + TabsH + 8, ACardW, PIPELINE_H);
+    if Assigned(FPipelineSyncBtn) then
+      FPipelineSyncBtn.Left := ACardW - FPipelineSyncBtn.Width - 12;
+    if Assigned(FPipelinePB) then
+      FPipelinePB.SetBounds(8, 28, Max(120, ACardW - 16), 36);
+    if Assigned(FPipelineSB) then
+      FPipelineSB.SetBounds(8, 64, Max(120, ACardW - 16), 12);
+    if Assigned(FPipelinePB) then
+      FPipelinePB.Invalidate;
+  end;
+  Result := ATopY + TabsH + 8 + PIPELINE_H + 8;
+end;
+
+function TVkPostTabHelper.GetEffectiveCfgFile: string;
+begin
+  if Assigned(FGetCfgPath) then Result := FGetCfgPath()
+  else Result := TConfigManager.GetVkPostConfigFile;
+end;
+
+function TVkPostTabHelper.GetShadersRootDir: string;
+begin
+  Result := IncludeTrailingPathDelimiter(GetUserDir) + '.local/share/goverlay/reshade/shaders';
+end;
+
+procedure TVkPostTabHelper.ClearFxUniformCache;
+begin
+  FFxUniformCachePaths.Clear;
+  SetLength(FFxUniformCacheData, 0);
+end;
+
+function TVkPostTabHelper.GetCachedFxUniforms(const ARelPath: string): TVkPostFxUniformArray;
+var
+  Idx: Integer;
+  FullPath: string;
+begin
+  Idx := FFxUniformCachePaths.IndexOf(ARelPath);
+  if (Idx >= 0) and (Idx <= High(FFxUniformCacheData)) then
+  begin
+    Result := FFxUniformCacheData[Idx];
+    Exit;
+  end;
+  FullPath := IncludeTrailingPathDelimiter(GetShadersRootDir) + ARelPath;
+  Result := ParseReshadeFxUniforms(FullPath);
+  Idx := Length(FFxUniformCacheData);
+  SetLength(FFxUniformCacheData, Idx + 1);
+  FFxUniformCacheData[Idx] := Result;
+  FFxUniformCachePaths.Add(ARelPath);
+end;
+
+function TVkPostTabHelper.IsBuiltinEffectOn(const AName: string): Boolean;
+begin
+  if SameText(AName, 'cas') then Result := FCasSwitch.Checked
+  else if SameText(AName, 'dls') then Result := FDlsSwitch.Checked
+  else if SameText(AName, 'fxaa') then Result := FFxaaSwitch.Checked
+  else if SameText(AName, 'smaa') then Result := FSmaaSwitch.Checked
+  else if SameText(AName, 'deband') then Result := FDebandSwitch.Checked
+  else if SameText(AName, 'color') then Result := FColorSwitch.Checked
+  else if SameText(AName, 'lut') then Result := FLutSwitch.Checked
+  else Result := False;
+end;
+
+procedure TVkPostTabHelper.SetBuiltinEffectSwitch(const AName: string; AOn: Boolean);
+begin
+  if SameText(AName, 'cas') then FCasSwitch.Checked := AOn
+  else if SameText(AName, 'dls') then FDlsSwitch.Checked := AOn
+  else if SameText(AName, 'fxaa') then FFxaaSwitch.Checked := AOn
+  else if SameText(AName, 'smaa') then FSmaaSwitch.Checked := AOn
+  else if SameText(AName, 'deband') then FDebandSwitch.Checked := AOn
+  else if SameText(AName, 'color') then FColorSwitch.Checked := AOn
+  else if SameText(AName, 'lut') then FLutSwitch.Checked := AOn;
+end;
+
+function TVkPostTabHelper.IsFxShaderOn(const ABaseName: string): Boolean;
+var
+  i: Integer;
+begin
+  Result := False;
+  for i := 0 to FEnabledFxRelPaths.Count - 1 do
+    if SameText(ChangeFileExt(ExtractFileName(FEnabledFxRelPaths[i]), ''), ABaseName) then
+      Exit(True);
+end;
+
+procedure TVkPostTabHelper.SetFxShaderByBaseName(const ABaseName: string; AOn: Boolean);
+var
+  i: Integer;
+begin
+  for i := FEnabledFxRelPaths.Count - 1 downto 0 do
+    if SameText(ChangeFileExt(ExtractFileName(FEnabledFxRelPaths[i]), ''), ABaseName) then
+      FEnabledFxRelPaths.Delete(i);
+  if AOn then
+  begin
+    for i := 0 to FAllFxRelPaths.Count - 1 do
+      if SameText(ChangeFileExt(ExtractFileName(FAllFxRelPaths[i]), ''), ABaseName) then
+      begin
+        FEnabledFxRelPaths.Add(FAllFxRelPaths[i]);
+        Break;
+      end;
+  end;
+  UpdateReshadeTabBadge;
+end;
+
+procedure TVkPostTabHelper.AddToPipeline(const AName: string);
+var
+  i: Integer;
+begin
+  if Trim(AName) = '' then Exit;
+  for i := 0 to FPipelineEffects.Count - 1 do
+    if SameText(FPipelineEffects[i], AName) then Exit;
+  FPipelineEffects.Add(AName);
+end;
+
+procedure TVkPostTabHelper.RemoveFromPipeline(const AName: string);
+var
+  i: Integer;
+begin
+  for i := FPipelineEffects.Count - 1 downto 0 do
+    if SameText(FPipelineEffects[i], AName) then
+      FPipelineEffects.Delete(i);
+end;
+
+procedure TVkPostTabHelper.UpdateReshadeTabBadge;
+var
+  N: Integer;
+begin
+  if not Assigned(FReshadeSheet) then Exit;
+  N := FEnabledFxRelPaths.Count;
+  if N > 0 then
+    FReshadeSheet.Caption := Format('ReShade FX (%d)', [N])
+  else
+    FReshadeSheet.Caption := 'ReShade FX';
+end;
+
+procedure TVkPostTabHelper.MovePipelineEffect(AFromIdx, AToIdx: Integer);
+begin
+  if (AFromIdx < 0) or (AFromIdx >= FPipelineEffects.Count) then Exit;
+  if (AToIdx < 0) or (AToIdx >= FPipelineEffects.Count) then Exit;
+  if AFromIdx = AToIdx then Exit;
+  FPipelineEffects.Move(AFromIdx, AToIdx);
+  RebuildPipelineChips;
+  SaveConfig;
+end;
+
+procedure TVkPostTabHelper.DisablePipelineEffect(const AEff: string);
+var
+  i: Integer;
+begin
+  for i := FPipelineEffects.Count - 1 downto 0 do
+    if SameText(FPipelineEffects[i], AEff) then
+      FPipelineEffects.Delete(i);
+  FLoading := True;
+  try
+    if IsVkPostBuiltInEffect(AEff) then SetBuiltinEffectSwitch(AEff, False)
+    else SetFxShaderByBaseName(AEff, False);
+  finally
+    FLoading := False;
+  end;
+  UpdateFxRowSelectionVisuals;
+  UpdateReshadeTabBadge;
+  RebuildPipelineChips;
+  SaveConfig;
+end;
+
+procedure TVkPostTabHelper.RebuildPipelineChips;
+begin
+  if Assigned(FPipelinePB) then
+    FPipelinePB.Invalidate;
+end;
+
+procedure TVkPostTabHelper.PipelinePBPaint(Sender: TObject);
+var
+  PB: TPaintBox;
+  i, CurX, ChipW, ChipH, TotalChips, TotalW: Integer;
+  LeftPad, TextW, TextH: Integer;
+  EffName, DispName: string;
+  ChipBg, ChipBorder, DotColor, TextClr, ArrowClr, CloseClr: TColor;
+  R: TRect;
+  HasLeft, HasRight, IsLight: Boolean;
+  BtnW: Integer;
+begin
+  PB := Sender as TPaintBox;
+  if not Assigned(FPipelineEffects) then Exit;
+
+  IsLight := (CurrentTheme = tmLight);
+  PB.Canvas.Brush.Color := ThemeCardBg;
+  PB.Canvas.FillRect(0, 0, PB.Width, PB.Height);
+
+  {$IFDEF LCLqt6}
+  if PB.Canvas.Handle <> 0 then
+  begin
+    TQtDeviceContext(PB.Canvas.Handle).setRenderHint(QPainterAntialiasing, True);
+    TQtDeviceContext(PB.Canvas.Handle).setRenderHint(QPainterSmoothPixmapTransform, True);
+    TQtDeviceContext(PB.Canvas.Handle).setRenderHint(QPainterTextAntialiasing, True);
+  end;
+  {$ENDIF}
+
+  TotalChips := FPipelineEffects.Count;
+  if TotalChips = 0 then
+  begin
+    PB.Canvas.Font.Name := 'DejaVu Sans';
+    PB.Canvas.Font.Size := 9;
+    PB.Canvas.Font.Style := [fsItalic];
+    PB.Canvas.Font.Color := IfThen(IsLight, clGray, RGBToColor(110, 115, 130));
+    PB.Canvas.Brush.Style := bsClear;
+    PB.Canvas.TextOut(6, (PB.Height - PB.Canvas.TextHeight('A')) div 2,
+      'No active effects. Toggle built-in effects or ReShade .fx shaders above to build the pipeline.');
+    SetLength(FChipHits, 0);
+    if Assigned(FPipelineSB) then
+    begin
+      FPipelineSB.Visible := False;
+      FPipelineScrollPos := 0;
+    end;
+    Exit;
+  end;
+
+  SetLength(FChipHits, TotalChips);
+  ChipH := 26;
+  BtnW := 14;
+
+  // Calculate total required width
+  TotalW := 4;
+  for i := 0 to TotalChips - 1 do
+  begin
+    EffName := FPipelineEffects[i];
+    if SameText(EffName, 'smaa') or SameText(EffName, 'fxaa') or SameText(EffName, 'cas') or SameText(EffName, 'dls') or SameText(EffName, 'lut') then
+      DispName := UpperCase(EffName)
+    else if SameText(EffName, 'color') then
+      DispName := 'Color'
+    else if SameText(EffName, 'deband') then
+      DispName := 'Deband'
+    else
+      DispName := EffName;
+
+    PB.Canvas.Font.Name := 'DejaVu Sans';
+    PB.Canvas.Font.Size := 9;
+    PB.Canvas.Font.Style := [fsBold];
+    TextW := PB.Canvas.TextWidth(DispName);
+
+    ChipW := 6 + 8 + 5 + TextW + 6 + BtnW + 6;
+    if i > 0 then Inc(ChipW, BtnW + 2);
+    if i < TotalChips - 1 then Inc(ChipW, BtnW + 2);
+
+    Inc(TotalW, ChipW + 6);
+    if i < TotalChips - 1 then
+      Inc(TotalW, 22);
+  end;
+
+  // Update horizontal scrollbar
+  if Assigned(FPipelineSB) then
+  begin
+    if TotalW > PB.Width then
+    begin
+      FPipelineSB.Max := TotalW - PB.Width + 10;
+      FPipelineSB.PageSize := 1;
+      FPipelineSB.Visible := True;
+      if FPipelineScrollPos > FPipelineSB.Max then
+        FPipelineScrollPos := FPipelineSB.Max;
+    end
+    else
+    begin
+      FPipelineSB.Visible := False;
+      FPipelineScrollPos := 0;
+    end;
+    if FPipelineScrollPos < 0 then
+      FPipelineScrollPos := 0;
+    FPipelineSB.Position := FPipelineScrollPos;
+  end;
+
+  CurX := 4 - FPipelineScrollPos;
+
+  for i := 0 to TotalChips - 1 do
+  begin
+    EffName := FPipelineEffects[i];
+    HasLeft := (i > 0);
+    HasRight := (i < TotalChips - 1);
+
+    // Distinct category colors matching vkBasalt
+    if SameText(EffName, 'smaa') or SameText(EffName, 'fxaa') then
+    begin
+      if IsLight then
+      begin
+        ChipBg     := RGBToColor(220, 252, 231);
+        ChipBorder := RGBToColor(16, 185, 129);
+      end
+      else
+      begin
+        ChipBg     := RGBToColor(18, 42, 32);
+        ChipBorder := RGBToColor(25, 120, 85);
+      end;
+      DotColor := RGBToColor(16, 185, 129); // emerald green
+      DispName := UpperCase(EffName);
+    end
+    else if SameText(EffName, 'cas') or SameText(EffName, 'dls') then
+    begin
+      if IsLight then
+      begin
+        ChipBg     := RGBToColor(207, 250, 254);
+        ChipBorder := RGBToColor(6, 182, 212);
+      end
+      else
+      begin
+        ChipBg     := RGBToColor(16, 36, 48);
+        ChipBorder := RGBToColor(14, 110, 135);
+      end;
+      DotColor := RGBToColor(6, 182, 212); // cyan/teal
+      DispName := UpperCase(EffName);
+    end
+    else if SameText(EffName, 'color') or SameText(EffName, 'deband') or SameText(EffName, 'lut') then
+    begin
+      if IsLight then
+      begin
+        ChipBg     := RGBToColor(254, 243, 199);
+        ChipBorder := RGBToColor(245, 158, 11);
+      end
+      else
+      begin
+        ChipBg     := RGBToColor(48, 36, 16);
+        ChipBorder := RGBToColor(165, 115, 25);
+      end;
+      DotColor := RGBToColor(245, 158, 11); // amber/gold
+      if SameText(EffName, 'lut') then DispName := 'LUT'
+      else if SameText(EffName, 'color') then DispName := 'Color'
+      else DispName := 'Deband';
+    end
+    else
+    begin
+      if IsLight then
+      begin
+        ChipBg     := RGBToColor(243, 232, 255);
+        ChipBorder := RGBToColor(168, 85, 247);
+      end
+      else
+      begin
+        ChipBg     := RGBToColor(36, 20, 48);
+        ChipBorder := RGBToColor(115, 55, 165);
+      end;
+      DotColor := RGBToColor(168, 85, 247); // purple
+      DispName := EffName;
+    end;
+
+    TextClr := IfThen(IsLight, LightTextColor, clWhite);
+    ArrowClr := IfThen(IsLight, RGBToColor(90, 100, 120), RGBToColor(140, 150, 170));
+    CloseClr := IfThen(IsLight, RGBToColor(185, 28, 28), RGBToColor(200, 90, 90));
+
+    PB.Canvas.Font.Name := 'DejaVu Sans';
+    PB.Canvas.Font.Size := 9;
+    PB.Canvas.Font.Style := [fsBold];
+    TextW := PB.Canvas.TextWidth(DispName);
+    TextH := PB.Canvas.TextHeight(DispName);
+
+    ChipW := 6 + 8 + 5 + TextW + 6 + BtnW + 6;
+    if HasLeft then Inc(ChipW, BtnW + 2);
+    if HasRight then Inc(ChipW, BtnW + 2);
+
+    R := Rect(CurX, (PB.Height - ChipH) div 2, CurX + ChipW, (PB.Height - ChipH) div 2 + ChipH);
+    FChipHits[i].Rect := R;
+
+    // Chip background & rounded outline
+    PB.Canvas.Brush.Color := ChipBg;
+    PB.Canvas.Pen.Color := ChipBorder;
+    PB.Canvas.Pen.Width := 1;
+    PB.Canvas.RoundRect(R.Left, R.Top, R.Right, R.Bottom, 8, 8);
+
+    LeftPad := R.Left + 6;
+
+    // Left move button
+    if HasLeft then
+    begin
+      FChipHits[i].LeftBtnRect := Rect(LeftPad, R.Top + 3, LeftPad + BtnW, R.Bottom - 3);
+      PB.Canvas.Font.Size := 6;
+      PB.Canvas.Font.Style := [fsBold];
+      if (FHoverChipIdx = i) and (FHoverBtn = vphLeft) then
+        PB.Canvas.Font.Color := TextClr
+      else
+        PB.Canvas.Font.Color := ArrowClr;
+      PB.Canvas.Brush.Style := bsClear;
+      PB.Canvas.TextOut(LeftPad + 2, R.Top + (ChipH - PB.Canvas.TextHeight('❮')) div 2, '❮');
+      Inc(LeftPad, BtnW + 2);
+    end
+    else
+      FChipHits[i].LeftBtnRect := Rect(0, 0, 0, 0);
+
+    // Category dot
+    PB.Canvas.Brush.Color := DotColor;
+    PB.Canvas.Pen.Color := DotColor;
+    PB.Canvas.Ellipse(LeftPad, R.Top + (ChipH - 6) div 2, LeftPad + 6, R.Top + (ChipH - 6) div 2 + 6);
+    Inc(LeftPad, 6 + 5);
+
+    // Name
+    PB.Canvas.Font.Size := 9;
+    PB.Canvas.Font.Style := [fsBold];
+    PB.Canvas.Font.Color := TextClr;
+    PB.Canvas.Brush.Style := bsClear;
+    PB.Canvas.TextOut(LeftPad, R.Top + (ChipH - TextH) div 2, DispName);
+    Inc(LeftPad, TextW + 6);
+
+    // Right move button
+    if HasRight then
+    begin
+      FChipHits[i].RightBtnRect := Rect(LeftPad, R.Top + 3, LeftPad + BtnW, R.Bottom - 3);
+      PB.Canvas.Font.Size := 6;
+      PB.Canvas.Font.Style := [fsBold];
+      if (FHoverChipIdx = i) and (FHoverBtn = vphRight) then
+        PB.Canvas.Font.Color := TextClr
+      else
+        PB.Canvas.Font.Color := ArrowClr;
+      PB.Canvas.Brush.Style := bsClear;
+      PB.Canvas.TextOut(LeftPad + 2, R.Top + (ChipH - PB.Canvas.TextHeight('❯')) div 2, '❯');
+      Inc(LeftPad, BtnW + 2);
+    end
+    else
+      FChipHits[i].RightBtnRect := Rect(0, 0, 0, 0);
+
+    // Close button (✕)
+    FChipHits[i].CloseBtnRect := Rect(LeftPad, R.Top + 3, LeftPad + BtnW, R.Bottom - 3);
+    PB.Canvas.Font.Size := 8;
+    PB.Canvas.Font.Style := [fsBold];
+    if (FHoverChipIdx = i) and (FHoverBtn = vphClose) then
+      PB.Canvas.Font.Color := RGBToColor(255, 80, 80)
+    else
+      PB.Canvas.Font.Color := CloseClr;
+    PB.Canvas.Brush.Style := bsClear;
+    PB.Canvas.TextOut(LeftPad + 2, R.Top + (ChipH - PB.Canvas.TextHeight('✕')) div 2, '✕');
+
+    // Advance X
+    CurX := R.Right + 6;
+
+    // Connector arrow to next chip
+    if i < TotalChips - 1 then
+    begin
+      PB.Canvas.Font.Size := 13;
+      PB.Canvas.Font.Style := [fsBold];
+      PB.Canvas.Font.Color := IfThen(IsLight, RGBToColor(110, 120, 140), RGBToColor(130, 145, 175));
+      PB.Canvas.Brush.Style := bsClear;
+      PB.Canvas.TextOut(CurX + 2, R.Top + (ChipH - PB.Canvas.TextHeight('→')) div 2, '→');
+      Inc(CurX, 22);
+    end;
+  end;
+
+  // Insertion indicator line while dragging
+  if (FDragIdx >= 0) and (FDragIdx < Length(FChipHits)) then
+  begin
+    PB.Canvas.Pen.Color := RGBToColor(59, 130, 246);
+    PB.Canvas.Pen.Width := 2;
+    PB.Canvas.Line(FDragCurrentX, (PB.Height - ChipH) div 2 - 2, FDragCurrentX, (PB.Height - ChipH) div 2 + ChipH + 2);
+  end;
+end;
+
+procedure TVkPostTabHelper.PipelinePBMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  i: Integer;
+begin
+  if Button <> mbLeft then Exit;
+  for i := 0 to High(FChipHits) do
+  begin
+    if PtInRect(FChipHits[i].CloseBtnRect, Point(X, Y)) then
+    begin
+      DisablePipelineEffect(FPipelineEffects[i]);
+      Exit;
+    end;
+    if PtInRect(FChipHits[i].LeftBtnRect, Point(X, Y)) then
+    begin
+      MovePipelineEffect(i, i - 1);
+      Exit;
+    end;
+    if PtInRect(FChipHits[i].RightBtnRect, Point(X, Y)) then
+    begin
+      MovePipelineEffect(i, i + 1);
+      Exit;
+    end;
+    if PtInRect(FChipHits[i].Rect, Point(X, Y)) then
+    begin
+      FDragIdx := i;
+      FDragStartX := X;
+      FDragCurrentX := X;
+      Exit;
+    end;
+  end;
+end;
+
+procedure TVkPostTabHelper.PipelinePBMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+var
+  PB: TPaintBox;
+  i, OldHoverIdx, NewHoverIdx: Integer;
+  OldHoverBtn, NewHoverBtn: TVkPostHoverBtn;
+begin
+  PB := Sender as TPaintBox;
+
+  if FDragIdx >= 0 then
+  begin
+    FDragCurrentX := X;
+    if Assigned(FPipelineSB) and FPipelineSB.Visible then
+    begin
+      if (X < 30) and (FPipelineScrollPos > 0) then
+      begin
+        Dec(FPipelineScrollPos, 15);
+        if FPipelineScrollPos < 0 then FPipelineScrollPos := 0;
+        FPipelineSB.Position := FPipelineScrollPos;
+      end
+      else if (X > PB.Width - 30) and (FPipelineScrollPos < FPipelineSB.Max) then
+      begin
+        Inc(FPipelineScrollPos, 15);
+        if FPipelineScrollPos > FPipelineSB.Max then FPipelineScrollPos := FPipelineSB.Max;
+        FPipelineSB.Position := FPipelineScrollPos;
+      end;
+    end;
+    PB.Cursor := crSizeWE;
+    PB.Invalidate;
+    Exit;
+  end;
+
+  OldHoverIdx := FHoverChipIdx;
+  OldHoverBtn := FHoverBtn;
+  NewHoverIdx := -1;
+  NewHoverBtn := vphNone;
+
+  for i := 0 to High(FChipHits) do
+  begin
+    if PtInRect(FChipHits[i].CloseBtnRect, Point(X, Y)) then
+    begin
+      NewHoverIdx := i;
+      NewHoverBtn := vphClose;
+      Break;
+    end
+    else if PtInRect(FChipHits[i].LeftBtnRect, Point(X, Y)) then
+    begin
+      NewHoverIdx := i;
+      NewHoverBtn := vphLeft;
+      Break;
+    end
+    else if PtInRect(FChipHits[i].RightBtnRect, Point(X, Y)) then
+    begin
+      NewHoverIdx := i;
+      NewHoverBtn := vphRight;
+      Break;
+    end
+    else if PtInRect(FChipHits[i].Rect, Point(X, Y)) then
+    begin
+      NewHoverIdx := i;
+      NewHoverBtn := vphChip;
+      Break;
+    end;
+  end;
+
+  if (NewHoverIdx <> OldHoverIdx) or (NewHoverBtn <> OldHoverBtn) then
+  begin
+    FHoverChipIdx := NewHoverIdx;
+    FHoverBtn := NewHoverBtn;
+    if NewHoverBtn in [vphLeft, vphRight, vphClose] then
+      PB.Cursor := crHandPoint
+    else
+      PB.Cursor := crDefault;
+    PB.Invalidate;
+  end;
+end;
+
+procedure TVkPostTabHelper.PipelinePBMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  PB: TPaintBox;
+  i, TargetIdx, MidX: Integer;
+begin
+  if Button <> mbLeft then Exit;
+  PB := Sender as TPaintBox;
+
+  if FDragIdx >= 0 then
+  begin
+    TargetIdx := FDragIdx;
+    for i := 0 to High(FChipHits) do
+    begin
+      MidX := (FChipHits[i].Rect.Left + FChipHits[i].Rect.Right) div 2;
+      if (i < FDragIdx) and (X < MidX) then
+      begin
+        TargetIdx := i;
+        Break;
+      end
+      else if (i > FDragIdx) and (X > MidX) then
+        TargetIdx := i;
+    end;
+
+    if (TargetIdx >= 0) and (TargetIdx < FPipelineEffects.Count) and (TargetIdx <> FDragIdx) then
+      MovePipelineEffect(FDragIdx, TargetIdx);
+
+    FDragIdx := -1;
+    PB.Cursor := crDefault;
+    PB.Invalidate;
+  end;
+end;
+
+procedure TVkPostTabHelper.PipelinePBMouseLeave(Sender: TObject);
+begin
+  if (FHoverChipIdx <> -1) or (FHoverBtn <> vphNone) then
+  begin
+    FHoverChipIdx := -1;
+    FHoverBtn := vphNone;
+    if Assigned(FPipelinePB) then
+      FPipelinePB.Invalidate;
+  end;
+end;
+
+procedure TVkPostTabHelper.PipelinePBMouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+var
+  MaxScroll: Integer;
+begin
+  if not Assigned(FPipelineSB) or not FPipelineSB.Visible then Exit;
+  MaxScroll := FPipelineSB.Max;
+  if WheelDelta > 0 then
+    Dec(FPipelineScrollPos, 32)
+  else
+    Inc(FPipelineScrollPos, 32);
+  if FPipelineScrollPos < 0 then FPipelineScrollPos := 0;
+  if FPipelineScrollPos > MaxScroll then FPipelineScrollPos := MaxScroll;
+  FPipelineSB.Position := FPipelineScrollPos;
+  if Assigned(FPipelinePB) then
+    FPipelinePB.Invalidate;
+  Handled := True;
+end;
+
+procedure TVkPostTabHelper.PipelineSBScroll(Sender: TObject; ScrollCode: TScrollCode; var ScrollPos: Integer);
+begin
+  FPipelineScrollPos := ScrollPos;
+  if Assigned(FPipelinePB) then
+    FPipelinePB.Invalidate;
 end;
 
 procedure TVkPostTabHelper.PopulateAvailableShaders;
@@ -496,98 +1841,332 @@ var
   ShadersDir: string;
   Files: TStringList;
   i: Integer;
-  Rel: string;
 begin
-  if not Assigned(FFxCheckList) then Exit;
-  FFxCheckList.Items.BeginUpdate;
-  try
-    FFxCheckList.Items.Clear;
-    ShadersDir := IncludeTrailingPathDelimiter(GetUserDir) + '.local/share/goverlay/reshade/shaders';
-    if not DirectoryExists(ShadersDir) then Exit;
+  ClearFxUniformCache;
+  FAllFxRelPaths.Clear;
+  ShadersDir := GetShadersRootDir;
+  if DirectoryExists(ShadersDir) then
+  begin
     Files := FindAllFiles(ShadersDir, '*.fx', True);
     try
       Files.Sort;
       for i := 0 to Files.Count - 1 do
-      begin
-        Rel := ExtractRelativePath(IncludeTrailingPathDelimiter(ShadersDir), Files[i]);
-        FFxCheckList.Items.Add(Rel);
-      end;
+        FAllFxRelPaths.Add(ExtractRelativePath(IncludeTrailingPathDelimiter(ShadersDir), Files[i]));
     finally
       Files.Free;
     end;
-  finally
-    FFxCheckList.Items.EndUpdate;
   end;
+  if (FSelectedFxRelPath = '') and (FAllFxRelPaths.Count > 0) then
+    FSelectedFxRelPath := FAllFxRelPaths[0];
+  RebuildFxShaderList;
+  RebuildUniformControls;
 end;
 
-procedure TVkPostTabHelper.SetVisible(AVisible: Boolean);
-begin
-  if Assigned(FHotkeysCard) then FHotkeysCard.Visible := AVisible;
-  if Assigned(FOsdCard) then FOsdCard.Visible := AVisible;
-  if Assigned(FBuiltinCard) then FBuiltinCard.Visible := AVisible;
-  if Assigned(FShadersCard) then FShadersCard.Visible := AVisible;
-  if Assigned(FPipelineCard) then FPipelineCard.Visible := AVisible;
-end;
-
-function TVkPostTabHelper.ReflowLayout(AMargin, ACardW, ATopY: Integer): Integer;
-const
-  GAP = 8;
+procedure TVkPostTabHelper.RebuildFxShaderList;
 var
-  CurY, HalfW: Integer;
+  i, Y, RowW: Integer;
+  FilterTxt, Rel, BaseName: string;
+  Row: TPanel;
+  Sw: TToggleSwitch;
+  Lbl: TLabel;
+  IsSel, IsOn: Boolean;
 begin
-  CurY := ATopY;
-  if Assigned(FHotkeysCard) then
-  begin
-    FHotkeysCard.SetBounds(AMargin, CurY, ACardW, FHotkeysCard.Height);
-    CurY := CurY + FHotkeysCard.Height + GAP;
+  if not Assigned(FFxListScroll) then Exit;
+  FFxListScroll.DisableAutoSizing;
+  try
+    while FFxListScroll.ControlCount > 0 do
+      FFxListScroll.Controls[0].Free;
+
+    FilterTxt := LowerCase(Trim(FFxFilterEdit.Text));
+    RowW := Max(140, FFxListScroll.Width - 20);
+    Y := 4;
+    for i := 0 to FAllFxRelPaths.Count - 1 do
+    begin
+      Rel := FAllFxRelPaths[i];
+      if (FilterTxt <> '') and (Pos(FilterTxt, LowerCase(Rel)) = 0) then Continue;
+      BaseName := ChangeFileExt(ExtractFileName(Rel), '');
+      IsOn := IsFxShaderOn(BaseName);
+      IsSel := SameText(Rel, FSelectedFxRelPath);
+
+      Row := TPanel.Create(FFxListScroll);
+      Row.Parent := FFxListScroll;
+      Row.SetBounds(4, Y, RowW, 30);
+      Row.BevelOuter := bvNone;
+      Row.Caption := '';
+      Row.Tag := i;
+      Row.Cursor := crHandPoint;
+      if IsSel then
+        Row.Color := IfThen(CurrentTheme = tmLight, RGBToColor(224, 242, 254), RGBToColor(26, 48, 68))
+      else
+        Row.Color := ThemeDrawerBg;
+      Row.OnClick := @OnFxRowClick;
+
+      Sw := MkSwitch(Row, 6, 5, IsOn, i);
+      Sw.OnChange := @OnFxSwitchChange;
+
+      Lbl := MkLbl(Row, Rel, 46, 7, not (IsSel or IsOn), IsSel);
+      Lbl.Tag := i;
+      Lbl.Cursor := crHandPoint;
+      Lbl.OnClick := @OnFxRowClick;
+
+      Inc(Y, 32);
+    end;
+  finally
+    FFxListScroll.EnableAutoSizing;
   end;
-  if Assigned(FOsdCard) then
-  begin
-    FOsdCard.SetBounds(AMargin, CurY, ACardW, FOsdCard.Height);
-    CurY := CurY + FOsdCard.Height + GAP;
-  end;
-  if Assigned(FBuiltinCard) then
-  begin
-    FBuiltinCard.SetBounds(AMargin, CurY, ACardW, FBuiltinCard.Height);
-    CurY := CurY + FBuiltinCard.Height + GAP;
-  end;
-  if Assigned(FShadersCard) then
-  begin
-    FShadersCard.SetBounds(AMargin, CurY, ACardW, FShadersCard.Height);
-    if Assigned(FIncPathEdit) then FIncPathEdit.Width := Max(200, ACardW - 125);
-    if Assigned(FTexPathEdit) then FTexPathEdit.Width := Max(200, ACardW - 125);
-    HalfW := Max(180, (ACardW - CARD_PAD * 3) div 2);
-    if Assigned(FFxCheckList) then FFxCheckList.SetBounds(CARD_PAD, 126, HalfW, 110);
-    if Assigned(FUniformsMemo) then FUniformsMemo.SetBounds(CARD_PAD * 2 + HalfW, 126, HalfW, 110);
-    CurY := CurY + FShadersCard.Height + GAP;
-  end;
-  if Assigned(FPipelineCard) then
-  begin
-    FPipelineCard.SetBounds(AMargin, CurY, ACardW, FPipelineCard.Height);
-    if Assigned(FPresetsMemo) then
-      FPresetsMemo.Width := Max(200, ACardW - 350 - CARD_PAD);
-    CurY := CurY + FPipelineCard.Height + GAP;
-  end;
-  Result := CurY;
+  UpdateReshadeTabBadge;
 end;
 
-function TVkPostTabHelper.GetEffectiveCfgFile: string;
+procedure TVkPostTabHelper.UpdateFxRowSelectionVisuals;
+var
+  i, j, Idx: Integer;
+  Row: TPanel;
+  C: TControl;
+  Rel, BaseName: string;
+  IsSel, IsOn: Boolean;
+  PrevLoading: Boolean;
 begin
-  if Assigned(FGetCfgPath) then
-    Result := FGetCfgPath()
-  else
-    Result := TConfigManager.GetVkPostConfigFile;
+  if not Assigned(FFxListScroll) then Exit;
+  PrevLoading := FLoading;
+  FLoading := True;
+  try
+    for i := 0 to FFxListScroll.ControlCount - 1 do
+    begin
+      if not (FFxListScroll.Controls[i] is TPanel) then Continue;
+      Row := TPanel(FFxListScroll.Controls[i]);
+      Idx := Row.Tag;
+      if (Idx < 0) or (Idx >= FAllFxRelPaths.Count) then Continue;
+      Rel := FAllFxRelPaths[Idx];
+      BaseName := ChangeFileExt(ExtractFileName(Rel), '');
+      IsOn := IsFxShaderOn(BaseName);
+      IsSel := SameText(Rel, FSelectedFxRelPath);
+
+      if IsSel then
+        Row.Color := IfThen(CurrentTheme = tmLight, RGBToColor(224, 242, 254), RGBToColor(26, 48, 68))
+      else
+        Row.Color := ThemeDrawerBg;
+
+      for j := 0 to Row.ControlCount - 1 do
+      begin
+        C := Row.Controls[j];
+        if C is TToggleSwitch then
+          TToggleSwitch(C).Checked := IsOn
+        else if C is TLabel then
+        begin
+          if IsSel or IsOn then
+            TLabel(C).Font.Color := ThemeTextPrimary
+          else
+            TLabel(C).Font.Color := ThemeTextMuted;
+          if IsSel then
+            TLabel(C).Font.Style := [fsBold]
+          else
+            TLabel(C).Font.Style := [];
+        end;
+      end;
+    end;
+  finally
+    FLoading := PrevLoading;
+  end;
+end;
+
+procedure TVkPostTabHelper.RebuildUniformControls;
+var
+  i, ch, Y, PaneW, ScaleInt: Integer;
+  CurStr, BaseName: string;
+  FS: TFormatSettings;
+  U: TVkPostFxUniform;
+  ValFloat: Double;
+  ValBool: Boolean;
+  ValInt: Integer;
+  VecParts: TStringList;
+  Sw: TToggleSwitch;
+  Bar: TTrackBar;
+  Cmb: TComboBox;
+  ValLbl: TLabel;
+begin
+  if not Assigned(FShaderUniformsBox) then Exit;
+  FRebuildingUniforms := True;
+  FShaderUniformsBox.DisableAutoSizing;
+  try
+    while FShaderUniformsBox.ControlCount > 0 do
+      FShaderUniformsBox.Controls[0].Free;
+
+    SetLength(FCurrentUniforms, 0);
+    if FSelectedFxRelPath = '' then
+    begin
+      FFxRightHeaderLbl.Caption := 'Shader Settings';
+      MkLbl(FShaderUniformsBox, 'Select a .fx shader on the left to tune its parameters.', 10, 12, True);
+      Exit;
+    end;
+
+    BaseName := ExtractFileName(FSelectedFxRelPath);
+    FFxRightHeaderLbl.Caption := 'Shader Settings: ' + BaseName;
+    FCurrentUniforms := GetCachedFxUniforms(FSelectedFxRelPath);
+
+    if Length(FCurrentUniforms) = 0 then
+    begin
+      MkLbl(FShaderUniformsBox, 'No configurable uniforms declared in this shader.', 10, 12, True);
+      FUniformPreviewLbl.Caption := 'vkPost.conf: (no editable uniforms)';
+      Exit;
+    end;
+
+    FS := DefaultFormatSettings;
+    FS.DecimalSeparator := '.';
+    if FShaderUniformsBox.Width > 160 then
+      FLastUniformPaneW := FShaderUniformsBox.Width - 22;
+    PaneW := Max(140, FLastUniformPaneW);
+    Y := 8;
+
+    for i := 0 to High(FCurrentUniforms) do
+    begin
+      U := FCurrentUniforms[i];
+      CurStr := Trim(FUniformOverrides.Values[U.Key]);
+
+      case U.Kind of
+        ufkBool:
+        begin
+          if CurStr <> '' then
+            ValBool := SameText(CurStr, 'true') or (CurStr = '1')
+          else
+            ValBool := U.DefaultBool;
+          MkLbl(FShaderUniformsBox, U.ULabel, 10, Y + 2, False);
+          Sw := MkSwitch(FShaderUniformsBox, Max(120, PaneW - 40), Y, ValBool, i);
+          Sw.Hint := U.Tooltip; Sw.ShowHint := (U.Tooltip <> '');
+          Sw.OnChange := @OnDynamicUniformChange;
+          Inc(Y, 30);
+        end;
+
+        ufkCombo:
+        begin
+          if CurStr <> '' then ValInt := StrToIntDef(CurStr, U.DefaultInt)
+          else ValInt := U.DefaultInt;
+          MkLbl(FShaderUniformsBox, U.ULabel, 10, Y + 4, False);
+          Cmb := TComboBox.Create(FShaderUniformsBox);
+          Cmb.Parent := FShaderUniformsBox;
+          Cmb.Style := csDropDownList;
+          for ch := 0 to High(U.ComboItems) do Cmb.Items.Add(U.ComboItems[ch]);
+          if (ValInt >= 0) and (ValInt < Cmb.Items.Count) then Cmb.ItemIndex := ValInt;
+          Cmb.SetBounds(Max(110, PaneW - 150), Y, Min(146, Max(90, PaneW - 116)), LAYOUT_COMBO_HEIGHT);
+          Cmb.Tag := i;
+          Cmb.Hint := U.Tooltip; Cmb.ShowHint := (U.Tooltip <> '');
+          StyleInputControl(Cmb);
+          Cmb.OnChange := @OnDynamicUniformChange;
+          Inc(Y, 34);
+        end;
+
+        ufkFloat, ufkInt:
+        begin
+          if U.Kind = ufkInt then
+          begin
+            if CurStr <> '' then ValFloat := StrToIntDef(CurStr, U.DefaultInt)
+            else ValFloat := U.DefaultInt;
+            ScaleInt := 1;
+          end
+          else
+          begin
+            if CurStr <> '' then ValFloat := StrToFloatDef(CurStr, U.DefaultFloat, FS)
+            else ValFloat := U.DefaultFloat;
+            if U.StepVal < 0.01 then ScaleInt := 1000 else ScaleInt := 100;
+          end;
+          MkLbl(FShaderUniformsBox, U.ULabel, 10, Y, False);
+          if U.Kind = ufkInt then
+            ValLbl := MkAccentVal(FShaderUniformsBox, IntToStr(Round(ValFloat)), Max(80, PaneW - 54), Y, 50)
+          else if ScaleInt = 1000 then
+            ValLbl := MkAccentVal(FShaderUniformsBox, FloatToStrF(ValFloat, ffFixed, 4, 3, FS), Max(80, PaneW - 54), Y, 50)
+          else
+            ValLbl := MkAccentVal(FShaderUniformsBox, FloatToStrF(ValFloat, ffFixed, 4, 2, FS), Max(80, PaneW - 54), Y, 50);
+          Bar := MkSlider(FShaderUniformsBox, 8, Y + 18, Max(100, PaneW - 14),
+            Round(U.MinVal * ScaleInt), Round(U.MaxVal * ScaleInt), Round(ValFloat * ScaleInt), i * 10);
+          Bar.Hint := U.Tooltip; Bar.ShowHint := (U.Tooltip <> '');
+          Bar.OnChange := @OnDynamicUniformChange;
+          Bar.HelpContext := PtrInt(ValLbl);
+          Inc(Y, 48);
+        end;
+
+        ufkFloat2, ufkFloat3:
+        begin
+          MkLbl(FShaderUniformsBox, U.ULabel, 10, Y, False);
+          Inc(Y, 20);
+          VecParts := TStringList.Create;
+          try
+            VecParts.Delimiter := ',';
+            VecParts.StrictDelimiter := True;
+            VecParts.DelimitedText := CurStr;
+            for ch := 0 to IfThen(U.Kind = ufkFloat2, 1, 2) do
+            begin
+              if ch < VecParts.Count then
+                ValFloat := StrToFloatDef(Trim(VecParts[ch]), U.DefaultVec[ch], FS)
+              else
+                ValFloat := U.DefaultVec[ch];
+              MkLbl(FShaderUniformsBox, Copy('RGB', ch + 1, 1), 16, Y + 2, False, True);
+              Bar := MkSlider(FShaderUniformsBox, 36, Y, Max(80, PaneW - 92), Round(U.MinVal * 100), Round(U.MaxVal * 100), Round(ValFloat * 100), i * 10 + ch + 1);
+              ValLbl := MkAccentVal(FShaderUniformsBox, FloatToStrF(ValFloat, ffFixed, 4, 2, FS), Max(120, PaneW - 52), Y + 2, 48);
+              Bar.HelpContext := PtrInt(ValLbl);
+              Bar.OnChange := @OnDynamicUniformChange;
+              Inc(Y, 26);
+            end;
+          finally
+            VecParts.Free;
+          end;
+          Inc(Y, 6);
+        end;
+      end;
+    end;
+    FUniformPreviewLbl.Caption := Format('vkPost.conf: %d configurable uniform(s)', [Length(FCurrentUniforms)]);
+  finally
+    FShaderUniformsBox.EnableAutoSizing;
+    FRebuildingUniforms := False;
+  end;
+end;
+
+procedure TVkPostTabHelper.UpdateBuiltinReadouts;
+var
+  FS: TFormatSettings;
+begin
+  FS := DefaultFormatSettings;
+  FS.DecimalSeparator := '.';
+  if Assigned(FCasSharpVal) then FCasSharpVal.Caption := FloatToStrF(FCasSharpBar.Position / 100.0, ffFixed, 4, 2, FS);
+  if Assigned(FCasHaloVal) then FCasHaloVal.Caption := FloatToStrF(FCasHaloBar.Position / 100.0, ffFixed, 4, 2, FS);
+  if Assigned(FCasDenVal) then FCasDenVal.Caption := FloatToStrF(FCasDenBar.Position / 100.0, ffFixed, 4, 2, FS);
+  if Assigned(FDlsSharpVal) then FDlsSharpVal.Caption := FloatToStrF(FDlsSharpBar.Position / 100.0, ffFixed, 4, 2, FS);
+  if Assigned(FDlsDenVal) then FDlsDenVal.Caption := FloatToStrF(FDlsDenBar.Position / 100.0, ffFixed, 4, 2, FS);
+  if Assigned(FFxaaSubpixVal) then FFxaaSubpixVal.Caption := FloatToStrF(FFxaaSubpixBar.Position / 100.0, ffFixed, 4, 2, FS);
+  if Assigned(FSmaaThreshVal) then FSmaaThreshVal.Caption := FloatToStrF(FSmaaThreshBar.Position / 100.0, ffFixed, 4, 2, FS);
+  if Assigned(FDebandRangeVal) then FDebandRangeVal.Caption := FloatToStrF(FDebandRangeBar.Position * 1.0, ffFixed, 4, 1, FS);
+  if Assigned(FColorBriVal) then FColorBriVal.Caption := FloatToStrF(FColorBriBar.Position / 100.0, ffFixed, 4, 2, FS);
+  if Assigned(FColorConVal) then FColorConVal.Caption := FloatToStrF(FColorConBar.Position / 100.0, ffFixed, 4, 2, FS);
+  if Assigned(FColorGamVal) then FColorGamVal.Caption := FloatToStrF(FColorGamBar.Position / 100.0, ffFixed, 4, 2, FS);
+  if Assigned(FColorSatVal) then FColorSatVal.Caption := FloatToStrF(FColorSatBar.Position / 100.0, ffFixed, 4, 2, FS);
+  if Assigned(FColorVibVal) then FColorVibVal.Caption := FloatToStrF(FColorVibBar.Position / 100.0, ffFixed, 4, 2, FS);
+  if Assigned(FColorTmpVal) then FColorTmpVal.Caption := FloatToStrF(FColorTmpBar.Position / 100.0, ffFixed, 4, 2, FS);
+  if Assigned(FSplitPosVal) then FSplitPosVal.Caption := FloatToStrF(FSplitPosBar.Position / 100.0, ffFixed, 4, 2, FS);
+end;
+
+procedure TVkPostTabHelper.SyncPipelineFromToggles;
+var
+  i: Integer;
+begin
+  FPipelineEffects.Clear;
+  if FCasSwitch.Checked then FPipelineEffects.Add('cas');
+  if FDlsSwitch.Checked then FPipelineEffects.Add('dls');
+  if FFxaaSwitch.Checked then FPipelineEffects.Add('fxaa');
+  if FSmaaSwitch.Checked then FPipelineEffects.Add('smaa');
+  if FDebandSwitch.Checked then FPipelineEffects.Add('deband');
+  if FColorSwitch.Checked then FPipelineEffects.Add('color');
+  if FLutSwitch.Checked and (Trim(FLutFileEdit.Text) <> '') then FPipelineEffects.Add('lut');
+  for i := 0 to FEnabledFxRelPaths.Count - 1 do
+    FPipelineEffects.Add(ChangeFileExt(ExtractFileName(FEnabledFxRelPaths[i]), ''));
+  RebuildPipelineChips;
 end;
 
 procedure TVkPostTabHelper.LoadConfig;
 var
   S: TVkPostSettings;
-  CfgFile: string;
-  i, j: Integer;
-  FxName, FxEntry: string;
+  CfgFile, FxEntry, FxName: string;
+  i, j, EqPos: Integer;
   SavedFx, SavedUni, SavedPipe, SavedPresets: TStrings;
 begin
-  if not Assigned(FHotkeysCard) then Exit;
+  if not Assigned(FSubTabs) then Exit;
   FLoading := True;
   SavedFx := TStringList.Create;
   SavedUni := TStringList.Create;
@@ -604,104 +2183,109 @@ begin
       LoadVkPostConfig(CfgFile, S);
 
     FToggleKeyEdit.Text := S.ToggleKey;
-    if SameText(S.ToggleMode, 'hold') then FToggleModeCombo.ItemIndex := 1
-    else FToggleModeCombo.ItemIndex := 0;
-    FEnableOnLaunchCheck.Checked := S.EnableOnLaunch;
-    FReloadOnChangeCheck.Checked := S.ReloadOnConfigChange;
+    FToggleModeCombo.ItemIndex := IfThen(SameText(S.ToggleMode, 'hold'), 1, 0);
+    FEnableOnLaunchSwitch.Checked := S.EnableOnLaunch;
+    FReloadOnChangeSwitch.Checked := S.ReloadOnConfigChange;
     FReloadKeyEdit.Text := S.ReloadKey;
     FSplitKeyEdit.Text := S.SplitKey;
-    FSplitPosEdit.Value := S.SplitPosition;
-    FSplitOnLaunchCheck.Checked := S.SplitViewOnLaunch;
+    FSplitPosBar.Position := EnsureRange(Round(S.SplitPosition * 100), 0, 100);
+    FSplitOnLaunchSwitch.Checked := S.SplitViewOnLaunch;
     FScreenshotKeyEdit.Text := S.ScreenshotKey;
     FScreenshotDirEdit.Text := S.ScreenshotDir;
-    FScreenshotOrigCheck.Checked := S.ScreenshotOriginal;
+    FScreenshotOrigSwitch.Checked := S.ScreenshotOriginal;
     FPresetKeyEdit.Text := S.PresetKey;
     FDefaultPresetEdit.Text := S.DefaultPreset;
 
-    FOsdCheck.Checked := S.OsdEnabled;
+    FOsdSwitch.Checked := S.OsdEnabled;
+    FOsdOnLaunchSwitch.Checked := S.OsdOnLaunch;
     i := FOsdPosCombo.Items.IndexOf(S.OsdPosition);
-    if i >= 0 then FOsdPosCombo.ItemIndex := i else FOsdPosCombo.ItemIndex := 0;
+    FOsdPosCombo.ItemIndex := IfThen(i >= 0, i, 0);
     FOsdDurationEdit.Value := S.OsdDuration;
     FOsdScaleSpin.Value := S.OsdScale;
-    FOsdOnLaunchCheck.Checked := S.OsdOnLaunch;
+    FBypassSwitch.Checked := S.Bypass;
     FBypassAppsEdit.Text := S.BypassApps;
-    FBypassCheck.Checked := S.Bypass;
 
-    FCasCheck.Checked := S.CasEnabled;
-    FCasSharpEdit.Value := S.CasSharpness;
-    FCasAntiHaloEdit.Value := S.CasAntiHalo;
-    FCasLumaOnlyCheck.Checked := S.CasLumaOnly;
-    FCasDenoiseEdit.Value := S.CasDenoise;
+    FCasSwitch.Checked := S.CasEnabled;
+    FCasSharpBar.Position := EnsureRange(Round(S.CasSharpness * 100), -100, 300);
+    FCasHaloBar.Position := EnsureRange(Round(S.CasAntiHalo * 100), 0, 100);
+    FCasDenBar.Position := EnsureRange(Round(S.CasDenoise * 100), 0, 100);
+    FCasLumaSwitch.Checked := S.CasLumaOnly;
 
-    FDlsCheck.Checked := S.DlsEnabled;
-    FDlsSharpEdit.Value := S.DlsSharpness;
-    FDlsDenoiseEdit.Value := S.DlsDenoise;
+    FDlsSwitch.Checked := S.DlsEnabled;
+    FDlsSharpBar.Position := EnsureRange(Round(S.DlsSharpness * 100), 0, 100);
+    FDlsDenBar.Position := EnsureRange(Round(S.DlsDenoise * 100), 0, 100);
 
-    FFxaaCheck.Checked := S.FxaaEnabled;
-    FFxaaSubpixEdit.Value := S.FxaaQualitySubpix;
+    FFxaaSwitch.Checked := S.FxaaEnabled;
+    FFxaaSubpixBar.Position := EnsureRange(Round(S.FxaaQualitySubpix * 100), 0, 100);
     FFxaaEdgeEdit.Value := S.FxaaQualityEdgeThreshold;
     FFxaaEdgeMinEdit.Value := S.FxaaQualityEdgeThresholdMin;
 
-    FSmaaCheck.Checked := S.SmaaEnabled;
+    FSmaaSwitch.Checked := S.SmaaEnabled;
     i := FSmaaEdgeCombo.Items.IndexOf(S.SmaaEdgeDetection);
-    if i >= 0 then FSmaaEdgeCombo.ItemIndex := i else FSmaaEdgeCombo.ItemIndex := 1;
-    FSmaaThreshEdit.Value := S.SmaaThreshold;
+    FSmaaEdgeCombo.ItemIndex := IfThen(i >= 0, i, 1);
+    FSmaaThreshBar.Position := EnsureRange(Round(S.SmaaThreshold * 100), 0, 50);
     FSmaaDepthThreshEdit.Value := S.SmaaDepthThreshold;
     FSmaaStepsSpin.Value := S.SmaaMaxSearchSteps;
     FSmaaDiagSpin.Value := S.SmaaMaxSearchStepsDiag;
     FSmaaCornerSpin.Value := S.SmaaCornerRounding;
 
-    FDepthCaptureCheck.Checked := S.DepthCapture;
-    FDepthFlipCheck.Checked := S.DepthInputIsUpsideDown;
-    FDepthRevCheck.Checked := S.DepthInputIsReverse;
-    FDepthLogCheck.Checked := S.DepthInputIsLogarithmic;
-    FDepthMultEdit.Value := S.DepthMultiplier;
-    FDepthFarEdit.Value := S.DepthLinearizationFarPlane;
-
-    FDebandCheck.Checked := S.DebandEnabled;
+    FDebandSwitch.Checked := S.DebandEnabled;
+    FDebandRangeBar.Position := EnsureRange(Round(S.DebandRange), 1, 64);
+    FDebandIterSpin.Value := S.DebandIterations;
     FDebandAvgEdit.Value := S.DebandAvgdiff;
     FDebandMaxEdit.Value := S.DebandMaxdiff;
     FDebandMidEdit.Value := S.DebandMiddiff;
-    FDebandRangeEdit.Value := S.DebandRange;
-    FDebandIterSpin.Value := S.DebandIterations;
 
-    FColorCheck.Checked := S.ColorEnabled;
-    FColorBrightEdit.Value := S.ColorBrightness;
-    FColorContrastEdit.Value := S.ColorContrast;
-    FColorGammaEdit.Value := S.ColorGamma;
-    FColorSatEdit.Value := S.ColorSaturation;
-    FColorVibEdit.Value := S.ColorVibrance;
-    FColorTempEdit.Value := S.ColorTemperature;
+    FColorSwitch.Checked := S.ColorEnabled;
+    FColorBriBar.Position := EnsureRange(Round(S.ColorBrightness * 100), -100, 100);
+    FColorConBar.Position := EnsureRange(Round(S.ColorContrast * 100), 0, 200);
+    FColorGamBar.Position := EnsureRange(Round(S.ColorGamma * 100), 10, 400);
+    FColorSatBar.Position := EnsureRange(Round(S.ColorSaturation * 100), 0, 200);
+    FColorVibBar.Position := EnsureRange(Round(S.ColorVibrance * 100), -100, 100);
+    FColorTmpBar.Position := EnsureRange(Round(S.ColorTemperature * 100), -100, 100);
 
-    FLutCheck.Checked := S.LutEnabled;
+    FLutSwitch.Checked := S.LutEnabled;
     FLutFileEdit.Text := S.LutFile;
+
+    FDepthSwitch.Checked := S.DepthCapture;
+    FDepthFlipSwitch.Checked := S.DepthInputIsUpsideDown;
+    FDepthRevSwitch.Checked := S.DepthInputIsReverse;
+    FDepthLogSwitch.Checked := S.DepthInputIsLogarithmic;
+    FDepthMultEdit.Value := S.DepthMultiplier;
+    FDepthFarEdit.Value := S.DepthLinearizationFarPlane;
+    FBuiltinRows[7].AdvExpanded := S.DepthCapture;
 
     FIncPathEdit.Text := S.ReshadeIncludePath;
     FTexPathEdit.Text := S.ReshadeTexturePath;
-    FUniformsMemo.Lines.Assign(S.ReshadeUniforms);
-    FPresetsMemo.Lines.Assign(S.PresetsRaw);
 
-    for j := 0 to FFxCheckList.Items.Count - 1 do
-      FFxCheckList.Checked[j] := False;
-    for i := 0 to S.ReshadeEffects.Count - 1 do
+    FPresetsRaw.Assign(SavedPresets);
+    FUniformOverrides.Clear;
+    for i := 0 to SavedUni.Count - 1 do
     begin
-      FxEntry := S.ReshadeEffects[i];
+      EqPos := Pos('=', SavedUni[i]);
+      if EqPos > 0 then
+        FUniformOverrides.Values[Trim(Copy(SavedUni[i], 1, EqPos - 1))] :=
+          Trim(Copy(SavedUni[i], EqPos + 1, MaxInt));
+    end;
+
+    FEnabledFxRelPaths.Clear;
+    for i := 0 to SavedFx.Count - 1 do
+    begin
+      FxEntry := SavedFx[i];
       j := Pos('=', FxEntry);
       if j > 0 then FxName := Trim(Copy(FxEntry, 1, j - 1))
       else FxName := ChangeFileExt(ExtractFileName(FxEntry), '');
-      for j := 0 to FFxCheckList.Items.Count - 1 do
-      begin
-        if SameText(ChangeFileExt(ExtractFileName(FFxCheckList.Items[j]), ''), FxName) then
-        begin
-          FFxCheckList.Checked[j] := True;
-          Break;
-        end;
-      end;
+      SetFxShaderByBaseName(FxName, True);
     end;
 
-    FPipelineList.Items.Assign(S.PipelineEffects);
-    if FPipelineList.Items.Count = 0 then
-      SyncPipelineFromToggles;
+    FPipelineEffects.Assign(SavedPipe);
+    if FPipelineEffects.Count = 0 then SyncPipelineFromToggles
+    else RebuildPipelineChips;
+
+    UpdateBuiltinReadouts;
+    RebuildFxShaderList;
+    RebuildUniformControls;
+    ReflowBuiltins;
   finally
     SavedFx.Free;
     SavedUni.Free;
@@ -711,36 +2295,13 @@ begin
   end;
 end;
 
-procedure TVkPostTabHelper.SyncPipelineFromToggles;
-var
-  i: Integer;
-begin
-  if not Assigned(FPipelineList) then Exit;
-  FPipelineList.Items.BeginUpdate;
-  try
-    FPipelineList.Items.Clear;
-    if FCasCheck.Checked then FPipelineList.Items.Add('cas');
-    if FDlsCheck.Checked then FPipelineList.Items.Add('dls');
-    if FFxaaCheck.Checked then FPipelineList.Items.Add('fxaa');
-    if FSmaaCheck.Checked then FPipelineList.Items.Add('smaa');
-    if FDebandCheck.Checked then FPipelineList.Items.Add('deband');
-    if FColorCheck.Checked then FPipelineList.Items.Add('color');
-    if FLutCheck.Checked and (Trim(FLutFileEdit.Text) <> '') then FPipelineList.Items.Add('lut');
-    for i := 0 to FFxCheckList.Items.Count - 1 do
-      if FFxCheckList.Checked[i] then
-        FPipelineList.Items.Add(ChangeFileExt(ExtractFileName(FFxCheckList.Items[i]), ''));
-  finally
-    FPipelineList.Items.EndUpdate;
-  end;
-end;
-
 procedure TVkPostTabHelper.SaveConfig;
 var
   S: TVkPostSettings;
   ErrMsg: string;
   i: Integer;
 begin
-  if FLoading or not Assigned(FHotkeysCard) then Exit;
+  if FLoading or not Assigned(FSubTabs) then Exit;
   InitDefaultVkPostSettings(S);
   S.PostCfgFile := GetEffectiveCfgFile;
   S.PostFolder := ExtractFileDir(S.PostCfgFile);
@@ -749,74 +2310,74 @@ begin
   S.ActiveGameName := FActiveGameName;
 
   S.ToggleKey := Trim(FToggleKeyEdit.Text);
-  if FToggleModeCombo.ItemIndex = 1 then S.ToggleMode := 'hold' else S.ToggleMode := 'press';
-  S.EnableOnLaunch := FEnableOnLaunchCheck.Checked;
-  S.ReloadOnConfigChange := FReloadOnChangeCheck.Checked;
+  S.ToggleMode := IfThen(FToggleModeCombo.ItemIndex = 1, 'hold', 'press');
+  S.EnableOnLaunch := FEnableOnLaunchSwitch.Checked;
+  S.ReloadOnConfigChange := FReloadOnChangeSwitch.Checked;
   S.ReloadKey := Trim(FReloadKeyEdit.Text);
   S.SplitKey := Trim(FSplitKeyEdit.Text);
-  S.SplitPosition := FSplitPosEdit.Value;
-  S.SplitViewOnLaunch := FSplitOnLaunchCheck.Checked;
+  S.SplitPosition := FSplitPosBar.Position / 100.0;
+  S.SplitViewOnLaunch := FSplitOnLaunchSwitch.Checked;
   S.ScreenshotKey := Trim(FScreenshotKeyEdit.Text);
   S.ScreenshotDir := Trim(FScreenshotDirEdit.Text);
-  S.ScreenshotOriginal := FScreenshotOrigCheck.Checked;
+  S.ScreenshotOriginal := FScreenshotOrigSwitch.Checked;
   S.PresetKey := Trim(FPresetKeyEdit.Text);
   S.DefaultPreset := Trim(FDefaultPresetEdit.Text);
 
-  S.OsdEnabled := FOsdCheck.Checked;
+  S.OsdEnabled := FOsdSwitch.Checked;
+  S.OsdOnLaunch := FOsdOnLaunchSwitch.Checked;
   S.OsdPosition := FOsdPosCombo.Text;
   S.OsdDuration := FOsdDurationEdit.Value;
   S.OsdScale := FOsdScaleSpin.Value;
-  S.OsdOnLaunch := FOsdOnLaunchCheck.Checked;
+  S.Bypass := FBypassSwitch.Checked;
   S.BypassApps := Trim(FBypassAppsEdit.Text);
-  S.Bypass := FBypassCheck.Checked;
 
-  S.CasEnabled := FCasCheck.Checked;
-  S.CasSharpness := FCasSharpEdit.Value;
-  S.CasAntiHalo := FCasAntiHaloEdit.Value;
-  S.CasLumaOnly := FCasLumaOnlyCheck.Checked;
-  S.CasDenoise := FCasDenoiseEdit.Value;
+  S.CasEnabled := FCasSwitch.Checked;
+  S.CasSharpness := FCasSharpBar.Position / 100.0;
+  S.CasAntiHalo := FCasHaloBar.Position / 100.0;
+  S.CasDenoise := FCasDenBar.Position / 100.0;
+  S.CasLumaOnly := FCasLumaSwitch.Checked;
 
-  S.DlsEnabled := FDlsCheck.Checked;
-  S.DlsSharpness := FDlsSharpEdit.Value;
-  S.DlsDenoise := FDlsDenoiseEdit.Value;
+  S.DlsEnabled := FDlsSwitch.Checked;
+  S.DlsSharpness := FDlsSharpBar.Position / 100.0;
+  S.DlsDenoise := FDlsDenBar.Position / 100.0;
 
-  S.FxaaEnabled := FFxaaCheck.Checked;
-  S.FxaaQualitySubpix := FFxaaSubpixEdit.Value;
+  S.FxaaEnabled := FFxaaSwitch.Checked;
+  S.FxaaQualitySubpix := FFxaaSubpixBar.Position / 100.0;
   S.FxaaQualityEdgeThreshold := FFxaaEdgeEdit.Value;
   S.FxaaQualityEdgeThresholdMin := FFxaaEdgeMinEdit.Value;
 
-  S.SmaaEnabled := FSmaaCheck.Checked;
+  S.SmaaEnabled := FSmaaSwitch.Checked;
   S.SmaaEdgeDetection := FSmaaEdgeCombo.Text;
-  S.SmaaThreshold := FSmaaThreshEdit.Value;
+  S.SmaaThreshold := FSmaaThreshBar.Position / 100.0;
   S.SmaaDepthThreshold := FSmaaDepthThreshEdit.Value;
   S.SmaaMaxSearchSteps := FSmaaStepsSpin.Value;
   S.SmaaMaxSearchStepsDiag := FSmaaDiagSpin.Value;
   S.SmaaCornerRounding := FSmaaCornerSpin.Value;
 
-  S.DepthCapture := FDepthCaptureCheck.Checked;
-  S.DepthInputIsUpsideDown := FDepthFlipCheck.Checked;
-  S.DepthInputIsReverse := FDepthRevCheck.Checked;
-  S.DepthInputIsLogarithmic := FDepthLogCheck.Checked;
-  S.DepthMultiplier := FDepthMultEdit.Value;
-  S.DepthLinearizationFarPlane := FDepthFarEdit.Value;
-
-  S.DebandEnabled := FDebandCheck.Checked;
+  S.DebandEnabled := FDebandSwitch.Checked;
+  S.DebandRange := FDebandRangeBar.Position;
+  S.DebandIterations := FDebandIterSpin.Value;
   S.DebandAvgdiff := FDebandAvgEdit.Value;
   S.DebandMaxdiff := FDebandMaxEdit.Value;
   S.DebandMiddiff := FDebandMidEdit.Value;
-  S.DebandRange := FDebandRangeEdit.Value;
-  S.DebandIterations := FDebandIterSpin.Value;
 
-  S.ColorEnabled := FColorCheck.Checked;
-  S.ColorBrightness := FColorBrightEdit.Value;
-  S.ColorContrast := FColorContrastEdit.Value;
-  S.ColorGamma := FColorGammaEdit.Value;
-  S.ColorSaturation := FColorSatEdit.Value;
-  S.ColorVibrance := FColorVibEdit.Value;
-  S.ColorTemperature := FColorTempEdit.Value;
+  S.ColorEnabled := FColorSwitch.Checked;
+  S.ColorBrightness := FColorBriBar.Position / 100.0;
+  S.ColorContrast := FColorConBar.Position / 100.0;
+  S.ColorGamma := FColorGamBar.Position / 100.0;
+  S.ColorSaturation := FColorSatBar.Position / 100.0;
+  S.ColorVibrance := FColorVibBar.Position / 100.0;
+  S.ColorTemperature := FColorTmpBar.Position / 100.0;
 
-  S.LutEnabled := FLutCheck.Checked;
+  S.LutEnabled := FLutSwitch.Checked;
   S.LutFile := Trim(FLutFileEdit.Text);
+
+  S.DepthCapture := FDepthSwitch.Checked;
+  S.DepthInputIsUpsideDown := FDepthFlipSwitch.Checked;
+  S.DepthInputIsReverse := FDepthRevSwitch.Checked;
+  S.DepthInputIsLogarithmic := FDepthLogSwitch.Checked;
+  S.DepthMultiplier := FDepthMultEdit.Value;
+  S.DepthLinearizationFarPlane := FDepthFarEdit.Value;
 
   S.ReshadeIncludePath := Trim(FIncPathEdit.Text);
   S.ReshadeTexturePath := Trim(FTexPathEdit.Text);
@@ -826,12 +2387,12 @@ begin
   S.PipelineEffects := TStringList.Create;
   S.PresetsRaw := TStringList.Create;
   try
-    for i := 0 to FFxCheckList.Items.Count - 1 do
-      if FFxCheckList.Checked[i] then
-        S.ReshadeEffects.Add(FFxCheckList.Items[i]);
-    S.ReshadeUniforms.Assign(FUniformsMemo.Lines);
-    S.PipelineEffects.Assign(FPipelineList.Items);
-    S.PresetsRaw.Assign(FPresetsMemo.Lines);
+    S.ReshadeEffects.Assign(FEnabledFxRelPaths);
+    for i := 0 to FUniformOverrides.Count - 1 do
+      if Trim(FUniformOverrides.ValueFromIndex[i]) <> '' then
+        S.ReshadeUniforms.Add(FUniformOverrides.Names[i] + ' = ' + FUniformOverrides.ValueFromIndex[i]);
+    S.PipelineEffects.Assign(FPipelineEffects);
+    S.PresetsRaw.Assign(FPresetsRaw);
     SaveVkPostConfig(S, ErrMsg);
   finally
     S.ReshadeEffects.Free;
@@ -844,11 +2405,48 @@ end;
 procedure TVkPostTabHelper.OnAnyChange(Sender: TObject);
 begin
   if FLoading then Exit;
-  if (Sender = FCasCheck) or (Sender = FDlsCheck) or (Sender = FFxaaCheck) or
-     (Sender = FSmaaCheck) or (Sender = FDebandCheck) or (Sender = FColorCheck) or
-     (Sender = FLutCheck) or (Sender = FFxCheckList) then
-    SyncPipelineFromToggles;
+  UpdateBuiltinReadouts;
   SaveConfig;
+end;
+
+procedure TVkPostTabHelper.OnBuiltinSwitchChange(Sender: TObject);
+const
+  NAMES: array[0..6] of string = ('cas', 'dls', 'fxaa', 'smaa', 'deband', 'color', 'lut');
+var
+  Sw: TToggleSwitch;
+begin
+  if FLoading or not (Sender is TToggleSwitch) then Exit;
+  Sw := TToggleSwitch(Sender);
+  if (Sw.Tag >= 0) and (Sw.Tag <= 6) then
+  begin
+    if Sw.Checked then AddToPipeline(NAMES[Sw.Tag])
+    else RemoveFromPipeline(NAMES[Sw.Tag]);
+    RebuildPipelineChips;
+  end;
+  SaveConfig;
+end;
+
+procedure TVkPostTabHelper.OnDepthSwitchChange(Sender: TObject);
+begin
+  if FLoading then Exit;
+  FBuiltinRows[7].AdvExpanded := FDepthSwitch.Checked;
+  ReflowBuiltins;
+  SaveConfig;
+end;
+
+procedure TVkPostTabHelper.OnAdvToggleClick(Sender: TObject);
+var
+  Idx: Integer;
+begin
+  if not (Sender is TBitBtn) then Exit;
+  Idx := TBitBtn(Sender).Tag;
+  if (Idx < 0) or (Idx > 7) then Exit;
+  FBuiltinRows[Idx].AdvExpanded := not FBuiltinRows[Idx].AdvExpanded;
+  if Idx = 5 then
+    FBuiltinRows[Idx].AdvBtn.Caption := IfThen(FBuiltinRows[Idx].AdvExpanded, 'Hide sliders ▴', 'Show sliders ▾')
+  else
+    FBuiltinRows[Idx].AdvBtn.Caption := IfThen(FBuiltinRows[Idx].AdvExpanded, 'Advanced ▴', 'Advanced ▾');
+  ReflowBuiltins;
 end;
 
 procedure TVkPostTabHelper.OnBrowseLutClick(Sender: TObject);
@@ -862,12 +2460,23 @@ begin
     if Dlg.Execute then
     begin
       FLutFileEdit.Text := Dlg.FileName;
-      FLutCheck.Checked := True;
+      FLutSwitch.Checked := True;
+      AddToPipeline('lut');
+      RebuildPipelineChips;
       SaveConfig;
     end;
   finally
     Dlg.Free;
   end;
+end;
+
+procedure TVkPostTabHelper.OnClearLutClick(Sender: TObject);
+begin
+  FLutFileEdit.Text := '';
+  FLutSwitch.Checked := False;
+  RemoveFromPipeline('lut');
+  RebuildPipelineChips;
+  SaveConfig;
 end;
 
 procedure TVkPostTabHelper.OnBrowseScreenshotDirClick(Sender: TObject);
@@ -887,50 +2496,211 @@ begin
   end;
 end;
 
-procedure TVkPostTabHelper.OnPipeUpClick(Sender: TObject);
-var
-  Idx: Integer;
-begin
-  Idx := FPipelineList.ItemIndex;
-  if Idx > 0 then
-  begin
-    FPipelineList.Items.Exchange(Idx, Idx - 1);
-    FPipelineList.ItemIndex := Idx - 1;
-    SaveConfig;
-  end;
-end;
-
-procedure TVkPostTabHelper.OnPipeDownClick(Sender: TObject);
-var
-  Idx: Integer;
-begin
-  Idx := FPipelineList.ItemIndex;
-  if (Idx >= 0) and (Idx < FPipelineList.Items.Count - 1) then
-  begin
-    FPipelineList.Items.Exchange(Idx, Idx + 1);
-    FPipelineList.ItemIndex := Idx + 1;
-    SaveConfig;
-  end;
-end;
-
 procedure TVkPostTabHelper.OnPipeSyncClick(Sender: TObject);
 begin
   SyncPipelineFromToggles;
   SaveConfig;
 end;
 
+procedure TVkPostTabHelper.OnFxFilterChange(Sender: TObject);
+begin
+  RebuildFxShaderList;
+end;
+
+procedure TVkPostTabHelper.OnFxSwitchChange(Sender: TObject);
+var
+  Idx: Integer;
+  Rel, BaseName: string;
+  Sw: TToggleSwitch;
+  SelChanged: Boolean;
+begin
+  if FLoading or not (Sender is TToggleSwitch) then Exit;
+  Sw := TToggleSwitch(Sender);
+  Idx := Sw.Tag;
+  if (Idx < 0) or (Idx >= FAllFxRelPaths.Count) then Exit;
+  Rel := FAllFxRelPaths[Idx];
+  BaseName := ChangeFileExt(ExtractFileName(Rel), '');
+  SetFxShaderByBaseName(BaseName, Sw.Checked);
+  if Sw.Checked then AddToPipeline(BaseName)
+  else RemoveFromPipeline(BaseName);
+  SelChanged := not SameText(FSelectedFxRelPath, Rel);
+  FSelectedFxRelPath := Rel;
+  RebuildPipelineChips;
+  UpdateReshadeTabBadge;
+  UpdateFxRowSelectionVisuals;
+  if SelChanged then
+    RebuildUniformControls;
+  SaveConfig;
+end;
+
+procedure TVkPostTabHelper.OnFxRowClick(Sender: TObject);
+var
+  Idx: Integer;
+begin
+  Idx := TComponent(Sender).Tag;
+  if (Idx < 0) or (Idx >= FAllFxRelPaths.Count) then Exit;
+  if SameText(FSelectedFxRelPath, FAllFxRelPaths[Idx]) then Exit;
+  FSelectedFxRelPath := FAllFxRelPaths[Idx];
+  UpdateFxRowSelectionVisuals;
+  RebuildUniformControls;
+end;
+
+procedure TVkPostTabHelper.OnFxResetClick(Sender: TObject);
+var
+  i: Integer;
+begin
+  if Length(FCurrentUniforms) = 0 then Exit;
+  for i := 0 to High(FCurrentUniforms) do
+    FUniformOverrides.Values[FCurrentUniforms[i].Key] := '';
+  RebuildUniformControls;
+  FUniformPreviewLbl.Caption := 'vkPost.conf: uniforms reset to shader defaults';
+  SaveConfig;
+end;
+
+procedure TVkPostTabHelper.OnDynamicUniformChange(Sender: TObject);
+var
+  FS: TFormatSettings;
+  UIdx, Ch, i, ScaleInt: Integer;
+  U: TVkPostFxUniform;
+  Bar: TTrackBar;
+  ValLbl: TLabel;
+  ValStr: string;
+  Parts: array[0..2] of Double;
+  Existing: TStringList;
+begin
+  if FLoading or FRebuildingUniforms then Exit;
+  FS := DefaultFormatSettings;
+  FS.DecimalSeparator := '.';
+
+  if Sender is TToggleSwitch then
+  begin
+    UIdx := TToggleSwitch(Sender).Tag;
+    if (UIdx < 0) or (UIdx > High(FCurrentUniforms)) then Exit;
+    U := FCurrentUniforms[UIdx];
+    ValStr := IfThen(TToggleSwitch(Sender).Checked, 'true', 'false');
+    FUniformOverrides.Values[U.Key] := ValStr;
+    FUniformPreviewLbl.Caption := 'vkPost.conf: ' + U.Key + ' = ' + ValStr;
+    SaveConfig;
+  end
+  else if Sender is TComboBox then
+  begin
+    UIdx := TComboBox(Sender).Tag;
+    if (UIdx < 0) or (UIdx > High(FCurrentUniforms)) then Exit;
+    U := FCurrentUniforms[UIdx];
+    ValStr := IntToStr(TComboBox(Sender).ItemIndex);
+    FUniformOverrides.Values[U.Key] := ValStr;
+    FUniformPreviewLbl.Caption := 'vkPost.conf: ' + U.Key + ' = ' + ValStr;
+    SaveConfig;
+  end
+  else if Sender is TTrackBar then
+  begin
+    Bar := TTrackBar(Sender);
+    UIdx := Bar.Tag div 10;
+    Ch := Bar.Tag mod 10;
+    if (UIdx < 0) or (UIdx > High(FCurrentUniforms)) then Exit;
+    U := FCurrentUniforms[UIdx];
+
+    if Ch = 0 then
+    begin
+      if U.Kind = ufkInt then
+        ValStr := IntToStr(Bar.Position)
+      else
+      begin
+        ScaleInt := IfThen(U.StepVal < 0.01, 1000, 100);
+        ValStr := FloatToStrF(Bar.Position / ScaleInt, ffFixed, 4, IfThen(ScaleInt = 1000, 3, 2), FS);
+      end;
+      if Bar.HelpContext <> 0 then
+      begin
+        ValLbl := TLabel(Pointer(Bar.HelpContext));
+        ValLbl.Caption := ValStr;
+      end;
+      FUniformOverrides.Values[U.Key] := ValStr;
+      FUniformPreviewLbl.Caption := 'vkPost.conf: ' + U.Key + ' = ' + ValStr;
+      SaveConfig;
+    end
+    else
+    begin
+      // Vector channel (float2/float3): Ch = 1..3
+      for i := 0 to 2 do Parts[i] := U.DefaultVec[i];
+      Existing := TStringList.Create;
+      try
+        Existing.Delimiter := ',';
+        Existing.StrictDelimiter := True;
+        Existing.DelimitedText := Trim(FUniformOverrides.Values[U.Key]);
+        for i := 0 to Min(2, Existing.Count - 1) do
+          Parts[i] := StrToFloatDef(Trim(Existing[i]), Parts[i], FS);
+      finally
+        Existing.Free;
+      end;
+      if (Ch >= 1) and (Ch <= 3) then
+        Parts[Ch - 1] := Bar.Position / 100.0;
+      if Bar.HelpContext <> 0 then
+      begin
+        ValLbl := TLabel(Pointer(Bar.HelpContext));
+        ValLbl.Caption := FloatToStrF(Bar.Position / 100.0, ffFixed, 4, 2, FS);
+      end;
+      if U.Kind = ufkFloat2 then
+        ValStr := FloatToStrF(Parts[0], ffFixed, 4, 2, FS) + ',' + FloatToStrF(Parts[1], ffFixed, 4, 2, FS)
+      else
+        ValStr := FloatToStrF(Parts[0], ffFixed, 4, 2, FS) + ',' + FloatToStrF(Parts[1], ffFixed, 4, 2, FS) + ',' + FloatToStrF(Parts[2], ffFixed, 4, 2, FS);
+      FUniformOverrides.Values[U.Key] := ValStr;
+      FUniformPreviewLbl.Caption := 'vkPost.conf: ' + U.Key + ' = ' + ValStr;
+      SaveConfig;
+    end;
+  end;
+end;
+
+procedure TVkPostTabHelper.ThemeControlTree(AControl: TControl);
+var
+  i: Integer;
+begin
+  if not Assigned(AControl) then Exit;
+  if (AControl is TEdit) or (AControl is TComboBox) or (AControl is TSpinEdit) or (AControl is TFloatSpinEdit) then
+    StyleInputControl(AControl)
+  else if AControl is TBitBtn then
+    StyleActionButton(AControl)
+  else if AControl is TScrollBox then
+    ApplyModernScrollBarStylesheet(TWinControl(AControl));
+
+  if AControl is TWinControl then
+    for i := 0 to TWinControl(AControl).ControlCount - 1 do
+      ThemeControlTree(TWinControl(AControl).Controls[i]);
+end;
+
 procedure TVkPostTabHelper.UpdateTheme;
 var
-  IsLight: Boolean;
-  CardBG: TColor;
+  i: Integer;
+  CardBg, DrawerBg: TColor;
 begin
-  IsLight := CurrentTheme = tmLight;
-  if IsLight then CardBG := clWhite else CardBG := RGBToColor(32, 34, 42);
-  if Assigned(FHotkeysCard) then FHotkeysCard.Color := CardBG;
-  if Assigned(FOsdCard) then FOsdCard.Color := CardBG;
-  if Assigned(FBuiltinCard) then FBuiltinCard.Color := CardBG;
-  if Assigned(FShadersCard) then FShadersCard.Color := CardBG;
-  if Assigned(FPipelineCard) then FPipelineCard.Color := CardBG;
+  CardBg := ThemeCardBg;
+  DrawerBg := ThemeDrawerBg;
+
+  if Assigned(FSubTabs) then
+    ApplyTabBarStyleSheet(FSubTabs, CurrentTheme = tmDark);
+  if Assigned(FBuiltinsSheet) then FBuiltinsSheet.Color := CardBg;
+  if Assigned(FReshadeSheet) then FReshadeSheet.Color := CardBg;
+  if Assigned(FHotkeysSheet) then FHotkeysSheet.Color := CardBg;
+  if Assigned(FBuiltinsScroll) then FBuiltinsScroll.Color := CardBg;
+  if Assigned(FReshadeTopPanel) then FReshadeTopPanel.Color := CardBg;
+  if Assigned(FFxListScroll) then FFxListScroll.Color := DrawerBg;
+  if Assigned(FShaderUniformsBox) then FShaderUniformsBox.Color := DrawerBg;
+  if Assigned(FHotkeysScroll) then FHotkeysScroll.Color := ThemeTabBg;
+  if Assigned(FHotkeysCard) then FHotkeysCard.Color := CardBg;
+  if Assigned(FOsdCard) then FOsdCard.Color := CardBg;
+  if Assigned(FBypassCard) then FBypassCard.Color := CardBg;
+  if Assigned(FPipelineCard) then FPipelineCard.Color := CardBg;
+
+  for i := 0 to 7 do
+  begin
+    if Assigned(FBuiltinRows[i].Panel) then FBuiltinRows[i].Panel.Color := DrawerBg;
+    if Assigned(FBuiltinRows[i].AdvPanel) then FBuiltinRows[i].AdvPanel.Color := DrawerBg;
+  end;
+
+  ThemeControlTree(FSubTabs);
+  ThemeControlTree(FPipelineCard);
+  RebuildPipelineChips;
+  UpdateFxRowSelectionVisuals;
+  RebuildUniformControls;
 end;
 
 end.

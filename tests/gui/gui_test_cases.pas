@@ -1090,11 +1090,22 @@ begin
     Ini.Free;
   end;
 
-  // Select vkPost and verify mutual exclusion + 4th column
+  // Select vkPost and verify mutual exclusion + 4th column + redesigned 3-sub-tab UI
   AssertTrue('VkPostRadio exists', Assigned(Helper.VkPostRadio));
   AssertTrue('VkPostLogoImg exists', Assigned(Helper.VkPostLogoImg));
+  AssertFalse('VkBasaltSubLbl disables ShowAccelChar', Helper.VkBasaltSubLbl.ShowAccelChar);
   Helper.SelectMethod(rmVkPost);
   Helper.SaveConfig;
+
+  AssertTrue('VkPostHelper exists', Assigned(Helper.VkPostHelper));
+  AssertEquals('vkPost has exactly 3 sub-tabs (no Presets tab)', 3, Helper.VkPostHelper.SubTabs.PageCount);
+  AssertTrue('Persistent PipelineCard visible on Built-in tab', Helper.VkPostHelper.PipelineCard.Visible);
+  Helper.VkPostHelper.SubTabs.ActivePageIndex := 1;
+  AssertTrue('Persistent PipelineCard visible on ReShade FX tab', Helper.VkPostHelper.PipelineCard.Visible);
+  Helper.VkPostHelper.SubTabs.ActivePageIndex := 2;
+  AssertTrue('Persistent PipelineCard visible on Hotkeys tab', Helper.VkPostHelper.PipelineCard.Visible);
+  Helper.VkPostHelper.SubTabs.ActivePageIndex := 0;
+  AssertEquals('VkPost PipelineCard uses DARK_CARD_BG in dark theme', DARK_CARD_BG, Helper.VkPostHelper.PipelineCard.Color);
 
   Ini := TIniFile.Create(ActualConfPath);
   try
@@ -12623,9 +12634,9 @@ begin
   AssertTrue('NoneSubLbl assigned', Assigned(Helper.NoneSubLbl));
   AssertTrue('ReshadeSubLbl assigned', Assigned(Helper.ReshadeSubLbl));
   AssertTrue('VkBasaltSubLbl assigned', Assigned(Helper.VkBasaltSubLbl));
-  AssertEquals('None subtitle', 'Disabled', Helper.NoneSubLbl.Caption);
-  AssertEquals('ReShade subtitle', 'Windows / Proton', Helper.ReshadeSubLbl.Caption);
-  AssertEquals('vkBasalt subtitle', 'Native & Proton', Helper.VkBasaltSubLbl.Caption);
+  AssertEquals('None subtitle', '', Helper.NoneSubLbl.Caption);
+  AssertEquals('ReShade subtitle', 'Proton', Helper.ReshadeSubLbl.Caption);
+  AssertEquals('vkBasalt subtitle', 'Native / Proton', Helper.VkBasaltSubLbl.Caption);
   AssertTrue('ReShade logo ShowHint enabled', Helper.ReshadeLogoImg.ShowHint);
   AssertTrue('ReShade logo Hint non-empty', Helper.ReshadeLogoImg.Hint <> '');
   AssertTrue('vkBasalt logo ShowHint enabled', Helper.VkBasaltLogoImg.ShowHint);

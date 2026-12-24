@@ -1030,7 +1030,7 @@ begin
     'Vulkan post-processing layer for Native Linux & Proton games (CAS, FXAA, custom shaders).',
     FVkBasaltCheck, False, TConfigManager.IsModuleEnabled(MODULE_VKBASALT, False));
   CreateLibraryCard('vkPost',
-    'Modern Vulkan, OpenGL & Proton post-processing layer (ReShade 6.9, Wayland, live reload, color, deband).',
+    'Modern Vulkan, OpenGL & Proton post-processing layer (ReShade 6.9, Wayland, live reload).',
     FVkPostCheck, False, TConfigManager.IsModuleEnabled(MODULE_VKPOST, False));
   CreateLibraryCard('ReShade',
     'ReShade 64-bit runtime and shader packages for Windows / Proton games only.',

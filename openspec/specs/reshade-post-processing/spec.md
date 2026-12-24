@@ -6,14 +6,14 @@ Provides native ReShade management, shader collection downloads, UI controls, an
 
 ### Requirement: ReShade Post Processing Tab Layout
 The system SHALL display the ReShade tab as the primary post-processing interface under the Post Processing sidebar navigation item, with the standalone vkBasalt tab hidden from the tab bar (`[ ReShade ] [ vkSumi ]`). The ReShade tab interface SHALL feature a full-width "Method" card at the top allowing selection between "None", "ReShade", "vkBasalt", and "vkPost", an area below displaying the active tool's controls, and a persistent "Software status" card at the base of the tab. All cards in the tab SHALL use standard 4px outer margins (`MARGIN = 4`) and expand across nearly the full horizontal width (`Width = ClientWidth - 8`), matching the layout geometry of OptiScaler, and SHALL automatically reflow on scrollbox resize:
-1. **Method Card** (top card): contains radio buttons and clickable logos for None, ReShade (official circular RGB logo and "ReShade" text), vkBasalt (rendered typography logo), and vkPost (official `vkPostLogo` icon from `KowabungaOfficial/vkPost`), with visual dimming for inactive options. Occupies the full horizontal width of the tab (`Left = 4`, `Width = ClientWidth - 8`), distributing the four options symmetrically across four equal columns/slots.
+1. **Method Card** (top card): contains radio buttons and clickable logos for None, ReShade (official circular RGB logo and "ReShade" text), vkBasalt (rendered typography logo), and vkPost (high-resolution official SVG icon + `vkPost` wordmark lockup generated from `/home/benjamim/Imagens/vkpost/vkPostLogo.svg`, balanced with `LogoW_VkPost := 110`), with visual dimming for inactive options. Occupies the full horizontal width of the tab (`Left = 4`, `Width = ClientWidth - 8`), distributing the four options symmetrically across four equal columns/slots.
 2. **Options Card** (compact horizontal row below Method):
    - When **ReShade** is selected: displays a full-width compact card (`Height` ~56px) containing hotkey Toggle capture button and default proxy DLL combobox arranged side-by-side in a single row.
    - When **vkBasalt**, **vkPost**, or **None** is selected: the ReShade Options/Toggle card is completely hidden and omitted from the layout.
 3. **Dynamic Content Area** (middle area):
    - When **ReShade** is selected: displays "Options" (compact full-width bar) and "Shaders" (shader collection packages and Open Shaders Directory button); sets `GOVERLAY_RESHADE=1`, `GOVERLAY_VKBASALT=0`, and `GOVERLAY_VKPOST=0`. The Shaders card spans `Left = 4` to `Right = ClientWidth - 4`.
    - When **vkBasalt** is selected: displays vkBasalt configuration cards (Reshade Effects positioned directly below the Method card with expanded vertical height, Built-in Effects, and Effect Pipeline), each spanning `Left = 4` to `Right = ClientWidth - 4`; sets `GOVERLAY_RESHADE=0`, `GOVERLAY_VKBASALT=1`, and `GOVERLAY_VKPOST=0`.
-   - When **vkPost** is selected: displays the dedicated `vkPost` cards from `vkpost_tab.pas` (Hotkeys & Behavior, OSD & Bypass, Built-in Effects, ReShade FX Shaders, Effect Pipeline & Presets), each spanning `Left = 4` to `Right = ClientWidth - 4`; sets `GOVERLAY_RESHADE=0`, `GOVERLAY_VKBASALT=0`, and `GOVERLAY_VKPOST=1`.
+   - When **vkPost** is selected: displays the redesigned `vkPost` 3-sub-tab interface (`Built-in Effects`, `ReShade FX`, `Hotkeys, OSD & Bypass`) with its persistent horizontal `Effect Pipeline` bar from `vkpost_tab.pas`, each spanning `Left = 4` to `Right = ClientWidth - 4`; sets `GOVERLAY_RESHADE=0`, `GOVERLAY_VKBASALT=0`, and `GOVERLAY_VKPOST=1`.
    - When **None** is selected: hides effect configuration cards and displays a message indicating post-processing is disabled; sets `GOVERLAY_RESHADE=0`, `GOVERLAY_VKBASALT=0`, and `GOVERLAY_VKPOST=0`.
 4. **Software status** (bottom card, visible in ReShade and None modes): contains status dot and dynamically detected version information for ReShade (green/gray dot, "ReShade", `<version> (Add-on Edition)`), vkBasalt (green/gray dot, "vkBasalt", detected version string), and vkPost (green/gray dot, "vkPost", detected version string), alongside update action buttons, spanning `Left = 4` to `Right = ClientWidth - 4`.
 
@@ -27,7 +27,7 @@ The system SHALL display the ReShade tab as the primary post-processing interfac
 
 #### Scenario: Selecting vkPost method
 - **WHEN** the user selects the "vkPost" option in the Method card
-- **THEN** the system displays the Method card spanning full width, hides the ReShade Options card, displays all `vkpost_tab.pas` configuration cards spanning full width (`ClientWidth - 8`), dims the None, ReShade, and vkBasalt logos, and sets `GOVERLAY_VKPOST=1`, `GOVERLAY_RESHADE=0`, and `GOVERLAY_VKBASALT=0` in `bgmod.conf`.
+- **THEN** the system displays the Method card spanning full width with the balanced `vkPost` icon+wordmark lockup, hides the ReShade Options card, displays the 3-sub-tab `vkpost_tab.pas` UI with its persistent `Effect Pipeline` bar spanning full width (`ClientWidth - 8`), dims the None, ReShade, and vkBasalt logos, and sets `GOVERLAY_VKPOST=1`, `GOVERLAY_RESHADE=0`, and `GOVERLAY_VKBASALT=0` in `bgmod.conf`.
 
 #### Scenario: Selecting None method
 - **WHEN** the user selects the "None" option in the Method card
@@ -97,7 +97,7 @@ The system SHALL allow enabling ReShade per game, deploying the runtime DLL unde
 - **THEN** the system removes only the proxy DLL recorded in `goverlay.vars` under `reshadeproxy`, leaving all non-GOverlay files intact.
 
 ### Requirement: Method Platform Compatibility Indicators and Contextual Notice
-The system SHALL display centered platform compatibility subtitles (`Disabled` under None, `Windows / Proton` under ReShade, `Native & Proton` under vkBasalt, `Vulkan / OpenGL / Proton` under vkPost) and descriptive hover tooltips on the Post Processing Method card options, and SHALL display a non-blocking contextual notice strip below the Method card whenever ReShade is selected, adapting the message when a native Linux game profile is active.
+The system SHALL display centered platform compatibility subtitles (`Disabled` under None, `Windows / Proton` under ReShade, `Native & Proton` escaped properly under vkBasalt, `Vulkan / OpenGL / Proton` under vkPost) and descriptive hover tooltips on the Post Processing Method card options, and SHALL display a non-blocking contextual notice strip below the Method card whenever ReShade is selected, adapting the message when a native Linux game profile is active.
 
 #### Scenario: Viewing ReShade under Global profile or Windows/Proton game
 - **WHEN** ReShade is the selected Post Processing method and the active profile is Global or a Windows/Proton game

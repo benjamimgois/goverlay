@@ -12937,6 +12937,10 @@ begin
       CheckAndInstallVkBasaltShaders(False, @OnDownloadProgress, FFailedFiles); // vkBasalt ReShade Shaders (95% - 99%)
     end;
 
+    if (GetEnvironmentVariable('GOVERLAY_TEST') <> '1') and
+       TConfigManager.IsModuleEnabled(MODULE_VKPOST) then
+      CheckAndInstallVkPost(False, @OnDownloadProgress);                         // vkPost Vulkan/OpenGL layer
+
     if TConfigManager.IsModuleEnabled(MODULE_MAKO) then
       CheckAndInstallMako(False, @OnDownloadProgress);                      // MAKO layer (68% - 78%)
 

@@ -645,7 +645,8 @@ begin
 
   FNoneSubLbl := TLabel.Create(FMethodCard);
   FNoneSubLbl.Parent := FMethodCard;
-  FNoneSubLbl.Caption := 'Disabled';
+  FNoneSubLbl.Caption := '';
+  FNoneSubLbl.Visible := False;
   FNoneSubLbl.Alignment := taCenter;
   FNoneSubLbl.AutoSize := False;
   FNoneSubLbl.Transparent := True;
@@ -683,7 +684,7 @@ begin
 
   FReshadeSubLbl := TLabel.Create(FMethodCard);
   FReshadeSubLbl.Parent := FMethodCard;
-  FReshadeSubLbl.Caption := 'Windows / Proton';
+  FReshadeSubLbl.Caption := 'Proton';
   FReshadeSubLbl.Alignment := taCenter;
   FReshadeSubLbl.AutoSize := False;
   FReshadeSubLbl.Transparent := True;
@@ -721,7 +722,8 @@ begin
 
   FVkBasaltSubLbl := TLabel.Create(FMethodCard);
   FVkBasaltSubLbl.Parent := FMethodCard;
-  FVkBasaltSubLbl.Caption := 'Native & Proton';
+  FVkBasaltSubLbl.Caption := 'Native / Proton';
+  FVkBasaltSubLbl.ShowAccelChar := False;
   FVkBasaltSubLbl.Alignment := taCenter;
   FVkBasaltSubLbl.AutoSize := False;
   FVkBasaltSubLbl.Transparent := True;
@@ -759,7 +761,7 @@ begin
 
   FVkPostSubLbl := TLabel.Create(FMethodCard);
   FVkPostSubLbl.Parent := FMethodCard;
-  FVkPostSubLbl.Caption := 'Vulkan / OpenGL / Proton';
+  FVkPostSubLbl.Caption := 'Native / Proton';
   FVkPostSubLbl.Alignment := taCenter;
   FVkPostSubLbl.AutoSize := False;
   FVkPostSubLbl.Transparent := True;
@@ -1604,10 +1606,10 @@ begin
     FMethodCard.SetBounds(MARGIN, TopRowY, TargetCardW, TOP_ROW_H);
     InnerW := TargetCardW - 2 * CARD_P;
     SlotW  := InnerW div 4;
-    LogoW_None := 38;
-    LogoW_Reshade := 120;
-    LogoW_VkBasalt := 105;
-    LogoW_VkPost := 42;
+    LogoW_None := Min(38, Max(28, SlotW - 28));
+    LogoW_Reshade := Min(120, Max(48, SlotW - 28));
+    LogoW_VkBasalt := Min(105, Max(48, SlotW - 28));
+    LogoW_VkPost := Min(110, Max(48, SlotW - 28));
 
     GroupW_None := 22 + LogoW_None;
     GroupW_Reshade := 22 + LogoW_Reshade;
@@ -1792,8 +1794,10 @@ begin
       if Assigned(FConfigCard) then
         FConfigCard.Visible := False;
       CurY := TopRowY + TOP_ROW_H + CARD_GAP;
+      MinTotalH := CurY + 300 + CARD_GAP + 82 + BOTTOM_M;
+      TotalH := Max(ClientH, MinTotalH);
       if Assigned(FVkPostHelper) then
-        CurY := FVkPostHelper.ReflowLayout(MARGIN, TargetCardW, CurY);
+        CurY := FVkPostHelper.ReflowLayout(MARGIN, TargetCardW, CurY, TotalH - CurY - BOTTOM_M);
       CurY := CurY + BOTTOM_M;
     end;
   end;

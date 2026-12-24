@@ -68,6 +68,7 @@ type
     procedure TestVkBasaltManifestOptInStructure;
     procedure TestVkBasaltSanitizationCleansCorruptManifest;
     procedure TestVkPostConfigRoundTrip;
+    procedure TestParseReshadeFxUniforms;
   end;
 
   TGpuNameExtractionTests = class(TTestCase)
@@ -1837,6 +1838,59 @@ begin
     OutSet.PresetsRaw.Free;
     if FileExists(CfgFile) then DeleteFile(CfgFile);
   end;
+end;
+
+procedure TVkBasaltLogicTests.TestParseReshadeFxUniforms;
+const
+  SAMPLE_FX =
+    'uniform float FrameTime < source = "frametime"; >;' + LineEnding +
+    'uniform bool enable_weber <' + LineEnding +
+    '  ui_label = "Weber ratio";' + LineEnding +
+    '  ui_tooltip = "Weber analysis";' + LineEnding +
+    '> = true;' + LineEnding +
+    'uniform float t1 <' + LineEnding +
+    '  ui_label = "Std dev threshold";' + LineEnding +
+    '  ui_min = 0.0; ui_max = 0.5; ui_step = 0.001;' + LineEnding +
+    '  ui_type = "slider";' + LineEnding +
+    '> = 0.007;' + LineEnding +
+    'uniform float3 VibranceRGBBalance <' + LineEnding +
+    '  ui_label = "RGB Balance";' + LineEnding +
+    '  ui_min = 0.0; ui_max = 10.0;' + LineEnding +
+    '> = float3(1.0, 0.5, 2.0);' + LineEnding +
+    'uniform int Mode <' + LineEnding +
+    '  ui_type = "combo";' + LineEnding +
+    '  ui_items = "Luma\0Chroma\0Both\0";' + LineEnding +
+    '> = 1;' + LineEnding;
+var
+  Arr: TVkPostFxUniformArray;
+begin
+  Arr := ParseReshadeFxUniformsFromText(SAMPLE_FX);
+  AssertEquals('Skips source=frametime, parses 4 editable uniforms', 4, Length(Arr));
+
+  AssertEquals('bool key', 'enable_weber', Arr[0].Key);
+  AssertTrue('bool kind', Arr[0].Kind = ufkBool);
+  AssertEquals('bool label', 'Weber ratio', Arr[0].ULabel);
+  AssertTrue('bool default true', Arr[0].DefaultBool);
+
+  AssertEquals('float key', 't1', Arr[1].Key);
+  AssertTrue('float kind', Arr[1].Kind = ufkFloat);
+  AssertTrue('float max 0.5', Abs(Arr[1].MaxVal - 0.5) < 0.001);
+  AssertTrue('float step 0.001', Abs(Arr[1].StepVal - 0.001) < 0.0001);
+  AssertTrue('float def 0.007', Abs(Arr[1].DefaultFloat - 0.007) < 0.0001);
+
+  AssertEquals('float3 key', 'VibranceRGBBalance', Arr[2].Key);
+  AssertTrue('float3 kind', Arr[2].Kind = ufkFloat3);
+  AssertTrue('float3 g=0.5', Abs(Arr[2].DefaultVec[1] - 0.5) < 0.001);
+  AssertTrue('float3 b=2.0', Abs(Arr[2].DefaultVec[2] - 2.0) < 0.001);
+
+  AssertEquals('combo key', 'Mode', Arr[3].Key);
+  AssertTrue('combo kind', Arr[3].Kind = ufkCombo);
+  AssertEquals('combo items count', 3, Length(Arr[3].ComboItems));
+  AssertEquals('combo item 1', 'Chroma', Arr[3].ComboItems[1]);
+  AssertEquals('combo default 1', 1, Arr[3].DefaultInt);
+
+  Arr := ParseReshadeFxUniformsFromText('// no uniforms here');
+  AssertEquals('Empty result when no uniforms', 0, Length(Arr));
 end;
 
 procedure TGpuNameExtractionTests.TestAmdGpuExtraction;

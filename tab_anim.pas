@@ -130,7 +130,7 @@ begin
   for i := 0 to AContainer.ControlCount - 1 do
   begin
     C := AContainer.Controls[i];
-    if not (C is TPanel) then Continue;
+    if not ((C is TPanel) or (C is TPageControl)) then Continue;
     if (C = AExcludeCtrl) then Continue;
     if (not C.Visible) or (C.Align <> alNone) then Continue;
     if AFilterViewport then

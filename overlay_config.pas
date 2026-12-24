@@ -128,6 +128,26 @@ type
     PresetsRaw: TStrings;
   end;
 
+  TVkPostFxUniformKind = (ufkFloat, ufkInt, ufkBool, ufkCombo, ufkFloat2, ufkFloat3);
+
+  TVkPostFxUniform = record
+    Key: string;
+    ULabel: string;
+    Tooltip: string;
+    Category: string;
+    Kind: TVkPostFxUniformKind;
+    MinVal: Double;
+    MaxVal: Double;
+    StepVal: Double;
+    DefaultFloat: Double;
+    DefaultBool: Boolean;
+    DefaultInt: Integer;
+    DefaultVec: array[0..2] of Double;
+    ComboItems: TStringArray;
+  end;
+
+  TVkPostFxUniformArray = array of TVkPostFxUniform;
+
   TVkSumiSettings = record
     SumiFolder: string;
     SumiCfgFile: string;
@@ -426,6 +446,8 @@ function SaveOptiScalerConfigCore(var Settings: TOptiScalerSettings; const EnvGa
 
 function LoadVkBasaltConfig(const CfgFile: string; const AvEffectsList, ActEffectsList: TStrings; out Settings: TVkBasaltSettings; const PipelineList: TStrings = nil): Boolean;
 function LoadVkPostConfig(const CfgFile: string; var Settings: TVkPostSettings): Boolean;
+function ParseReshadeFxUniformsFromText(const ASource: string): TVkPostFxUniformArray;
+function ParseReshadeFxUniforms(const AFxPath: string): TVkPostFxUniformArray;
 function LoadVkSumiConfig(const CfgFile: string; out Settings: TVkSumiSettings): Boolean;
 function LoadOptiScalerConfig(const ActiveGameName: string; out Settings: TOptiScalerSettings): Boolean;
 
@@ -1697,6 +1719,295 @@ begin
   finally
     EffectsList.Free;
     Lines.Free;
+  end;
+end;
+
+function ParseReshadeFxUniformsFromText(const ASource: string): TVkPostFxUniformArray;
+var
+  Len, P, BlockEnd, SemiPos, EqPos, ParenL, ParenR, i, k: Integer;
+  TypeTok, KeyTok, MetaBlock, DefExpr, Line, TrimL, AnnotKey, AnnotVal: string;
+  Ch: Char;
+  FS: TFormatSettings;
+  U: TVkPostFxUniform;
+  HasSource, IsCombo: Boolean;
+  UiType: string;
+  RawItems: string;
+  ItemsList, VecParts: TStringList;
+
+  procedure SkipWhitespaceAndComments;
+  begin
+    while P <= Len do
+    begin
+      if ASource[P] in [' ', #9, #10, #13] then
+        Inc(P)
+      else if (P < Len) and (ASource[P] = '/') and (ASource[P + 1] = '/') then
+      begin
+        while (P <= Len) and (ASource[P] <> #10) do Inc(P);
+      end
+      else if (P < Len) and (ASource[P] = '/') and (ASource[P + 1] = '*') then
+      begin
+        Inc(P, 2);
+        while (P < Len) and not ((ASource[P] = '*') and (ASource[P + 1] = '/')) do Inc(P);
+        if P < Len then Inc(P, 2);
+      end
+      else
+        Break;
+    end;
+  end;
+
+  function ReadIdent: string;
+  var
+    StartP: Integer;
+  begin
+    SkipWhitespaceAndComments;
+    StartP := P;
+    while (P <= Len) and (ASource[P] in ['A'..'Z', 'a'..'z', '0'..'9', '_']) do
+      Inc(P);
+    Result := Copy(ASource, StartP, P - StartP);
+  end;
+
+  function StripFloatSuffix(const S: string): string;
+  begin
+    Result := Trim(S);
+    if (Length(Result) > 1) and (Result[Length(Result)] in ['f', 'F']) then
+      Delete(Result, Length(Result), 1);
+  end;
+
+  procedure AppendUniform(const AItem: TVkPostFxUniform);
+  var
+    N: Integer;
+  begin
+    N := Length(Result);
+    SetLength(Result, N + 1);
+    Result[N] := AItem;
+  end;
+
+  function ParseQuotedString(const S: string): string;
+  var
+    Q1, Q2: Integer;
+  begin
+    Result := Trim(S);
+    Q1 := Pos('"', Result);
+    if Q1 > 0 then
+    begin
+      Q2 := Length(Result);
+      while (Q2 > Q1) and (Result[Q2] <> '"') do Dec(Q2);
+      if Q2 > Q1 then
+        Result := Copy(Result, Q1 + 1, Q2 - Q1 - 1);
+    end;
+  end;
+
+begin
+  SetLength(Result, 0);
+  Len := Length(ASource);
+  if Len = 0 then Exit;
+
+  FS := DefaultFormatSettings;
+  FS.DecimalSeparator := '.';
+
+  P := 1;
+  while P <= Len do
+  begin
+    SkipWhitespaceAndComments;
+    if P > Len then Break;
+
+    Ch := ASource[P];
+    if not (Ch in ['A'..'Z', 'a'..'z', '_']) then
+    begin
+      Inc(P);
+      Continue;
+    end;
+
+    TypeTok := ReadIdent;
+    if TypeTok <> 'uniform' then Continue;
+
+    TypeTok := LowerCase(ReadIdent);
+    if (TypeTok <> 'float') and (TypeTok <> 'int') and (TypeTok <> 'bool') and
+       (TypeTok <> 'float2') and (TypeTok <> 'float3') then
+      Continue;
+
+    KeyTok := ReadIdent;
+    if KeyTok = '' then Continue;
+
+    SkipWhitespaceAndComments;
+    MetaBlock := '';
+    if (P <= Len) and (ASource[P] = '<') then
+    begin
+      Inc(P);
+      BlockEnd := P;
+      while (BlockEnd <= Len) and (ASource[BlockEnd] <> '>') do
+        Inc(BlockEnd);
+      if BlockEnd <= Len then
+      begin
+        MetaBlock := Copy(ASource, P, BlockEnd - P);
+        P := BlockEnd + 1;
+      end;
+    end;
+
+    SkipWhitespaceAndComments;
+    DefExpr := '';
+    if (P <= Len) and (ASource[P] = '=') then
+    begin
+      Inc(P);
+      SemiPos := P;
+      while (SemiPos <= Len) and (ASource[SemiPos] <> ';') do
+        Inc(SemiPos);
+      DefExpr := Trim(Copy(ASource, P, SemiPos - P));
+      if SemiPos <= Len then P := SemiPos + 1;
+    end;
+
+    // Initialize default uniform record
+    U := Default(TVkPostFxUniform);
+    U.Key := KeyTok;
+    U.ULabel := KeyTok;
+    U.MinVal := 0.0;
+    U.MaxVal := 1.0;
+    U.StepVal := 0.01;
+    HasSource := False;
+    IsCombo := False;
+    UiType := '';
+    RawItems := '';
+
+    // Parse annotation lines inside < ... >
+    if MetaBlock <> '' then
+    begin
+      ItemsList := TStringList.Create;
+      try
+        ItemsList.Delimiter := ';';
+        ItemsList.StrictDelimiter := True;
+        ItemsList.DelimitedText := MetaBlock;
+        for i := 0 to ItemsList.Count - 1 do
+        begin
+          Line := Trim(ItemsList[i]);
+          if Line = '' then Continue;
+          EqPos := Pos('=', Line);
+          if EqPos = 0 then Continue;
+          AnnotKey := LowerCase(Trim(Copy(Line, 1, EqPos - 1)));
+          AnnotVal := Trim(Copy(Line, EqPos + 1, MaxInt));
+          if AnnotKey = 'source' then
+            HasSource := True
+          else if AnnotKey = 'ui_label' then
+            U.ULabel := ParseQuotedString(AnnotVal)
+          else if AnnotKey = 'ui_tooltip' then
+            U.Tooltip := ParseQuotedString(AnnotVal)
+          else if AnnotKey = 'ui_category' then
+            U.Category := ParseQuotedString(AnnotVal)
+          else if AnnotKey = 'ui_type' then
+            UiType := LowerCase(ParseQuotedString(AnnotVal))
+          else if AnnotKey = 'ui_min' then
+            U.MinVal := StrToFloatDef(StripFloatSuffix(AnnotVal), U.MinVal, FS)
+          else if AnnotKey = 'ui_max' then
+            U.MaxVal := StrToFloatDef(StripFloatSuffix(AnnotVal), U.MaxVal, FS)
+          else if AnnotKey = 'ui_step' then
+            U.StepVal := StrToFloatDef(StripFloatSuffix(AnnotVal), U.StepVal, FS)
+          else if AnnotKey = 'ui_items' then
+            RawItems := ParseQuotedString(AnnotVal);
+        end;
+      finally
+        ItemsList.Free;
+      end;
+    end;
+
+    // Skip engine-driven uniforms (frametime, framecount, pingpong, etc.)
+    if HasSource then Continue;
+
+    // Parse combo items separated by literal "\0"
+    if RawItems <> '' then
+    begin
+      TrimL := StringReplace(RawItems, '\0', #1, [rfReplaceAll]);
+      ItemsList := TStringList.Create;
+      try
+        ItemsList.Delimiter := #1;
+        ItemsList.StrictDelimiter := True;
+        ItemsList.DelimitedText := TrimL;
+        for i := 0 to ItemsList.Count - 1 do
+        begin
+          Line := Trim(ItemsList[i]);
+          if Line <> '' then
+          begin
+            k := Length(U.ComboItems);
+            SetLength(U.ComboItems, k + 1);
+            U.ComboItems[k] := Line;
+          end;
+        end;
+      finally
+        ItemsList.Free;
+      end;
+      if Length(U.ComboItems) > 0 then
+        IsCombo := True;
+    end;
+
+    if (UiType = 'combo') and (Length(U.ComboItems) > 0) then
+      IsCombo := True;
+
+    if TypeTok = 'bool' then
+    begin
+      U.Kind := ufkBool;
+      U.DefaultBool := SameText(Trim(DefExpr), 'true') or (Trim(DefExpr) = '1');
+    end
+    else if (TypeTok = 'int') and IsCombo then
+    begin
+      U.Kind := ufkCombo;
+      U.DefaultInt := StrToIntDef(Trim(DefExpr), 0);
+    end
+    else if TypeTok = 'int' then
+    begin
+      U.Kind := ufkInt;
+      U.DefaultInt := StrToIntDef(Trim(DefExpr), 0);
+      if U.StepVal < 1.0 then U.StepVal := 1.0;
+    end
+    else if (TypeTok = 'float2') or (TypeTok = 'float3') then
+    begin
+      if TypeTok = 'float2' then U.Kind := ufkFloat2 else U.Kind := ufkFloat3;
+      U.DefaultVec[0] := 1.0;
+      U.DefaultVec[1] := 1.0;
+      U.DefaultVec[2] := 1.0;
+      ParenL := Pos('(', DefExpr);
+      ParenR := Pos(')', DefExpr);
+      if (ParenL > 0) and (ParenR > ParenL) then
+      begin
+        VecParts := TStringList.Create;
+        try
+          VecParts.Delimiter := ',';
+          VecParts.StrictDelimiter := True;
+          VecParts.DelimitedText := Copy(DefExpr, ParenL + 1, ParenR - ParenL - 1);
+          for i := 0 to VecParts.Count - 1 do
+          begin
+            if i > 2 then Break;
+            U.DefaultVec[i] := StrToFloatDef(StripFloatSuffix(VecParts[i]), U.DefaultVec[i], FS);
+          end;
+        finally
+          VecParts.Free;
+        end;
+      end;
+    end
+    else
+    begin
+      U.Kind := ufkFloat;
+      U.DefaultFloat := StrToFloatDef(StripFloatSuffix(DefExpr), U.MinVal, FS);
+    end;
+
+    if U.ULabel = '' then U.ULabel := U.Key;
+    AppendUniform(U);
+  end;
+end;
+
+function ParseReshadeFxUniforms(const AFxPath: string): TVkPostFxUniformArray;
+var
+  SL: TStringList;
+begin
+  SetLength(Result, 0);
+  if (AFxPath = '') or (not FileExists(AFxPath)) then Exit;
+  SL := TStringList.Create;
+  try
+    try
+      SL.LoadFromFile(AFxPath);
+      Result := ParseReshadeFxUniformsFromText(SL.Text);
+    except
+      SetLength(Result, 0);
+    end;
+  finally
+    SL.Free;
   end;
 end;
 
