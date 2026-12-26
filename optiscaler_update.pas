@@ -8394,7 +8394,7 @@ begin
         Inc(i);
       end;
       Proc.Environment.Add('ENABLE_LSFGVK=1');
-      Proc.Options := [poUsePipes, poWaitOnExit];
+      Proc.Options := [poUsePipes, poStderrToOutPut, poWaitOnExit];
       try
         Proc.Execute;
         S := TStringList.Create;
