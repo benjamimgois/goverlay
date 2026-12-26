@@ -9922,7 +9922,7 @@ end;
 
 procedure Tgoverlayform.CaptureFormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
 var
-  KeyStr, ModStr, FinalStr: string;
+  KeyStr, ModStr, FinalStr, NativeSymName: string;
   SymPtr: PChar;
 begin
   KeyStr := '';
@@ -10008,17 +10008,15 @@ begin
       ModStr := ModStr + 'Super_L+';
   end;
 
-  KeyStr := VirtualKeyToX11KeySymName(Key);
-  if (KeyStr = '') and (FCaptureLastNativeKeySym <> 0) then
+  NativeSymName := '';
+  if FCaptureLastNativeKeySym <> 0 then
   begin
     SymPtr := XKeysymToString(FCaptureLastNativeKeySym);
+    FCaptureLastNativeKeySym := 0;
     if SymPtr <> nil then
-    begin
-      KeyStr := string(SymPtr);
-      if (KeyStr = 'NoSymbol') or (KeyStr = 'Escape') then
-        KeyStr := '';
-    end;
+      NativeSymName := string(SymPtr);
   end;
+  KeyStr := ResolveCapturedKeySym(NativeSymName, Key);
   if KeyStr = '' then
     Exit;
 

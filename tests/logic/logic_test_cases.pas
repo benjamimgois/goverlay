@@ -9708,6 +9708,16 @@ begin
   // Modifiers and unknown keys return empty string
   AssertEquals('VK_SHIFT returns empty', '', VirtualKeyToX11KeySymName(VK_SHIFT));
   AssertEquals('Unknown key 0 returns empty', '', VirtualKeyToX11KeySymName(0));
+
+  // Native keysym priority & collision handling (issue #533 follow-up)
+  AssertEquals('slash wins over VK_DIVIDE', 'slash', ResolveCapturedKeySym('slash', VK_DIVIDE));
+  AssertEquals('KP_Divide remains KP_Divide', 'KP_Divide', ResolveCapturedKeySym('KP_Divide', VK_DIVIDE));
+  AssertEquals('bar wins over VK_F13 collision', 'bar', ResolveCapturedKeySym('bar', VK_F13));
+  AssertEquals('F13 remains F13', 'F13', ResolveCapturedKeySym('F13', VK_F13));
+  AssertEquals('underscore wins over VK_OEM_MINUS', 'underscore', ResolveCapturedKeySym('underscore', VK_OEM_MINUS));
+  AssertEquals('Empty native keysym falls back to VK', 'grave', ResolveCapturedKeySym('', VK_OEM_3));
+  AssertEquals('NoSymbol falls back to VK', 'grave', ResolveCapturedKeySym('NoSymbol', VK_OEM_3));
+  AssertEquals('Escape returns empty', '', ResolveCapturedKeySym('Escape', VK_ESCAPE));
 end;
 
 procedure TOptiScalerNightlyUpdateTests.TestNormalizeOptiScalerTagPrefixes;

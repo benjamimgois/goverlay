@@ -21,6 +21,7 @@ function GetGOverlayDataDir(): String;
 function GetGOverlayCacheDir(): String;
 function GetEnvironmentDConfigDir(): String;
 function VirtualKeyToX11KeySymName(AKey: Word): String;
+function ResolveCapturedKeySym(const ANativeSymName: String; AKey: Word): String;
 
 function IsMangoHudGloballyEnabled(AUseNext: Boolean = False): Boolean;
 procedure EnableMangoHudGlobally(AUseNext: Boolean = False);
@@ -401,6 +402,15 @@ begin
       VK_OEM_7:      Result := 'apostrophe';
     end;
   end;
+end;
+
+function ResolveCapturedKeySym(const ANativeSymName: String; AKey: Word): String;
+begin
+  Result := Trim(ANativeSymName);
+  if (Result = 'NoSymbol') or (Result = 'Escape') then
+    Result := '';
+  if Result = '' then
+    Result := VirtualKeyToX11KeySymName(AKey);
 end;
 
 procedure GetNetworkInterfaces(ComboBox: TComboBox);
