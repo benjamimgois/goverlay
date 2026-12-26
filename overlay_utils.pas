@@ -21,7 +21,7 @@ function GetGOverlayDataDir(): String;
 function GetGOverlayCacheDir(): String;
 function GetEnvironmentDConfigDir(): String;
 function VirtualKeyToX11KeySymName(AKey: Word): String;
-function ResolveCapturedKeySym(const ANativeSymName: String; AKey: Word): String;
+function ResolveCapturedKeySym(const ANativeSymName: String; AKey: Word; AShiftPressed: Boolean = False): String;
 
 function IsMangoHudGloballyEnabled(AUseNext: Boolean = False): Boolean;
 procedure EnableMangoHudGlobally(AUseNext: Boolean = False);
@@ -404,13 +404,22 @@ begin
   end;
 end;
 
-function ResolveCapturedKeySym(const ANativeSymName: String; AKey: Word): String;
+function ResolveCapturedKeySym(const ANativeSymName: String; AKey: Word; AShiftPressed: Boolean = False): String;
 begin
   Result := Trim(ANativeSymName);
   if (Result = 'NoSymbol') or (Result = 'Escape') then
     Result := '';
   if Result = '' then
     Result := VirtualKeyToX11KeySymName(AKey);
+  if (Length(Result) = 1) and
+     (((Result[1] >= 'a') and (Result[1] <= 'z')) or
+      ((Result[1] >= 'A') and (Result[1] <= 'Z'))) then
+  begin
+    if AShiftPressed then
+      Result := UpperCase(Result)
+    else
+      Result := LowerCase(Result);
+  end;
 end;
 
 procedure GetNetworkInterfaces(ComboBox: TComboBox);

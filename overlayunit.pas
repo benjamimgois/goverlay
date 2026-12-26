@@ -10016,7 +10016,7 @@ begin
     if SymPtr <> nil then
       NativeSymName := string(SymPtr);
   end;
-  KeyStr := ResolveCapturedKeySym(NativeSymName, Key);
+  KeyStr := ResolveCapturedKeySym(NativeSymName, Key, ssShift in Shift);
   if KeyStr = '' then
     Exit;
 

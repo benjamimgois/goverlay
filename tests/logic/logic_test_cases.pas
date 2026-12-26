@@ -9718,6 +9718,12 @@ begin
   AssertEquals('Empty native keysym falls back to VK', 'grave', ResolveCapturedKeySym('', VK_OEM_3));
   AssertEquals('NoSymbol falls back to VK', 'grave', ResolveCapturedKeySym('NoSymbol', VK_OEM_3));
   AssertEquals('Escape returns empty', '', ResolveCapturedKeySym('Escape', VK_ESCAPE));
+
+  // Caps Lock normalization for ASCII letters during capture
+  AssertEquals('Shift+letter with Caps Lock ON normalizes to uppercase', 'A', ResolveCapturedKeySym('a', VK_A, True));
+  AssertEquals('Shift+letter with Caps Lock OFF stays uppercase', 'A', ResolveCapturedKeySym('A', VK_A, True));
+  AssertEquals('Bare letter with Caps Lock ON normalizes to lowercase', 'a', ResolveCapturedKeySym('A', VK_A, False));
+  AssertEquals('Bare letter with Caps Lock OFF stays lowercase', 'a', ResolveCapturedKeySym('a', VK_A, False));
 end;
 
 procedure TOptiScalerNightlyUpdateTests.TestNormalizeOptiScalerTagPrefixes;
