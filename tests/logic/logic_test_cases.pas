@@ -8,6 +8,18 @@ uses
   Classes, SysUtils, fpcunit, testregistry, pe_utils, mangohud_next_designer_model, mangohud_next_designer_canvas;
 
 type
+  TAppImageManagerTests = class(TTestCase)
+  published
+    procedure TestParseSha256Text;
+    procedure TestParseAppImageReleaseJsonSidecar;
+    procedure TestParseAppImageReleaseJsonDigest;
+    procedure TestParseAppImageReleaseJsonMissingArch;
+    procedure TestVerifyAppImageFileCases;
+    procedure TestApplyAppImageUpdateAtomicSwap;
+    procedure TestIntegrationPromptEligibility;
+    procedure TestInstallDesktopIntegration;
+  end;
+
   TDriverPreferenceTests = class(TTestCase)
   published
     procedure TestRoundTrip;
@@ -424,7 +436,7 @@ type
 implementation
 
 uses
-  themeunit, configfile, configkeys, test_isolation, overlay_config, overlay_utils, configmanager, IniFiles, optiscaler_update, apputils, bgmod_resources, Process, BaseUnix, systemdetector, mangohud_ui, mangohud_next_config, mangohud_next_themes, mangohud_next_discovery, lossless_scaling_tab, Graphics, LCLType, FileUtil, constants, game_discovery, tzguard, gamepad_input, fpjson;
+  themeunit, configfile, configkeys, test_isolation, overlay_config, overlay_utils, configmanager, IniFiles, optiscaler_update, apputils, bgmod_resources, Process, BaseUnix, systemdetector, mangohud_ui, mangohud_next_config, mangohud_next_themes, mangohud_next_discovery, lossless_scaling_tab, Graphics, LCLType, FileUtil, constants, game_discovery, tzguard, gamepad_input, fpjson, appimage_manager;
 
 procedure TDriverPreferenceTests.TestRoundTrip;
 begin
@@ -14272,7 +14284,234 @@ begin
   end;
 end;
 
+procedure TAppImageManagerTests.TestParseSha256Text;
+const
+  ValidHash = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+begin
+  AssertEquals('bare hex', ValidHash, ParseSha256Text(ValidHash));
+  AssertEquals('sidecar format', ValidHash, ParseSha256Text(UpperCase(ValidHash) + '  goverlay-2.0-x86_64.AppImage' + LineEnding));
+  AssertEquals('digest prefix', ValidHash, ParseSha256Text('sha256:' + UpperCase(ValidHash)));
+  AssertEquals('invalid short string', '', ParseSha256Text('abcdef1234'));
+  AssertEquals('empty string', '', ParseSha256Text(''));
+end;
+
+procedure TAppImageManagerTests.TestParseAppImageReleaseJsonSidecar;
+var
+  JsonStr: string;
+  Asset: TAppImageReleaseAsset;
+begin
+  JsonStr := '{' +
+    '"assets": [' +
+    '  {"name": "goverlay-2.0.0-x86_64.AppImage", "browser_download_url": "https://example.com/goverlay-2.0.0-x86_64.AppImage", "size": 12345678},' +
+    '  {"name": "goverlay-2.0.0-x86_64.AppImage.zsync", "browser_download_url": "https://example.com/goverlay-2.0.0-x86_64.AppImage.zsync", "size": 1000},' +
+    '  {"name": "goverlay-2.0.0-x86_64.AppImage.sha256", "browser_download_url": "https://example.com/goverlay-2.0.0-x86_64.AppImage.sha256", "size": 96}' +
+    ']' +
+    '}';
+  AssertTrue('parsed sidecar release json', ParseAppImageReleaseJson(JsonStr, 'x86_64', Asset));
+  AssertEquals('asset name', 'goverlay-2.0.0-x86_64.AppImage', Asset.AssetName);
+  AssertEquals('download url', 'https://example.com/goverlay-2.0.0-x86_64.AppImage', Asset.DownloadUrl);
+  AssertEquals('sha256 url', 'https://example.com/goverlay-2.0.0-x86_64.AppImage.sha256', Asset.Sha256Url);
+  AssertEquals('asset size', Int64(12345678), Asset.AssetSize);
+  AssertEquals('no inline digest', '', Asset.ExpectedSha256);
+end;
+
+procedure TAppImageManagerTests.TestParseAppImageReleaseJsonDigest;
+const
+  Hash = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+var
+  JsonStr: string;
+  Asset: TAppImageReleaseAsset;
+begin
+  JsonStr := '{' +
+    '"assets": [' +
+    '  {"name": "goverlay-2.0.0-aarch64.AppImage", "browser_download_url": "https://example.com/goverlay-2.0.0-aarch64.AppImage", "size": 99999, "digest": "sha256:' + Hash + '"}' +
+    ']' +
+    '}';
+  AssertTrue('parsed digest release json', ParseAppImageReleaseJson(JsonStr, 'aarch64', Asset));
+  AssertEquals('asset name', 'goverlay-2.0.0-aarch64.AppImage', Asset.AssetName);
+  AssertEquals('inline digest parsed', Hash, Asset.ExpectedSha256);
+end;
+
+procedure TAppImageManagerTests.TestParseAppImageReleaseJsonMissingArch;
+var
+  JsonStr: string;
+  Asset: TAppImageReleaseAsset;
+begin
+  JsonStr := '{' +
+    '"assets": [' +
+    '  {"name": "goverlay-2.0.0-x86_64.AppImage", "browser_download_url": "https://example.com/goverlay-2.0.0-x86_64.AppImage", "size": 100}' +
+    ']' +
+    '}';
+  AssertFalse('missing arch fails', ParseAppImageReleaseJson(JsonStr, 'aarch64', Asset));
+  AssertTrue('error message populated', Asset.ErrorMessage <> '');
+end;
+
+procedure TAppImageManagerTests.TestVerifyAppImageFileCases;
+var
+  TmpDir, ElfPath, BadElfPath, EmptyPath, RealHash, ErrMsg: string;
+  FS: TFileStream;
+  ElfData: array[0..7] of Byte = ($7F, Ord('E'), Ord('L'), Ord('F'), 2, 1, 1, 0);
+  BadData: array[0..7] of Byte = (Ord('P'), Ord('K'), 3, 4, 0, 0, 0, 0);
+begin
+  TmpDir := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay_ai_verify_' + IntToStr(GetProcessID) + '/';
+  ForceDirectories(TmpDir);
+  try
+    ElfPath := TmpDir + 'valid.AppImage';
+    FS := TFileStream.Create(ElfPath, fmCreate);
+    try
+      FS.WriteBuffer(ElfData, SizeOf(ElfData));
+    finally
+      FS.Free;
+    end;
+    RealHash := ComputeFileSha256(ElfPath);
+    AssertTrue('computed sha256 non-empty', Length(RealHash) = 64);
+    AssertTrue('valid elf + uppercase sha256 passes', VerifyAppImageFile(ElfPath, UpperCase(RealHash), ErrMsg));
+    AssertFalse('wrong sha256 fails', VerifyAppImageFile(ElfPath, StringOfChar('0', 64), ErrMsg));
+
+    BadElfPath := TmpDir + 'bad.AppImage';
+    FS := TFileStream.Create(BadElfPath, fmCreate);
+    try
+      FS.WriteBuffer(BadData, SizeOf(BadData));
+    finally
+      FS.Free;
+    end;
+    AssertFalse('non-elf fails', VerifyAppImageFile(BadElfPath, ComputeFileSha256(BadElfPath), ErrMsg));
+
+    EmptyPath := TmpDir + 'empty.AppImage';
+    FS := TFileStream.Create(EmptyPath, fmCreate);
+    FS.Free;
+    AssertFalse('empty file fails', VerifyAppImageFile(EmptyPath, StringOfChar('0', 64), ErrMsg));
+  finally
+    DeleteDirectory(TmpDir, False);
+  end;
+end;
+
+procedure TAppImageManagerTests.TestApplyAppImageUpdateAtomicSwap;
+var
+  TmpDir, StagedPath, TargetPath, ErrMsg: string;
+  SL: TStringList;
+  St: Stat;
+begin
+  TmpDir := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay_ai_swap_' + IntToStr(GetProcessID) + '/';
+  ForceDirectories(TmpDir);
+  try
+    TargetPath := TmpDir + 'Goverlay.AppImage';
+    StagedPath := TargetPath + '.new';
+    SL := TStringList.Create;
+    try
+      SL.Text := 'old-binary';
+      SL.SaveToFile(TargetPath);
+      SL.Text := 'new-binary';
+      SL.SaveToFile(StagedPath);
+    finally
+      SL.Free;
+    end;
+
+    AssertTrue('atomic swap succeeds', ApplyAppImageUpdate(StagedPath, TargetPath, ErrMsg));
+    AssertFalse('staged file moved away', FileExists(StagedPath));
+    AssertTrue('target exists', FileExists(TargetPath));
+    AssertTrue('target is executable', (fpStat(PChar(TargetPath), St) = 0) and ((St.st_mode and $49) <> 0));
+
+    SL := TStringList.Create;
+    try
+      SL.LoadFromFile(TargetPath);
+      AssertEquals('target contains new content', 'new-binary', Trim(SL.Text));
+    finally
+      SL.Free;
+    end;
+  finally
+    DeleteDirectory(TmpDir, False);
+  end;
+end;
+
+procedure TAppImageManagerTests.TestIntegrationPromptEligibility;
+var
+  TmpHome, DownloadsPath, StablePath, AppsDir, CfgPath, DesktopFile: string;
+  SL: TStringList;
+begin
+  TmpHome := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay_ai_elig_' + IntToStr(GetProcessID) + '/';
+  AppsDir := TmpHome + '.local/share/applications/';
+  ForceDirectories(TmpHome + 'Downloads');
+  ForceDirectories(TmpHome + 'Applications');
+  ForceDirectories(AppsDir);
+  CfgPath := TmpHome + 'goverlay.conf';
+  try
+    DownloadsPath := TmpHome + 'Downloads/goverlay-2.0.0-x86_64.AppImage';
+    StablePath := GetStableAppImagePath(TmpHome);
+    SL := TStringList.Create;
+    try
+      SL.Text := 'dummy';
+      SL.SaveToFile(DownloadsPath);
+      SL.SaveToFile(StablePath);
+    finally
+      SL.Free;
+    end;
+
+    AssertTrue('fresh download is eligible', ShouldShowIntegrationPrompt(DownloadsPath, TmpHome, CfgPath));
+    AssertFalse('already at stable path skipped', ShouldShowIntegrationPrompt(StablePath, TmpHome, CfgPath));
+
+    SetIntegrationPromptDismissed(True, CfgPath);
+    AssertTrue('dismissed flag persisted', IsIntegrationPromptDismissed(CfgPath));
+    AssertFalse('dismissed prompt skipped', ShouldShowIntegrationPrompt(DownloadsPath, TmpHome, CfgPath));
+
+    SetIntegrationPromptDismissed(False, CfgPath);
+    DesktopFile := AppsDir + 'goverlay-gearlever.desktop';
+    SL := TStringList.Create;
+    try
+      SL.Add('[Desktop Entry]');
+      SL.Add('Exec="' + DownloadsPath + '"');
+      SL.SaveToFile(DesktopFile);
+    finally
+      SL.Free;
+    end;
+    AssertTrue('existing desktop entry detected', HasExistingDesktopIntegration(DownloadsPath, AppsDir));
+    AssertFalse('existing desktop entry skips prompt', ShouldShowIntegrationPrompt(DownloadsPath, TmpHome, CfgPath));
+  finally
+    DeleteDirectory(TmpHome, False);
+  end;
+end;
+
+procedure TAppImageManagerTests.TestInstallDesktopIntegration;
+var
+  TmpHome, SrcAppImage, StablePath, DesktopPath, ErrMsg: string;
+  SL: TStringList;
+  St: Stat;
+begin
+  TmpHome := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay_ai_inst_' + IntToStr(GetProcessID) + '/';
+  ForceDirectories(TmpHome + 'Downloads');
+  try
+    SrcAppImage := TmpHome + 'Downloads/goverlay-2.0.0-x86_64.AppImage';
+    SL := TStringList.Create;
+    try
+      SL.Text := 'mock-appimage';
+      SL.SaveToFile(SrcAppImage);
+    finally
+      SL.Free;
+    end;
+
+    AssertTrue('desktop integration succeeds',
+      InstallDesktopIntegration(SrcAppImage, TmpHome, StablePath, ErrMsg, TmpHome));
+    AssertEquals('stable path matches', GetStableAppImagePath(TmpHome), StablePath);
+    AssertTrue('source file kept intact', FileExists(SrcAppImage));
+    AssertTrue('stable copy exists', FileExists(StablePath));
+    AssertTrue('stable copy executable', (fpStat(PChar(StablePath), St) = 0) and ((St.st_mode and $49) <> 0));
+
+    DesktopPath := TmpHome + APPIMAGE_DESKTOP_RELPATH;
+    AssertTrue('desktop entry exists', FileExists(DesktopPath));
+    SL := TStringList.Create;
+    try
+      SL.LoadFromFile(DesktopPath);
+      AssertTrue('desktop Exec references stable path', Pos(StablePath, SL.Text) > 0);
+    finally
+      SL.Free;
+    end;
+  finally
+    DeleteDirectory(TmpHome, False);
+  end;
+end;
+
 initialization
+  RegisterTest(TAppImageManagerTests);
   RegisterTest(TSubprocessCaptureTests);
   RegisterTest(TDriverPreferenceTests);
   RegisterTest(TOptiScalerIniTests);

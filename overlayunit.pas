@@ -19,7 +19,7 @@ uses
   configkeys, configfile, uihelpers, apputils, overlay_config, overlay_utils,
   goverlay_strings, toggle_switch,
   floating_dock, finish_dialog, floating_overlay, pasplot_form, first_run_dialog, profile_pill,
-  gamepad_input, gamepad_nav, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, tab_anim;
+  gamepad_input, gamepad_nav, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, tab_anim, appimage_manager;
 
 
 
@@ -923,6 +923,7 @@ type
     procedure SetModuleEnabled(const AModuleName: string; AEnabled: Boolean);
     procedure CheckAndShowChangelog;
     procedure ShowChangelogAsync(Data: PtrInt);
+    procedure CheckAppImageIntegrationAsync(Data: PtrInt);
     procedure DeferredShowChangelogPopup(Data: PtrInt);
     procedure RefreshGameCardsAsync(Data: PtrInt);
     procedure BuildNextGameCardsBatchAsync(Data: PtrInt);
@@ -5329,6 +5330,10 @@ begin
   if (not TestMode) and (not TConfigManager.IsFirstRunWizardCompleted) then
     ShowFirstRunSetupDialog(Self, True);
 
+  // Prompt AppImage users to integrate with desktop and Steam Gaming Mode
+  if (not TestMode) and ShouldShowIntegrationPrompt then
+    Application.QueueAsyncCall(@CheckAppImageIntegrationAsync, 0);
+
   // Discover game library on a background worker thread after the first frame
   // is painted so startup never blocks the UI thread (#525). Card widgets are
   // built lazily in small chunks when the Games tab is opened.
@@ -7509,13 +7514,16 @@ begin
 end;
 
 procedure Tgoverlayform.gupdateBitBtnClick(Sender: TObject);
-  var
+var
   ReleaseURL: string;
 begin
   if GLatestVersion <> '' then
   begin
     ReleaseURL := URL_GOVERLAY_RELEASES + GLatestVersion;
-    OpenURL(ReleaseURL);
+    if IsWritableAppImage then
+      ShowAppImageSelfUpdateDialog(Self, GetCurrentAppImagePath, GLatestVersion, ReleaseURL)
+    else
+      OpenURL(ReleaseURL);
   end;
 end;
 
@@ -13186,6 +13194,12 @@ begin
   except
     // Fail silently so startup isn't aborted
   end;
+end;
+
+procedure Tgoverlayform.CheckAppImageIntegrationAsync(Data: PtrInt);
+begin
+  if ShouldShowIntegrationPrompt then
+    ShowAppImageIntegrationDialog(Self, GetAppBaseDir);
 end;
 
 procedure Tgoverlayform.ShowChangelogAsync(Data: PtrInt);

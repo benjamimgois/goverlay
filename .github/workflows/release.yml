@@ -59,6 +59,14 @@ jobs:
           
           # Move AppImage and zsync
           mv goverlay-*-${{ matrix.arch }}.AppImage* "./dist/"
+
+          # Generate SHA-256 sidecar checksums for AppImage assets
+          (
+            cd ./dist
+            for f in goverlay-*-${{ matrix.arch }}.AppImage; do
+              [ -f "$f" ] && sha256sum "$f" > "${f}.sha256"
+            done
+          )
           
           # Rename Debian package
           if [ "${{ matrix.arch }}" = "aarch64" ]; then
