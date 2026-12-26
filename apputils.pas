@@ -497,78 +497,40 @@ begin
 
 
 
-  if IsRunningInFlatpak then
-  begin
-    if not FileExists('/usr/lib/extensions/vulkan/MangoHud/lib/x86_64-linux-gnu/libMangoHud.so') and
-       not FileExists('/usr/lib/extensions/vulkan/MangoHud/lib/i386-linux-gnu/libMangoHud.so') and
-       not FileExists('/app/lib/extensions/vulkan/MangoHud/lib/x86_64-linux-gnu/libMangoHud.so') and
-       not FileExists('/app/lib/extensions/vulkan/MangoHud/lib/i386-linux-gnu/libMangoHud.so') and
-       not FileExists('/app/lib/extensions/vulkan/MangoHud/manifest.json') and
-       not FileExists('/app/lib/extensions/vulkan/MangoHud/share/vulkan/implicit_layer.d/MangoHud.x86_64.json') then
-      Missing.Add(DEP_MANGOHUD_RUNTIME);
-    if not FileExists('/usr/lib/extensions/vulkan/vkBasalt/lib/x86_64-linux-gnu/vkbasalt/libvkbasalt.so') and
-       not FileExists('/usr/lib/extensions/vulkan/vkBasalt/lib/i386-linux-gnu/vkbasalt/libvkbasalt.so') and
-       not FileExists('/app/lib/extensions/vulkan/vkBasalt/lib/x86_64-linux-gnu/vkbasalt/libvkbasalt.so') and
-       not FileExists('/app/lib/extensions/vulkan/vkBasalt/lib/i386-linux-gnu/vkbasalt/libvkbasalt.so') and
-       not FileExists('/app/lib/extensions/vulkan/vkBasalt/manifest.json') and
-       not FileExists('/app/lib/extensions/vulkan/vkBasalt/share/vulkan/implicit_layer.d/vkBasalt.json') then
-      Missing.Add(DEP_VKBASALT_RUNTIME);
-    if not FileExists('/usr/lib/extensions/vulkan/vkSumi/lib/x86_64-linux-gnu/libVkLayer_vksumi.so') and
-       not FileExists('/usr/lib/extensions/vulkan/vkSumi/lib/i386-linux-gnu/libVkLayer_vksumi.so') and
-       not FileExists('/app/lib/extensions/vulkan/vkSumi/lib/x86_64-linux-gnu/libVkLayer_vksumi.so') and
-       not FileExists('/app/lib/extensions/vulkan/vkSumi/lib/i386-linux-gnu/libVkLayer_vksumi.so') and
-       not FileExists(GetUserDir + '.local/share/vulkan/implicit_layer.d/vksumi.json') and
-       not ((GetEnvironmentVariable('XDG_DATA_HOME') <> '') and FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('XDG_DATA_HOME')) + 'vulkan/implicit_layer.d/vksumi.json')) and
-       not FileExists(GetUserDir + '.local/share/goverlay/layers/vksumi/libVkLayer_vksumi.so') and
-       not ((GetEnvironmentVariable('XDG_DATA_HOME') <> '') and FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('XDG_DATA_HOME')) + 'goverlay/layers/vksumi/libVkLayer_vksumi.so')) then
-      Missing.Add(DEP_VKSUMI_RUNTIME);
-    if not FileExists('/app/lib/extensions/vulkan/lsfgvk/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') and
-       not FileExists('/usr/lib/extensions/vulkan/lsfgvk/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') and
-       not FileExists(GetUserDir + '.local/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') and
-       not ((GetEnvironmentVariable('XDG_DATA_HOME') <> '') and FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('XDG_DATA_HOME')) + 'vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json')) and
-       not FileExists(GetUserDir + '.local/share/goverlay/layers/lsfgvk/liblsfg-vk-layer.so') and
-       not ((GetEnvironmentVariable('XDG_DATA_HOME') <> '') and FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('XDG_DATA_HOME')) + 'goverlay/layers/lsfgvk/liblsfg-vk-layer.so')) then
-      Missing.Add(DEP_LSFGVK);
-  end
-  else
-  begin
-    if not IsCommandAvailable('mangohud') then
-      Missing.Add(DEP_MANGOHUD);
-    if not FileExists('/usr/share/vulkan/implicit_layer.d/vkBasalt.json') and
-       not FileExists('/etc/vulkan/implicit_layer.d/vkBasalt.json') and
-       not FileExists(GetUserDir + '.local/share/vulkan/implicit_layer.d/vkBasalt.json') and
-       not ((GetEnvironmentVariable('XDG_DATA_HOME') <> '') and FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('XDG_DATA_HOME')) + 'vulkan/implicit_layer.d/vkBasalt.json')) and
-       not FileExists(GetUserDir + '.local/lib/vkbasalt/libvkbasalt.so') and
-       not IsLibraryAvailable('libvkbasalt') then
-      Missing.Add(DEP_VKBASALT);
+  if not IsCommandAvailable('mangohud') then
+    Missing.Add(DEP_MANGOHUD);
+  if not FileExists('/usr/share/vulkan/implicit_layer.d/vkBasalt.json') and
+     not FileExists('/etc/vulkan/implicit_layer.d/vkBasalt.json') and
+     not FileExists(GetUserDir + '.local/share/vulkan/implicit_layer.d/vkBasalt.json') and
+     not ((GetEnvironmentVariable('XDG_DATA_HOME') <> '') and FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('XDG_DATA_HOME')) + 'vulkan/implicit_layer.d/vkBasalt.json')) and
+     not FileExists(GetUserDir + '.local/lib/vkbasalt/libvkbasalt.so') and
+     not IsLibraryAvailable('libvkbasalt') then
+    Missing.Add(DEP_VKBASALT);
 
-    // MAKO / lsfg-vk: check Vulkan layer JSON then fall back to library scan or binary
-    if not FileExists('/usr/share/vulkan/implicit_layer.d/VkLayer_MAKO_render.json') and
-       not FileExists('/etc/vulkan/implicit_layer.d/VkLayer_MAKO_render.json') and
-       not FileExists(GetUserDir + '.local/share/vulkan/implicit_layer.d/VkLayer_MAKO_render.json') and
-       not FileExists('/usr/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') and
-       not FileExists('/etc/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') and
-       not FileExists(GetUserDir + '.local/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') and
-       not ((GetEnvironmentVariable('XDG_DATA_HOME') <> '') and FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('XDG_DATA_HOME')) + 'vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json')) and
-       not ((GetEnvironmentVariable('XDG_DATA_HOME') <> '') and FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('XDG_DATA_HOME')) + 'goverlay/layers/lsfgvk/liblsfg-vk-layer.so')) and
-       not FileExists('/app/lib/extensions/vulkan/lsfgvk/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') and
-       not FileExists('/usr/lib/extensions/vulkan/lsfgvk/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') and
-       not FileExists('/usr/share/vulkan/implicit_layer.d/VkLayer_LS_frame_generation.json') and
-       not FileExists('/etc/vulkan/implicit_layer.d/VkLayer_LS_frame_generation.json') and
-       not FileExists('/usr/share/vulkan/implicit_layer.d/VkLayer_LSFGVK.json') and
-       not FileExists('/etc/vulkan/implicit_layer.d/VkLayer_LSFGVK.json') and
-       not FileExists(GetUserDir + '.local/share/vulkan/implicit_layer.d/VkLayer_LS_frame_generation.json') and
-       not FileExists(GetUserDir + '.local/share/vulkan/implicit_layer.d/VkLayer_LSFGVK.json') and
-       not IsLibraryAvailable('libVkLayer_MAKO_render') and
-       not IsLibraryAvailable('liblsfg-vk-layer') and
-       not IsLibraryAvailable('liblsfg-vk') and
-       not IsLibraryAvailable('libVkLayer_LSFGVK') and
-       not IsCommandAvailable('lsfg-vk-cli') and
-       not IsCommandAvailable('mako-cli') and
-       not IsCommandAvailable('mako-ui') and
-       not IsCommandAvailable('lsfg-vk-ui') then
-      Missing.Add(DEP_LSFGVK);
-  end;
+  // MAKO / lsfg-vk: check Vulkan layer JSON then fall back to library scan or binary
+  if not FileExists('/usr/share/vulkan/implicit_layer.d/VkLayer_MAKO_render.json') and
+     not FileExists('/etc/vulkan/implicit_layer.d/VkLayer_MAKO_render.json') and
+     not FileExists(GetUserDir + '.local/share/vulkan/implicit_layer.d/VkLayer_MAKO_render.json') and
+     not FileExists('/usr/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') and
+     not FileExists('/etc/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') and
+     not FileExists(GetUserDir + '.local/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') and
+     not ((GetEnvironmentVariable('XDG_DATA_HOME') <> '') and FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('XDG_DATA_HOME')) + 'vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json')) and
+     not ((GetEnvironmentVariable('XDG_DATA_HOME') <> '') and FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('XDG_DATA_HOME')) + 'goverlay/layers/lsfgvk/liblsfg-vk-layer.so')) and
+     not FileExists('/usr/share/vulkan/implicit_layer.d/VkLayer_LS_frame_generation.json') and
+     not FileExists('/etc/vulkan/implicit_layer.d/VkLayer_LS_frame_generation.json') and
+     not FileExists('/usr/share/vulkan/implicit_layer.d/VkLayer_LSFGVK.json') and
+     not FileExists('/etc/vulkan/implicit_layer.d/VkLayer_LSFGVK.json') and
+     not FileExists(GetUserDir + '.local/share/vulkan/implicit_layer.d/VkLayer_LS_frame_generation.json') and
+     not FileExists(GetUserDir + '.local/share/vulkan/implicit_layer.d/VkLayer_LSFGVK.json') and
+     not IsLibraryAvailable('libVkLayer_MAKO_render') and
+     not IsLibraryAvailable('liblsfg-vk-layer') and
+     not IsLibraryAvailable('liblsfg-vk') and
+     not IsLibraryAvailable('libVkLayer_LSFGVK') and
+     not IsCommandAvailable('lsfg-vk-cli') and
+     not IsCommandAvailable('mako-cli') and
+     not IsCommandAvailable('mako-ui') and
+     not IsCommandAvailable('lsfg-vk-ui') then
+    Missing.Add(DEP_LSFGVK);
 
 
   if not IsCommandAvailable('7z') then
@@ -578,17 +540,11 @@ begin
   if not IsCommandAvailable('git') then
     Missing.Add(DEP_GIT);
 
-  if not IsRunningInFlatpak then
-  begin
-    if not IsCommandAvailable('protontricks') then
-      Missing.Add(DEP_PROTONTRICKS);
-  end;
+  if not IsCommandAvailable('protontricks') then
+    Missing.Add(DEP_PROTONTRICKS);
 
-  if not IsRunningInFlatpak then
-  begin
-    if not IsCommandAvailable('gamemoderun') then
-      Missing.Add(DEP_GAMEMODE);
-  end;
+  if not IsCommandAvailable('gamemoderun') then
+    Missing.Add(DEP_GAMEMODE);
 
   {$IFDEF LCLqt6}
   if not IsLibraryAvailable('libQt6Pas') then

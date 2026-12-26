@@ -1367,11 +1367,6 @@ var
   S: TStringList;
 begin
   Result := '';
-  if IsRunningInFlatpak then
-  begin
-    Result := ReadFlatpakExtensionVersion('MangoHud');
-    Exit;
-  end;
   P := TProcess.Create(nil);
   try
     P.Executable := FindDefaultExecutablePath('sh');
@@ -1395,11 +1390,6 @@ var
   S: TStringList;
 begin
   Result := '';
-  if IsRunningInFlatpak then
-  begin
-    Result := ReadFlatpakExtensionVersion('vkBasalt');
-    Exit;
-  end;
   P := TProcess.Create(nil);
   try
     P.Executable := FindDefaultExecutablePath('sh');
@@ -1426,11 +1416,6 @@ var
   LocalVer: string;
 begin
   Result := '';
-  if IsRunningInFlatpak then
-  begin
-    Result := ReadFlatpakExtensionVersion('vkPost');
-    Exit;
-  end;
   LocalVer := ReadLocalVkPostVersion;
   if LocalVer <> '' then
   begin
@@ -1470,7 +1455,6 @@ begin
     Exit(LocalVer);
 
   // 2. Fall back to package managers for system-wide installs
-  if IsRunningInFlatpak then Exit;
   P := TProcess.Create(nil);
   try
     P.Executable := FindDefaultExecutablePath('sh');
@@ -1497,12 +1481,6 @@ begin
   LsVer := GetLsfgVkInstalledVersion;
   if LsVer <> '' then
     Exit(LsVer);
-  if IsRunningInFlatpak then
-  begin
-    LsVer := ReadFlatpakExtensionVersion('lsfgvk');
-    if LsVer <> '' then
-      Exit(LsVer);
-  end;
   if IsLsfgVkInstalled then
     Exit('installed');
 
@@ -1589,7 +1567,6 @@ begin
     Exit(LocalVer);
 
   // 2. Fall back to package managers for system-wide installs
-  if IsRunningInFlatpak then Exit;
   P := TProcess.Create(nil);
   try
     P.Executable := FindDefaultExecutablePath('sh');

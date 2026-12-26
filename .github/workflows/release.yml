@@ -87,84 +87,9 @@ jobs:
           path: "dist"
           retention-days: 1
 
-  build-flatpak:
-    name: Build Flatpak Bundle (${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-latest
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-
-      - name: Install Flatpak and flatpak-builder
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder libarchive-tools
-
-      - name: Add Flathub repository
-        run: |
-          sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-
-      - name: Install Flatpak SDK and runtime
-        run: |
-          sudo flatpak install -y flathub org.kde.Platform//6.11 org.kde.Sdk//6.11
-          sudo flatpak install -y flathub io.qt.qtwebengine.BaseApp//6.11
-          sudo flatpak install -y flathub org.freedesktop.Sdk.Extension.freepascal//25.08
-
-      - name: Build Flatpak
-        run: |
-          # Copy patch file to the flatpak directory so flatpak-builder can resolve it
-          cp path_fix.patch flatpak/path_fix.patch
-          
-          # Dynamically update the manifest to point to the released tag and commit
-          sed -i "s/tag: .*/tag: ${{ github.ref_name }}/" flatpak/io.github.benjamimgois.goverlay.yml
-          sed -i "s/commit: .*/commit: ${{ github.sha }}/" flatpak/io.github.benjamimgois.goverlay.yml
-
-          flatpak-builder \
-            --force-clean \
-            --repo=flatpak-repo \
-            --disable-rofiles-fuse \
-            --ccache \
-            --state-dir=.flatpak-builder \
-            flatpak-build \
-            flatpak/io.github.benjamimgois.goverlay.yml
-
-      - name: Create Flatpak bundle
-        run: |
-          flatpak build-bundle \
-            flatpak-repo \
-            goverlay-${{ github.ref_name }}-${{ matrix.arch }}.flatpak \
-            io.github.benjamimgois.goverlay
-
-      - name: Rename and organize Flatpak bundle
-        run: |
-          TAG_NAME="${{ github.ref_name }}"
-          CLEAN_VERSION="${TAG_NAME#v}"
-          mkdir ./dist
-          
-          if [ "${{ matrix.arch }}" = "amd64" ]; then
-            mv goverlay-${{ github.ref_name }}-amd64.flatpak "./dist/goverlay-${CLEAN_VERSION}-x86_64.flatpak"
-          else
-            mv goverlay-${{ github.ref_name }}-arm64.flatpak "./dist/goverlay-${CLEAN_VERSION}-aarch64.flatpak"
-          fi
-
-      - name: Upload bundle as artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: stable-flatpak-${{ matrix.arch }}
-          path: "dist"
-          retention-days: 1
-
   release:
     name: "Create GitHub Release"
-    needs: [build, build-flatpak]
+    needs: [build]
     permissions:
       actions: write
       contents: write
@@ -178,16 +103,6 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: stable-packages-aarch64
-          path: .
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: stable-flatpak-amd64
-          path: .
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: stable-flatpak-arm64
           path: .
 
       - name: Show downloaded artifacts
@@ -221,7 +136,7 @@ jobs:
           GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
         run: |
           shopt -s nullglob
-          ASSETS=(*.AppImage* *.appimage* *.deb *.rpm *.flatpak)
+          ASSETS=(*.AppImage* *.appimage* *.deb *.rpm)
           if [ ${#ASSETS[@]} -gt 0 ]; then
             gh release upload "$GITHUB_REF_NAME" "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
           fi
@@ -241,7 +156,6 @@ jobs:
             *.appimage*
             *.deb
             *.rpm
-            *.flatpak
         env:
           GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
 

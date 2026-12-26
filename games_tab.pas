@@ -2145,10 +2145,7 @@ var
   SR: TSearchRec;
   i: Integer;
 begin
-  if IsRunningInFlatpak then
-    HomeDir := IncludeTrailingPathDelimiter(GetUserDir)
-  else
-    HomeDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME'));
+  HomeDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME'));
   if Trim(HomeDir) = PathDelim then
     HomeDir := IncludeTrailingPathDelimiter(GetUserDir);
 
@@ -2188,10 +2185,7 @@ procedure TGamesTabHelper.DiscoverHeroicGames(var AGames: TGameDiscoveryArray);
 var
   HomeDir: string;
 begin
-  if IsRunningInFlatpak then
-    HomeDir := IncludeTrailingPathDelimiter(GetUserDir)
-  else
-    HomeDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME'));
+  HomeDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME'));
   if Trim(HomeDir) = PathDelim then
     HomeDir := IncludeTrailingPathDelimiter(GetUserDir);
 
@@ -2203,10 +2197,7 @@ procedure TGamesTabHelper.DiscoverFaugusGames(var AGames: TGameDiscoveryArray);
 var
   HomeDir: string;
 begin
-  if IsRunningInFlatpak then
-    HomeDir := IncludeTrailingPathDelimiter(GetUserDir)
-  else
-    HomeDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME'));
+  HomeDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME'));
   if Trim(HomeDir) = PathDelim then
     HomeDir := IncludeTrailingPathDelimiter(GetUserDir);
 
@@ -2772,10 +2763,7 @@ begin
     FGamesLoaded := True;
     InvalidateModMarkerCache;
 
-    if IsRunningInFlatpak then
-      FBuildHomeDir := IncludeTrailingPathDelimiter(GetUserDir)
-    else
-      FBuildHomeDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME'));
+    FBuildHomeDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME'));
     FBuildCacheDir := IncludeTrailingPathDelimiter(GetGOverlayCacheDir()) + 'covers/';
     ForceDirectories(FBuildCacheDir);
     FBuildNonSteamCacheDir := IncludeTrailingPathDelimiter(GetGOverlayCacheDir()) + 'nonsteam_covers/';
@@ -2908,10 +2896,7 @@ begin
 
   InvalidateModMarkerCache;
 
-  if IsRunningInFlatpak then
-    HomeDir := IncludeTrailingPathDelimiter(GetUserDir)
-  else
-    HomeDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME'));
+  HomeDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME'));
   CacheDir := IncludeTrailingPathDelimiter(GetGOverlayCacheDir()) + 'covers/';
   ForceDirectories(CacheDir);
   NonSteamCacheDir := IncludeTrailingPathDelimiter(GetGOverlayCacheDir()) + 'nonsteam_covers/';
@@ -4874,10 +4859,7 @@ begin
     CardPanel := FRightClickedCard;
     if not GetCardGameInfo(CardPanel, GameName, SubPath, AppId) then Exit;
 
-    if IsRunningInFlatpak then
-      HomeDir := IncludeTrailingPathDelimiter(GetUserDir)
-    else
-      HomeDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME'));
+    HomeDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME'));
 
     CustomCacheDir := IncludeTrailingPathDelimiter(GetGOverlayCacheDir()) + 'custom_covers/';
     NonSteamCacheDir := IncludeTrailingPathDelimiter(GetGOverlayCacheDir()) + 'nonsteam_covers/';

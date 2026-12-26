@@ -61,15 +61,9 @@ end;
 
 function ResolveSharedHostConfigDir(const SubDir: String): String;
 var
-  ConfigHome, HomeDir: String;
+  ConfigHome: String;
 begin
   ConfigHome := GetLiveEnv('HOST_XDG_CONFIG_HOME');
-  if (ConfigHome = '') and (GetLiveEnv('FLATPAK_ID') <> '') then
-  begin
-    HomeDir := GetLiveEnv('HOME');
-    if HomeDir = '' then HomeDir := GetUserDir;
-    ConfigHome := IncludeTrailingPathDelimiter(HomeDir) + '.config';
-  end;
   if ConfigHome = '' then
     ConfigHome := GetLiveEnv('XDG_CONFIG_HOME');
   if ConfigHome = '' then

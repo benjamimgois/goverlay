@@ -4109,9 +4109,6 @@ begin
   else
   begin
     goverlayform.Caption:= 'Goverlay ' + GVERSION + ' (git testing build)';
-    // Add flatpak indicator for non-stable builds in Flatpak mode
-    if IsRunningInFlatpak then
-      goverlayform.Caption:= goverlayform.Caption + ' flatpak';
   end;
 
    // Check for Goverlay updates
@@ -4480,16 +4477,6 @@ begin
 
   // Hide the legacy bottom bar — the floating dock replaces it on all tabs
   goverlaybarPanel.Visible := False;
-
-  // Disable Protontricks button in Flatpak (requires permissions not approved by Flathub)
-  if IsRunningInFlatpak then
-  begin
-    if Assigned(FWinePrefixMenuItem) then
-    begin
-      FWinePrefixMenuItem.Enabled := False;
-      FWinePrefixMenuItem.Hint := 'Protontricks integration is not available in the Flatpak version.';
-    end;
-  end;
 
   // Global Enable button and label are hidden — FGMOD is always used
   geSpeedButton.Visible := False;
@@ -5206,38 +5193,19 @@ begin
   StopCube; // Prevent duplicates
   RestoreIfMaximized;
 
-  if IsRunningInFlatpak then
+  // NATIVE MODE
+  if IsPasCubeAvailable then
+     ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkPostLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + GetGOverlayPackageEnv + GetPasCubeCommand + ' --version "' + GVERSION + '"' + GetPasCubeNicknameParam + ' &')
+  else if IsCommandAvailable('vkcube') then
   begin
-      // FLATPAK MODE
-      if IsPasCubeAvailable then
-         ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkPostLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + GetGOverlayPackageEnv + GetPasCubeCommand + ' --version "' + GVERSION + '"' + GetPasCubeNicknameParam + ' &')
-      else if IsCommandAvailable('vkcube') then
-      begin
-         SendNotification('Goverlay', 'PasCube was not located, using vkcube instead', GetIconFile);
-         if (USERSESSION = 'wayland') and IsCommandAvailable('vkcube-wayland') then
-            ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkPostLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + 'vkcube-wayland &')
-         else
-    ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkPostLaunchEnv + GetVkSumiLaunchEnv + GetVkNemuLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + 'vkcube &');
-      end
-      else
-         SendNotification('Goverlay', 'PasCube and VkCube were not located.', GetIconFile);
+    SendNotification('Goverlay', 'PasCube was not located, using vkcube instead', GetIconFile);
+    if USERSESSION = 'wayland' then
+      ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkPostLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + 'vkcube --wsi wayland &')
+    else
+      ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkPostLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + 'vkcube &');
   end
   else
-  begin
-      // NATIVE MODE
-      if IsPasCubeAvailable then
-         ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkPostLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + GetGOverlayPackageEnv + GetPasCubeCommand + ' --version "' + GVERSION + '"' + GetPasCubeNicknameParam + ' &')
-      else if IsCommandAvailable('vkcube') then
-      begin
-        SendNotification('Goverlay', 'PasCube was not located, using vkcube instead', GetIconFile);
-        if USERSESSION = 'wayland' then
-          ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkPostLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + 'vkcube --wsi wayland &')
-        else
-          ExecuteGUICommandAsync(GetMangoHudLaunchEnv + GetVkBasaltLaunchEnv + GetVkPostLaunchEnv + GetVkSumiLaunchEnv + GetLosslessScalingLaunchEnv + GetTweaksLaunchEnv + 'vkcube &');
-      end
-      else
-         SendNotification('Goverlay', 'PasCube and VkCube were not located.', GetIconFile);
-  end;
+     SendNotification('Goverlay', 'PasCube and VkCube were not located.', GetIconFile);
 end;
 
 procedure Tgoverlayform.StopCube;
@@ -5525,20 +5493,10 @@ begin
   DescLbl := TLabel.Create(Self);
   DescLbl.Parent := Banner;
   DescLbl.Tag := 9995;
-  if IsRunningInFlatpak then
-  begin
-    if AFlatpakCmd <> '' then
-      DescLbl.Caption := 'Missing Flatpak extension. Run:  ' + AFlatpakCmd
-    else
-      DescLbl.Caption := AToolName + ' is not installed or enabled in Component Setup.';
-  end
+  if (ANativePkg = 'reshade') or (ANativePkg = '') then
+    DescLbl.Caption := AToolName + ' runtime is not installed or enabled.'
   else
-  begin
-    if (ANativePkg = 'reshade') or (ANativePkg = '') then
-      DescLbl.Caption := AToolName + ' runtime is not installed or enabled.'
-    else
-      DescLbl.Caption := 'System package not found. Please install ''' + ANativePkg + ''' using your package manager.';
-  end;
+    DescLbl.Caption := 'System package not found. Please install ''' + ANativePkg + ''' using your package manager.';
   DescLbl.Font.Size := 9;
   DescLbl.Font.Color := SubTextClr;
   DescLbl.Transparent := True;
@@ -5849,8 +5807,7 @@ begin
                    IsActivePageMangoHudNext;
   
   // Show the menu item only on MangoHud tabs
-  // Also hide it if running in Flatpak as per user request (might change in future)
-  globalenableMenuItem.Visible := IsMangoHudTab and (not IsRunningInFlatpak);
+  globalenableMenuItem.Visible := IsMangoHudTab;
 end;
 
 
@@ -7635,13 +7592,6 @@ var
   Response: Integer;
   UdevFile: string;
 begin
-  // Check if running in Flatpak - cannot modify /sys permissions
-  if IsRunningInFlatpak then
-  begin
-    ShowMessage(rsIntelFixNoFlatpak);
-    Exit;
-  end;
-
   UdevFile := '/etc/udev/rules.d/70-intel-rapl.rules';
 
   if FileExists(UdevFile) then
@@ -9087,26 +9037,8 @@ begin
 end;
 
 procedure Tgoverlayform.gamemodeCheckBoxClick(Sender: TObject);
-var
-  DialogResult: Integer;
 begin
   if FLoadingConfig then Exit;
-
-  // Only show warning in Flatpak when checkbox is being checked (enabled)
-  if IsRunningInFlatpak and gamemodeCheckBox.Checked then
-  begin
-    DialogResult := MessageDlg(
-      rsGameModeTitle,
-      rsGameModeFlatpakPrompt,
-      mtWarning,
-      [mbYes, mbNo],
-      0
-    );
-
-    // If user clicked No, uncheck the checkbox
-    if DialogResult = mrNo then
-      gamemodeCheckBox.Checked := False;
-  end;
 end;
 
 procedure Tgoverlayform.cpupowerCheckBoxClick(Sender: TObject);
@@ -9118,7 +9050,6 @@ begin
   if FLoadingConfig then Exit;
   if not cpupowerCheckBox.Checked then Exit;
   if not IsIntelCPU then Exit;
-  if IsRunningInFlatpak then Exit;
 
   TargetFile := '/sys/class/powercap/intel-rapl:0/energy_uj';
   if not FileExists(TargetFile) then Exit; // Non-Intel or RAPL not supported
@@ -9216,12 +9147,6 @@ var
   IsSteamRunning: Boolean;
   TargetExe: string;
 begin
-  if IsRunningInFlatpak then
-  begin
-    ShowMessage(rsSteamShortcutFlatpakInfo);
-    Exit;
-  end;
-
   IsSteamRunning := IsProcessRunningPure('steam');
   if IsSteamRunning then
   begin
@@ -10650,10 +10575,7 @@ var
   end;
 
 begin
-  if IsRunningInFlatpak then
-    HomeDir := IncludeTrailingPathDelimiter(GetUserDir)  // real user home via getpwuid
-  else
-    HomeDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME'));
+  HomeDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME'));
 
   // Native Steam
   AddLibrary(HomeDir + '.local/share/Steam/steamapps');

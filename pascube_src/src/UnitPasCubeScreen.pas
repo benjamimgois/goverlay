@@ -6288,9 +6288,7 @@ function TPasCubeScreen.GetPackageType: String;
 begin
   Result := GetEnvironmentVariable('GOVERLAY_PACKAGE_TYPE');
   if Result = '' then begin
-    if GetEnvironmentVariable('FLATPAK_ID') <> '' then
-      Result := 'flatpak'
-    else if GetEnvironmentVariable('APPIMAGE') <> '' then
+    if GetEnvironmentVariable('APPIMAGE') <> '' then
       Result := 'appimage'
     else
       Result := 'native';

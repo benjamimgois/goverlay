@@ -394,12 +394,7 @@ begin
         if Lbl.Font.Bold then
           Lbl.Caption := ToolName + ' is not installed'
         else if Lbl.Caption <> '⚠️' then
-        begin
-          if IsRunningInFlatpak then
-            Lbl.Caption := ToolName + ' is not installed or enabled in Component Setup.'
-          else
-            Lbl.Caption := ToolName + ' runtime is not installed or enabled.';
-        end;
+          Lbl.Caption := ToolName + ' runtime is not installed or enabled.';
       end;
     end;
     FForm.FOptiMissingBanner.Parent := FForm.FOsBgPanel;

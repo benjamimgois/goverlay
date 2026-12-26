@@ -49,41 +49,9 @@ implementation
 { Tprotontricksform }
 
 // Helper procedure to configure TProcess for protontricks execution.
-// Strategy: native binary first; in Flatpak mode use flatpak-spawn --host.
-// In Flatpak mode, uses flatpak-spawn --host to reach the host system.
 procedure ConfigureProtontricksProcess(AProcess: TProcess);
-var
-  HomeDir: String;
 begin
-  if not IsRunningInFlatpak then
-  begin
-    // Native mode: just use protontricks directly
-    AProcess.Executable := 'protontricks';
-  end
-  else
-  begin
-    // Flatpak mode: use flatpak-spawn --host to break out of the sandbox.
-    //
-    // We do NOT try to auto-detect protontricks location because it is often
-    // installed in ~/.local/bin/ (pip) which is not visible via /run/host/*.
-    // We always call flatpak-spawn --host protontricks and let the host's
-    // PATH resolve it.
-    //
-    // IMPORTANT: reset XDG env vars that Flatpak overrides so protontricks
-    // finds Steam at ~/.local/share/Steam instead of the sandbox path.
-    HomeDir := GetEnvironmentVariable('HOME');
-
-    AProcess.Executable := 'flatpak-spawn';
-    AProcess.Parameters.Add('--host');
-
-    // Restore XDG base directories to standard host values
-    AProcess.Parameters.Add('--env=XDG_DATA_HOME=' + HomeDir + '/.local/share');
-    AProcess.Parameters.Add('--env=XDG_CONFIG_HOME=' + HomeDir + '/.config');
-    AProcess.Parameters.Add('--env=XDG_CACHE_HOME=' + HomeDir + '/.cache');
-
-    // Always call protontricks directly — let host PATH find it
-    AProcess.Parameters.Add('protontricks');
-  end;
+  AProcess.Executable := 'protontricks';
 end;
 
 procedure Tprotontricksform.SetupProtontricksProcess(AProcess: TProcess);
@@ -462,21 +430,6 @@ begin
   finally
     AProcess.Free;
     OutputLines.Free;
-  end;
-
-  // In Flatpak mode, show a hint when games on external drives show 'unknown'.
-  // The sandbox cannot access drives outside ~/. Users can grant access via Flatseal.
-  if IsRunningInFlatpak and (GamesFound > 0) then
-  begin
-    HasUnknown := False;
-    for k := 0 to gamesListView.Items.Count - 1 do
-      if gamesListView.Items[k].SubItems[1] = 'unknown' then
-      begin
-        HasUnknown := True;
-        Break;
-      end;
-    if HasUnknown then
-      statusLabel.Caption := '⚠ Games on external drives show "unknown". Grant access via Flatseal → Filesystem.';
   end;
 end;
 

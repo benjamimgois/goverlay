@@ -55,13 +55,6 @@ resourcestring
 
   // Intel CPU power fix
   rsIntelFixTitle = 'Intel CPU Power Fix';
-  rsIntelFixNoFlatpak = 'Intel CPU power monitoring fix is not available directly inside Flatpak.'
-    + LineEnding + LineEnding
-    + 'Flatpak applications cannot modify system file permissions in /sys/.'
-    + LineEnding + LineEnding
-    + 'To apply this fix, run the following command in a terminal on your host system:'
-    + LineEnding + LineEnding
-    + 'echo ''ACTION=="add|change", SUBSYSTEM=="powercap", KERNEL=="intel-rapl*", RUN+="/bin/chmod o+r /sys/%p/energy_uj"'' | sudo tee /etc/udev/rules.d/70-intel-rapl.rules && sudo udevadm control --reload-rules && sudo udevadm trigger';
   rsIntelFixRemovePrompt = 'The persistent udev rule fix is currently active.'
     + LineEnding + LineEnding + 'Do you want to disable and remove it?';
   rsIntelFixRemoved = 'Persistent udev rule removed. Please reboot to restore default permissions.';
@@ -109,23 +102,7 @@ resourcestring
   rsMhThemesNavHint = 'Arrows/D-Pad Navigate · Enter Apply Theme · PgUp/PgDn Scroll';
   rsMhThemesBuiltin = 'Built-in';
 
-  // GameMode
-  rsGameModeTitle = 'GameMode Warning';
-  rsGameModeFlatpakPrompt = 'You are running Goverlay in Flatpak. GameMode must be '
-    + 'installed on your host system for this feature to work.' + LineEnding + LineEnding
-    + 'If GameMode is not installed, games may fail to launch.' + LineEnding + LineEnding
-    + 'Do you want to continue?';
-
   // Steam shortcut
-  rsSteamShortcutFlatpakInfo = 'To add Goverlay to your Steam Library in Desktop Mode:' + LineEnding + LineEnding
-    + 'Method 1 (Application Menu):' + LineEnding
-    + '1. Open the Application Launcher (bottom-left corner).' + LineEnding
-    + '2. Locate Goverlay under System, Utilities, or Games.' + LineEnding
-    + '3. Right-click on Goverlay and select "Add to Steam".' + LineEnding + LineEnding
-    + 'Method 2 (Steam Client):' + LineEnding
-    + '1. In Steam, click "Games" in the top menu.' + LineEnding
-    + '2. Select "Add a Non-Steam Game to My Library...".' + LineEnding
-    + '3. Choose Goverlay from the list and click "Add Selected Programs".';
   rsSteamRunning = 'Steam is currently running. Please close Steam completely '
     + '(Steam -> Exit) before creating the shortcut, as Steam will overwrite and '
     + 'discard any changes when it exits.';

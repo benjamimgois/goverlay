@@ -1197,7 +1197,7 @@ begin
     if Assigned(FHelper.FLsAfmfInstallBtn) then
     begin
       FHelper.FLsAfmfInstallBtn.Caption := 'Install update';
-      FHelper.FLsAfmfInstallBtn.Visible := not IsRunningInFlatpak;
+      FHelper.FLsAfmfInstallBtn.Visible := True;
       FHelper.FLsAfmfInstallBtn.Enabled := True;
     end;
     FHelper.UpdateStatusCard;
@@ -1574,12 +1574,7 @@ begin
         if Lbl.Font.Bold then
           Lbl.Caption := ToolName + ' is not installed'
         else if Lbl.Caption <> '⚠️' then
-        begin
-          if IsRunningInFlatpak then
-            Lbl.Caption := ToolName + ' is not installed or enabled in Component Setup.'
-          else
-            Lbl.Caption := ToolName + ' runtime is not installed or enabled.';
-        end;
+          Lbl.Caption := ToolName + ' runtime is not installed or enabled.';
       end;
     end;
     Tgoverlayform(FForm).FLosslessMissingBanner.Parent := FLsBgPanel;
@@ -2085,7 +2080,7 @@ begin
       if Assigned(FLsAfmfInstallBtn) then
       begin
         FLsAfmfInstallBtn.Caption := 'Install update';
-        FLsAfmfInstallBtn.Visible := not IsRunningInFlatpak;
+        FLsAfmfInstallBtn.Visible := True;
         FLsAfmfInstallBtn.Enabled := True;
       end;
     end
@@ -2108,7 +2103,7 @@ begin
     if Assigned(FLsAfmfInstallBtn) then
     begin
       FLsAfmfInstallBtn.Caption := 'Install runtime';
-      FLsAfmfInstallBtn.Visible := not IsRunningInFlatpak;
+      FLsAfmfInstallBtn.Visible := True;
       FLsAfmfInstallBtn.Enabled := True;
     end;
   end;
@@ -5367,7 +5362,7 @@ begin
     TLsfgVkCheckUpdateThread.Create(Self).Start;
   end;
 
-  if not FAfmfCheckingUpdate and not FAfmfUpdateCheckedThisSession and not IsRunningInFlatpak then
+  if not FAfmfCheckingUpdate and not FAfmfUpdateCheckedThisSession then
   begin
     FAfmfCheckingUpdate := True;
     FAfmfUpdateCheckedThisSession := True;

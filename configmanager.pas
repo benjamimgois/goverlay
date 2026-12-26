@@ -718,24 +718,12 @@ begin
 end;
 
 // ============================================================================
-// XDG / Flatpak-Aware Path Helpers
+// XDG Path Helpers
 // ============================================================================
 
 class function TConfigManager.GetHostConfigDir: string;
-var
-  HomeDir: string;
 begin
-  // When running inside Flatpak, HOST_XDG_CONFIG_HOME points to the real
-  // host config directory so we can read/write configs that are visible to
-  // native (non-Flatpak) applications.
   Result := GetLiveEnv('HOST_XDG_CONFIG_HOME');
-  if (Result = '') and (GetLiveEnv('FLATPAK_ID') <> '') then
-  begin
-    HomeDir := GetLiveEnv('HOME');
-    if HomeDir = '' then
-      HomeDir := GetUserDir;
-    Result := IncludeTrailingPathDelimiter(HomeDir) + '.config';
-  end;
   if Result = '' then
     Result := GetLiveEnv('XDG_CONFIG_HOME');
   if Result = '' then

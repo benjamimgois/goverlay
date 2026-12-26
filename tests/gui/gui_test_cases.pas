@@ -10372,30 +10372,15 @@ begin
     goverlayform.cpupowerCheckBox.Checked := True;
     goverlayform.cpupowerCheckBoxClick(nil);
     AssertTrue('cpupowerCheckBox remains checked during loading', goverlayform.cpupowerCheckBox.Checked);
-
-    // 2. When simulated in Flatpak and FLoadingConfig is False
-    goverlayform.FLoadingConfig := False;
-    FFlatpakOverrideForTest := 1;
-    AssertTrue('IsRunningInFlatpak is True when overridden', IsRunningInFlatpak);
-
-    // Clicking cpupowerCheckBox in Flatpak exits early and does not invoke dialog
-    goverlayform.cpupowerCheckBox.Checked := True;
-    goverlayform.cpupowerCheckBoxClick(nil);
-    AssertTrue('cpupowerCheckBox remains checked in Flatpak without dialog loop', goverlayform.cpupowerCheckBox.Checked);
   finally
     goverlayform.FLoadingConfig := False;
     goverlayform.FIntelCpuOverrideForTest := -1;
-    FFlatpakOverrideForTest := -1;
   end;
 end;
 
 procedure TGoverlayGuiTests.TestGameModeWarningSuppressedOnConfigLoad;
 begin
   try
-    // Set Flatpak mode
-    FFlatpakOverrideForTest := 1;
-    AssertTrue('IsRunningInFlatpak is True', IsRunningInFlatpak);
-
     // When FLoadingConfig is True, checking gamemode does not show warning dialog or uncheck
     goverlayform.FLoadingConfig := True;
     goverlayform.gamemodeCheckBox.Checked := True;
@@ -10404,7 +10389,6 @@ begin
   finally
     goverlayform.FLoadingConfig := False;
     goverlayform.gamemodeCheckBox.Checked := False;
-    FFlatpakOverrideForTest := -1;
   end;
 end;
 

@@ -319,15 +319,6 @@ type
     procedure TestFindMainLinuxExecutable;
   end;
 
-  TFlatpakPathAlignmentTests = class(TTestCase)
-  published
-    procedure TestSharedHostConfigAlignedInsideFlatpak;
-    procedure TestAppDataAlignedToXdgDataHomeInsideFlatpak;
-    procedure TestAppCacheAlignedToXdgCacheHomeInsideFlatpak;
-    procedure TestUserConfigDirHonorsNonExistentXdgConfigHome;
-    procedure TestHostXdgOverridesHonored;
-  end;
-
   TGamesIndexAndIdentityTests = class(TTestCase)
   published
     procedure TestIsGenericUmuId;
@@ -10077,139 +10068,6 @@ begin
     FindMainLinuxExecutable(BaseDir + '_does_not_exist'));
 end;
 
-{ TFlatpakPathAlignmentTests }
-
-procedure TFlatpakPathAlignmentTests.TestSharedHostConfigAlignedInsideFlatpak;
-var
-  OldFlatpakId, OldHostCfg, OldXdgCfg, HomeDir: string;
-begin
-  OldFlatpakId := GetEnvironmentVariable('FLATPAK_ID');
-  OldHostCfg := GetEnvironmentVariable('HOST_XDG_CONFIG_HOME');
-  OldXdgCfg := GetEnvironmentVariable('XDG_CONFIG_HOME');
-  HomeDir := GetEnvironmentVariable('HOME');
-  try
-    setenv('FLATPAK_ID', 'io.github.benjamimgois.goverlay', 1);
-    setenv('HOST_XDG_CONFIG_HOME', '', 1);
-    setenv('XDG_CONFIG_HOME', PChar(IncludeTrailingPathDelimiter(HomeDir) + '.var/app/io.github.benjamimgois.goverlay/config'), 1);
-
-    AssertEquals('MangoHud folder aligns with GetMangoHudConfigDir in Flatpak',
-      GetMangoHudConfigDir(), TConfigManager.GetMangoHudFolder);
-    AssertEquals('vkBasalt folder aligns with GetVkBasaltConfigDir in Flatpak',
-      GetVkBasaltConfigDir(), TConfigManager.GetVkBasaltFolder);
-    AssertEquals('MangoHud folder resolves to $HOME/.config/MangoHud',
-      IncludeTrailingPathDelimiter(HomeDir) + '.config/MangoHud', TConfigManager.GetMangoHudFolder);
-  finally
-    setenv('FLATPAK_ID', PChar(OldFlatpakId), 1);
-    setenv('HOST_XDG_CONFIG_HOME', PChar(OldHostCfg), 1);
-    setenv('XDG_CONFIG_HOME', PChar(OldXdgCfg), 1);
-  end;
-end;
-
-procedure TFlatpakPathAlignmentTests.TestAppDataAlignedToXdgDataHomeInsideFlatpak;
-var
-  OldFlatpakId, OldHostData, OldXdgData, SandboxData: string;
-begin
-  OldFlatpakId := GetEnvironmentVariable('FLATPAK_ID');
-  OldHostData := GetEnvironmentVariable('HOST_XDG_DATA_HOME');
-  OldXdgData := GetEnvironmentVariable('XDG_DATA_HOME');
-  SandboxData := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME')) +
-    '.var/app/io.github.benjamimgois.goverlay/data';
-  try
-    setenv('FLATPAK_ID', 'io.github.benjamimgois.goverlay', 1);
-    setenv('HOST_XDG_DATA_HOME', '', 1);
-    setenv('XDG_DATA_HOME', PChar(SandboxData), 1);
-
-    AssertEquals('GetGOverlayDataDir aligns with TConfigManager.GetHostDataDir in Flatpak',
-      IncludeTrailingPathDelimiter(TConfigManager.GetHostDataDir) + 'goverlay',
-      GetGOverlayDataDir());
-    AssertEquals('GetGOverlayDataDir resolves to XDG_DATA_HOME/goverlay',
-      IncludeTrailingPathDelimiter(SandboxData) + 'goverlay',
-      GetGOverlayDataDir());
-  finally
-    setenv('FLATPAK_ID', PChar(OldFlatpakId), 1);
-    setenv('HOST_XDG_DATA_HOME', PChar(OldHostData), 1);
-    setenv('XDG_DATA_HOME', PChar(OldXdgData), 1);
-  end;
-end;
-
-procedure TFlatpakPathAlignmentTests.TestAppCacheAlignedToXdgCacheHomeInsideFlatpak;
-var
-  OldFlatpakId, OldHostCache, OldXdgCache, SandboxCache, CustomCache: string;
-begin
-  OldFlatpakId := GetEnvironmentVariable('FLATPAK_ID');
-  OldHostCache := GetEnvironmentVariable('HOST_XDG_CACHE_HOME');
-  OldXdgCache := GetEnvironmentVariable('XDG_CACHE_HOME');
-  SandboxCache := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME')) +
-    '.var/app/io.github.benjamimgois.goverlay/cache';
-  CustomCache := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME')) + 'custom_host_cache';
-  try
-    setenv('FLATPAK_ID', 'io.github.benjamimgois.goverlay', 1);
-    setenv('HOST_XDG_CACHE_HOME', '', 1);
-    setenv('XDG_CACHE_HOME', PChar(SandboxCache), 1);
-
-    AssertEquals('GetGOverlayCacheDir resolves to XDG_CACHE_HOME/goverlay',
-      IncludeTrailingPathDelimiter(SandboxCache) + 'goverlay',
-      GetGOverlayCacheDir());
-
-    setenv('HOST_XDG_CACHE_HOME', PChar(CustomCache), 1);
-    AssertEquals('HOST_XDG_CACHE_HOME honored by GetGOverlayCacheDir',
-      IncludeTrailingPathDelimiter(CustomCache) + 'goverlay',
-      GetGOverlayCacheDir());
-  finally
-    setenv('FLATPAK_ID', PChar(OldFlatpakId), 1);
-    setenv('HOST_XDG_CACHE_HOME', PChar(OldHostCache), 1);
-    setenv('XDG_CACHE_HOME', PChar(OldXdgCache), 1);
-  end;
-end;
-
-procedure TFlatpakPathAlignmentTests.TestUserConfigDirHonorsNonExistentXdgConfigHome;
-var
-  OldXdgCfg, MissingCfg: string;
-begin
-  OldXdgCfg := GetEnvironmentVariable('XDG_CONFIG_HOME');
-  MissingCfg := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME')) +
-    'definitely_nonexistent_xdg_config_home';
-  try
-    if DirectoryExists(MissingCfg) then
-      RemoveDir(MissingCfg);
-    setenv('XDG_CONFIG_HOME', PChar(MissingCfg), 1);
-
-    AssertEquals('TConfigManager.GetGoverlayFolder honors non-existent XDG_CONFIG_HOME',
-      IncludeTrailingPathDelimiter(MissingCfg) + 'goverlay', TConfigManager.GetGoverlayFolder);
-    AssertEquals('overlay_utils.GetUserConfigDir honors non-existent XDG_CONFIG_HOME',
-      MissingCfg, overlay_utils.GetUserConfigDir());
-  finally
-    setenv('XDG_CONFIG_HOME', PChar(OldXdgCfg), 1);
-  end;
-end;
-
-procedure TFlatpakPathAlignmentTests.TestHostXdgOverridesHonored;
-var
-  OldFlatpakId, OldHostCfg, OldHostData, CustomCfg, CustomData: string;
-begin
-  OldFlatpakId := GetEnvironmentVariable('FLATPAK_ID');
-  OldHostCfg := GetEnvironmentVariable('HOST_XDG_CONFIG_HOME');
-  OldHostData := GetEnvironmentVariable('HOST_XDG_DATA_HOME');
-  CustomCfg := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME')) + 'custom_host_cfg';
-  CustomData := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME')) + 'custom_host_data';
-  try
-    setenv('FLATPAK_ID', 'io.github.benjamimgois.goverlay', 1);
-    setenv('HOST_XDG_CONFIG_HOME', PChar(CustomCfg), 1);
-    setenv('HOST_XDG_DATA_HOME', PChar(CustomData), 1);
-
-    AssertEquals('HOST_XDG_CONFIG_HOME honored by TConfigManager',
-      IncludeTrailingPathDelimiter(CustomCfg) + 'MangoHud', TConfigManager.GetMangoHudFolder);
-    AssertEquals('HOST_XDG_CONFIG_HOME honored by GetMangoHudConfigDir',
-      IncludeTrailingPathDelimiter(CustomCfg) + 'MangoHud', GetMangoHudConfigDir());
-    AssertEquals('HOST_XDG_DATA_HOME honored by GetGOverlayDataDir',
-      IncludeTrailingPathDelimiter(CustomData) + 'goverlay', GetGOverlayDataDir());
-  finally
-    setenv('FLATPAK_ID', PChar(OldFlatpakId), 1);
-    setenv('HOST_XDG_CONFIG_HOME', PChar(OldHostCfg), 1);
-    setenv('HOST_XDG_DATA_HOME', PChar(OldHostData), 1);
-  end;
-end;
-
 { TGamesIndexAndIdentityTests }
 
 procedure TGamesIndexAndIdentityTests.TestIsGenericUmuId;
@@ -14536,7 +14394,6 @@ initialization
   RegisterTest(TGoverlayLogicTests);
   RegisterTest(TOptiScalerNightlyUpdateTests);
   RegisterTest(TNonSteamDiscoveryTests);
-  RegisterTest(TFlatpakPathAlignmentTests);
   RegisterTest(TGamesIndexAndIdentityTests);
   RegisterTest(TBgmodUnifiedLauncherTests);
   RegisterTest(TTzGuardTests);

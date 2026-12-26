@@ -10,7 +10,6 @@ uses
 const
   // Values of GOVERLAY_PACKAGE_TYPE, read by the launcher and by bgmod.
   // They are identifiers, not the wording shown on the Home tab.
-  GOVERLAY_PKG_FLATPAK  = 'flatpak';
   GOVERLAY_PKG_APPIMAGE = 'appimage';
   GOVERLAY_PKG_NATIVE   = 'native';
 
@@ -29,14 +28,6 @@ type
   /// RDNA GPU Architecture generations for Neural Rendering
   /// </summary>
   TRDNAArchitecture = (rdnaUnsupported, rdna3, rdna4);
-
-/// <summary>
-/// Detects if the application is running inside a Flatpak sandbox
-/// </summary>
-/// <returns>True if running in Flatpak, False otherwise</returns>
-var
-  FFlatpakOverrideForTest: Integer = -1; // -1: auto, 0: force false, 1: force true
-function IsRunningInFlatpak: Boolean;
 
 /// <summary>
 /// Checks if a command is available in the system PATH
@@ -214,11 +205,11 @@ function IsNerdFontInstalled: Boolean;
 /// <summary>
 /// Gets the GOverlay packaging identifier used by the launcher scripts
 /// </summary>
-/// <returns>GOVERLAY_PKG_FLATPAK, GOVERLAY_PKG_APPIMAGE or GOVERLAY_PKG_NATIVE</returns>
+/// <returns>GOVERLAY_PKG_APPIMAGE or GOVERLAY_PKG_NATIVE</returns>
 function GetGOverlayPackageType: string;
 
 /// <summary>
-/// Gets GOverlay installation type (Flatpak, AppImage, or Native) for display
+/// Gets GOverlay installation type (AppImage or Native) for display
 /// </summary>
 /// <returns>String indicating installation type</returns>
 function GetGOverlayInstallationType: string;
@@ -280,13 +271,6 @@ begin
   Output := Trim(Output);
 end;
 
-function IsRunningInFlatpak: Boolean;
-begin
-  if FFlatpakOverrideForTest = 1 then Exit(True);
-  if FFlatpakOverrideForTest = 0 then Exit(False);
-  Result := (GetEnvironmentVariable('FLATPAK_ID') <> '') or FileExists('/.flatpak-info');
-end;
-
 function IsCommandAvailable(const CommandName: string): Boolean;
 var
   Output: string;
@@ -312,26 +296,7 @@ var
   i: Integer;
   HostPath: string;
 begin
-  Result := False;
-  
-  // If not in Flatpak, use regular command check
-  if not IsRunningInFlatpak then
-  begin
-    Result := IsCommandAvailable(CommandName);
-    Exit;
-  end;
-  
-  // In Flatpak: check common host paths directly via filesystem
-  // The host /usr is typically mounted at /run/host/usr in Flatpak
-  for i := Low(HostPaths) to High(HostPaths) do
-  begin
-    HostPath := '/run/host' + HostPaths[i] + CommandName;
-    if FileExists(HostPath) then
-    begin
-      Result := True;
-      Exit;
-    end;
-  end;
+  Result := IsCommandAvailable(CommandName);
 end;
 
 function DetectGPUVendorFromSys: TGPUVendor;
@@ -421,8 +386,7 @@ end;
 
 function DetectGPUVendor: TGPUVendor;
 begin
-  // Use Flatpak-compatible detection if running in sandbox or lspci not available
-  if IsRunningInFlatpak or not IsCommandAvailable('lspci') then
+  if not IsCommandAvailable('lspci') then
     Result := DetectGPUVendorFromSys
   else
     Result := DetectGPUVendorFromLspci;
@@ -762,8 +726,7 @@ end;
 
 function GetNetworkInterfaces: TStringList;
 begin
-  // Use Flatpak-compatible detection if running in sandbox or ip command not available
-  if IsRunningInFlatpak or not IsCommandAvailable('ip') then
+  if not IsCommandAvailable('ip') then
     Result := GetNetworkInterfacesFromSys
   else
     Result := GetNetworkInterfacesFromCommand;
@@ -1489,9 +1452,7 @@ end;
 
 function GetGOverlayPackageType: string;
 begin
-  if IsRunningInFlatpak then
-    Result := GOVERLAY_PKG_FLATPAK
-  else if GetEnvironmentVariable('APPIMAGE') <> '' then
+  if GetEnvironmentVariable('APPIMAGE') <> '' then
     Result := GOVERLAY_PKG_APPIMAGE
   else
     Result := GOVERLAY_PKG_NATIVE;
@@ -1502,9 +1463,7 @@ var
   PkgType: string;
 begin
   PkgType := GetGOverlayPackageType;
-  if PkgType = GOVERLAY_PKG_FLATPAK then
-    Result := 'Flatpak'
-  else if PkgType = GOVERLAY_PKG_APPIMAGE then
+  if PkgType = GOVERLAY_PKG_APPIMAGE then
     Result := 'Appimage'
   else
     Result := 'Native package';

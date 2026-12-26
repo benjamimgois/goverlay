@@ -99,12 +99,6 @@ begin
   Result := GetBGModOriginalEdgePath;
 end;
 
-// Detect if running in Flatpak environment
-function IsRunningInFlatpak: Boolean;
-begin
-  Result := GetEnvironmentVariable('FLATPAK_ID') <> '';
-end;
-
 function GetAppBaseDir: string;
 var
   AppDir, BinaryDir: string;
@@ -450,10 +444,7 @@ begin
   Result := False;
   MigratedCount := 0;
   
-  if IsRunningInFlatpak then
-    OldPath := GetUserDir + '.var/app/io.github.benjamimgois.goverlay/fgmod'
-  else
-    OldPath := GetUserDir + 'fgmod';
+  OldPath := GetUserDir + 'fgmod';
     
   NewPath := GetBGModPath;
   

@@ -341,34 +341,19 @@ function IsMangoHudNextAvailable: Boolean;
 var
   XdgDataHome: string;
 begin
-  if IsRunningInFlatpak then
-  begin
-    Result :=
-      FileExists('/usr/lib/extensions/vulkan/MangoHud/lib/x86_64-linux-gnu/libMangoHud-next.so') or
-      FileExists('/usr/lib/extensions/vulkan/MangoHud/lib/aarch64-linux-gnu/libMangoHud-next.so') or
-      FileExists('/app/lib/extensions/vulkan/MangoHud/lib/x86_64-linux-gnu/libMangoHud-next.so') or
-      FileExists('/app/lib/extensions/vulkan/MangoHud/lib/aarch64-linux-gnu/libMangoHud-next.so') or
-      FileExists('/usr/lib/extensions/vulkan/MangoHud/share/vulkan/implicit_layer.d/MangoHud-next.x86_64.json') or
-      FileExists('/usr/lib/extensions/vulkan/MangoHud/share/vulkan/implicit_layer.d/MangoHud-next.aarch64.json') or
-      FileExists('/app/lib/extensions/vulkan/MangoHud/share/vulkan/implicit_layer.d/MangoHud-next.x86_64.json') or
-      FileExists('/app/lib/extensions/vulkan/MangoHud/share/vulkan/implicit_layer.d/MangoHud-next.aarch64.json');
-  end
-  else
-  begin
-    XdgDataHome := GetEnvironmentVariable('XDG_DATA_HOME');
-    Result :=
-      IsCommandAvailable('mangohud-next') or
-      FileExists('/usr/share/vulkan/implicit_layer.d/MangoHud-next.x86_64.json') or
-      FileExists('/usr/share/vulkan/implicit_layer.d/MangoHud-next.aarch64.json') or
-      FileExists('/etc/vulkan/implicit_layer.d/MangoHud-next.x86_64.json') or
-      FileExists('/etc/vulkan/implicit_layer.d/MangoHud-next.aarch64.json') or
-      FileExists(GetUserDir + '.local/share/vulkan/implicit_layer.d/MangoHud-next.x86_64.json') or
-      FileExists(GetUserDir + '.local/share/vulkan/implicit_layer.d/MangoHud-next.aarch64.json') or
-      ((XdgDataHome <> '') and (
-        FileExists(IncludeTrailingPathDelimiter(XdgDataHome) + 'vulkan/implicit_layer.d/MangoHud-next.x86_64.json') or
-        FileExists(IncludeTrailingPathDelimiter(XdgDataHome) + 'vulkan/implicit_layer.d/MangoHud-next.aarch64.json')
-      ));
-  end;
+  XdgDataHome := GetEnvironmentVariable('XDG_DATA_HOME');
+  Result :=
+    IsCommandAvailable('mangohud-next') or
+    FileExists('/usr/share/vulkan/implicit_layer.d/MangoHud-next.x86_64.json') or
+    FileExists('/usr/share/vulkan/implicit_layer.d/MangoHud-next.aarch64.json') or
+    FileExists('/etc/vulkan/implicit_layer.d/MangoHud-next.x86_64.json') or
+    FileExists('/etc/vulkan/implicit_layer.d/MangoHud-next.aarch64.json') or
+    FileExists(GetUserDir + '.local/share/vulkan/implicit_layer.d/MangoHud-next.x86_64.json') or
+    FileExists(GetUserDir + '.local/share/vulkan/implicit_layer.d/MangoHud-next.aarch64.json') or
+    ((XdgDataHome <> '') and (
+      FileExists(IncludeTrailingPathDelimiter(XdgDataHome) + 'vulkan/implicit_layer.d/MangoHud-next.x86_64.json') or
+      FileExists(IncludeTrailingPathDelimiter(XdgDataHome) + 'vulkan/implicit_layer.d/MangoHud-next.aarch64.json')
+    ));
 end;
 
 function CheckDependencies(out Missing: TStringList): Boolean;
@@ -377,52 +362,8 @@ begin
 
 
 
-  // Check for Flatpak runtimes or native binaries
-  if IsRunningInFlatpak then
-  begin
-    // Flatpak mode: check for .so files in container paths
-    // MangoHud extension (runtime or app extension)
-    if not FileExists('/usr/lib/extensions/vulkan/MangoHud/lib/x86_64-linux-gnu/libMangoHud.so') and
-       not FileExists('/usr/lib/extensions/vulkan/MangoHud/lib/i386-linux-gnu/libMangoHud.so') and
-       not FileExists('/app/lib/extensions/vulkan/MangoHud/lib/x86_64-linux-gnu/libMangoHud.so') and
-       not FileExists('/app/lib/extensions/vulkan/MangoHud/lib/i386-linux-gnu/libMangoHud.so') and
-       not FileExists('/app/lib/extensions/vulkan/MangoHud/manifest.json') and
-       not FileExists('/app/lib/extensions/vulkan/MangoHud/share/vulkan/implicit_layer.d/MangoHud.x86_64.json') then
-      Missing.Add(DEP_MANGOHUD_RUNTIME);
-
-    // vkBasalt extension (runtime or app extension)
-    if not FileExists('/usr/lib/extensions/vulkan/vkBasalt/lib/x86_64-linux-gnu/vkbasalt/libvkbasalt.so') and
-       not FileExists('/usr/lib/extensions/vulkan/vkBasalt/lib/i386-linux-gnu/vkbasalt/libvkbasalt.so') and
-       not FileExists('/app/lib/extensions/vulkan/vkBasalt/lib/x86_64-linux-gnu/vkbasalt/libvkbasalt.so') and
-       not FileExists('/app/lib/extensions/vulkan/vkBasalt/lib/i386-linux-gnu/vkbasalt/libvkbasalt.so') and
-       not FileExists('/app/lib/extensions/vulkan/vkBasalt/manifest.json') and
-       not FileExists('/app/lib/extensions/vulkan/vkBasalt/share/vulkan/implicit_layer.d/vkBasalt.json') then
-      Missing.Add(DEP_VKBASALT_RUNTIME);
-
-    // vkSumi extension or user-space layer
-    if not FileExists('/usr/lib/extensions/vulkan/vkSumi/lib/x86_64-linux-gnu/libVkLayer_vksumi.so') and
-       not FileExists('/usr/lib/extensions/vulkan/vkSumi/lib/i386-linux-gnu/libVkLayer_vksumi.so') and
-       not FileExists('/app/lib/extensions/vulkan/vkSumi/lib/x86_64-linux-gnu/libVkLayer_vksumi.so') and
-       not FileExists('/app/lib/extensions/vulkan/vkSumi/lib/i386-linux-gnu/libVkLayer_vksumi.so') and
-       not FileExists(GetUserDir + '.local/share/vulkan/implicit_layer.d/vksumi.json') and
-       not ((GetEnvironmentVariable('XDG_DATA_HOME') <> '') and FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('XDG_DATA_HOME')) + 'vulkan/implicit_layer.d/vksumi.json')) and
-       not FileExists(GetUserDir + '.local/share/goverlay/layers/vksumi/libVkLayer_vksumi.so') and
-       not ((GetEnvironmentVariable('XDG_DATA_HOME') <> '') and FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('XDG_DATA_HOME')) + 'goverlay/layers/vksumi/libVkLayer_vksumi.so')) then
-      Missing.Add(DEP_VKSUMI_RUNTIME);
-
-    // lsfg-vk extension or user-space layer
-    if not FileExists('/app/lib/extensions/vulkan/lsfgvk/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') and
-       not FileExists('/usr/lib/extensions/vulkan/lsfgvk/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') and
-       not FileExists(GetUserDir + '.local/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json') and
-       not ((GetEnvironmentVariable('XDG_DATA_HOME') <> '') and FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('XDG_DATA_HOME')) + 'vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json')) and
-       not FileExists(GetUserDir + '.local/share/goverlay/layers/lsfgvk/liblsfg-vk-layer.so') and
-       not ((GetEnvironmentVariable('XDG_DATA_HOME') <> '') and FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('XDG_DATA_HOME')) + 'goverlay/layers/lsfgvk/liblsfg-vk-layer.so')) then
-      Missing.Add(DEP_LSFGVK);
-  end
-  else
-  begin
-    // Native: mangohud binary (all distros install it to PATH)
-    if not IsCommandAvailable('mangohud') then
+  // Native: mangohud binary (all distros install it to PATH)
+  if not IsCommandAvailable('mangohud') then
       Missing.Add(DEP_MANGOHUD);
 
     // vkBasalt: check Vulkan layer JSON (distro-agnostic) then fall back to library scan
@@ -470,9 +411,6 @@ begin
        not IsCommandAvailable('mako-ui') and
        not IsCommandAvailable('lsfg-vk-ui') then
       Missing.Add(DEP_LSFGVK);
-  end;
-
-
 
   // check if 7z is available
   if not IsCommandAvailable('7z') then
@@ -491,20 +429,12 @@ begin
     Missing.Add(DEP_NERDFONTS);
 
   // check if protontricks is available
-  // Skip check in Flatpak since we fallback to com.github.Matoking.protontricks Flatpak
-  if not IsRunningInFlatpak then
-  begin
-    if not IsCommandAvailable('protontricks') then
-      Missing.Add(DEP_PROTONTRICKS);
-  end;
+  if not IsCommandAvailable('protontricks') then
+    Missing.Add(DEP_PROTONTRICKS);
 
   // check if gamemoderun is available (required for GameMode feature in Tweaks tab)
-  // Skip check in Flatpak since gamemoderun is on the host and we can't reliably detect it
-  if not IsRunningInFlatpak then
-  begin
-    if not IsCommandAvailable('gamemoderun') then
-      Missing.Add(DEP_GAMEMODE);
-  end;
+  if not IsCommandAvailable('gamemoderun') then
+    Missing.Add(DEP_GAMEMODE);
 
   // Check for libqt6pas (Qt6 Pascal bindings — required for Goverlay GUI).
   // Arch installs it as libQt6Pas.so; other distros use libqt6pas.so.

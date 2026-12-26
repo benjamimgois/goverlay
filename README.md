@@ -6,9 +6,6 @@
   <a href="https://github.com/benjamimgois/goverlay/releases">
     <img src="https://img.shields.io/github/v/release/benjamimgois/goverlay?color=4CAF50&label=Latest%20release&style=for-the-badge" alt="Latest release">
   </a>
-  <a href="https://flathub.org/apps/io.github.benjamimgois.goverlay">
-    <img src="https://img.shields.io/badge/Flathub-Stable-blue?style=for-the-badge&logo=flathub" alt="Flathub status">
-  </a>
   <a href="https://aur.archlinux.org/packages/goverlay-git">
     <img src="https://img.shields.io/aur/version/goverlay-git?color=1793d1&label=AUR&style=for-the-badge" alt="AUR version">
   </a>
@@ -74,32 +71,26 @@
 ### Universal Packages
 
 #### AppImage & Native Packages (`amd64` & `aarch64`) (Recommended)
-Official **`.deb`** (Debian / Ubuntu), **`.rpm`** (Fedora), **AppImage**, and **tarball** builds for both `amd64` and `aarch64` are provided on the [Releases page](https://github.com/benjamimgois/goverlay/releases):
+Official **`.deb`** (Debian / Ubuntu), **`.rpm`** (Fedora), **AppImage**, and **tarball** builds for both `amd64` and `aarch64` are provided on the [Releases page](https://github.com/benjamimgois/goverlay/releases). On immutable distros like **SteamOS / Steam Deck** and **Bazzite**, the official AppImage is the recommended option — it includes built-in in-app auto-updates and optional first-launch Desktop menu and Steam Gaming Mode shortcut integration (with artwork):
 
 ```bash
 chmod +x goverlay*.AppImage
 ./goverlay*.AppImage
 ```
 
-#### Flatpak
-Install from [Flathub](https://flathub.org/en/apps/io.github.benjamimgois.goverlay) or via terminal (MangoHud and vkBasalt layers are bundled automatically):
+#### Migrating from Flatpak
+The Flatpak edition of Goverlay has been discontinued due to sandbox limitations. To move to the official AppImage:
 
-```bash
-flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-flatpak install flathub io.github.benjamimgois.goverlay
-```
-
-##### Heroic wrapper permissions with Flatpak
-
-If both Goverlay and Heroic are installed as Flatpaks, Heroic may report `No such file or directory` or `Permission denied` for the wrapper until it is given access to Goverlay's wrapper directory. Open Flatseal, select **Heroic Games Launcher → Filesystem → Other files**, and add the directory containing the wrapper path shown by Goverlay's final setup dialog.
-
-For a default Flatpak data directory, that path is:
-
-```text
-~/.var/app/io.github.benjamimgois.goverlay/data/goverlay/bgmod
-```
-
-Restart Heroic after changing the permission. Older instructions may mention `~/fgmod` or `~/.var/app/io.github.benjamimgois.goverlay/fgmod`; use the parent directory from the current copied wrapper command instead, especially if `XDG_DATA_HOME` is customized. Native Heroic installations do not need this Flatpak permission step.
+1. Your shared tool configs (`~/.config/MangoHud`, `vkBasalt`, `vkSumi`, `lsfg-vk`) are picked up automatically.
+2. Copy any per-game profiles/data from the old Flatpak sandbox:
+   ```bash
+   mkdir -p ~/.local/share/goverlay
+   cp -a ~/.var/app/io.github.benjamimgois.goverlay/data/goverlay/. ~/.local/share/goverlay/
+   ```
+3. Uninstall the old Flatpak:
+   ```bash
+   flatpak uninstall --delete-data io.github.benjamimgois.goverlay
+   ```
 
 ### Distributions
 
@@ -110,7 +101,7 @@ Restart Heroic after changing the permission. Older instructions may mention `~/
 - **Solus:** `sudo eopkg it goverlay`
 
 > [!IMPORTANT]
-> **Fedora / Debian / Ubuntu users:** Official distribution repositories often ship outdated versions. Use the official `.deb` / `.rpm` release packages, [AppImage](#appimage--native-packages-amd64--aarch64-recommended), or [Flatpak](#flatpak) instead.
+> **Fedora / Debian / Ubuntu users:** Official distribution repositories often ship outdated versions. Use the official `.deb` / `.rpm` release packages or the [AppImage](#appimage--native-packages-amd64--aarch64-recommended) instead.
 >
 > If your distro lacks `libqt6pas`, grab it from [David Bannon’s releases](https://github.com/davidbannon/libqt6pas/releases).
 
@@ -130,7 +121,7 @@ Goverlay includes a built-in **Setup Wizard** to install and update optional too
 - [**`vkBasalt`**](https://github.com/DadSchoorse/vkBasalt) / [**`vksumi`**](https://github.com/reakjra/vkSumi) — Vulkan post-processing
 - **ReShade**, **OptiScaler**, **DLSS-NR**, **HelixSR**, **MAKO**, **AFMF**, [**`lsfg-vk`**](https://github.com/PancakeTAS/lsfg-vk) — Post-processing, upscaling, and frame generation
 - [**`zenergy`**](https://github.com/BoukeHaarsma23/zenergy) — AMD CPU power metrics in MangoHud
-- [**`protontricks`**](https://github.com/Matoking/protontricks) — Proton prefix helper *(native builds only; host-dependent features are hidden in Flatpak)*
+- [**`protontricks`**](https://github.com/Matoking/protontricks) — Proton prefix helper
 
 ---
 
@@ -177,9 +168,6 @@ sudo dnf remove goverlay
 
 # openSUSE
 sudo zypper remove goverlay
-
-# Flatpak
-flatpak uninstall --delete-data io.github.benjamimgois.goverlay
 
 # AppImage: simply delete the .AppImage file you downloaded
 

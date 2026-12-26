@@ -5623,14 +5623,6 @@ var
 begin
   Result := False;
 
-  if IsRunningInFlatpak then
-  begin
-    WriteLn('[AUTO-INSTALL] Flatpak environment detected; skipping vkPost host layer installation');
-    if Assigned(AOnProgress) then
-      AOnProgress(99, 'vkPost runtime ready');
-    Exit(True);
-  end;
-
   HomeDir := IncludeTrailingPathDelimiter(GetUserDir);
   LocalLib64 := HomeDir + '.local/lib/vkpost/';
   LocalLib32 := HomeDir + '.local/lib32/vkpost/';
@@ -5946,8 +5938,6 @@ var
 begin
   Result := False;
 
-  if IsRunningInFlatpak then Exit(False);
-
   // System layers are managed by package managers, do not check updates
   if FileExists('/usr/share/vulkan/implicit_layer.d/vksumi.json') or
      FileExists('/usr/local/share/vulkan/implicit_layer.d/vksumi.json') or
@@ -6076,8 +6066,6 @@ var
   Response, CurlError, LocalVer, RemoteTag: string;
 begin
   Result := False;
-
-  if IsRunningInFlatpak then Exit(False);
 
   // System layers are managed by package managers, do not check updates
   if FileExists('/usr/share/vulkan/implicit_layer.d/vknemu.json') or
@@ -8453,7 +8441,7 @@ begin
   end;
 
   // 3. Fallback: query package manager via TProcess
-  if (RawVer = '') and not IsRunningInFlatpak then
+  if (RawVer = '') then
   begin
     Proc := TProcess.Create(nil);
     try
@@ -8615,17 +8603,7 @@ begin
 
   if not AForce then
   begin
-    if IsRunningInFlatpak then
-    begin
-      if IsLsfgVkUserMirrorInstalled then
-      begin
-        WriteLn('[AUTO-INSTALL] lsfg-vk Flatpak persistent runtime is already available');
-        if Assigned(AOnProgress) then
-          AOnProgress(EndPct, 'lsfg-vk runtime ready');
-        Exit(True);
-      end;
-    end
-    else if IsLsfgVkInstalled then
+    if IsLsfgVkInstalled then
     begin
       WriteLn('[AUTO-INSTALL] lsfg-vk layer is already available');
       if Assigned(AOnProgress) then
@@ -8649,8 +8627,7 @@ begin
     begin
       // Never downgrade an existing install: if the lsfg-vk layer is already
       // present, keep it instead of forcing the baseline tarball.
-      if (IsRunningInFlatpak and IsLsfgVkUserMirrorInstalled) or
-         ((not IsRunningInFlatpak) and IsLsfgVkInstalled) then
+      if IsLsfgVkInstalled then
       begin
         WriteLn('[AUTO-INSTALL] lsfg-vk remote discovery failed; keeping installed runtime');
         Exit(False);
@@ -8710,8 +8687,7 @@ begin
         Process.Free;
       end;
 
-      // On native installs, also populate ~/.local for standard user-space tools/loaders
-      if not IsRunningInFlatpak then
+      // Also populate ~/.local for standard user-space tools/loaders
       begin
         ForceDirectories(LocalUserDir);
         Process := TProcess.Create(nil);
@@ -8738,8 +8714,7 @@ begin
 
     EnsureUserLsfgVkManifestsPatched;
 
-    if (IsRunningInFlatpak and IsLsfgVkUserMirrorInstalled) or
-       ((not IsRunningInFlatpak) and IsLsfgVkInstalled) then
+    if IsLsfgVkInstalled then
     begin
       WriteLn('[AUTO-INSTALL] lsfg-vk runtime installed successfully');
       if Assigned(AOnProgress) then
@@ -8842,7 +8817,7 @@ begin
   end;
 
   // Fallback: query package manager via TProcess
-  if (RawVer = '') and not IsRunningInFlatpak then
+  if (RawVer = '') then
   begin
     Proc := TProcess.Create(nil);
     try
@@ -9634,16 +9609,6 @@ begin
   Result := False;
   StartPct := 95;
   EndPct := 99;
-
-  // In Flatpak, skip downloading; layer cannot and should not be written to host
-  if IsRunningInFlatpak then
-  begin
-    WriteLn('[AUTO-INSTALL] Flatpak environment detected; skipping vkBasalt host layer installation');
-    if Assigned(AOnProgress) then
-      AOnProgress(EndPct, 'vkBasalt runtime ready');
-    Result := True;
-    Exit;
-  end;
 
   LocalLib64 := IncludeTrailingPathDelimiter(GetUserDir) + '.local/lib/vkbasalt/';
   LocalLib32 := IncludeTrailingPathDelimiter(GetUserDir) + '.local/lib32/vkbasalt/';
@@ -11254,8 +11219,7 @@ begin
     if Result <> '' then Exit;
   end;
 
-  if (FileExists('/usr/lib/libdlss_nr.so') or FileExists('/usr/lib64/libdlss_nr.so')) and
-     not IsRunningInFlatpak then
+  if (FileExists('/usr/lib/libdlss_nr.so') or FileExists('/usr/lib64/libdlss_nr.so')) then
   begin
     P := TProcess.Create(nil);
     try
