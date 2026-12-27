@@ -133,6 +133,8 @@ begin
     FForm.goverlayimage.Proportional     := True;
     FForm.goverlayimage.Center           := True;
     FForm.goverlayimage.AntialiasingMode := amOn;
+    FForm.goverlayimage.Cursor           := crHandPoint;
+    FForm.goverlayimage.OnClick          := @FForm.GlobalLogoClick;
     try FForm.goverlayimage.Picture.LoadFromFile(LogoPath); except end;
   end;
 
@@ -201,6 +203,8 @@ begin
   FForm.FNavSmallIcon.Proportional := True;
   FForm.FNavSmallIcon.Center       := True;
   FForm.FNavSmallIcon.Visible      := False;
+  FForm.FNavSmallIcon.Cursor       := crHandPoint;
+  FForm.FNavSmallIcon.OnClick      := @FForm.GlobalLogoClick;
   // Load icon — try local data dir first, then installed path
   IconPath := FForm.GetAppBaseDir + 'data/icons/128x128/goverlay.png';
   if not FileExists(IconPath) then

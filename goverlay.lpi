@@ -132,6 +132,10 @@
         <Filename Value="games_tab.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit6>
+      <Unit41>
+        <Filename Value="game_hub.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit41>
       <Unit7>
         <Filename Value="vkbasalt_tab.pas"/>
         <IsPartOfProject Value="True"/>

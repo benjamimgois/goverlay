@@ -592,6 +592,9 @@ type
     procedure minusButtonClick(Sender: TObject);
     procedure mipmapTrackBarChange(Sender: TObject);
     procedure goverlayPaintBoxPaint(Sender: TObject);
+    procedure goverlayPaintBoxMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure goverlayPaintBoxMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+    procedure GlobalLogoClick(Sender: TObject);
     procedure pcidevComboBoxChange(Sender: TObject);
     procedure optversionComboBoxChange(Sender: TObject);
     procedure plusSpeedButtonClick(Sender: TObject);
@@ -1293,6 +1296,7 @@ type
     FProtonSonyHidrawXInputCheckBox: TCheckBox;// PROTON_SONY_HIDRAW_XINPUT=1
     FProtonDualSenseNonEvCheckBox: TCheckBox;  // PROTON_DUALSENSE_HAPTICS_PREFER_NON_EVENT=1
     FGamesHelper:      TObject;
+    FGameHubHelper:    TObject;
     FBasaltHelper:     TObject;
     FMangoHelper:      TObject;
     FTweaksHelper:     TObject;
@@ -1832,7 +1836,7 @@ function IsProcessRunningPure(const ProcName: string): Boolean;
 implementation
 
 uses
-  xlib, x, tweaks_md3, games_tab, vkbasalt_tab, mangohud_ui, goverlay_system, optiscaler_tab, home_tab, sidebar_nav, changelogunit, lossless_scaling_tab, lsfg_migration_dialog, notificationunit, reshade_tab
+  xlib, x, tweaks_md3, games_tab, game_hub, vkbasalt_tab, mangohud_ui, goverlay_system, optiscaler_tab, home_tab, sidebar_nav, changelogunit, lossless_scaling_tab, lsfg_migration_dialog, notificationunit, reshade_tab
   {$IFDEF LCLqt6}
   , qtobjects
   {$ENDIF}
@@ -2481,6 +2485,161 @@ begin
       end;
     end;
   end;
+end;
+
+procedure Tgoverlayform.goverlayPaintBoxMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+var
+  ThumbY: Integer;
+begin
+  // Show hand cursor over top logo area or bottom active-context thumbnail slot
+  if Y <= 68 then
+  begin
+    goverlayPaintBox.Cursor := crHandPoint;
+    Exit;
+  end;
+
+  if (Length(FNavItems) > 0) and (Assigned(FGameThumbBmp) or (Assigned(FGlobalThumbPng) and (FNavActive > 0))) then
+  begin
+    ThumbY := (FNavItems[High(FNavItems)].Top - goverlayPaintBox.Top)
+              + FNavItems[High(FNavItems)].Height + 12;
+    if (Y >= ThumbY) and (Y <= goverlayPaintBox.Height - 52) then
+    begin
+      goverlayPaintBox.Cursor := crHandPoint;
+      Exit;
+    end;
+  end;
+
+  goverlayPaintBox.Cursor := crDefault;
+end;
+
+procedure Tgoverlayform.goverlayPaintBoxMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  ThumbY: Integer;
+begin
+  if Button <> mbLeft then Exit;
+
+  // Top-left logo hit area -> Global Profile Hub
+  if Y <= 68 then
+  begin
+    GlobalLogoClick(Sender);
+    Exit;
+  end;
+
+  // Bottom active-context thumbnail hit area -> jump back to Hub for current context
+  if (Length(FNavItems) > 0) and (Assigned(FGameHubHelper)) then
+  begin
+    ThumbY := (FNavItems[High(FNavItems)].Top - goverlayPaintBox.Top)
+              + FNavItems[High(FNavItems)].Height + 12;
+    if (Y >= ThumbY) and (Y <= goverlayPaintBox.Height - 52) then
+    begin
+      SetNavActive(0);
+      FSwitchingNavSection := True;
+      try
+        goverlayPageControl.ShowTabs := False;
+        presetTabSheet.TabVisible := False;
+        visualTabSheet.TabVisible := False;
+        performanceTabSheet.TabVisible := False;
+        metricsTabSheet.TabVisible := False;
+        extrasTabSheet.TabVisible := False;
+        if Assigned(benchmarksTabSheet) then benchmarksTabSheet.TabVisible := False;
+        vkbasalttabsheet.TabVisible := False;
+        if Assigned(reshadeTabSheet) then reshadeTabSheet.TabVisible := False;
+        vksumiTabSheet.TabVisible := False;
+        optiscalertabsheet.TabVisible := False;
+        losslessScalingTabSheet.TabVisible := False;
+        tweakstabsheet.TabVisible := False;
+        if Assigned(launchArgsTabSheet) then launchArgsTabSheet.TabVisible := False;
+        FHomeTabSheet.TabVisible := False;
+        HideMangoHudNextTabs;
+        gamesTabSheet.TabVisible := True;
+        goverlayPageControl.ActivePage := gamesTabSheet;
+      finally
+        FSwitchingNavSection := False;
+      end;
+
+      notificationLabel.Visible := False;
+      commandPanel.Visible := False;
+      UpdateGameProfileStatusUI;
+
+      if FActiveGameName <> '' then
+        TGameHubHelper(FGameHubHelper).ShowGameHub(nil)
+      else
+        TGameHubHelper(FGameHubHelper).ShowGlobalHub;
+    end;
+  end;
+end;
+
+procedure Tgoverlayform.GlobalLogoClick(Sender: TObject);
+begin
+  // Switch cleanly to Global context and open the Profile Hub
+  if FActiveGameName <> '' then
+  begin
+    if Assigned(autoSaveTimer) then
+      autoSaveTimer.Enabled := False;
+    FActiveGameName := '';
+    FActiveGameAppId := '';
+    FActiveGamePath := '';
+    MANGOHUDCFGFILE := GetGameConfigDir('') + 'MangoHud.conf';
+    VKBASALTCFGFILE := IncludeTrailingPathDelimiter(GetVkBasaltConfigDir()) + 'vkBasalt.conf';
+    VKSUMICFGFILE := IncludeTrailingPathDelimiter(GetVkSumiConfigDir()) + 'vkSumi.conf';
+    UpdateGameContextLabel;
+    HideGameThumb;
+    LoadGameToggleStates;
+    LoadMangoHudConfig;
+    SetSaveBtnEnabled(True);
+    FLaunchCommand := GetLaunchCommand;
+    if Assigned(commandPaintBox) then
+      commandPaintBox.Invalidate;
+    UpdateGameProfileStatusUI;
+
+    if Assigned(FOptiscalerUpdate) then
+    begin
+      FOptiscalerUpdate.FGModPath := GetGameConfigDir('');
+      try
+        FOptiscalerUpdate.LoadVersionsFromFile;
+        FOptiscalerUpdate.InitializeTab;
+        RefreshOsStatusDots;
+      except
+        on E: Exception do
+          WriteLn('[WARN] GlobalLogoClick: could not reload OptiScaler status - ', E.Message);
+      end;
+    end;
+  end;
+
+  LoadGlobalThumb;
+  SetNavActive(0);
+
+  FSwitchingNavSection := True;
+  try
+    goverlayPageControl.ShowTabs := False;
+    presetTabSheet.TabVisible := False;
+    visualTabSheet.TabVisible := False;
+    performanceTabSheet.TabVisible := False;
+    metricsTabSheet.TabVisible := False;
+    extrasTabSheet.TabVisible := False;
+    if Assigned(benchmarksTabSheet) then benchmarksTabSheet.TabVisible := False;
+    vkbasalttabsheet.TabVisible := False;
+    if Assigned(reshadeTabSheet) then reshadeTabSheet.TabVisible := False;
+    vksumiTabSheet.TabVisible := False;
+    optiscalertabsheet.TabVisible := False;
+    losslessScalingTabSheet.TabVisible := False;
+    tweakstabsheet.TabVisible := False;
+    if Assigned(launchArgsTabSheet) then launchArgsTabSheet.TabVisible := False;
+    FHomeTabSheet.TabVisible := False;
+    HideMangoHudNextTabs;
+
+    gamesTabSheet.TabVisible := True;
+    goverlayPageControl.ActivePage := gamesTabSheet;
+  finally
+    FSwitchingNavSection := False;
+  end;
+
+  notificationLabel.Visible := False;
+  commandPanel.Visible := False;
+  UpdateGameProfileStatusUI;
+
+  if Assigned(FGameHubHelper) then
+    TGameHubHelper(FGameHubHelper).ShowGlobalHub;
 end;
 
 //Functions for shaders
@@ -3441,6 +3600,7 @@ begin
   FreeAndNil(FNavHelper);
   FreeAndNil(FTweaksHelper);
   FreeAndNil(FTabAnimator);
+  FreeAndNil(FGameHubHelper);
   FreeAndNil(FGamesHelper);
   FreeAndNil(FBasaltHelper);
   FreeAndNil(FMangoHelper);
@@ -4048,6 +4208,7 @@ var
 
 begin
   FGamesHelper := TGamesTabHelper.Create(Self);
+  FGameHubHelper := TGameHubHelper.Create(Self);
   FTweaksHelper := TTweaksMD3Helper.Create(Self);
   FTabAnimator := TTabEntranceAnimator.Create;
   FLastAnimatedTab := goverlayPageControl.ActivePage;
@@ -4458,6 +4619,8 @@ begin
     FMangoHudEnginePill.RefreshTheme;
   if Assigned(FMangoHudNextUi) then
     FMangoHudNextUi.ApplyTheme;
+  if Assigned(FGameHubHelper) then
+    TGameHubHelper(FGameHubHelper).ApplyTheme;
 
   themeMenuItem.Visible := False;
 
@@ -4489,6 +4652,8 @@ begin
 
   Timer.Enabled := False;  // no animated repaint — static glassmorphism
   goverlayPaintBox.OnPaint := @goverlayPaintBoxPaint;
+  goverlayPaintBox.OnMouseUp := @goverlayPaintBoxMouseUp;
+  goverlayPaintBox.OnMouseMove := @goverlayPaintBoxMouseMove;
 
   // Define important file paths with proper XDG and Flatpak support
   GOVERLAYFOLDER := IncludeTrailingPathDelimiter(GetGOverlayConfigDir());
@@ -6143,6 +6308,9 @@ begin
   finally
     FSwitchingNavSection := False;
   end;
+
+  if Assigned(FGameHubHelper) then
+    TGameHubHelper(FGameHubHelper).HideHub;
 
   // Only update card badge when returning from game config — avoids expensive full library rebuild.
   // Skipped on startup calls (FGamesLoaded=False) and when just re-entering the
@@ -8764,6 +8932,8 @@ begin
     FMangoHudEnginePill.RefreshTheme;
   if Assigned(FMangoHudNextUi) then
     FMangoHudNextUi.ApplyTheme;
+  if Assigned(FGameHubHelper) then
+    TGameHubHelper(FGameHubHelper).ApplyTheme;
 
   // Re-apply transparent Qt stylesheet to status bar (theme change overrides it)
   TQtWidget(statusBar.Handle).StyleSheet :=

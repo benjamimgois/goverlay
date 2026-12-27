@@ -192,7 +192,7 @@ uses
   {$IFDEF LCLqt6}
   qt6, qtwidgets,
   {$ENDIF}
-  lossless_scaling_tab, optiscaler_tab;
+  lossless_scaling_tab, optiscaler_tab, game_hub;
 
 function NormalizeAppImageName(const AFileName: string): string;
 var
@@ -3659,12 +3659,15 @@ begin
   end;
 
   UpdateGameContextLabel;
-  mangohudLabelClick(nil);
-  FLoadingConfig := True;
   FLaunchCommand := GetLaunchCommand;
   if Assigned(commandPaintBox) then
     commandPaintBox.Invalidate;
   UpdateGameProfileStatusUI;
+  if Assigned(FGameHubHelper) then
+    TGameHubHelper(FGameHubHelper).ShowGameHub(Panel)
+  else
+    mangohudLabelClick(nil);
+  FLoadingConfig := True;
   finally
     FLoadingConfig := False;
   end;

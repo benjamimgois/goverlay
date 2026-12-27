@@ -164,6 +164,57 @@ resourcestring
   rsStartupDownloadFailedDetails = 'Could not download required libraries: %s. Check your internet connection.';
   rsStartupDownloadFailedSummary = 'Could not download %d required libraries. Check your internet connection.';
 
+  // Profile Hub (Game & Global)
+  rsHubBackToLibrary = '← Back to library';
+  rsHubGlobalTitle = 'Global Configuration';
+  rsHubGlobalDefaultBadge = 'Global Default Profile';
+  rsHubGlobalSubtitle = 'Applied to all games without a custom profile';
+  rsHubCustomProfileBadge = 'Custom Profile';
+  rsHubCustomProfileSubtitle = 'Overrides the global configuration';
+  rsHubInheritingGlobalBadge = 'Inheriting Global';
+  rsHubInheritingGlobalSubtitle = 'Toggling any switch below creates a custom profile';
+  rsHubCopyLaunchCmd = 'Copy Launch Command';
+  rsHubLaunchCmdCopied = 'Launch command copied to clipboard.';
+  rsHubGameLibrary = 'Game Library';
+  rsHubCloneGlobal = 'Clone Global';
+  rsHubOverwriteGlobal = 'Overwrite with Global';
+  rsHubRevertGlobal = 'Revert to Global';
+  rsHubSectionGame = 'GAME SETTINGS';
+  rsHubSectionGlobal = 'GLOBAL TOOLS';
+  rsHubHint = 'Click row to edit • Switch to toggle';
+  rsHubSecMonitoring = 'Monitoring & Frame Limiting';
+  rsHubSecUpscaling = 'Upscaling & Frame Generation';
+  rsHubSecPostProc = 'Post-Processing';
+  rsHubSecSystem = 'System & Environment';
+  rsHubRowMangoHud = 'MangoHud';
+  rsHubRowVkNemu = 'vkNemu (Frame Limiter)';
+  rsHubRowUpscaler = 'Upscaler';
+  rsHubRowFrameGen = 'Frame Generation';
+  rsHubRowReShade = 'ReShade';
+  rsHubRowVkBasalt = 'vkBasalt / vkPost / vkSumi';
+  rsHubRowTweaks = 'Environment Variables & Proton';
+  rsHubDisabled = 'Disabled';
+  rsHubEnabled = 'Enabled';
+  rsHubSource = 'SOURCE';
+  rsHubInstallFolder = 'INSTALL FOLDER';
+  rsHubOpenFolder = 'Open folder';
+  rsHubPrefix = 'PROTON / WINE PREFIX';
+  rsHubOpenPrefix = 'Open prefix';
+  rsHubMods = 'MODS / DLLS IN FOLDER';
+  rsHubModsNone = 'No mod DLLs detected';
+  rsHubModsDetected = 'Mod DLLs detected: %s';
+  rsHubUninstallMods = 'Uninstall mods';
+  rsHubLaunchCmd = 'LAUNCH COMMAND';
+  rsHubCopy = 'Copy';
+  rsHubScope = 'SCOPE';
+  rsHubScopeDesc = 'All games without a custom profile';
+  rsHubConfigDir = 'CONFIG DIRECTORY';
+  rsHubOpenConfigDir = 'Open config folder';
+  rsHubCustomGames = 'CUSTOMIZED GAMES';
+  rsHubCustomGamesCount = '%d game(s) with custom profile';
+  rsHubCloneConfirm = 'Overwrite "%s" settings with the current Global configuration?';
+  rsHubPromotedNote = '%s promoted to custom profile.';
+
 implementation
 
 end.
