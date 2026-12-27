@@ -45,6 +45,7 @@ type
     destructor Destroy; override;
     procedure CancelAndSnap;
     procedure StartForTab(ATab: TTabSheet; AExcludeCtrl: TControl = nil);
+    procedure StartForControls(const AControls: array of TControl);
     procedure StartForPaintBox(APaintBox: TPaintBox; AOffsetCb: TTabPaintOffsetCallback);
     property Active: Boolean read FActive;
   end;
@@ -275,6 +276,33 @@ begin
   begin
     // No ScrollBox: look for direct unaligned TPanel children on the tab sheet
     AddPanelChildren(ATab, False, 0, 0, AExcludeCtrl);
+  end;
+
+  if Length(FItems) = 0 then
+    Exit;
+
+  SortAndStart;
+end;
+
+procedure TTabEntranceAnimator.StartForControls(const AControls: array of TControl);
+var
+  i, Count: Integer;
+begin
+  CancelAndSnap;
+  if IsTestBypass then
+    Exit;
+
+  Count := 0;
+  for i := 0 to High(AControls) do
+  begin
+    if (not Assigned(AControls[i])) or (not AControls[i].Visible) or (AControls[i].Align <> alNone) then
+      Continue;
+    SetLength(FItems, Count + 1);
+    FItems[Count].Ctrl := AControls[i];
+    FItems[Count].ToTop := AControls[i].Top;
+    FItems[Count].ToLeft := AControls[i].Left;
+    FItems[Count].StaggerIdx := 0;
+    Inc(Count);
   end;
 
   if Length(FItems) = 0 then

@@ -7,7 +7,7 @@ interface
 uses
   Classes, SysUtils, StrUtils, FileUtil, Forms, Controls, Graphics, Dialogs,
   ExtCtrls, StdCtrls, Buttons, ComCtrls, Spin, Math, Types,
-  themeunit, overlay_config, overlay_utils, configmanager, toggle_switch;
+  themeunit, overlay_config, overlay_utils, configmanager, toggle_switch, tab_anim;
 
 type
   TVkPostGetCfgPathProc = function: string of object;
@@ -50,6 +50,7 @@ type
 
     // Top-level layout
     FSubTabs: TPageControl;
+    FSubTabAnimator: TTabEntranceAnimator;
     FBuiltinsSheet: TTabSheet;
     FReshadeSheet: TTabSheet;
     FHotkeysSheet: TTabSheet;
@@ -313,6 +314,7 @@ type
     procedure OnFxRowClick(Sender: TObject);
     procedure OnFxResetClick(Sender: TObject);
     procedure OnDynamicUniformChange(Sender: TObject);
+    procedure OnSubTabChange(Sender: TObject);
   public
     constructor Create(AOwnerForm: TForm; AParentPanel: TPanel);
     destructor Destroy; override;
@@ -432,10 +434,12 @@ begin
   FUniformOverrides.NameValueSeparator := '=';
   FFxUniformCachePaths := TStringList.Create;
   FSelectedFxRelPath := '';
+  FSubTabAnimator := TTabEntranceAnimator.Create;
 end;
 
 destructor TVkPostTabHelper.Destroy;
 begin
+  FreeAndNil(FSubTabAnimator);
   FFxUniformCachePaths.Free;
   FPresetsRaw.Free;
   FPipelineEffects.Free;
@@ -724,6 +728,7 @@ begin
   FSubTabs := TPageControl.Create(FParentPanel);
   FSubTabs.Parent := FParentPanel;
   FSubTabs.Visible := False;
+  FSubTabs.OnChange := @OnSubTabChange;
 
   FBuiltinsSheet := TTabSheet.Create(FSubTabs);
   FBuiltinsSheet.PageControl := FSubTabs;
@@ -1270,8 +1275,65 @@ end;
 
 procedure TVkPostTabHelper.SetVisible(AVisible: Boolean);
 begin
+  if Assigned(FSubTabAnimator) then FSubTabAnimator.CancelAndSnap;
   if Assigned(FSubTabs) then FSubTabs.Visible := AVisible;
   if Assigned(FPipelineCard) then FPipelineCard.Visible := AVisible;
+end;
+
+procedure TVkPostTabHelper.OnSubTabChange(Sender: TObject);
+var
+  Items: array of TControl;
+  ViewTop, ViewBottom: Integer;
+
+  procedure CollectChildren(AContainer: TWinControl; AFilterViewport: Boolean;
+    AViewTop, AViewBottom: Integer);
+  var
+    i, Count: Integer;
+    C: TControl;
+  begin
+    if not Assigned(AContainer) then Exit;
+    Count := Length(Items);
+    for i := 0 to AContainer.ControlCount - 1 do
+    begin
+      C := AContainer.Controls[i];
+      if (not Assigned(C)) or (not C.Visible) or (C.Align <> alNone) then Continue;
+      if AFilterViewport and ((C.Top + C.Height < AViewTop) or (C.Top > AViewBottom)) then
+        Continue;
+      SetLength(Items, Count + 1);
+      Items[Count] := C;
+      Inc(Count);
+    end;
+  end;
+
+begin
+  if FLoading or (not Assigned(FSubTabAnimator)) or (not Assigned(FSubTabs)) or
+     (not FSubTabs.Visible) or (not FSubTabs.Showing) then
+    Exit;
+
+  Items := nil;
+  if FSubTabs.ActivePage = FBuiltinsSheet then
+  begin
+    if Assigned(FBuiltinsScroll) then
+    begin
+      ViewTop := FBuiltinsScroll.VertScrollBar.Position;
+      ViewBottom := ViewTop + FBuiltinsScroll.ClientHeight;
+      CollectChildren(FBuiltinsScroll, FBuiltinsScroll.ClientHeight > 0, ViewTop, ViewBottom);
+    end;
+  end
+  else if FSubTabs.ActivePage = FReshadeSheet then
+    CollectChildren(FReshadeSheet, False, 0, 0)
+  else if FSubTabs.ActivePage = FHotkeysSheet then
+  begin
+    if Assigned(FHotkeysScroll) then
+    begin
+      ViewTop := FHotkeysScroll.VertScrollBar.Position;
+      ViewBottom := ViewTop + FHotkeysScroll.ClientHeight;
+      CollectChildren(FHotkeysScroll, FHotkeysScroll.ClientHeight > 0, ViewTop, ViewBottom);
+    end;
+  end;
+
+  if Length(Items) > 0 then
+    FSubTabAnimator.StartForControls(Items);
 end;
 
 procedure TVkPostTabHelper.ReflowBuiltins(AAvailW: Integer);
@@ -1282,6 +1344,7 @@ var
   IsOn: Boolean;
   Adv: TPanel;
 begin
+  if Assigned(FSubTabAnimator) then FSubTabAnimator.CancelAndSnap;
   if not Assigned(FBuiltinsScroll) then Exit;
   if AAvailW > 0 then
     FLastBuiltinsW := AAvailW
@@ -1503,6 +1566,7 @@ procedure TVkPostTabHelper.ReflowReshade(AW, AH: Integer);
 var
   Pad, TopY, FullW, HalfW, ListHLeft, ListHRight, i, RowW: Integer;
 begin
+  if Assigned(FSubTabAnimator) then FSubTabAnimator.CancelAndSnap;
   Pad := 12;
   TopY := 4;
   FullW := Max(320, AW - Pad * 2);
@@ -1561,6 +1625,7 @@ procedure TVkPostTabHelper.ReflowHotkeys(AW: Integer);
 var
   CardW, Y: Integer;
 begin
+  if Assigned(FSubTabAnimator) then FSubTabAnimator.CancelAndSnap;
   CardW := Max(360, AW - 20);
   Y := 8;
   if Assigned(FHotkeysCard) then
@@ -1590,6 +1655,7 @@ function TVkPostTabHelper.ReflowLayout(AMargin, ACardW, ATopY: Integer; AAvailab
 var
   TabsH: Integer;
 begin
+  if Assigned(FSubTabAnimator) then FSubTabAnimator.CancelAndSnap;
   FLastCardW := ACardW;
   if AAvailableH > 0 then
     TabsH := Max(280, AAvailableH - 8 - PIPELINE_H)
