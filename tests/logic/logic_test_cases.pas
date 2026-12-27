@@ -81,6 +81,7 @@ type
     procedure TestVkBasaltSanitizationCleansCorruptManifest;
     procedure TestVkPostConfigRoundTrip;
     procedure TestVkPostIssue529Fixes;
+    procedure TestVkPost091Features;
     procedure TestParseReshadeFxUniforms;
   end;
 
@@ -1971,6 +1972,117 @@ begin
   {$ELSE}
   AssertEquals('x86_64 tarball selected', 'https://example.invalid/vkPost-0.9.1-SteamDeck-Linux.tar.gz', Url);
   {$ENDIF}
+end;
+
+procedure TVkBasaltLogicTests.TestVkPost091Features;
+const
+  SAMPLE_TECH_FX =
+    '// technique IgnoredComment { }' + LineEnding +
+    '/* technique IgnoredBlock { } */' + LineEnding +
+    'technique InitLUT < hidden = true; enabled = true; > { pass { } }' + LineEnding +
+    'technique UIMask_Top < ui_tooltip = "Top mask"; > { pass { } }' + LineEnding +
+    'technique UIMask_Bottom { pass { } }' + LineEnding;
+var
+  CfgFile, ErrMsg: string;
+  OutSet, InSet: TVkPostSettings;
+  Techs: TStringArray;
+  Raw: TStringList;
+begin
+  // 1. Technique parser skips comments and hidden=true techniques
+  Techs := ParseReshadeFxTechniquesFromText(SAMPLE_TECH_FX);
+  AssertEquals('Parses 2 visible techniques', 2, Length(Techs));
+  AssertEquals('First visible technique', 'UIMask_Top', Techs[0]);
+  AssertEquals('Second visible technique', 'UIMask_Bottom', Techs[1]);
+
+  // 2. Round-trip all vkPost 0.9.1 settings, .ini preset, and Technique@File.fx
+  CfgFile := IncludeTrailingPathDelimiter(GetTempDir) + 'test_vkpost_091.conf';
+  if FileExists(CfgFile) then DeleteFile(CfgFile);
+
+  InitDefaultVkPostSettings(OutSet);
+  OutSet.PostCfgFile := CfgFile;
+  OutSet.Version := '2.1';
+  OutSet.Channel := 'Test';
+  OutSet.RcasEnabled := True;
+  OutSet.RcasSharpness := 0.65;
+  OutSet.RcasDenoise := True;
+  OutSet.GrainEnabled := True;
+  OutSet.GrainIntensity := 0.35;
+  OutSet.GrainSize := 2.20;
+  OutSet.GrainColored := True;
+  OutSet.VignetteEnabled := True;
+  OutSet.VignetteStrength := 0.55;
+  OutSet.VignetteRadius := 0.70;
+  OutSet.VignetteSoftness := 0.85;
+  OutSet.ShowTimings := True;
+  OutSet.TimingsKey := 'Control_L+F11';
+  OutSet.RemoteControl := False;
+  OutSet.ShaderCache := False;
+  OutSet.ReshadeDefines := 'RESHADE_DEPTH_INPUT_IS_REVERSED=0';
+
+  OutSet.ReshadeEffects := TStringList.Create;
+  OutSet.ReshadeUniforms := TStringList.Create;
+  OutSet.PipelineEffects := TStringList.Create;
+  try
+    OutSet.ReshadeEffects.Add('preset_MyPreset = /tmp/MyPreset.ini');
+    OutSet.ReshadeEffects.Add('fx_UIMask = UIMask_Bottom@/opt/reshade/Shaders/UIMask.fx');
+    OutSet.PipelineEffects.Add('rcas');
+    OutSet.PipelineEffects.Add('grain');
+    OutSet.PipelineEffects.Add('vignette');
+    OutSet.PipelineEffects.Add('preset_MyPreset');
+    OutSet.PipelineEffects.Add('fx_UIMask');
+
+    AssertTrue('SaveVkPostConfig v0.9.1 succeeds', SaveVkPostConfig(OutSet, ErrMsg));
+
+    Raw := TStringList.Create;
+    try
+      Raw.LoadFromFile(CfgFile);
+      AssertTrue('effects has new built-ins and preset/tech',
+        Pos('effects = rcas:grain:vignette:preset_MyPreset:fx_UIMask', Raw.Text) > 0);
+      AssertTrue('reshadeDefines written', Pos('reshadeDefines = RESHADE_DEPTH_INPUT_IS_REVERSED=0', Raw.Text) > 0);
+      AssertTrue('showTimings = on written', Pos('showTimings = on', Raw.Text) > 0);
+      AssertTrue('timingsKey written', Pos('timingsKey = Control_L+F11', Raw.Text) > 0);
+      AssertTrue('remoteControl = off written', Pos('remoteControl = off', Raw.Text) > 0);
+      AssertTrue('shaderCache = off written', Pos('shaderCache = off', Raw.Text) > 0);
+    finally
+      Raw.Free;
+    end;
+
+    InitDefaultVkPostSettings(InSet);
+    InSet.ReshadeEffects := TStringList.Create;
+    InSet.ReshadeUniforms := TStringList.Create;
+    InSet.PipelineEffects := TStringList.Create;
+    try
+      AssertTrue('LoadVkPostConfig v0.9.1 succeeds', LoadVkPostConfig(CfgFile, InSet));
+      AssertTrue('RcasEnabled', InSet.RcasEnabled);
+      AssertTrue('RcasSharpness', Abs(InSet.RcasSharpness - 0.65) < 0.02);
+      AssertTrue('RcasDenoise', InSet.RcasDenoise);
+      AssertTrue('GrainEnabled', InSet.GrainEnabled);
+      AssertTrue('GrainIntensity', Abs(InSet.GrainIntensity - 0.35) < 0.02);
+      AssertTrue('GrainSize', Abs(InSet.GrainSize - 2.20) < 0.02);
+      AssertTrue('GrainColored', InSet.GrainColored);
+      AssertTrue('VignetteEnabled', InSet.VignetteEnabled);
+      AssertTrue('VignetteStrength', Abs(InSet.VignetteStrength - 0.55) < 0.02);
+      AssertTrue('VignetteRadius', Abs(InSet.VignetteRadius - 0.70) < 0.02);
+      AssertTrue('VignetteSoftness', Abs(InSet.VignetteSoftness - 0.85) < 0.02);
+      AssertTrue('ShowTimings', InSet.ShowTimings);
+      AssertEquals('TimingsKey', 'Control_L+F11', InSet.TimingsKey);
+      AssertFalse('RemoteControl', InSet.RemoteControl);
+      AssertFalse('ShaderCache', InSet.ShaderCache);
+      AssertEquals('ReshadeDefines', 'RESHADE_DEPTH_INPUT_IS_REVERSED=0', InSet.ReshadeDefines);
+      AssertEquals('Loaded 2 ReshadeEffects (.ini + .fx)', 2, InSet.ReshadeEffects.Count);
+      AssertEquals('Preset entry loaded', 'preset_MyPreset = /tmp/MyPreset.ini', InSet.ReshadeEffects[0]);
+      AssertEquals('Technique@File.fx loaded', 'fx_UIMask = UIMask_Bottom@/opt/reshade/Shaders/UIMask.fx', InSet.ReshadeEffects[1]);
+    finally
+      InSet.ReshadeEffects.Free;
+      InSet.ReshadeUniforms.Free;
+      InSet.PipelineEffects.Free;
+    end;
+  finally
+    OutSet.ReshadeEffects.Free;
+    OutSet.ReshadeUniforms.Free;
+    OutSet.PipelineEffects.Free;
+    if FileExists(CfgFile) then DeleteFile(CfgFile);
+  end;
 end;
 
 procedure TVkBasaltLogicTests.TestParseReshadeFxUniforms;

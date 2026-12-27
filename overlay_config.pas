@@ -67,6 +67,10 @@ type
     OsdPosition: string; // 'top-left', 'top-right', 'bottom-left', 'bottom-right'
     OsdScale: Integer;
     OsdOnLaunch: Boolean;
+    ShowTimings: Boolean;
+    TimingsKey: string;
+    RemoteControl: Boolean;
+    ShaderCache: Boolean;
     BypassApps: string;
     Bypass: Boolean;
     // CAS
@@ -75,6 +79,10 @@ type
     CasAntiHalo: Double;
     CasLumaOnly: Boolean;
     CasDenoise: Double;
+    // RCAS
+    RcasEnabled: Boolean;
+    RcasSharpness: Double;
+    RcasDenoise: Boolean;
     // DLS
     DlsEnabled: Boolean;
     DlsSharpness: Double;
@@ -114,12 +122,23 @@ type
     ColorSaturation: Double;
     ColorVibrance: Double;
     ColorTemperature: Double;
+    // Grain
+    GrainEnabled: Boolean;
+    GrainIntensity: Double;
+    GrainSize: Double;
+    GrainColored: Boolean;
+    // Vignette
+    VignetteEnabled: Boolean;
+    VignetteStrength: Double;
+    VignetteRadius: Double;
+    VignetteSoftness: Double;
     // LUT
     LutEnabled: Boolean;
     LutFile: string;
     // ReShade FX & Pipeline & Presets
     ReshadeIncludePath: string;
     ReshadeTexturePath: string;
+    ReshadeDefines: string;
     ReshadeEffects: TStrings;
     ReshadeUniforms: TStrings;
     PipelineEffects: TStrings;
@@ -450,6 +469,8 @@ function LoadVkBasaltConfig(const CfgFile: string; const AvEffectsList, ActEffec
 function LoadVkPostConfig(const CfgFile: string; var Settings: TVkPostSettings): Boolean;
 function ParseReshadeFxUniformsFromText(const ASource: string): TVkPostFxUniformArray;
 function ParseReshadeFxUniforms(const AFxPath: string): TVkPostFxUniformArray;
+function ParseReshadeFxTechniquesFromText(const ASource: string): TStringArray;
+function ParseReshadeFxTechniques(const AFxPath: string): TStringArray;
 function LoadVkSumiConfig(const CfgFile: string; out Settings: TVkSumiSettings): Boolean;
 function LoadOptiScalerConfig(const ActiveGameName: string; out Settings: TOptiScalerSettings): Boolean;
 
@@ -1194,6 +1215,10 @@ begin
   S.OsdPosition := 'top-left';
   S.OsdScale := 0;
   S.OsdOnLaunch := False;
+  S.ShowTimings := False;
+  S.TimingsKey := '';
+  S.RemoteControl := True;
+  S.ShaderCache := True;
   S.Bypass := False;
   // CAS
   S.CasEnabled := True;
@@ -1201,6 +1226,10 @@ begin
   S.CasAntiHalo := 0.0;
   S.CasLumaOnly := False;
   S.CasDenoise := 0.0;
+  // RCAS
+  S.RcasEnabled := False;
+  S.RcasSharpness := 0.8;
+  S.RcasDenoise := False;
   // DLS
   S.DlsEnabled := False;
   S.DlsSharpness := 0.5;
@@ -1240,9 +1269,20 @@ begin
   S.ColorSaturation := 1.0;
   S.ColorVibrance := 0.0;
   S.ColorTemperature := 0.0;
+  // Grain
+  S.GrainEnabled := False;
+  S.GrainIntensity := 0.25;
+  S.GrainSize := 1.5;
+  S.GrainColored := False;
+  // Vignette
+  S.VignetteEnabled := False;
+  S.VignetteStrength := 0.4;
+  S.VignetteRadius := 0.6;
+  S.VignetteSoftness := 0.6;
   // LUT
   S.LutEnabled := False;
   S.LutFile := '';
+  S.ReshadeDefines := '';
 end;
 
 function VkPostBoolStr(AValue: Boolean): string;
@@ -1335,6 +1375,11 @@ begin
         if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
         EffectsLine := EffectsLine + 'cas';
       end;
+      if Settings.RcasEnabled then
+      begin
+        if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
+        EffectsLine := EffectsLine + 'rcas';
+      end;
       if Settings.DlsEnabled then
       begin
         if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
@@ -1359,6 +1404,16 @@ begin
       begin
         if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
         EffectsLine := EffectsLine + 'color';
+      end;
+      if Settings.GrainEnabled then
+      begin
+        if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
+        EffectsLine := EffectsLine + 'grain';
+      end;
+      if Settings.VignetteEnabled then
+      begin
+        if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
+        EffectsLine := EffectsLine + 'vignette';
       end;
       if Settings.LutEnabled and (Trim(Settings.LutFile) <> '') then
       begin
@@ -1432,6 +1487,10 @@ begin
       Lines.Add('osdPosition = top-left');
     Lines.Add('osdScale = ' + IntToStr(Settings.OsdScale));
     Lines.Add('osdOnLaunch = ' + VkPostBoolStr(Settings.OsdOnLaunch));
+    Lines.Add('showTimings = ' + VkPostBoolStr(Settings.ShowTimings));
+    if Trim(Settings.TimingsKey) <> '' then
+      Lines.Add('timingsKey = ' + Trim(Settings.TimingsKey));
+    Lines.Add('remoteControl = ' + VkPostBoolStr(Settings.RemoteControl));
     if Trim(Settings.BypassApps) <> '' then
       Lines.Add('bypassApps = ' + Trim(Settings.BypassApps));
     if Settings.Bypass then
@@ -1452,6 +1511,11 @@ begin
     Lines.Add('casAntiHalo = ' + FloatToStrF(Settings.CasAntiHalo, ffFixed, 4, 2, FS));
     Lines.Add('casLumaOnly = ' + VkPostBoolStr(Settings.CasLumaOnly));
     Lines.Add('casDenoise = ' + FloatToStrF(Settings.CasDenoise, ffFixed, 4, 2, FS));
+    Lines.Add('');
+
+    // RCAS
+    Lines.Add('rcasSharpness = ' + FloatToStrF(Settings.RcasSharpness, ffFixed, 4, 2, FS));
+    Lines.Add('rcasDenoise = ' + VkPostBoolStr(Settings.RcasDenoise));
     Lines.Add('');
 
     // DLS
@@ -1494,6 +1558,18 @@ begin
     Lines.Add('colorTemperature = ' + FloatToStrF(Settings.ColorTemperature, ffFixed, 4, 2, FS));
     Lines.Add('');
 
+    // Grain
+    Lines.Add('grainIntensity = ' + FloatToStrF(Settings.GrainIntensity, ffFixed, 4, 2, FS));
+    Lines.Add('grainSize = ' + FloatToStrF(Settings.GrainSize, ffFixed, 4, 2, FS));
+    Lines.Add('grainColored = ' + VkPostBoolStr(Settings.GrainColored));
+    Lines.Add('');
+
+    // Vignette
+    Lines.Add('vignetteStrength = ' + FloatToStrF(Settings.VignetteStrength, ffFixed, 4, 2, FS));
+    Lines.Add('vignetteRadius = ' + FloatToStrF(Settings.VignetteRadius, ffFixed, 4, 2, FS));
+    Lines.Add('vignetteSoftness = ' + FloatToStrF(Settings.VignetteSoftness, ffFixed, 4, 2, FS));
+    Lines.Add('');
+
     // LUT
     Lines.Add('lutFile = "' + Trim(Settings.LutFile) + '"');
     Lines.Add('');
@@ -1501,6 +1577,9 @@ begin
     // ReShade FX search paths and shaders
     Lines.Add('reshadeIncludePath = "' + IncPath + '"');
     Lines.Add('reshadeTexturePath = "' + TexPath + '"');
+    if Trim(Settings.ReshadeDefines) <> '' then
+      Lines.Add('reshadeDefines = ' + Trim(Settings.ReshadeDefines));
+    Lines.Add('shaderCache = ' + VkPostBoolStr(Settings.ShaderCache));
     if Assigned(Settings.ReshadeEffects) then
     begin
       for i := 0 to Settings.ReshadeEffects.Count - 1 do
@@ -1617,11 +1696,14 @@ begin
     InPresets := False;
     // Reset built-in enabled flags so the effects= line dictates them
     Settings.CasEnabled := False;
+    Settings.RcasEnabled := False;
     Settings.DlsEnabled := False;
     Settings.FxaaEnabled := False;
     Settings.SmaaEnabled := False;
     Settings.DebandEnabled := False;
     Settings.ColorEnabled := False;
+    Settings.GrainEnabled := False;
+    Settings.VignetteEnabled := False;
     Settings.LutEnabled := False;
 
     for i := 0 to Lines.Count - 1 do
@@ -1670,11 +1752,14 @@ begin
           if Assigned(Settings.PipelineEffects) then
             Settings.PipelineEffects.Add(TokTrim);
           if SameText(TokTrim, 'cas') then Settings.CasEnabled := True
+          else if SameText(TokTrim, 'rcas') then Settings.RcasEnabled := True
           else if SameText(TokTrim, 'dls') then Settings.DlsEnabled := True
           else if SameText(TokTrim, 'fxaa') then Settings.FxaaEnabled := True
           else if SameText(TokTrim, 'smaa') then Settings.SmaaEnabled := True
           else if SameText(TokTrim, 'deband') then Settings.DebandEnabled := True
           else if SameText(TokTrim, 'color') then Settings.ColorEnabled := True
+          else if SameText(TokTrim, 'grain') then Settings.GrainEnabled := True
+          else if SameText(TokTrim, 'vignette') then Settings.VignetteEnabled := True
           else if SameText(TokTrim, 'lut') then Settings.LutEnabled := True;
         end;
       end
@@ -1696,6 +1781,10 @@ begin
       else if LowerKey = 'osdposition' then Settings.OsdPosition := LowerCase(ValUnq)
       else if LowerKey = 'osdscale' then Settings.OsdScale := StrToIntDef(ValUnq, 0)
       else if LowerKey = 'osdonlaunch' then Settings.OsdOnLaunch := VkPostParseBool(ValUnq, False)
+      else if LowerKey = 'showtimings' then Settings.ShowTimings := VkPostParseBool(ValUnq, False)
+      else if LowerKey = 'timingskey' then Settings.TimingsKey := ValUnq
+      else if LowerKey = 'remotecontrol' then Settings.RemoteControl := VkPostParseBool(ValUnq, True)
+      else if LowerKey = 'shadercache' then Settings.ShaderCache := VkPostParseBool(ValUnq, True)
       else if LowerKey = 'bypassapps' then Settings.BypassApps := ValUnq
       else if LowerKey = 'bypass' then Settings.Bypass := VkPostParseBool(ValUnq, False)
       else if LowerKey = 'depthcapture' then Settings.DepthCapture := VkPostParseBool(ValUnq, False)
@@ -1708,6 +1797,8 @@ begin
       else if LowerKey = 'casantihalo' then Settings.CasAntiHalo := StrToFloatDef(ValUnq, 0.0, FS)
       else if LowerKey = 'caslumaonly' then Settings.CasLumaOnly := VkPostParseBool(ValUnq, False)
       else if LowerKey = 'casdenoise' then Settings.CasDenoise := StrToFloatDef(ValUnq, 0.0, FS)
+      else if LowerKey = 'rcassharpness' then Settings.RcasSharpness := StrToFloatDef(ValUnq, 0.8, FS)
+      else if LowerKey = 'rcasdenoise' then Settings.RcasDenoise := VkPostParseBool(ValUnq, False)
       else if LowerKey = 'dlssharpness' then Settings.DlsSharpness := StrToFloatDef(ValUnq, 0.5, FS)
       else if LowerKey = 'dlsdenoise' then Settings.DlsDenoise := StrToFloatDef(ValUnq, 0.20, FS)
       else if LowerKey = 'fxaaqualitysubpix' then Settings.FxaaQualitySubpix := StrToFloatDef(ValUnq, 0.75, FS)
@@ -1730,13 +1821,20 @@ begin
       else if LowerKey = 'colorsaturation' then Settings.ColorSaturation := StrToFloatDef(ValUnq, 1.0, FS)
       else if LowerKey = 'colorvibrance' then Settings.ColorVibrance := StrToFloatDef(ValUnq, 0.0, FS)
       else if LowerKey = 'colortemperature' then Settings.ColorTemperature := StrToFloatDef(ValUnq, 0.0, FS)
+      else if LowerKey = 'grainintensity' then Settings.GrainIntensity := StrToFloatDef(ValUnq, 0.25, FS)
+      else if LowerKey = 'grainsize' then Settings.GrainSize := StrToFloatDef(ValUnq, 1.5, FS)
+      else if LowerKey = 'graincolored' then Settings.GrainColored := VkPostParseBool(ValUnq, False)
+      else if LowerKey = 'vignettestrength' then Settings.VignetteStrength := StrToFloatDef(ValUnq, 0.4, FS)
+      else if LowerKey = 'vignetteradius' then Settings.VignetteRadius := StrToFloatDef(ValUnq, 0.6, FS)
+      else if LowerKey = 'vignettesoftness' then Settings.VignetteSoftness := StrToFloatDef(ValUnq, 0.6, FS)
       else if LowerKey = 'lutfile' then Settings.LutFile := ValUnq
       else if LowerKey = 'reshadeincludepath' then Settings.ReshadeIncludePath := ValUnq
       else if LowerKey = 'reshadetexturepath' then Settings.ReshadeTexturePath := ValUnq
+      else if LowerKey = 'reshadedefines' then Settings.ReshadeDefines := ValUnq
       else
       begin
-        // Distinguish .fx shader path mappings from uniform overrides
-        if EndsText('.fx', ValUnq) then
+        // Distinguish .fx shaders / .ini ReShade presets from uniform overrides
+        if EndsText('.fx', ValUnq) or EndsText('.ini', ValUnq) then
         begin
           if Assigned(Settings.ReshadeEffects) then
             Settings.ReshadeEffects.Add(Key + ' = ' + ValUnq);
@@ -2033,6 +2131,176 @@ begin
     try
       SL.LoadFromFile(AFxPath);
       Result := ParseReshadeFxUniformsFromText(SL.Text);
+    except
+      SetLength(Result, 0);
+    end;
+  finally
+    SL.Free;
+  end;
+end;
+
+function ParseReshadeFxTechniquesFromText(const ASource: string): TStringArray;
+var
+  Len, P, AnnotStart, AnnotEnd, Depth, i, N: Integer;
+  Ident, AnnotText, LowerAnnot, NormAnnot: string;
+  Ch: Char;
+  Found: Boolean;
+
+  function IsIdentStart(C: Char): Boolean;
+  begin
+    Result := C in ['A'..'Z', 'a'..'z', '_'];
+  end;
+
+  function IsIdentChar(C: Char): Boolean;
+  begin
+    Result := C in ['A'..'Z', 'a'..'z', '0'..'9', '_'];
+  end;
+
+  procedure SkipWsAndComments;
+  begin
+    while P <= Len do
+    begin
+      if ASource[P] in [' ', #9, #10, #13] then
+        Inc(P)
+      else if (P < Len) and (ASource[P] = '/') and (ASource[P + 1] = '/') then
+      begin
+        while (P <= Len) and (ASource[P] <> #10) do Inc(P);
+      end
+      else if (P < Len) and (ASource[P] = '/') and (ASource[P + 1] = '*') then
+      begin
+        Inc(P, 2);
+        while (P < Len) and not ((ASource[P] = '*') and (ASource[P + 1] = '/')) do Inc(P);
+        if P < Len then Inc(P, 2);
+      end
+      else
+        Break;
+    end;
+  end;
+
+  function ReadIdent: string;
+  var
+    S: Integer;
+  begin
+    S := P;
+    while (P <= Len) and IsIdentChar(ASource[P]) do Inc(P);
+    Result := Copy(ASource, S, P - S);
+  end;
+
+  function IsHiddenAnnotation(const AAnnot: string): Boolean;
+  var
+    HPos: Integer;
+    Rest: string;
+  begin
+    Result := False;
+    LowerAnnot := LowerCase(AAnnot);
+    // Normalize whitespace around '='
+    NormAnnot := StringReplace(LowerAnnot, ' ', '', [rfReplaceAll]);
+    NormAnnot := StringReplace(NormAnnot, #9, '', [rfReplaceAll]);
+    NormAnnot := StringReplace(NormAnnot, #10, '', [rfReplaceAll]);
+    NormAnnot := StringReplace(NormAnnot, #13, '', [rfReplaceAll]);
+    HPos := Pos('hidden=', NormAnnot);
+    while HPos > 0 do
+    begin
+      if (HPos = 1) or not IsIdentChar(NormAnnot[HPos - 1]) then
+      begin
+        Rest := Copy(NormAnnot, HPos + 7, 5);
+        if StartsText('true', Rest) then
+          Exit(True);
+      end;
+      HPos := PosEx('hidden=', NormAnnot, HPos + 7);
+    end;
+  end;
+
+begin
+  SetLength(Result, 0);
+  Len := Length(ASource);
+  P := 1;
+  while P <= Len do
+  begin
+    SkipWsAndComments;
+    if P > Len then Break;
+    Ch := ASource[P];
+    if Ch = '"' then
+    begin
+      Inc(P);
+      while (P <= Len) and (ASource[P] <> '"') do
+      begin
+        if ASource[P] = '\' then Inc(P);
+        Inc(P);
+      end;
+      if P <= Len then Inc(P);
+      Continue;
+    end;
+    if IsIdentStart(Ch) then
+    begin
+      Ident := ReadIdent;
+      if SameText(Ident, 'technique') then
+      begin
+        SkipWsAndComments;
+        if (P <= Len) and IsIdentStart(ASource[P]) then
+        begin
+          Ident := ReadIdent;
+          SkipWsAndComments;
+          AnnotText := '';
+          if (P <= Len) and (ASource[P] = '<') then
+          begin
+            AnnotStart := P + 1;
+            Depth := 1;
+            Inc(P);
+            while (P <= Len) and (Depth > 0) do
+            begin
+              if ASource[P] = '"' then
+              begin
+                Inc(P);
+                while (P <= Len) and (ASource[P] <> '"') do
+                begin
+                  if ASource[P] = '\' then Inc(P);
+                  Inc(P);
+                end;
+              end
+              else if ASource[P] = '<' then Inc(Depth)
+              else if ASource[P] = '>' then Dec(Depth);
+              Inc(P);
+            end;
+            AnnotEnd := P - 2;
+            if AnnotEnd >= AnnotStart then
+              AnnotText := Copy(ASource, AnnotStart, AnnotEnd - AnnotStart + 1);
+          end;
+          if not IsHiddenAnnotation(AnnotText) then
+          begin
+            Found := False;
+            for i := 0 to High(Result) do
+              if SameText(Result[i], Ident) then
+              begin
+                Found := True;
+                Break;
+              end;
+            if not Found then
+            begin
+              N := Length(Result);
+              SetLength(Result, N + 1);
+              Result[N] := Ident;
+            end;
+          end;
+        end;
+      end;
+      Continue;
+    end;
+    Inc(P);
+  end;
+end;
+
+function ParseReshadeFxTechniques(const AFxPath: string): TStringArray;
+var
+  SL: TStringList;
+begin
+  SetLength(Result, 0);
+  if (AFxPath = '') or (not FileExists(AFxPath)) then Exit;
+  SL := TStringList.Create;
+  try
+    try
+      SL.LoadFromFile(AFxPath);
+      Result := ParseReshadeFxTechniquesFromText(SL.Text);
     except
       SetLength(Result, 0);
     end;

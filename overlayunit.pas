@@ -9870,7 +9870,7 @@ begin
   end;
 
   // Allow clearing vkPost hotkeys with Backspace
-  if (Key = VK_BACK) and Assigned(FCaptureBtn) and (FCaptureBtn.Tag in [8, 9, 10, 11]) then
+  if (Key = VK_BACK) and Assigned(FCaptureBtn) and (FCaptureBtn.Tag in [8, 9, 10, 11, 12]) then
   begin
     if Assigned(FReshadeHelper) and Assigned(TReshadeTabHelper(FReshadeHelper).VkPostHelper) then
       TReshadeTabHelper(FReshadeHelper).VkPostHelper.ApplyCapturedKey(FCaptureBtn.Tag, '');
@@ -9957,7 +9957,7 @@ begin
 
   if Assigned(FCaptureBtn) then
   begin
-    if FCaptureBtn.Tag in [8, 9, 10, 11] then
+    if FCaptureBtn.Tag in [8, 9, 10, 11, 12] then
     begin
       if Assigned(FReshadeHelper) and Assigned(TReshadeTabHelper(FReshadeHelper).VkPostHelper) then
         TReshadeTabHelper(FReshadeHelper).VkPostHelper.ApplyCapturedKey(FCaptureBtn.Tag, FinalStr);
@@ -10029,7 +10029,7 @@ begin
     Lbl.Font.Name := 'Noto Sans';
     Lbl.Font.Size := 10;
     Lbl.Font.Color := IfThen(CurrentTheme = tmLight, LightTextColor, DarkTextColor);
-    if FCaptureBtn.Tag in [8, 9, 10, 11] then
+    if FCaptureBtn.Tag in [8, 9, 10, 11, 12] then
       Lbl.Caption := 'Press the key combination you want to use as shortcut.' + sLineBreak + '(Press Backspace to clear, ESC to cancel)'
     else
       Lbl.Caption := 'Press the key combination you want to use as shortcut.' + sLineBreak + '(Press ESC to cancel)';
