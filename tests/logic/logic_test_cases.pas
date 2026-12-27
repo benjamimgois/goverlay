@@ -11655,6 +11655,13 @@ begin
 
       Cfg.LoadFromFile(StateFile, YamlFile);
       AssertTrue('Existing MangoHud.yml without state enables CustomYaml', Cfg.CustomYaml);
+      AssertFalse('DismissRaplPowerBanner defaults to False', Cfg.DismissRaplPowerBanner);
+      Cfg.DismissRaplPowerBanner := True;
+      Cfg.SaveToFile(StateFile);
+      Cfg.DismissRaplPowerBanner := False;
+      Cfg.LoadFromFile(StateFile, YamlFile);
+      AssertTrue('DismissRaplPowerBanner round-trips True', Cfg.DismissRaplPowerBanner);
+      Cfg.DismissRaplPowerBanner := False;
       AssertFalse('WriteYamlFile skips overwriting when CustomYaml=True', Cfg.WriteYamlFile(YamlFile));
 
       SL.LoadFromFile(YamlFile);

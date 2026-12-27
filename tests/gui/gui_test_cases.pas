@@ -13557,6 +13557,28 @@ begin
       Assigned(goverlayform.FMangoHudNextUi.GetMuralCardPanel('vertical-redadrenalin')));
     AssertTrue('vertical-redmond-bar mural card present',
       Assigned(goverlayform.FMangoHudNextUi.GetMuralCardPanel('vertical-redmond-bar')));
+
+    // Verify RAPL CPU power warning banner visibility & permanent dismiss
+    AssertTrue('RAPL power banner created', Assigned(goverlayform.FMangoHudNextUi.RaplPowerBanner));
+    goverlayform.FMangoHudNextUi.Config.DismissRaplPowerBanner := False;
+    goverlayform.FMangoHudNextUi.MockRaplPowerState := 0;
+    goverlayform.FMangoHudNextUi.UpdateRaplPowerBanner;
+    AssertTrue('RAPL power banner visible when energy_uj unreadable',
+      goverlayform.FMangoHudNextUi.RaplPowerBanner.Visible);
+    goverlayform.FMangoHudNextUi.MockRaplPowerState := 1;
+    goverlayform.FMangoHudNextUi.UpdateRaplPowerBanner;
+    AssertFalse('RAPL power banner hidden when energy_uj readable',
+      goverlayform.FMangoHudNextUi.RaplPowerBanner.Visible);
+    goverlayform.FMangoHudNextUi.MockRaplPowerState := 0;
+    goverlayform.FMangoHudNextUi.UpdateRaplPowerBanner;
+    goverlayform.FMangoHudNextUi.RaplDismissBtn.Click;
+    AssertTrue('Hide forever sets DismissRaplPowerBanner',
+      goverlayform.FMangoHudNextUi.Config.DismissRaplPowerBanner);
+    AssertFalse('RAPL power banner hidden after Hide forever',
+      goverlayform.FMangoHudNextUi.RaplPowerBanner.Visible);
+    goverlayform.FMangoHudNextUi.Config.DismissRaplPowerBanner := False;
+    goverlayform.FMangoHudNextUi.MockRaplPowerState := -1;
+    goverlayform.FMangoHudNextUi.UpdateRaplPowerBanner;
     AssertTrue('horizontal-clean mural card present',
       goverlayform.FMangoHudNextUi.MuralCardIndexOfTheme('horizontal-clean') >= 0);
     AssertEquals('Vertical section header shows bundled count',

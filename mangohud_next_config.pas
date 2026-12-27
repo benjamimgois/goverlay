@@ -34,6 +34,7 @@ type
     ThemeBuiltInDir: string;
     ThemeUserDir: string;
     CustomYaml: Boolean;
+    DismissRaplPowerBanner: Boolean;
     DesignerDoc: TMhDesignerDoc;
     UseDesignerLayout: Boolean;
     CanvasResMode: string; // 'auto', '1280x800', '1920x1080', etc.
@@ -314,6 +315,7 @@ begin
   ActiveColorTheme := mncStock;
   ActiveTheme := '';
   CustomYaml := False;
+  DismissRaplPowerBanner := False;
   UseDesignerLayout := False;
   CanvasResMode := 'auto';
   DesignerPaletteVisible := True;
@@ -700,6 +702,7 @@ begin
   ThemeBuiltInDir := ASource.ThemeBuiltInDir;
   ThemeUserDir := ASource.ThemeUserDir;
   CustomYaml := ASource.CustomYaml;
+  DismissRaplPowerBanner := ASource.DismissRaplPowerBanner;
   Font := ASource.Font;
   FontSize := ASource.FontSize;
   GlobalScalePercent := ASource.GlobalScalePercent;
@@ -836,6 +839,7 @@ begin
     ActivePreset := StringToPreset(Ini.ReadString('Meta', 'ActivePreset', 'default'));
     ActiveTheme := Trim(Ini.ReadString('Meta', 'ActiveTheme', ''));
     CustomYaml := Ini.ReadBool('Meta', 'CustomYaml', False);
+    DismissRaplPowerBanner := Ini.ReadBool('Meta', 'DismissRaplPowerBanner', False);
     CanvasResMode := Trim(Ini.ReadString('Visual', 'CanvasResMode', 'auto'));
     if CanvasResMode = '' then CanvasResMode := 'auto';
     DesignerPaletteVisible := Ini.ReadBool('Visual', 'DesignerPaletteVisible', True);
@@ -1013,6 +1017,7 @@ begin
     Ini.WriteString('Meta', 'ActivePreset', PresetToString(ActivePreset));
     Ini.WriteString('Meta', 'ActiveTheme', ActiveTheme);
     Ini.WriteBool('Meta', 'CustomYaml', CustomYaml);
+    Ini.WriteBool('Meta', 'DismissRaplPowerBanner', DismissRaplPowerBanner);
     Ini.WriteString('Visual', 'CanvasResMode', CanvasResMode);
     Ini.WriteBool('Visual', 'DesignerPaletteVisible', DesignerPaletteVisible);
     Ini.WriteBool('Visual', 'PaletteGridMode', PaletteGridMode);

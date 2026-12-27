@@ -68,6 +68,21 @@ resourcestring
     + '- Cancel: Abort changes.';
   rsActionAborted = 'Action aborted by user';
 
+  // MangoHud Next RAPL CPU power banner
+  rsMhNextRaplBannerTitle = 'CPU power monitoring requires RAPL read permission';
+  rsMhNextRaplBannerDesc = 'Your user cannot read energy_uj, so CPU wattage shows 0 W. Enable read access to display CPU power.';
+  rsMhNextRaplEnableBtn = 'Enable...';
+  rsMhNextRaplDismissBtn = 'Hide forever';
+  rsMhNextRaplDialogTitle = 'Enable CPU Power Monitoring';
+  rsMhNextRaplDialogPrompt = 'To protect against power side-channel attacks (PLATYPUS, CVE-2020-8694 / CVE-2020-12912), Linux restricts reading /sys/class/powercap/intel-rapl:0/energy_uj to root by default on both Intel and AMD CPUs.'
+    + LineEnding + LineEnding
+    + 'Allowing your user to read energy_uj can theoretically expose power data to unprivileged local processes on shared or multi-user systems. On a personal gaming PC, the practical risk is very low.'
+    + LineEnding + LineEnding
+    + 'How would you like to enable CPU power monitoring?' + LineEnding + LineEnding
+    + '- Yes: Enable PERMANENTLY (creates /etc/udev/rules.d/70-intel-rapl.rules and reloads udev rules).' + LineEnding
+    + '- No: Enable TEMPORARILY for this session only (resets on reboot).' + LineEnding
+    + '- Cancel: Abort without changes.';
+
   // MangoHud
   rsVkCubeRunning = 'vkcube is running!';
   rsMangoHudConfigMissing = 'Error: Could not find MangoHud configuration file.';

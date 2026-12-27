@@ -159,6 +159,12 @@ type
     FYamlThemeBannerLbl: TLabel;
     FYamlThemeClearBtn: TBitBtn;
 
+    FRaplPowerBanner: TPanel;
+    FRaplAccentBar: TShape;
+    FRaplIconLbl, FRaplTitleLbl, FRaplDescLbl: TLabel;
+    FRaplEnableBtn, FRaplDismissBtn: TBitBtn;
+    FMockRaplPowerState: Integer;
+
     // Runtime metric discovery (see mangohud_next_discovery)
     FDiscoveryState: TMhDiscoveryState;
     FDiscoveryThread: TMhDiscoveryThread;
@@ -317,6 +323,10 @@ type
 
     function CreateTab(const ACaption: string; AIdx: Integer): TTabSheet;
     function GetBuiltInThemesDir: string;
+    function IsRaplEnergyMissingPermission: Boolean;
+    procedure RaplEnableBtnClick(Sender: TObject);
+    procedure RaplDismissBtnClick(Sender: TObject);
+    procedure StyleRaplPowerBanner;
     procedure BuildPresetsTab;
     procedure BuildDesignerTab;
     procedure BuildSettingsTab;
@@ -568,6 +578,10 @@ type
     function IsMuralAnimating: Boolean;
     procedure CancelMuralAnim;
     procedure PlayMuralEntrance;
+    procedure UpdateRaplPowerBanner;
+    property RaplPowerBanner: TPanel read FRaplPowerBanner;
+    property RaplDismissBtn: TBitBtn read FRaplDismissBtn;
+    property MockRaplPowerState: Integer read FMockRaplPowerState write FMockRaplPowerState;
     function GetMuralCardPanel(const AThemeId: string): TPanel;
     procedure MuralMouseWheelPublic(Sender: TObject; Shift: TShiftState;
       WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
@@ -612,6 +626,7 @@ uses
   qtwidgets,
   overlayunit,
   overlay_utils,
+  apputils,
   FileUtil;
 
 const
@@ -740,6 +755,7 @@ begin
   FHoveredPresetCard := nil;
   FMuralFilter := 'all';
   FMuralVisibleCount := 0;
+  FMockRaplPowerState := -1;
   FUpdating := False;
   FHasPendingSave := False;
   FPaletteTargetW := 280;
@@ -901,6 +917,88 @@ begin
   ChipCaps[1] := rsMhThemesCatVertical;
   ChipCaps[2] := rsMhThemesCatHorizontal;
   ChipCaps[3] := rsMhThemesCatUser;
+
+  // RAPL CPU power permission warning banner (shown only when unreadable and not dismissed).
+  FRaplPowerBanner := TPanel.Create(FPresetTab);
+  FRaplPowerBanner.Parent := FPresetTab;
+  FRaplPowerBanner.Align := alTop;
+  FRaplPowerBanner.Top := 0;
+  FRaplPowerBanner.Height := 72;
+  FRaplPowerBanner.BevelOuter := bvNone;
+  FRaplPowerBanner.BorderStyle := bsNone;
+  FRaplPowerBanner.Caption := '';
+  FRaplPowerBanner.BorderSpacing.Left := 12;
+  FRaplPowerBanner.BorderSpacing.Right := 12;
+  FRaplPowerBanner.BorderSpacing.Top := 10;
+  FRaplPowerBanner.BorderSpacing.Bottom := 2;
+  FRaplPowerBanner.Visible := False;
+
+  FRaplAccentBar := TShape.Create(FRaplPowerBanner);
+  FRaplAccentBar.Parent := FRaplPowerBanner;
+  FRaplAccentBar.Shape := stRectangle;
+  FRaplAccentBar.Brush.Color := $0000A5FF;
+  FRaplAccentBar.Pen.Style := psClear;
+  FRaplAccentBar.SetBounds(0, 0, 4, FRaplPowerBanner.Height);
+  FRaplAccentBar.Anchors := [akLeft, akTop, akBottom];
+
+  FRaplIconLbl := TLabel.Create(FRaplPowerBanner);
+  FRaplIconLbl.Parent := FRaplPowerBanner;
+  FRaplIconLbl.Caption := '⚠️';
+  FRaplIconLbl.Font.Size := 16;
+  FRaplIconLbl.Transparent := True;
+  FRaplIconLbl.SetBounds(14, 22, 24, 24);
+
+  FRaplDismissBtn := TBitBtn.Create(FRaplPowerBanner);
+  FRaplDismissBtn.Parent := FRaplPowerBanner;
+  FRaplDismissBtn.Caption := rsMhNextRaplDismissBtn;
+  FRaplDismissBtn.Cursor := crHandPoint;
+  FRaplDismissBtn.Width := 108;
+  FRaplDismissBtn.Height := 28;
+  FRaplDismissBtn.Top := 22;
+  FRaplDismissBtn.AnchorSideRight.Control := FRaplPowerBanner;
+  FRaplDismissBtn.AnchorSideRight.Side := asrRight;
+  FRaplDismissBtn.BorderSpacing.Right := 12;
+  FRaplDismissBtn.Anchors := [akTop, akRight];
+  FRaplDismissBtn.OnClick := @RaplDismissBtnClick;
+
+  FRaplEnableBtn := TBitBtn.Create(FRaplPowerBanner);
+  FRaplEnableBtn.Parent := FRaplPowerBanner;
+  FRaplEnableBtn.Caption := rsMhNextRaplEnableBtn;
+  FRaplEnableBtn.Cursor := crHandPoint;
+  FRaplEnableBtn.Width := 96;
+  FRaplEnableBtn.Height := 28;
+  FRaplEnableBtn.Top := 22;
+  FRaplEnableBtn.AnchorSideRight.Control := FRaplDismissBtn;
+  FRaplEnableBtn.AnchorSideRight.Side := asrLeft;
+  FRaplEnableBtn.BorderSpacing.Right := 8;
+  FRaplEnableBtn.Anchors := [akTop, akRight];
+  FRaplEnableBtn.OnClick := @RaplEnableBtnClick;
+
+  FRaplTitleLbl := TLabel.Create(FRaplPowerBanner);
+  FRaplTitleLbl.Parent := FRaplPowerBanner;
+  FRaplTitleLbl.Caption := rsMhNextRaplBannerTitle;
+  FRaplTitleLbl.Font.Bold := True;
+  FRaplTitleLbl.Font.Size := 10;
+  FRaplTitleLbl.Transparent := True;
+  FRaplTitleLbl.AutoSize := False;
+  FRaplTitleLbl.SetBounds(46, 14, 520, 20);
+  FRaplTitleLbl.AnchorSideRight.Control := FRaplEnableBtn;
+  FRaplTitleLbl.AnchorSideRight.Side := asrLeft;
+  FRaplTitleLbl.BorderSpacing.Right := 12;
+  FRaplTitleLbl.Anchors := [akLeft, akTop, akRight];
+
+  FRaplDescLbl := TLabel.Create(FRaplPowerBanner);
+  FRaplDescLbl.Parent := FRaplPowerBanner;
+  FRaplDescLbl.Caption := rsMhNextRaplBannerDesc;
+  FRaplDescLbl.Font.Size := 9;
+  FRaplDescLbl.Transparent := True;
+  FRaplDescLbl.AutoSize := False;
+  FRaplDescLbl.SetBounds(46, 38, 560, 20);
+  FRaplDescLbl.AnchorSideRight.Control := FRaplEnableBtn;
+  FRaplDescLbl.AnchorSideRight.Side := asrLeft;
+  FRaplDescLbl.BorderSpacing.Right := 12;
+  FRaplDescLbl.Anchors := [akLeft, akTop, akRight];
+  StyleRaplPowerBanner;
 
   // Fixed toolbar: search + category chips.
   FMuralToolbar := TPanel.Create(FPresetTab);
@@ -4504,6 +4602,7 @@ begin
   MaybeShowDiscoveryPopup;
   RefreshThemeStrip;
   UpdatePresetCardStyles;
+  UpdateRaplPowerBanner;
 end;
 
 procedure TMangoHudNextUiHelper.SaveConfig;
@@ -4559,6 +4658,7 @@ begin
     FYamlThemeBanner.Color := RGBToColor(38, 46, 72);
     FYamlThemeBannerLbl.Font.Color := RGBToColor(48, 190, 240);
   end;
+  StyleRaplPowerBanner;
 
   FCanvasCtrl.SetTheme(IsLight);
   if Assigned(FCanvasResLbl) then
@@ -7356,6 +7456,85 @@ begin
   LayoutStatusBar;
 end;
 
+
+function TMangoHudNextUiHelper.IsRaplEnergyMissingPermission: Boolean;
+const
+  TargetFile = '/sys/class/powercap/intel-rapl:0/energy_uj';
+var
+  FS: TFileStream;
+begin
+  if FMockRaplPowerState = 0 then Exit(True);
+  if FMockRaplPowerState = 1 then Exit(False);
+  if not FileExists(TargetFile) then Exit(False);
+  try
+    FS := TFileStream.Create(TargetFile, fmOpenRead or fmShareDenyNone);
+    try
+      Result := False;
+    finally
+      FS.Free;
+    end;
+  except
+    Result := True;
+  end;
+end;
+
+procedure TMangoHudNextUiHelper.StyleRaplPowerBanner;
+var
+  BgClr, TextClr, SubTextClr: TColor;
+begin
+  if not Assigned(FRaplPowerBanner) then Exit;
+  if CurrentTheme = tmLight then
+  begin
+    BgClr      := $00DDF4FF;
+    TextClr    := clBlack;
+    SubTextClr := $00444444;
+  end
+  else
+  begin
+    BgClr      := $001A2433;
+    TextClr    := clWhite;
+    SubTextClr := $00CCCCCC;
+  end;
+  FRaplPowerBanner.Color := BgClr;
+  if Assigned(FRaplAccentBar) then FRaplAccentBar.Brush.Color := $0000A5FF;
+  if Assigned(FRaplTitleLbl) then FRaplTitleLbl.Font.Color := TextClr;
+  if Assigned(FRaplDescLbl) then FRaplDescLbl.Font.Color := SubTextClr;
+end;
+
+procedure TMangoHudNextUiHelper.UpdateRaplPowerBanner;
+begin
+  if not Assigned(FRaplPowerBanner) then Exit;
+  FRaplPowerBanner.Visible := (not FConfig.DismissRaplPowerBanner) and IsRaplEnergyMissingPermission;
+  if FRaplPowerBanner.Visible then
+    FRaplPowerBanner.BringToFront;
+end;
+
+procedure TMangoHudNextUiHelper.RaplEnableBtnClick(Sender: TObject);
+const
+  UdevFile = '/etc/udev/rules.d/70-intel-rapl.rules';
+var
+  Response: Integer;
+begin
+  Response := MessageDlg(rsMhNextRaplDialogTitle, rsMhNextRaplDialogPrompt,
+    mtConfirmation, [mbYes, mbNo, mbCancel], 0);
+  if Response = mrYes then
+  begin
+    ExecuteShellCommand('pkexec sh -c "echo ''ACTION==\"add|change\", SUBSYSTEM==\"powercap\", KERNEL==\"intel-rapl*\", RUN+=\"/bin/chmod o+r /sys/%p/energy_uj\"'' > ' + UdevFile + ' && udevadm control --reload-rules && udevadm trigger"');
+    UpdateRaplPowerBanner;
+  end
+  else if Response = mrNo then
+  begin
+    ExecuteShellCommand('pkexec sh -c "chmod o+r /sys/class/powercap/intel-rapl:0/energy_uj && ([ -e /sys/class/powercap/intel-rapl:0:0/energy_uj ] && chmod o+r /sys/class/powercap/intel-rapl:0:0/energy_uj || true)"');
+    UpdateRaplPowerBanner;
+  end;
+end;
+
+procedure TMangoHudNextUiHelper.RaplDismissBtnClick(Sender: TObject);
+begin
+  FConfig.DismissRaplPowerBanner := True;
+  SaveConfig;
+  UpdateRaplPowerBanner;
+end;
 
 function TMangoHudNextUiHelper.MuralSectionOf(ATheme: TMangoHudNextTheme): string;
 begin
