@@ -12877,7 +12877,8 @@ begin
     // once the gate decides downloads are actually needed.
     FNeedsDownload := HasMissingMandatoryLibraries or
       (TConfigManager.IsModuleEnabled(MODULE_UPSCALERS) and IsOptiPatcherUpdateAvailable) or
-      (TConfigManager.IsModuleEnabled(MODULE_POSTPROCESSING) and IsVkSumiUpdateAvailable);
+      (TConfigManager.IsModuleEnabled(MODULE_POSTPROCESSING) and IsVkSumiUpdateAvailable) or
+      ((GetEnvironmentVariable('GOVERLAY_TEST') <> '1') and TConfigManager.IsModuleEnabled(MODULE_VKPOST) and IsVkPostUpdateAvailable);
     if not FNeedsDownload then Exit;
 
     if TConfigManager.IsModuleEnabled(MODULE_OPTISCALER) then

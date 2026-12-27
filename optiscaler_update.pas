@@ -5465,7 +5465,8 @@ begin
     FileExists('/app/lib/extensions/vulkan/vkPost/share/vulkan/implicit_layer.d/vkPost.x86_64.json') or
     FileExists('/usr/lib/libvkpost.so') or
     FileExists('/usr/lib64/libvkpost.so') or
-    FileExists('/usr/lib/x86_64-linux-gnu/libvkpost.so');
+    FileExists('/usr/lib/x86_64-linux-gnu/libvkpost.so') or
+    FileExists('/usr/lib/aarch64-linux-gnu/libvkpost.so');
 end;
 
 function IsVkPostInstalled: Boolean;
@@ -5530,7 +5531,11 @@ begin
           FieldData := AssetItem.FindPath('name');
           if not Assigned(FieldData) then Continue;
           AssetName := LowerCase(Trim(FieldData.AsString));
+          {$IFDEF CPUAARCH64}
+          if (Pos('vkpost-', AssetName) = 1) and (Pos('-linux-arm64.tar.gz', AssetName) > 0) then
+          {$ELSE}
           if (Pos('vkpost-', AssetName) = 1) and (Pos('-linux.tar.gz', AssetName) > 0) then
+          {$ENDIF}
           begin
             FieldData := AssetItem.FindPath('browser_download_url');
             if Assigned(FieldData) then
@@ -5601,6 +5606,7 @@ var
   LocalVer, RemoteVer, Url: string;
 begin
   Result := False;
+  if VkPostSystemLayersPresent then Exit;
   LocalVer := ReadLocalVkPostVersion;
   if LocalVer = '' then Exit;
   RemoteVer := GetVkPostLatestRemoteTag(Url);
@@ -5612,28 +5618,26 @@ end;
 
 function CheckAndInstallVkPost(AForce: Boolean = False; AOnProgress: TDownloadProgressProc = nil): Boolean;
 var
-  HomeDir, LocalLib64, LocalLib32, GlBaseDir, BinDir: string;
-  TargetSo64, TargetSo32, TargetLauncher: string;
-  UserVulkanImplicitDir, TargetJson64, TargetJson32: string;
+  HomeDir, LocalLib64, TargetSo64: string;
+  UserVulkanImplicitDir, TargetJsonArch: string;
   TempTarFile, TempExtractDir, RemoteTag, TarballUrl: string;
-  SrcSo64, SrcSo32, SrcGl64, SrcGl32, SrcLauncher, PathLower, DstPath: string;
+  InstallScript, StdoutOut, StderrOut: string;
   FoundFiles: TStringList;
+  Proc: TProcess;
+  ExitCode: Integer;
   JsonSL: TStringList;
-  i: Integer;
 begin
   Result := False;
 
   HomeDir := IncludeTrailingPathDelimiter(GetUserDir);
   LocalLib64 := HomeDir + '.local/lib/vkpost/';
-  LocalLib32 := HomeDir + '.local/lib32/vkpost/';
-  GlBaseDir := HomeDir + '.local/lib/vkpost-gl/';
-  BinDir := HomeDir + '.local/bin/';
   TargetSo64 := LocalLib64 + 'libvkpost.so';
-  TargetSo32 := LocalLib32 + 'libvkpost.so';
-  TargetLauncher := BinDir + 'vkpost';
   UserVulkanImplicitDir := GetUserVulkanImplicitDir;
-  TargetJson64 := UserVulkanImplicitDir + 'vkPost.x86_64.json';
-  TargetJson32 := UserVulkanImplicitDir + 'vkPost.x86.json';
+  {$IFDEF CPUAARCH64}
+  TargetJsonArch := UserVulkanImplicitDir + 'vkPost.aarch64.json';
+  {$ELSE}
+  TargetJsonArch := UserVulkanImplicitDir + 'vkPost.x86_64.json';
+  {$ENDIF}
 
   if not AForce then
   begin
@@ -5642,10 +5646,15 @@ begin
       WriteLn('[AUTO-INSTALL] vkPost layer is already available (system)');
       Exit(True);
     end;
-    if FileExists(TargetSo64) and IsValidSharedLibrary(TargetSo64) and FileExists(TargetJson64) then
+    if FileExists(TargetSo64) and IsValidSharedLibrary(TargetSo64) and FileExists(TargetJsonArch) then
     begin
-      WriteLn('[AUTO-INSTALL] vkPost runtime is already available (user)');
-      Exit(True);
+      if not IsVkPostUpdateAvailable then
+      begin
+        WriteLn('[AUTO-INSTALL] vkPost runtime is already available (user)');
+        Exit(True);
+      end
+      else
+        WriteLn('[AUTO-INSTALL] vkPost update available, proceeding with installation...');
     end;
   end;
 
@@ -5659,19 +5668,9 @@ begin
     Exit(False);
   end;
 
+  TempTarFile := IncludeTrailingPathDelimiter(GetTempDir) + 'vkpost_download.tar.gz';
+  TempExtractDir := IncludeTrailingPathDelimiter(GetTempDir) + 'vkpost_extract';
   try
-    ForceDirectories(LocalLib64);
-    ForceDirectories(LocalLib32);
-    ForceDirectories(GlBaseDir + 'lib64');
-    ForceDirectories(GlBaseDir + 'lib');
-    ForceDirectories(GlBaseDir + 'lib/x86_64-linux-gnu');
-    ForceDirectories(GlBaseDir + 'lib32');
-    ForceDirectories(GlBaseDir + 'lib/i386-linux-gnu');
-    ForceDirectories(BinDir);
-    ForceDirectories(UserVulkanImplicitDir);
-
-    TempTarFile := IncludeTrailingPathDelimiter(GetTempDir) + 'vkpost_download.tar.gz';
-    TempExtractDir := IncludeTrailingPathDelimiter(GetTempDir) + 'vkpost_extract';
     if DirectoryExists(TempExtractDir) then
       DeleteDirectory(TempExtractDir, False);
 
@@ -5683,145 +5682,54 @@ begin
       AOnProgress(85, 'Extracting vkPost runtime...');
     ExtractTarArchive(TempTarFile, TempExtractDir, 0);
 
-    SrcSo64 := ''; SrcSo32 := '';
-    SrcGl64 := ''; SrcGl32 := '';
-    SrcLauncher := '';
-
-    FoundFiles := FindAllFiles(TempExtractDir, '*', True);
-    try
-      for i := 0 to FoundFiles.Count - 1 do
-      begin
-        PathLower := LowerCase(StringReplace(FoundFiles[i], '\', '/', [rfReplaceAll]));
-        if EndsText('/libvkpost.so', PathLower) then
-        begin
-          if (Pos('/lib32/', PathLower) > 0) or (Pos('/x86/', PathLower) > 0) or (Pos('/i386/', PathLower) > 0) then
-          begin
-            if SrcSo32 = '' then SrcSo32 := FoundFiles[i];
-          end
-          else if SrcSo64 = '' then
-            SrcSo64 := FoundFiles[i];
-        end
-        else if EndsText('/libvkpost-gl.so', PathLower) then
-        begin
-          if (Pos('/lib32/', PathLower) > 0) or (Pos('/x86/', PathLower) > 0) or (Pos('/i386/', PathLower) > 0) then
-          begin
-            if SrcGl32 = '' then SrcGl32 := FoundFiles[i];
-          end
-          else if SrcGl64 = '' then
-            SrcGl64 := FoundFiles[i];
-        end
-        else if EndsText('/vkpost', PathLower) and (Pos('/bin/', PathLower) > 0) then
-        begin
-          if SrcLauncher = '' then SrcLauncher := FoundFiles[i];
-        end;
-      end;
-      if (SrcLauncher = '') and FileExists(IncludeTrailingPathDelimiter(TempExtractDir) + 'vkpost') then
-        SrcLauncher := IncludeTrailingPathDelimiter(TempExtractDir) + 'vkpost';
-    finally
-      FoundFiles.Free;
-    end;
-
-    if (SrcSo64 <> '') and IsValidSharedLibrary(SrcSo64) then
+    InstallScript := IncludeTrailingPathDelimiter(TempExtractDir) + 'install.sh';
+    if not FileExists(InstallScript) then
     begin
-      CopyFile(SrcSo64, TargetSo64);
-      FpChmod(TargetSo64, &755);
-    end;
-    if (SrcSo32 <> '') and IsValidSharedLibrary(SrcSo32) then
-    begin
-      CopyFile(SrcSo32, TargetSo32);
-      FpChmod(TargetSo32, &755);
-    end;
-
-    if (SrcGl64 <> '') and IsValidSharedLibrary(SrcGl64) then
-    begin
-      DstPath := GlBaseDir + 'lib64/libvkpost-gl.so';
-      CopyFile(SrcGl64, DstPath); FpChmod(DstPath, &755);
-      DstPath := GlBaseDir + 'lib/libvkpost-gl.so';
-      CopyFile(SrcGl64, DstPath); FpChmod(DstPath, &755);
-      DstPath := GlBaseDir + 'lib/x86_64-linux-gnu/libvkpost-gl.so';
-      CopyFile(SrcGl64, DstPath); FpChmod(DstPath, &755);
-    end;
-    if (SrcGl32 <> '') and IsValidSharedLibrary(SrcGl32) then
-    begin
-      DstPath := GlBaseDir + 'lib32/libvkpost-gl.so';
-      CopyFile(SrcGl32, DstPath); FpChmod(DstPath, &755);
-      DstPath := GlBaseDir + 'lib/i386-linux-gnu/libvkpost-gl.so';
-      CopyFile(SrcGl32, DstPath); FpChmod(DstPath, &755);
-    end;
-
-    if (SrcLauncher <> '') and FileExists(SrcLauncher) then
-    begin
-      CopyFile(SrcLauncher, TargetLauncher);
-      FpChmod(TargetLauncher, &755);
-    end;
-
-    DeleteFile(TempTarFile);
-    if DirectoryExists(TempExtractDir) then
-      DeleteDirectory(TempExtractDir, False);
-
-    if FileExists(TargetSo64) and IsValidSharedLibrary(TargetSo64) then
-    begin
-      JsonSL := TStringList.Create;
+      InstallScript := '';
+      FoundFiles := FindAllFiles(TempExtractDir, 'install.sh', True);
       try
-        JsonSL.Add('{');
-        JsonSL.Add('    "file_format_version": "1.0.0",');
-        JsonSL.Add('    "layer": {');
-        JsonSL.Add('        "name": "VK_LAYER_VKPOST_post_processing_x86_64",');
-        JsonSL.Add('        "type": "GLOBAL",');
-        JsonSL.Add('        "library_path": "' + TargetSo64 + '",');
-        JsonSL.Add('        "api_version": "1.4.372",');
-        JsonSL.Add('        "implementation_version": "1",');
-        JsonSL.Add('        "description": "vkPost post-processing layer (64-bit)",');
-        JsonSL.Add('        "functions": {');
-        JsonSL.Add('            "vkGetInstanceProcAddr": "vkPost_GetInstanceProcAddr",');
-        JsonSL.Add('            "vkGetDeviceProcAddr": "vkPost_GetDeviceProcAddr"');
-        JsonSL.Add('        },');
-        JsonSL.Add('        "enable_environment": {');
-        JsonSL.Add('            "ENABLE_VKPOST": "1"');
-        JsonSL.Add('        },');
-        JsonSL.Add('        "disable_environment": {');
-        JsonSL.Add('            "DISABLE_VKPOST": "1"');
-        JsonSL.Add('        }');
-        JsonSL.Add('    }');
-        JsonSL.Add('}');
-        JsonSL.SaveToFile(TargetJson64);
+        if FoundFiles.Count > 0 then
+          InstallScript := FoundFiles[0];
       finally
-        JsonSL.Free;
+        FoundFiles.Free;
       end;
+    end;
 
-      if FileExists(TargetSo32) and IsValidSharedLibrary(TargetSo32) then
-      begin
-        JsonSL := TStringList.Create;
-        try
-          JsonSL.Add('{');
-          JsonSL.Add('    "file_format_version": "1.0.0",');
-          JsonSL.Add('    "layer": {');
-          JsonSL.Add('        "name": "VK_LAYER_VKPOST_post_processing_x86",');
-          JsonSL.Add('        "type": "GLOBAL",');
-          JsonSL.Add('        "library_path": "' + TargetSo32 + '",');
-          JsonSL.Add('        "api_version": "1.4.372",');
-          JsonSL.Add('        "implementation_version": "1",');
-          JsonSL.Add('        "description": "vkPost post-processing layer (32-bit)",');
-          JsonSL.Add('        "functions": {');
-          JsonSL.Add('            "vkGetInstanceProcAddr": "vkPost_GetInstanceProcAddr",');
-          JsonSL.Add('            "vkGetDeviceProcAddr": "vkPost_GetDeviceProcAddr"');
-          JsonSL.Add('        },');
-          JsonSL.Add('        "enable_environment": {');
-          JsonSL.Add('            "ENABLE_VKPOST": "1"');
-          JsonSL.Add('        },');
-          JsonSL.Add('        "disable_environment": {');
-          JsonSL.Add('            "DISABLE_VKPOST": "1"');
-          JsonSL.Add('        }');
-          JsonSL.Add('    }');
-          JsonSL.Add('}');
-          JsonSL.SaveToFile(TargetJson32);
-        finally
-          JsonSL.Free;
-        end;
-      end
-      else if FileExists(TargetJson32) then
-        DeleteFile(TargetJson32);
+    if InstallScript = '' then
+    begin
+      WriteLn('[AUTO-INSTALL] ERROR: install.sh not found in extracted vkPost archive');
+      Exit(False);
+    end;
 
+    if Assigned(AOnProgress) then
+      AOnProgress(92, 'Running vkPost installer...');
+
+    StdoutOut := '';
+    StderrOut := '';
+    ExitCode := -1;
+    Proc := TProcess.Create(nil);
+    try
+      Proc.Executable := 'bash';
+      Proc.Parameters.Add(InstallScript);
+      Proc.CurrentDirectory := ExtractFileDir(InstallScript);
+      Proc.RunCommandLoop(StdoutOut, StderrOut, ExitCode);
+    finally
+      Proc.Free;
+    end;
+
+    if ExitCode <> 0 then
+    begin
+      WriteLn('[AUTO-INSTALL] ERROR: vkPost install.sh failed with exit code ', ExitCode);
+      if Trim(StdoutOut) <> '' then
+        WriteLn('[AUTO-INSTALL] install.sh stdout: ', Trim(StdoutOut));
+      if Trim(StderrOut) <> '' then
+        WriteLn('[AUTO-INSTALL] install.sh stderr: ', Trim(StderrOut));
+      Exit(False);
+    end;
+
+    if FileExists(TargetSo64) and IsValidSharedLibrary(TargetSo64) and FileExists(TargetJsonArch) then
+    begin
+      ForceDirectories(LocalLib64);
       JsonSL := TStringList.Create;
       try
         JsonSL.Text := RemoteTag;
@@ -5836,17 +5744,15 @@ begin
       Result := True;
     end
     else
-    begin
-      if FileExists(TargetSo64) then DeleteFile(TargetSo64);
-      if FileExists(TargetSo32) then DeleteFile(TargetSo32);
-      if FileExists(TargetJson64) then DeleteFile(TargetJson64);
-      if FileExists(TargetJson32) then DeleteFile(TargetJson32);
-      WriteLn('[AUTO-INSTALL] ERROR: Failed to install a valid vkPost runtime');
-    end;
+      WriteLn('[AUTO-INSTALL] ERROR: Failed to validate installed vkPost runtime or manifest');
   except
     on E: Exception do
       WriteLn('[AUTO-INSTALL] ERROR in CheckAndInstallVkPost: ', E.Message);
   end;
+  if FileExists(TempTarFile) then
+    DeleteFile(TempTarFile);
+  if DirectoryExists(TempExtractDir) then
+    DeleteDirectory(TempExtractDir, False);
 end;
 
 function IsVkSumiInstalled: Boolean;
@@ -11415,8 +11321,10 @@ begin
   begin
     SafeDeleteFile(UserLayerDir + 'vkPost.x86_64.json');
     SafeDeleteFile(UserLayerDir + 'vkPost.x86.json');
+    SafeDeleteFile(UserLayerDir + 'vkPost.aarch64.json');
     SafeDeleteFile(XdgLayerDir + 'vkPost.x86_64.json');
     SafeDeleteFile(XdgLayerDir + 'vkPost.x86.json');
+    SafeDeleteFile(XdgLayerDir + 'vkPost.aarch64.json');
     SafeDeleteDir(LocalLib + 'vkpost');
     SafeDeleteDir(LocalLib32 + 'vkpost');
     SafeDeleteDir(LocalLib + 'vkpost-gl');

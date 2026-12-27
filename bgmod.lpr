@@ -7365,7 +7365,8 @@ begin
       begin
         if FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME')) + '.local/lib/vkpost-gl/lib64/libvkpost-gl.so') or
            FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME')) + '.local/lib/vkpost-gl/lib/libvkpost-gl.so') or
-           FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME')) + '.local/lib/vkpost-gl/lib/x86_64-linux-gnu/libvkpost-gl.so') then
+           FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME')) + '.local/lib/vkpost-gl/lib/x86_64-linux-gnu/libvkpost-gl.so') or
+           FileExists(IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME')) + '.local/lib/vkpost-gl/lib/aarch64-linux-gnu/libvkpost-gl.so') then
         begin
           if PreloadVal <> '' then
             PreloadVal := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME')) + '.local/lib/vkpost-gl/$LIB/libvkpost-gl.so:' + PreloadVal
@@ -7383,7 +7384,10 @@ begin
           SetEnvVarInList(EnvStrings, 'LD_PRELOAD', PreloadVal);
           Log('Export: LD_PRELOAD += system libvkpost-gl.so ($LIB)');
         end
-        else if FileExists('/usr/lib/libvkpost-gl.so') or FileExists('/usr/lib64/libvkpost-gl.so') then
+        else if FileExists('/usr/lib/libvkpost-gl.so') or
+                FileExists('/usr/lib64/libvkpost-gl.so') or
+                FileExists('/usr/lib/x86_64-linux-gnu/libvkpost-gl.so') or
+                FileExists('/usr/lib/aarch64-linux-gnu/libvkpost-gl.so') then
         begin
           if PreloadVal <> '' then
             PreloadVal := 'libvkpost-gl.so:' + PreloadVal

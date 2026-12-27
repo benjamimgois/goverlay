@@ -67,6 +67,7 @@ type
     FPresetsRaw: TStringList;
     FPipelineEffects: TStringList;
     FEnabledFxRelPaths: TStringList;
+    FCustomFxDefinitions: TStringList;
     FAllFxRelPaths: TStringList;
     FUniformOverrides: TStringList;
     FSelectedFxRelPath: string;
@@ -378,6 +379,7 @@ begin
   FPresetsRaw := TStringList.Create;
   FPipelineEffects := TStringList.Create;
   FEnabledFxRelPaths := TStringList.Create;
+  FCustomFxDefinitions := TStringList.Create;
   FAllFxRelPaths := TStringList.Create;
   FUniformOverrides := TStringList.Create;
   FUniformOverrides.NameValueSeparator := '=';
@@ -391,6 +393,7 @@ begin
   FPresetsRaw.Free;
   FPipelineEffects.Free;
   FEnabledFxRelPaths.Free;
+  FCustomFxDefinitions.Free;
   FAllFxRelPaths.Free;
   FUniformOverrides.Free;
   inherited Destroy;
@@ -1364,24 +1367,28 @@ end;
 function TVkPostTabHelper.IsFxShaderOn(const ABaseName: string): Boolean;
 var
   i: Integer;
+  BaseKey: string;
 begin
   Result := False;
+  BaseKey := VkPostStripFxPrefix(ABaseName);
   for i := 0 to FEnabledFxRelPaths.Count - 1 do
-    if SameText(ChangeFileExt(ExtractFileName(FEnabledFxRelPaths[i]), ''), ABaseName) then
+    if SameText(ChangeFileExt(ExtractFileName(FEnabledFxRelPaths[i]), ''), BaseKey) then
       Exit(True);
 end;
 
 procedure TVkPostTabHelper.SetFxShaderByBaseName(const ABaseName: string; AOn: Boolean);
 var
   i: Integer;
+  BaseKey: string;
 begin
+  BaseKey := VkPostStripFxPrefix(ABaseName);
   for i := FEnabledFxRelPaths.Count - 1 downto 0 do
-    if SameText(ChangeFileExt(ExtractFileName(FEnabledFxRelPaths[i]), ''), ABaseName) then
+    if SameText(ChangeFileExt(ExtractFileName(FEnabledFxRelPaths[i]), ''), BaseKey) then
       FEnabledFxRelPaths.Delete(i);
   if AOn then
   begin
     for i := 0 to FAllFxRelPaths.Count - 1 do
-      if SameText(ChangeFileExt(ExtractFileName(FAllFxRelPaths[i]), ''), ABaseName) then
+      if SameText(ChangeFileExt(ExtractFileName(FAllFxRelPaths[i]), ''), BaseKey) then
       begin
         FEnabledFxRelPaths.Add(FAllFxRelPaths[i]);
         Break;
@@ -1433,15 +1440,30 @@ end;
 
 procedure TVkPostTabHelper.DisablePipelineEffect(const AEff: string);
 var
-  i: Integer;
+  i, EqPos: Integer;
+  CustomKey: string;
 begin
   for i := FPipelineEffects.Count - 1 downto 0 do
     if SameText(FPipelineEffects[i], AEff) then
       FPipelineEffects.Delete(i);
   FLoading := True;
   try
-    if IsVkPostBuiltInEffect(AEff) then SetBuiltinEffectSwitch(AEff, False)
-    else SetFxShaderByBaseName(AEff, False);
+    if IsVkPostBuiltInEffect(AEff) then
+      SetBuiltinEffectSwitch(AEff, False)
+    else
+    begin
+      SetFxShaderByBaseName(AEff, False);
+      for i := FCustomFxDefinitions.Count - 1 downto 0 do
+      begin
+        EqPos := Pos('=', FCustomFxDefinitions[i]);
+        if EqPos > 0 then
+          CustomKey := Trim(Copy(FCustomFxDefinitions[i], 1, EqPos - 1))
+        else
+          CustomKey := ChangeFileExt(ExtractFileName(FCustomFxDefinitions[i]), '');
+        if SameText(CustomKey, AEff) then
+          FCustomFxDefinitions.Delete(i);
+      end;
+    end;
   finally
     FLoading := False;
   end;
@@ -1519,7 +1541,11 @@ begin
     else if SameText(EffName, 'deband') then
       DispName := 'Deband'
     else
-      DispName := EffName;
+    begin
+      DispName := VkPostStripFxPrefix(EffName);
+      if StartsText('fx_', EffName) and IsVkPostBuiltInEffect(DispName) then
+        DispName := UpperCase(DispName) + ' (FX)';
+    end;
 
     PB.Canvas.Font.Name := 'DejaVu Sans';
     PB.Canvas.Font.Size := 9;
@@ -1625,7 +1651,9 @@ begin
         ChipBorder := RGBToColor(115, 55, 165);
       end;
       DotColor := RGBToColor(168, 85, 247); // purple
-      DispName := EffName;
+      DispName := VkPostStripFxPrefix(EffName);
+      if StartsText('fx_', EffName) and IsVkPostBuiltInEffect(DispName) then
+        DispName := UpperCase(DispName) + ' (FX)';
     end;
 
     TextClr := IfThen(IsLight, LightTextColor, clWhite);
@@ -2220,7 +2248,8 @@ end;
 
 procedure TVkPostTabHelper.SyncPipelineFromToggles;
 var
-  i: Integer;
+  i, EqPos: Integer;
+  CustomKey: string;
 begin
   FPipelineEffects.Clear;
   if FCasSwitch.Checked then FPipelineEffects.Add('cas');
@@ -2231,7 +2260,17 @@ begin
   if FColorSwitch.Checked then FPipelineEffects.Add('color');
   if FLutSwitch.Checked and (Trim(FLutFileEdit.Text) <> '') then FPipelineEffects.Add('lut');
   for i := 0 to FEnabledFxRelPaths.Count - 1 do
-    FPipelineEffects.Add(ChangeFileExt(ExtractFileName(FEnabledFxRelPaths[i]), ''));
+    FPipelineEffects.Add(VkPostFxEffectKey(ChangeFileExt(ExtractFileName(FEnabledFxRelPaths[i]), '')));
+  for i := 0 to FCustomFxDefinitions.Count - 1 do
+  begin
+    EqPos := Pos('=', FCustomFxDefinitions[i]);
+    if EqPos > 0 then
+      CustomKey := Trim(Copy(FCustomFxDefinitions[i], 1, EqPos - 1))
+    else
+      CustomKey := ChangeFileExt(ExtractFileName(FCustomFxDefinitions[i]), '');
+    if CustomKey <> '' then
+      FPipelineEffects.Add(CustomKey);
+  end;
   RebuildPipelineChips;
 end;
 
@@ -2348,17 +2387,30 @@ begin
           Trim(Copy(SavedUni[i], EqPos + 1, MaxInt));
     end;
 
+    FPipelineEffects.Assign(SavedPipe);
     FEnabledFxRelPaths.Clear;
+    FCustomFxDefinitions.Clear;
     for i := 0 to SavedFx.Count - 1 do
     begin
       FxEntry := SavedFx[i];
       j := Pos('=', FxEntry);
       if j > 0 then FxName := Trim(Copy(FxEntry, 1, j - 1))
       else FxName := ChangeFileExt(ExtractFileName(FxEntry), '');
-      SetFxShaderByBaseName(FxName, True);
+      FxName := Trim(FxName);
+      SetFxShaderByBaseName(VkPostStripFxPrefix(FxName), True);
+      if IsFxShaderOn(VkPostStripFxPrefix(FxName)) then
+      begin
+        if not StartsText('fx_', FxName) then
+        begin
+          for j := 0 to FPipelineEffects.Count - 1 do
+            if SameText(FPipelineEffects[j], FxName) then
+              FPipelineEffects[j] := VkPostFxEffectKey(VkPostStripFxPrefix(FxName));
+        end;
+      end
+      else
+        FCustomFxDefinitions.Add(FxEntry);
     end;
 
-    FPipelineEffects.Assign(SavedPipe);
     if FPipelineEffects.Count = 0 then SyncPipelineFromToggles
     else RebuildPipelineChips;
 
@@ -2468,6 +2520,8 @@ begin
   S.PresetsRaw := TStringList.Create;
   try
     S.ReshadeEffects.Assign(FEnabledFxRelPaths);
+    for i := 0 to FCustomFxDefinitions.Count - 1 do
+      S.ReshadeEffects.Add(FCustomFxDefinitions[i]);
     for i := 0 to FUniformOverrides.Count - 1 do
       if Trim(FUniformOverrides.ValueFromIndex[i]) <> '' then
         S.ReshadeUniforms.Add(FUniformOverrides.Names[i] + ' = ' + FUniformOverrides.ValueFromIndex[i]);
@@ -2590,7 +2644,7 @@ end;
 procedure TVkPostTabHelper.OnFxSwitchChange(Sender: TObject);
 var
   Idx: Integer;
-  Rel, BaseName: string;
+  Rel, BaseName, KeyName: string;
   Sw: TToggleSwitch;
   SelChanged: Boolean;
 begin
@@ -2600,9 +2654,10 @@ begin
   if (Idx < 0) or (Idx >= FAllFxRelPaths.Count) then Exit;
   Rel := FAllFxRelPaths[Idx];
   BaseName := ChangeFileExt(ExtractFileName(Rel), '');
+  KeyName := VkPostFxEffectKey(BaseName);
   SetFxShaderByBaseName(BaseName, Sw.Checked);
-  if Sw.Checked then AddToPipeline(BaseName)
-  else RemoveFromPipeline(BaseName);
+  if Sw.Checked then AddToPipeline(KeyName)
+  else RemoveFromPipeline(KeyName);
   SelChanged := not SameText(FSelectedFxRelPath, Rel);
   FSelectedFxRelPath := Rel;
   RebuildPipelineChips;
