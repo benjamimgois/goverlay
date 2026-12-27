@@ -12994,6 +12994,9 @@ begin
       goverlayform.FGameProfilePill.ContainerPanel.Left);
     AssertFalse('Profile pill unlocked in Classic mode', goverlayform.FGameProfilePill.LockedToGlobal);
     AssertTrue('Classic presetTabSheet visible', goverlayform.presetTabSheet.TabVisible);
+    AssertTrue('PasPlot tab visible in Classic', goverlayform.benchmarksTabSheet.TabVisible);
+    AssertTrue('PasPlot tab positioned right of Extras in Classic',
+      goverlayform.benchmarksTabSheet.PageIndex > goverlayform.extrasTabSheet.PageIndex);
     AssertFalse('Next PresetTabSheet hidden in Classic', goverlayform.nextPresetTabSheet.TabVisible);
     AssertFalse('Next DesignerTabSheet hidden in Classic', goverlayform.nextDesignerTabSheet.TabVisible);
     AssertFalse('Next SettingsTabSheet hidden in Classic', goverlayform.nextSettingsTabSheet.TabVisible);
@@ -13006,8 +13009,21 @@ begin
     AssertTrue('Next PresetTabSheet visible', goverlayform.nextPresetTabSheet.TabVisible);
     AssertTrue('Next DesignerTabSheet visible', goverlayform.nextDesignerTabSheet.TabVisible);
     AssertTrue('Next SettingsTabSheet visible', goverlayform.nextSettingsTabSheet.TabVisible);
+    AssertTrue('PasPlot tab visible in Next', goverlayform.benchmarksTabSheet.TabVisible);
+    AssertEquals('PasPlot tab caption in Next', 'PasPlot', goverlayform.benchmarksTabSheet.Caption);
+    AssertTrue('PasPlot tab positioned right of Options in Next',
+      goverlayform.benchmarksTabSheet.PageIndex > goverlayform.nextSettingsTabSheet.PageIndex);
     AssertTrue('Next PresetTabSheet active after switching engine',
       goverlayform.goverlayPageControl.ActivePage = goverlayform.nextPresetTabSheet);
+
+    // Activate PasPlot tab in Next mode and verify dock/pill visibility
+    goverlayform.goverlayPageControl.ActivePage := goverlayform.benchmarksTabSheet;
+    Application.ProcessMessages;
+    if Assigned(goverlayform.FFADock) then
+      AssertFalse('FFADock hidden on PasPlot tab in Next', goverlayform.FFADock.Visible);
+    AssertTrue('Engine pill remains visible on PasPlot tab in Next', goverlayform.FMangoHudEnginePill.Visible);
+    goverlayform.goverlayPageControl.ActivePage := goverlayform.nextPresetTabSheet;
+    Application.ProcessMessages;
     AssertFalse('Classic presetTabSheet hidden in Next', goverlayform.presetTabSheet.TabVisible);
     AssertTrue('Profile pill locked to Global in Next mode', goverlayform.FGameProfilePill.LockedToGlobal);
     AssertTrue('GetMangoHudLaunchEnv uses MANGOHUD_NEXT=1 and DISABLE_MANGOHUD=1',

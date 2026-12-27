@@ -80,6 +80,7 @@ type
     FHoverY: Integer;
     FHoverActive: Boolean;
     FInReflow: Boolean;
+    FAnimOffsetY: Integer;
 
     // Top toolbar
     FTopPanel: TPanel;
@@ -204,6 +205,7 @@ type
     destructor Destroy; override;
 
     procedure ApplyThemeStyling;
+    procedure SetAnimOffsetY(AOffsetY: Integer);
     procedure ReflowLayout(AContentW: Integer);
     procedure RefreshGamesAndRuns(const APreferredGame: string = '');
     procedure RenderChartToCanvas(ACanvas: TCanvas; AWidth, AHeight: Integer);
@@ -227,6 +229,10 @@ type
     property ExportPngBtn: TBitBtn read FExportPngBtn;
     property LeftPanel: TPanel read FLeftPanel;
     property TopPanel: TPanel read FTopPanel;
+    property KpiCardAvgFps: TPanel read FKpiCardAvgFps;
+    property KpiCardLows: TPanel read FKpiCardLows;
+    property KpiCardFrametime: TPanel read FKpiCardFrametime;
+    property KpiCardPower: TPanel read FKpiCardPower;
     property ChartPaintBox: TPaintBox read FChartPaintBox;
     property StatsGrid: TStringGrid read FStatsGrid;
     property SpecsLabel: TLabel read FSpecsLabel;
@@ -903,6 +909,7 @@ begin
   FInitialGame := Trim(AInitialGame);
   FViewMode := gvmResume;
   FHoverActive := False;
+  FAnimOffsetY := 0;
   FDiscoveredFiles := TStringList.Create;
 
   BuildUI;
@@ -2617,6 +2624,11 @@ begin
     SetViewMode(TGplotViewMode(TControl(Sender).Tag));
 end;
 
+procedure TPasPlotPanel.SetAnimOffsetY(AOffsetY: Integer);
+begin
+  FAnimOffsetY := AOffsetY;
+end;
+
 procedure TPasPlotPanel.ChartPaintBoxPaint(Sender: TObject);
 begin
   RenderChartToCanvas(FChartPaintBox.Canvas, FChartPaintBox.Width, FChartPaintBox.Height);
@@ -2641,11 +2653,12 @@ var
   IsDark: Boolean;
   BgColor, TextColor, MutedColor: TColor;
   PlotRect: TRect;
-  I, LegendX, LegendY: Integer;
+  I, LegendX, LegendY, OffY: Integer;
   SeriesColor: TColor;
   LegendText: string;
 begin
   if (AWidth <= 10) or (AHeight <= 10) then Exit;
+  OffY := FAnimOffsetY;
   IsDark := (CurrentTheme <> tmLight);
   if IsDark then
   begin
@@ -2669,14 +2682,14 @@ begin
     ACanvas.Font.Color := MutedColor;
     ACanvas.Font.Size := 11;
     ACanvas.Brush.Style := bsClear;
-    ACanvas.TextOut(Max(20, (AWidth - 340) div 2), AHeight div 2 - 10,
+    ACanvas.TextOut(Max(20, (AWidth - 340) div 2), AHeight div 2 - 10 + OffY,
       'No benchmark runs selected. Record a log with MangoHud or check a run on the left.');
     Exit;
   end;
 
   // Draw top legend bar for checked runs
   LegendX := 16;
-  LegendY := 10;
+  LegendY := 10 + OffY;
   ACanvas.Font.Size := 9;
   ACanvas.Font.Style := [fsBold];
   for I := 0 to High(FLoadedRuns) do
@@ -2699,9 +2712,9 @@ begin
     if LegendX > AWidth - 180 then Break;
   end;
 
-  PlotRect := Rect(64, 36, AWidth - 20, AHeight - 28);
+  PlotRect := Rect(64, 36 + OffY, AWidth - 20, AHeight - 28 + OffY);
   case FViewMode of
-    gvmResume:   DrawResumeView(ACanvas, Rect(14, 34, AWidth - 14, AHeight - 12), IsDark);
+    gvmResume:   DrawResumeView(ACanvas, Rect(14, 34 + OffY, AWidth - 14, AHeight - 12 + OffY), IsDark);
     gvmTimeline: DrawTimelineView(ACanvas, PlotRect, IsDark);
     gvmSummary:  DrawSummaryView(ACanvas, PlotRect, IsDark);
     gvmHardware: DrawHardwareView(ACanvas, PlotRect, IsDark);
@@ -3271,7 +3284,7 @@ function TPasPlotPanel.ExportToPngFile(const AFilePath: string): Boolean;
 var
   Png: TPortableNetworkGraphic;
   Bmp: TBitmap;
-  W, H: Integer;
+  W, H, SavedOffsetY: Integer;
   TargetDir: string;
 begin
   Result := False;
@@ -3285,13 +3298,16 @@ begin
 
   Bmp := TBitmap.Create;
   Png := TPortableNetworkGraphic.Create;
+  SavedOffsetY := FAnimOffsetY;
   try
+    FAnimOffsetY := 0;
     Bmp.SetSize(W, H);
     RenderChartToCanvas(Bmp.Canvas, W, H);
     Png.Assign(Bmp);
     Png.SaveToFile(AFilePath);
     Result := FileExists(AFilePath);
   finally
+    FAnimOffsetY := SavedOffsetY;
     Png.Free;
     Bmp.Free;
   end;

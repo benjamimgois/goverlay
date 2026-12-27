@@ -3539,6 +3539,8 @@ begin
   nextPresetTabSheet := FMangoHudNextUi.PresetTabSheet;
   nextDesignerTabSheet := FMangoHudNextUi.DesignerTabSheet;
   nextSettingsTabSheet := FMangoHudNextUi.SettingsTabSheet;
+  if Assigned(benchmarksTabSheet) and Assigned(nextSettingsTabSheet) then
+    benchmarksTabSheet.PageIndex := Min(nextSettingsTabSheet.PageIndex + 1, goverlayPageControl.PageCount - 1);
 end;
 
 // Dock: Preview button — forwards to the existing pascube / vkcube launch logic
@@ -10346,6 +10348,17 @@ begin
     Exit;
   end;
 
+  if Assigned(benchmarksTabSheet) and (CurTab = benchmarksTabSheet) then
+  begin
+    if Assigned(FPasPlotPanel) then
+      FTabAnimator.StartForControlsAndPaintBox(
+        [FPasPlotPanel.KpiCardAvgFps, FPasPlotPanel.KpiCardLows,
+         FPasPlotPanel.KpiCardFrametime, FPasPlotPanel.KpiCardPower],
+        FPasPlotPanel.ChartPaintBox,
+        @FPasPlotPanel.SetAnimOffsetY);
+    Exit;
+  end;
+
   // Card-panel tabs (Home, Games, MangoHud Classic, MangoHud Next Settings,
   // vkBasalt, ReShade, vkSumi, OptiScaler, Lossless Scaling, Benchmarks)
   FTabAnimator.StartForTab(CurTab);
@@ -12419,11 +12432,10 @@ begin
     performanceTabSheet.TabVisible := False;
     metricsTabSheet.TabVisible := False;
     extrasTabSheet.TabVisible := False;
-    if Assigned(benchmarksTabSheet) then benchmarksTabSheet.TabVisible := False;
-
     if Assigned(nextPresetTabSheet) then nextPresetTabSheet.TabVisible := True;
     if Assigned(nextDesignerTabSheet) then nextDesignerTabSheet.TabVisible := True;
     if Assigned(nextSettingsTabSheet) then nextSettingsTabSheet.TabVisible := True;
+    if Assigned(benchmarksTabSheet) then benchmarksTabSheet.TabVisible := True;
 
     if Assigned(nextPresetTabSheet) then
       goverlayPageControl.ActivePage := nextPresetTabSheet;
