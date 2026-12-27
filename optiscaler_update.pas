@@ -271,7 +271,9 @@ function GetReShadeLatestRemoteVersion(out AUrl: string): string;
 function IsReShadeUpdateAvailable(const AInstalledVer, ARemoteVer: string): Boolean;
 function CheckAndInstallReShade(AForce: Boolean = False; AOnProgress: TDownloadProgressProc = nil; AFailedFiles: TStrings = nil): Boolean;
 function AreReShadeCoreHeadersPresent(const AShadersDir: string): Boolean;
+function AreSharedReShadeShadersInstalled: Boolean;
 function InstallReShadeShaderPack(const APackName, ARepoUrl: string; AOnProgress: TDownloadProgressProc = nil): Boolean;
+function CheckAndInstallSharedReShadeShaders(AForce: Boolean = False; AOnProgress: TDownloadProgressProc = nil; AFailedFiles: TStrings = nil): Boolean;
 function CheckAndInstallVkBasalt(AForce: Boolean = False; AOnProgress: TDownloadProgressProc = nil): Boolean;
 function CheckAndInstallVkBasaltShaders(AForce: Boolean = False; AOnProgress: TDownloadProgressProc = nil; AFailedFiles: TStrings = nil): Boolean;
 procedure UninstallUserModule(const AModuleName: string);
@@ -6070,8 +6072,6 @@ begin
       AMissingList.Add('ReShade64.dll');
     if not FileExists(ReShadeBin + 'ReShade32.dll') then
       AMissingList.Add('ReShade32.dll');
-    if not DirectoryExists(ReShadeShaders + 'Shaders') then
-      AMissingList.Add('ReShade Standard Shaders');
   end;
 
   // vkBasalt
@@ -6079,8 +6079,6 @@ begin
   begin
     if not IsVkBasaltInstalled then
       AMissingList.Add('vkBasalt Vulkan layer');
-    if not DirectoryExists(IncludeTrailingPathDelimiter(GetVkBasaltConfigDir) + 'reshade-shaders') then
-      AMissingList.Add('vkBasalt ReShade Shaders');
   end;
 
   // vkPost
@@ -6088,6 +6086,15 @@ begin
   begin
     if not IsVkPostInstalled then
       AMissingList.Add('vkPost Vulkan/OpenGL layer');
+  end;
+
+  // Shared ReShade Shaders (ReShade, vkBasalt, vkPost)
+  if TConfigManager.IsModuleEnabled(MODULE_RESHADE) or
+     TConfigManager.IsModuleEnabled(MODULE_VKBASALT) or
+     TConfigManager.IsModuleEnabled(MODULE_VKPOST) then
+  begin
+    if not AreSharedReShadeShadersInstalled then
+      AMissingList.Add('Shared ReShade Shaders');
   end;
 
   // vkSumi
@@ -9472,6 +9479,133 @@ begin
             FileExists(CleanShadersDir + 'Shaders' + PathDelim + 'ReShadeUI.fxh');
 end;
 
+type
+  TSharedShaderPackDef = record
+    ID: string;
+    Name: string;
+    RepoUrl: string;
+    CheckFile: string;
+  end;
+
+const
+  SHARED_RESHADE_PACK_COUNT = 5;
+  SHARED_RESHADE_PACKS: array[0..SHARED_RESHADE_PACK_COUNT - 1] of TSharedShaderPackDef = (
+    (
+      ID: 'standard';
+      Name: 'Standard Effects';
+      RepoUrl: 'https://github.com/crosire/reshade-shaders/archive/refs/heads/slim.tar.gz';
+      CheckFile: 'DisplayDepth.fx'
+    ),
+    (
+      ID: 'sweetfx';
+      Name: 'SweetFX';
+      RepoUrl: 'https://github.com/CeeJayDK/SweetFX/archive/refs/heads/master.tar.gz';
+      CheckFile: 'SweetFX/ASCII.fx'
+    ),
+    (
+      ID: 'quint';
+      Name: 'qUINT';
+      RepoUrl: 'https://github.com/martymcmodding/qUINT/archive/refs/heads/master.tar.gz';
+      CheckFile: 'qUINT_bloom.fx'
+    ),
+    (
+      ID: 'astrayfx';
+      Name: 'AstrayFX';
+      RepoUrl: 'https://github.com/BlueSkyDefender/AstrayFX/archive/refs/heads/master.tar.gz';
+      CheckFile: 'Depth_Cues.fx'
+    ),
+    (
+      ID: 'prod80';
+      Name: 'Prod80';
+      RepoUrl: 'https://github.com/prod80/prod80-ReShade-Repository/archive/refs/heads/master.tar.gz';
+      CheckFile: 'PD80_01B_RT_Correct_Color.fx'
+    )
+  );
+
+function AreSharedReShadeShadersInstalled: Boolean;
+var
+  ShadersDir: string;
+  i: Integer;
+begin
+  Result := False;
+  ShadersDir := IncludeTrailingPathDelimiter(GetReShadeShadersPath);
+  if not AreReShadeCoreHeadersPresent(ShadersDir) then Exit;
+  for i := 0 to SHARED_RESHADE_PACK_COUNT - 1 do
+    if not FileExists(ShadersDir + 'Shaders' + PathDelim + SHARED_RESHADE_PACKS[i].CheckFile) then
+      Exit;
+  Result := True;
+end;
+
+function CheckAndInstallSharedReShadeShaders(AForce: Boolean = False; AOnProgress: TDownloadProgressProc = nil; AFailedFiles: TStrings = nil): Boolean;
+var
+  ShadersDir, TempTar, CheckPath: string;
+  i, PctBase, PctStep: Integer;
+  NeedPack, OkPack, AllOk: Boolean;
+begin
+  Result := False;
+  AllOk := True;
+  ShadersDir := IncludeTrailingPathDelimiter(GetReShadeShadersPath);
+  if (not AForce) and AreSharedReShadeShadersInstalled then
+    Exit(True);
+
+  try
+    ForceDirectories(ShadersDir);
+    PctBase := 90;
+    PctStep := 2;
+
+    for i := 0 to SHARED_RESHADE_PACK_COUNT - 1 do
+    begin
+      CheckPath := ShadersDir + 'Shaders' + PathDelim + SHARED_RESHADE_PACKS[i].CheckFile;
+      if i = 0 then
+        NeedPack := AForce or (not AreReShadeCoreHeadersPresent(ShadersDir)) or (not FileExists(CheckPath))
+      else
+        NeedPack := AForce or (not FileExists(CheckPath));
+
+      if not NeedPack then Continue;
+
+      TempTar := IncludeTrailingPathDelimiter(GetTempDir) + 'reshade_pack_' + SHARED_RESHADE_PACKS[i].ID + '.tar.gz';
+      if Assigned(AOnProgress) then
+        AOnProgress(PctBase + (i * PctStep), 'Downloading ' + SHARED_RESHADE_PACKS[i].Name + ' shaders...');
+
+      OkPack := False;
+      if RunCurlWithProgress(SHARED_RESHADE_PACKS[i].RepoUrl, TempTar,
+           PctBase + (i * PctStep), PctBase + (i * PctStep) + 1,
+           'Downloading ' + SHARED_RESHADE_PACKS[i].Name + '...', AOnProgress) = 0 then
+      begin
+        if FileExists(TempTar) then
+        begin
+          if Assigned(AOnProgress) then
+            AOnProgress(PctBase + (i * PctStep) + 1, 'Extracting ' + SHARED_RESHADE_PACKS[i].Name + '...');
+          OkPack := ExtractTarArchive(TempTar, ShadersDir, 1);
+          DeleteFile(TempTar);
+        end;
+      end;
+
+      if not OkPack then
+      begin
+        AllOk := False;
+        WriteLn('[AUTO-INSTALL] Failed to install shared shader pack: ', SHARED_RESHADE_PACKS[i].Name);
+        Flush(Output);
+        if Assigned(AFailedFiles) then
+          AFailedFiles.Add('ReShade Shaders: ' + SHARED_RESHADE_PACKS[i].Name);
+      end;
+    end;
+
+    Result := AreReShadeCoreHeadersPresent(ShadersDir) and AllOk;
+    if Result and Assigned(AOnProgress) then
+      AOnProgress(99, 'Shared ReShade shaders ready');
+  except
+    on E: Exception do
+    begin
+      WriteLn('[AUTO-INSTALL] ERROR in CheckAndInstallSharedReShadeShaders: ', E.Message);
+      Flush(Output);
+      if Assigned(AFailedFiles) then
+        AFailedFiles.Add('Shared ReShade Shaders: ' + E.Message);
+      Result := False;
+    end;
+  end;
+end;
+
 function InstallReShadeShaderPack(const APackName, ARepoUrl: string; AOnProgress: TDownloadProgressProc = nil): Boolean;
 var
   TempTar, ShadersDir: string;
@@ -9706,70 +9840,16 @@ end;
 
 function CheckAndInstallVkBasaltShaders(AForce: Boolean = False; AOnProgress: TDownloadProgressProc = nil; AFailedFiles: TStrings = nil): Boolean;
 var
-  DestDir, TempTar, ShadersTarUrl: string;
-  StartPct, EndPct: Integer;
+  LegacyDir: string;
 begin
-  Result := False;
-  DestDir := IncludeTrailingPathDelimiter(GetVkBasaltConfigDir) + 'reshade-shaders';
-  if DirectoryExists(DestDir) and DirectoryExists(DestDir + PathDelim + 'Shaders') and not AForce then
+  LegacyDir := IncludeTrailingPathDelimiter(GetVkBasaltConfigDir) + 'reshade-shaders';
+  if (not AForce) and (AreSharedReShadeShadersInstalled or
+     (DirectoryExists(LegacyDir) and DirectoryExists(LegacyDir + PathDelim + 'Shaders'))) then
   begin
     Result := True;
     Exit;
   end;
-
-  StartPct := 95;
-  EndPct := 99;
-
-  try
-    ForceDirectories(DestDir);
-    ShadersTarUrl := 'https://github.com/benjamimgois/reshade-shaders/archive/refs/heads/master.tar.gz';
-    TempTar := IncludeTrailingPathDelimiter(GetTempDir) + 'vkbasalt-reshade-shaders-master.tar.gz';
-
-    if Assigned(AOnProgress) then
-      AOnProgress(StartPct, 'Downloading vkBasalt Shaders...');
-
-    if RunCurlWithProgress(ShadersTarUrl, TempTar, StartPct, StartPct + 3, 'Downloading vkBasalt Shaders...', AOnProgress) = 0 then
-    begin
-      if FileExists(TempTar) then
-      begin
-        if Assigned(AOnProgress) then
-          AOnProgress(StartPct + 3, 'Extracting vkBasalt Shaders...');
-
-        Result := ExtractTarArchive(TempTar, DestDir, 1);
-        DeleteFile(TempTar);
-
-        if Result then
-        begin
-          WriteLn('[AUTO-INSTALL] vkBasalt ReShade shaders installed successfully to: ', DestDir);
-          Flush(Output);
-          if Assigned(AOnProgress) then
-            AOnProgress(EndPct, 'vkBasalt Shaders ready');
-        end
-        else
-        begin
-          WriteLn('[AUTO-INSTALL] Tar extraction of vkBasalt shaders failed');
-          Flush(Output);
-          if Assigned(AFailedFiles) then
-            AFailedFiles.Add('vkBasalt ReShade Shaders (extraction failed)');
-        end;
-      end;
-    end
-    else
-    begin
-      WriteLn('[AUTO-INSTALL] Download of vkBasalt shaders failed');
-      Flush(Output);
-      if Assigned(AFailedFiles) then
-        AFailedFiles.Add('vkBasalt ReShade Shaders');
-    end;
-  except
-    on E: Exception do
-    begin
-      WriteLn('[AUTO-INSTALL] ERROR in CheckAndInstallVkBasaltShaders: ', E.Message);
-      Flush(Output);
-      if Assigned(AFailedFiles) then
-        AFailedFiles.Add('vkBasalt ReShade Shaders: ' + E.Message);
-    end;
-  end;
+  Result := CheckAndInstallSharedReShadeShaders(AForce, AOnProgress, AFailedFiles);
 end;
 
 // Query the latest DLSS-NR release for the given architecture from the GitHub
@@ -11342,6 +11422,16 @@ begin
       except
       end;
     end;
+  end;
+
+  // Remove shared ReShade shaders only on ALL or when none of the three post-processing engines remain enabled
+  if (AModuleName = 'ALL') or
+     (((AModuleName = MODULE_RESHADE) or (AModuleName = MODULE_VKBASALT) or (AModuleName = MODULE_VKPOST)) and
+      (not TConfigManager.IsModuleEnabled(MODULE_RESHADE)) and
+      (not TConfigManager.IsModuleEnabled(MODULE_VKBASALT)) and
+      (not TConfigManager.IsModuleEnabled(MODULE_VKPOST))) then
+  begin
+    SafeDeleteDir(GetReShadeShadersPath);
   end;
 end;
 

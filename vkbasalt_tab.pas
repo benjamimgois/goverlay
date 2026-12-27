@@ -8,7 +8,7 @@ uses
   Classes, SysUtils, process, Forms, Controls, Graphics, Dialogs, ExtCtrls, Math,
   StdCtrls, Buttons, Menus, LCLtype, Types, Grids, git2pas,
   themeunit, constants, hintsunit, apputils, overlayunit, overlay_config, systemdetector, ComCtrls, goverlay_strings, toggle_switch,
-  optiscaler_update;
+  optiscaler_update, configmanager;
 
 type
   TPipelineChipHit = record
@@ -1513,7 +1513,7 @@ begin
       Exit;
     end;
 
-    RepoDir := IncludeTrailingPathDelimiter(VKBASALTFOLDER) + 'reshade-shaders';
+    RepoDir := TConfigManager.GetReshadeFolder;
 
     // Backup original parent and bounds
     OrigProgressBarParent := updateProgressBar.Parent;
@@ -1566,78 +1566,18 @@ begin
       FReshadeProgressBar := updateProgressBar;
       FReshadePhaseLabel := pbarLabel;
 
-      // Try libgit2 first (Flatpak-compatible), fallback to git command
-      Success := False;
-      if TGit2Helper.IsLibGit2Available then
+      pbarLabel.Caption := 'Updating shared ReShade shaders...';
+      Application.ProcessMessages;
+      Success := CheckAndInstallSharedReShadeShaders(not FAutoDownloadingReshade, nil, nil);
+      RepoDir := TConfigManager.GetReshadeFolder;
+      if Success then
       begin
-        // Use libgit2 for git operations (no external dependencies)
-        try
-          GitHelper := TGit2Helper.Create;
-          try
-            // Setup progress callback
-            GitHelper.OnProgress := @ReshadeGitProgress;
-
-            // Clone or pull repository
-            if DirectoryExists(RepoDir) then
-            begin
-              pbarLabel.Caption := 'Updating repository...';
-              Success := GitHelper.Pull(RepoDir);
-            end
-            else
-            begin
-              pbarLabel.Caption := 'Cloning repository...';
-              Success := GitHelper.Clone(URL_RESHADE_SHADERS_REPO, RepoDir);
-            end;
-
-            if Success then
-            begin
-              ApplyPercent(100);
-              pbarLabel.Caption := 'Completed';
-              SendNotification('Goverlay', 'Reshade shaders are ready', GetIconFile);
-            end;
-
-          finally
-            GitHelper.Free;
-          end;
-        except
-          on E: Exception do
-          begin
-            // libgit2 failed, will fallback to external git
-            Success := False;
-          end;
-        end;
-      end;
-
-      // Fallback to external git command if libgit2 failed or unavailable
-      if not Success then
-      begin
-        // Fallback to external git command
-        try
-          if DirectoryExists(RepoDir) then
-            StartGit(['-C', 'reshade-shaders', 'pull', '--progress'], VKBASALTFOLDER)
-          else
-            StartGit(['clone', '--progress', URL_RESHADE_SHADERS_REPO], VKBASALTFOLDER);
-          while P.Running do
-          begin
-            PumpOutput;
-            Application.ProcessMessages; // keep UI alive and repaint the bar
-          end;
-
-          // drain remaining output after exit
-          PumpOutput;
-
-          if P.ExitStatus = 0 then
-          begin
-            ApplyPercent(100);
-            pbarLabel.Caption := 'Completed';
-            SendNotification('Goverlay', 'Reshade shaders are ready', GetIconFile);
-          end
-          else
-            ShowMessage(Format(rsReshadeSyncFailed, [P.ExitStatus]));
-        finally
-          if Assigned(P) then P.Free;
-        end;
-      end;
+        ApplyPercent(100);
+        pbarLabel.Caption := 'Completed';
+        SendNotification('Goverlay', 'Reshade shaders are ready', GetIconFile);
+      end
+      else
+        ShowMessage('Failed to download one or more shared ReShade shader packs.');
 
       // List repository shader files:
       ListFilesToListBox(RepoDir, aveffectsListbox, ['.fx', '.glsl']);

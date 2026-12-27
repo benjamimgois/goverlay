@@ -82,6 +82,7 @@ type
     procedure TestVkPostConfigRoundTrip;
     procedure TestVkPostIssue529Fixes;
     procedure TestVkPost091Features;
+    procedure TestSharedReShadeShadersAndVkBasaltSubdirs;
     procedure TestParseReshadeFxUniforms;
   end;
 
@@ -2082,6 +2083,78 @@ begin
     OutSet.ReshadeUniforms.Free;
     OutSet.PipelineEffects.Free;
     if FileExists(CfgFile) then DeleteFile(CfgFile);
+  end;
+end;
+
+procedure TVkBasaltLogicTests.TestSharedReShadeShadersAndVkBasaltSubdirs;
+var
+  TempRoot, SharedDir, ErrMsg, IncSearch, TexSearch: string;
+  S: TVkBasaltSettings;
+  Lines: TStringList;
+
+  procedure Touch(const APath: string);
+  var
+    SL: TStringList;
+  begin
+    ForceDirectories(ExtractFileDir(APath));
+    SL := TStringList.Create;
+    try
+      SL.Text := '// test';
+      SL.SaveToFile(APath);
+    finally
+      SL.Free;
+    end;
+  end;
+
+begin
+  TempRoot := IncludeTrailingPathDelimiter(GetTempDir) + 'test_shared_shaders_vkbasalt';
+  if DirectoryExists(TempRoot) then DeleteDirectory(TempRoot, False);
+  try
+    // 1. Subdirectory expansion in SaveVkBasaltConfig (no ** globs)
+    Touch(TempRoot + '/reshade-shaders/Shaders/ReShade.fxh');
+    Touch(TempRoot + '/reshade-shaders/Shaders/SweetFX/Vibrance.fx');
+    Touch(TempRoot + '/reshade-shaders/Textures/LUTs/test.png');
+
+    S := Default(TVkBasaltSettings);
+    S.BasaltFolder := TempRoot;
+    S.BasaltCfgFile := TempRoot + '/vkBasalt.conf';
+    S.Version := '2.1';
+    S.Channel := 'Test';
+    S.ToggleKey := 'Home';
+    S.CasPosition := 1;
+    AssertTrue('SaveVkBasaltConfig succeeds', SaveVkBasaltConfig(S, ErrMsg));
+
+    Lines := TStringList.Create;
+    try
+      Lines.LoadFromFile(S.BasaltCfgFile);
+      IncSearch := BuildSubdirSearchPath(TempRoot + '/reshade-shaders/Shaders');
+      TexSearch := BuildSubdirSearchPath(TempRoot + '/reshade-shaders/Textures');
+      AssertTrue('Include path lists root Shaders', Pos(TempRoot + '/reshade-shaders/Shaders', IncSearch) > 0);
+      AssertTrue('Include path lists SweetFX subdir', Pos(':' + TempRoot + '/reshade-shaders/Shaders/SweetFX', IncSearch) > 0);
+      AssertTrue('Include path omits ** glob', Pos('**', IncSearch) = 0);
+      AssertTrue('Texture path lists LUTs subdir', Pos(':' + TempRoot + '/reshade-shaders/Textures/LUTs', TexSearch) > 0);
+      AssertTrue('vkBasalt.conf writes expanded reshadeIncludePath', Pos('reshadeIncludePath = ' + IncSearch, Lines.Text) > 0);
+      AssertTrue('vkBasalt.conf writes expanded reshadeTexturePath', Pos('reshadeTexturePath = ' + TexSearch, Lines.Text) > 0);
+    finally
+      Lines.Free;
+    end;
+
+    // 2. AreSharedReShadeShadersInstalled checks all 5 packs + core headers
+    SharedDir := IncludeTrailingPathDelimiter(GetReShadeShadersPath);
+    if DirectoryExists(SharedDir) then DeleteDirectory(SharedDir, False);
+    Touch(SharedDir + 'Shaders/ReShade.fxh');
+    Touch(SharedDir + 'Shaders/ReShadeUI.fxh');
+    AssertFalse('Not installed when only core headers exist', AreSharedReShadeShadersInstalled);
+
+    Touch(SharedDir + 'Shaders/DisplayDepth.fx');
+    Touch(SharedDir + 'Shaders/SweetFX/ASCII.fx');
+    Touch(SharedDir + 'Shaders/qUINT_bloom.fx');
+    Touch(SharedDir + 'Shaders/Depth_Cues.fx');
+    Touch(SharedDir + 'Shaders/PD80_01B_RT_Correct_Color.fx');
+    AssertTrue('Installed once all 5 pack check files exist', AreSharedReShadeShadersInstalled);
+  finally
+    if DirectoryExists(TempRoot) then DeleteDirectory(TempRoot, False);
+    if (SharedDir <> '') and DirectoryExists(SharedDir) then DeleteDirectory(SharedDir, False);
   end;
 end;
 

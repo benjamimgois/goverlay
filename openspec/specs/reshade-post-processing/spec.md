@@ -49,7 +49,7 @@ The system SHALL discover the latest ReShade Add-on release dynamically at runti
 - **THEN** the system queries the latest remote ReShade release tag or download URL, downloads and extracts the newest Add-on setup executable if an update is available or forced, updates `version.txt`, flushes console output with explicit success messages, and refreshes the Software status card with the new version.
 
 ### Requirement: Shader Package Management
-The system SHALL provide an interface inside the "Shaders" card to install, update, and remove shader collections (Standard Effects, SweetFX, qUINT, AstrayFX, Prod80), SHALL provide a button in the header of the "Shaders" card to open the local shaders directory in the system file manager, and SHALL ensure the core `ReShade.fxh` and `ReShadeUI.fxh` headers from Standard Effects are provisioned whenever ReShade or any optional shader collection is installed.
+The system SHALL provide an interface inside the "Shaders" card displaying status and reinstall/update controls for all five shader collections (Standard Effects, SweetFX, qUINT, AstrayFX, Prod80), SHALL provide a button to open `~/.local/share/goverlay/reshade/shaders/`, and SHALL automatically provision all five packs into that shared directory whenever `ReShade`, `vkBasalt`, or `vkPost` is enabled (installing Standard Effects first so `ReShade.fxh` and `ReShadeUI.fxh` are guaranteed).
 
 #### Scenario: Installing optional shader pack
 - **WHEN** the user clicks "Install" for an optional shader collection (such as SweetFX or qUINT)
@@ -62,6 +62,10 @@ The system SHALL provide an interface inside the "Shaders" card to install, upda
 #### Scenario: Opening shaders directory
 - **WHEN** the user clicks the "Open Shaders Directory" button in the "Shaders" card
 - **THEN** the system opens the file manager at `~/.local/share/goverlay/reshade/shaders/`.
+
+#### Scenario: Automatic 5-pack provisioning when any post-processing engine is enabled
+- **WHEN** Goverlay starts or installs with any of `ReShade`, `vkBasalt`, or `vkPost` enabled and any of the five shader packs is missing
+- **THEN** Goverlay downloads and extracts the missing packs into `~/.local/share/goverlay/reshade/shaders/` so all three engines share the exact same shader base, and the `Shaders` card displays all five packs as installed.
 
 ### Requirement: Wine and Proton Path Translation in ReShade Configuration
 The system SHALL generate and maintain `ReShade.ini` referencing centralized shader and texture directories using Wine drive notation (`Z:\...`). When running via a Flatpak game profile, the system SHALL resolve the centralized directories from the sandboxed Flatpak data path (`~/.var/app/io.github.benjamimgois.goverlay/data/goverlay/reshade/...`) rather than host `$XDG_DATA_HOME`, SHALL include both `/var/home` and `/home` search path variants to accommodate symlinked immutable filesystems, and SHALL unconditionally synchronize `EffectSearchPaths` and `TextureSearchPaths` in the target game's `ReShade.ini` regardless of whether `PreserveIni` is enabled, ensuring shaders are discovered without manual user configuration.

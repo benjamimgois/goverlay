@@ -107,9 +107,15 @@ type
     class function GetVkPostConfigFile: string;
 
     /// <summary>
-    /// Gets the ReShade shaders repository folder path
+    /// Gets the shared ReShade shaders directory path used by ReShade, vkBasalt, and vkPost
     /// </summary>
-    /// <returns>Full path to reshade-shaders folder</returns>
+    /// <returns>Full path to shared reshade/shaders folder</returns>
+    class function GetSharedReShadeShadersDir: string;
+
+    /// <summary>
+    /// Gets the ReShade shaders repository folder path (shared dir with legacy vkBasalt fallback)
+    /// </summary>
+    /// <returns>Full path to reshade shaders folder</returns>
     class function GetReshadeFolder: string;
 
     // ============================================================================
@@ -441,9 +447,21 @@ begin
   Result := IncludeTrailingPathDelimiter(GetVkPostFolder) + 'vkPost.conf';
 end;
 
-class function TConfigManager.GetReshadeFolder: string;
+class function TConfigManager.GetSharedReShadeShadersDir: string;
 begin
-  Result := IncludeTrailingPathDelimiter(GetVkBasaltFolder) + RESHADE_SHADERS_FOLDER;
+  Result := IncludeTrailingPathDelimiter(GetHostDataDir) + 'goverlay' + PathDelim + 'reshade' + PathDelim + 'shaders';
+end;
+
+class function TConfigManager.GetReshadeFolder: string;
+var
+  SharedDir, LegacyDir: string;
+begin
+  SharedDir := GetSharedReShadeShadersDir;
+  LegacyDir := IncludeTrailingPathDelimiter(GetVkBasaltFolder) + RESHADE_SHADERS_FOLDER;
+  if (not DirectoryExists(SharedDir)) and DirectoryExists(LegacyDir) then
+    Result := LegacyDir
+  else
+    Result := SharedDir;
 end;
 
 // ============================================================================

@@ -26,7 +26,7 @@ Goverlay SHALL verify `vkPost` runtime availability during startup on Linux (`x8
 - **THEN** Goverlay logs an error, cleans up temporary extraction files, does not write `version.txt`, and returns failure.
 
 ### Requirement: vkPost Update Checking and Complete User-Space Uninstallation
-Goverlay SHALL query the latest `KowabungaOfficial/vkPost` release tag for update notifications, detect system-wide `vkPost` libraries across `x86_64` and `aarch64` paths (including `/usr/lib/aarch64-linux-gnu/libvkpost.so`), display `vkPost` status on the Home tab, and remove all user-space binaries, manifests, and launcher files when uninstalled.
+Goverlay SHALL query the latest `KowabungaOfficial/vkPost` release tag for update notifications, detect system-wide `vkPost` libraries across `x86_64` and `aarch64` paths (including `/usr/lib/aarch64-linux-gnu/libvkpost.so`), display `vkPost` status on the Home tab, and remove all user-space binaries, manifests, and launcher files when uninstalled while preserving shared shaders if `ReShade` or `vkBasalt` remains enabled.
 
 #### Scenario: System-wide aarch64 vkPost installation detected
 - **WHEN** `/usr/lib/aarch64-linux-gnu/libvkpost.so` exists on the system
@@ -35,6 +35,10 @@ Goverlay SHALL query the latest `KowabungaOfficial/vkPost` release tag for updat
 #### Scenario: User uninstalls vkPost module
 - **WHEN** the user deselects or uninstalls `vkPost` in Component Setup
 - **THEN** Goverlay removes `vkPost.x86_64.json`, `vkPost.x86.json`, `vkPost.aarch64.json`, `~/.local/lib/vkpost/`, `~/.local/lib32/vkpost/`, `~/.local/lib/vkpost-gl/`, and `~/.local/bin/vkpost`.
+
+#### Scenario: Shared shaders preserved when ReShade or vkBasalt remains enabled
+- **WHEN** the user uninstalls `vkPost` while `ReShade` or `vkBasalt` is still enabled
+- **THEN** `~/.local/share/goverlay/reshade/shaders/` is preserved intact on disk.
 
 ### Requirement: Opt-In vkPost Layer Manifest Registration and Sanitization
 Goverlay SHALL write `vkPost.x86_64.json` and `vkPost.x86.json` in `$XDG_DATA_HOME/vulkan/implicit_layer.d/` only for validated binaries, declaring `ENABLE_VKPOST=1` and `DISABLE_VKPOST=1`. Startup sanitization SHALL purge orphaned or invalid `vkPost` manifests.
@@ -189,3 +193,10 @@ All `vkpost_tab.pas` controls—including all 11 built-in rows (`0..10`) and the
 #### Scenario: No accidental Qt6 mnemonic underlines
 - **WHEN** card titles and subtitles containing `&` render under Qt6
 - **THEN** labels display `&` literally (e.g. `Hotkeys & Behavior`, `OSD & Bypass`, `Native & Proton`) instead of underscores.
+
+### Requirement: Automatic Shared ReShade Shader Provisioning for vkPost
+When `vkPost` is enabled (even when `ReShade` and `vkBasalt` are disabled), Goverlay SHALL automatically provision all five shared ReShade shader packs into `~/.local/share/goverlay/reshade/shaders/` during startup and component setup so the `vkPost` `ReShade FX` tab is populated immediately.
+
+#### Scenario: Startup with only vkPost enabled and shaders missing
+- **WHEN** Goverlay starts with `vkPost` enabled, `ReShade` and `vkBasalt` disabled, and the shared shader packs are missing
+- **THEN** Goverlay downloads and extracts all five shared ReShade shader packs into `~/.local/share/goverlay/reshade/shaders/`.

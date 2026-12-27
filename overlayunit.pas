@@ -2960,7 +2960,7 @@ var
 begin
   UpdateTabModulePlaceholders;
 
-  VkShadersDir := IncludeTrailingPathDelimiter(VKBASALTFOLDER) + 'reshade-shaders';
+  VkShadersDir := TConfigManager.GetReshadeFolder;
   if DirectoryExists(VkShadersDir) and (aveffectsListbox.Items.Count = 0) then
   begin
     ListFilesToListBox(VkShadersDir, aveffectsListbox, ['.fx', '.glsl']);
@@ -3019,7 +3019,7 @@ begin
   if not FReshadeDownloadedOnFirstShow and TConfigManager.IsModuleEnabled(MODULE_VKBASALT) then
   begin
     FReshadeDownloadedOnFirstShow := True;
-    RepoDir := IncludeTrailingPathDelimiter(VKBASALTFOLDER) + 'reshade-shaders';
+    RepoDir := TConfigManager.GetReshadeFolder;
     if not DirectoryExists(RepoDir) then
     begin
       FAutoDownloadingReshade := True;
@@ -4005,7 +4005,7 @@ begin
   UpdateToolMissingDependencyBanners;
 
   // Ensure vkBasalt available effects listbox is populated if shaders directory was downloaded
-  RepoDir := IncludeTrailingPathDelimiter(VKBASALTFOLDER) + 'reshade-shaders';
+  RepoDir := TConfigManager.GetReshadeFolder;
   if DirectoryExists(RepoDir) and (aveffectsListbox.Items.Count = 0) then
   begin
     ListFilesToListBox(RepoDir, aveffectsListbox, ['.fx', '.glsl']);
@@ -4502,7 +4502,7 @@ begin
   USERSESSION := GetEnvironmentVariable('XDG_SESSION_TYPE');
   VKBASALTFOLDER := IncludeTrailingPathDelimiter(GetVkBasaltConfigDir());
   VKBASALTCFGFILE := IncludeTrailingPathDelimiter(GetVkBasaltConfigDir()) + 'vkBasalt.conf';
-  RepoDir := IncludeTrailingPathDelimiter(VKBASALTFOLDER) + 'reshade-shaders';
+  RepoDir := TConfigManager.GetReshadeFolder;
   VKSUMIFOLDER := IncludeTrailingPathDelimiter(GetVkSumiConfigDir());
   VKSUMICFGFILE := VKSUMIFOLDER + 'vkSumi.conf';
 
@@ -12901,14 +12901,16 @@ begin
       CheckAndInstallReShade(False, @OnDownloadProgress, FFailedFiles);     // ReShade runtime (90% - 95%)
 
     if TConfigManager.IsModuleEnabled(MODULE_VKBASALT) then
-    begin
       CheckAndInstallVkBasalt(False, @OnDownloadProgress);                       // vkBasalt runtime (64-bit/32-bit layers)
-      CheckAndInstallVkBasaltShaders(False, @OnDownloadProgress, FFailedFiles); // vkBasalt ReShade Shaders (95% - 99%)
-    end;
 
     if (GetEnvironmentVariable('GOVERLAY_TEST') <> '1') and
        TConfigManager.IsModuleEnabled(MODULE_VKPOST) then
       CheckAndInstallVkPost(False, @OnDownloadProgress);                         // vkPost Vulkan/OpenGL layer
+
+    if TConfigManager.IsModuleEnabled(MODULE_RESHADE) or
+       TConfigManager.IsModuleEnabled(MODULE_VKBASALT) or
+       TConfigManager.IsModuleEnabled(MODULE_VKPOST) then
+      CheckAndInstallSharedReShadeShaders(False, @OnDownloadProgress, FFailedFiles); // Shared 5-pack ReShade shaders
 
     if TConfigManager.IsModuleEnabled(MODULE_MAKO) then
       CheckAndInstallMako(False, @OnDownloadProgress);                      // MAKO layer (68% - 78%)

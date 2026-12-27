@@ -1625,7 +1625,7 @@ end;
 
 function TVkPostTabHelper.GetShadersRootDir: string;
 begin
-  Result := IncludeTrailingPathDelimiter(GetGOverlayDataDir()) + 'reshade/shaders';
+  Result := TConfigManager.GetSharedReShadeShadersDir;
 end;
 
 procedure TVkPostTabHelper.ClearFxUniformCache;
