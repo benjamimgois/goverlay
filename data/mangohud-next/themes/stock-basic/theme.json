@@ -1,8 +1,8 @@
 {
-  "name" : "Basic",
+  "name" : "Stock Basic",
   "author" : "flightlessmango (MangoHud)",
   "description" : "Upstream MangoHud Next default HUD with GPU, VRAM, CPU, RAM, and FPS.",
-  "category" : "stock",
+  "category" : "vertical",
   "tags" : [
     "stock",
     "default",

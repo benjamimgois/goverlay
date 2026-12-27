@@ -1,0 +1,11 @@
+{
+  "name": "Redmond Bar",
+  "author": "Goverlay",
+  "description": "Clean dark graphite vertical card with standardized green progress bars for CPU, GPU, VRAM, and RAM plus a bottom FPS readout and frametime graph.",
+  "category": "vertical",
+  "tags": ["vertical", "bars", "green", "graph", "clean"],
+  "featured": false,
+  "layout": "layout.json",
+  "yaml": "theme.yml",
+  "preview": "preview.png"
+}

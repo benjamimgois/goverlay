@@ -1,0 +1,11 @@
+{
+  "name": "Afterburner",
+  "author": "Goverlay",
+  "description": "Classic transparent vertical telemetry with component-colored GPU, MEM, CPU, RAM, and FPS rows plus a slim orange frametime graph.",
+  "category": "vertical",
+  "tags": ["vertical", "transparent", "classic", "telemetry", "graph"],
+  "featured": false,
+  "layout": "layout.json",
+  "yaml": "theme.yml",
+  "preview": "preview.png"
+}

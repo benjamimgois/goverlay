@@ -1,8 +1,8 @@
 {
-  "name" : "Full",
+  "name" : "Stock Full",
   "author" : "flightlessmango (MangoHud)",
   "description" : "Detailed MangoHud Next HUD with GPU name, junction temp, power, fan, VRAM/RAM totals, CPU max load, and frametime graph.",
-  "category" : "stock",
+  "category" : "vertical",
   "tags" : [
     "stock",
     "full",

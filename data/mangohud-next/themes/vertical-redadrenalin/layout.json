@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "canvas_width": 1920,
+  "canvas_height": 1080,
+  "windows": [
+    {
+      "title": "RedAdrenalin",
+      "pos_x": 32,
+      "pos_y": 32,
+      "anchor": "top_left",
+      "margin_x": 32,
+      "margin_y": 32,
+      "background": false,
+      "section_direction": "vertical",
+      "section_gap": 0,
+      "sections": [
+        {
+          "title": "Metrics",
+          "bg_color": "141416e0",
+          "padding": 8,
+          "col_gap": 0,
+          "row_gap": 2,
+          "accent_edge": "top",
+          "accent_color": "ed1c24ff",
+          "accent_thickness": 2,
+          "rows": [
+            {
+              "bg_color": "ed1c24ff",
+              "chips": [
+                { "kind": "text", "text": "PERFORMANCE", "color": "ffffff", "font_size": 13, "padding": 5, "colspan": 2, "role": "text" },
+                { "kind": "metric", "metric_key": "ENGINE_NAME", "color": "ffffff", "font_size": 13, "padding": 5, "colspan": 2, "align": "right", "role": "engine" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "text", "text": "FPS", "color": "a1a1aa", "font_size": 12, "padding": 4, "border": ["bottom"], "border_color": "2b2b30", "role": "engine" },
+                { "kind": "metric", "metric_key": "FPS", "color": "ffffff", "font_size": 18, "padding": 4, "precision": 0, "unit_mode": "none", "align": "right", "value_reserve": 0, "border": ["bottom"], "border_color": "2b2b30", "separator_right": "line", "separator_color": "2b2b30", "role": "engine" },
+                { "kind": "text", "text": "FT", "color": "a1a1aa", "font_size": 12, "padding": 4, "border": ["bottom"], "border_color": "2b2b30", "role": "text" },
+                { "kind": "metric", "metric_key": "FRAMETIME", "color": "ffffff", "font_size": 13, "padding": 4, "precision": 1, "align": "right", "value_reserve": 0, "border": ["bottom"], "border_color": "2b2b30", "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "graph", "metric_key": "FRAMETIMES", "color": "ed1c24", "padding": 4, "colspan": 4, "border": ["bottom"], "border_color": "2b2b30" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "text", "text": "GPU UTIL", "color": "a1a1aa", "font_size": 12, "padding": 4, "border": ["bottom"], "border_color": "2b2b30", "role": "gpu" },
+                { "kind": "metric", "metric_key": "GPU.LOAD", "color": "ffffff", "font_size": 13, "padding": 4, "precision": 0, "align": "right", "value_reserve": 0, "border": ["bottom"], "border_color": "2b2b30", "separator_right": "line", "separator_color": "2b2b30", "role": "text" },
+                { "kind": "text", "text": "TEMP", "color": "a1a1aa", "font_size": 12, "padding": 4, "border": ["bottom"], "border_color": "2b2b30", "role": "gpu" },
+                { "kind": "metric", "metric_key": "GPU.TEMP", "color": "ffffff", "font_size": 13, "padding": 4, "precision": 0, "align": "right", "value_reserve": 0, "border": ["bottom"], "border_color": "2b2b30", "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "text", "text": "GPU PWR", "color": "a1a1aa", "font_size": 12, "padding": 4, "border": ["bottom"], "border_color": "2b2b30", "role": "gpu" },
+                { "kind": "metric", "metric_key": "GPU.POWER", "color": "ffffff", "font_size": 13, "padding": 4, "precision": 0, "align": "right", "value_reserve": 0, "border": ["bottom"], "border_color": "2b2b30", "separator_right": "line", "separator_color": "2b2b30", "role": "text" },
+                { "kind": "text", "text": "VRAM", "color": "a1a1aa", "font_size": 12, "padding": 4, "border": ["bottom"], "border_color": "2b2b30", "role": "vram" },
+                { "kind": "metric", "metric_key": "GPU.VRAM_USED", "color": "ffffff", "font_size": 13, "padding": 4, "precision": 1, "align": "right", "value_reserve": 0, "border": ["bottom"], "border_color": "2b2b30", "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "text", "text": "CPU UTIL", "color": "a1a1aa", "font_size": 12, "padding": 4, "role": "cpu" },
+                { "kind": "metric", "metric_key": "CPU.LOAD", "color": "ffffff", "font_size": 13, "padding": 4, "precision": 0, "align": "right", "value_reserve": 0, "separator_right": "line", "separator_color": "2b2b30", "role": "text" },
+                { "kind": "text", "text": "RAM", "color": "a1a1aa", "font_size": 12, "padding": 4, "role": "ram" },
+                { "kind": "metric", "metric_key": "RAM.USED", "color": "ffffff", "font_size": 13, "padding": 4, "precision": 1, "align": "right", "value_reserve": 0, "role": "text" }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

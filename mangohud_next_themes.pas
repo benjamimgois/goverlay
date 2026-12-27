@@ -250,6 +250,8 @@ begin
       Exit(i);
 end;
 
+function StockOrderRank(const AId: string): Integer; forward;
+
 procedure TMangoHudNextThemeRegistry.ScanRoot(const ARootDir: string; AIsUser: Boolean);
 var
   SR: TSearchRec;
@@ -330,7 +332,7 @@ begin
 
           Theme.YamlPath := ThemeDir + YamlRel;
           Theme.LayoutPath := ThemeDir + LayoutRel;
-          Theme.IsStock := (not AIsUser) and (Theme.Category = 'stock');
+          Theme.IsStock := (not AIsUser) and ((Theme.Category = 'stock') or (StockOrderRank(Theme.Id) < 4));
           Theme.IsEditable := FileExists(Theme.LayoutPath);
           if FileExists(ThemeDir + PrevRel) then
             Theme.PreviewPath := ThemeDir + PrevRel

@@ -7361,7 +7361,6 @@ function TMangoHudNextUiHelper.MuralSectionOf(ATheme: TMangoHudNextTheme): strin
 begin
   if not Assigned(ATheme) then Exit('minimal');
   if ATheme.IsUserTheme then Exit('user');
-  if LowerCase(Trim(ATheme.Category)) = 'stock' then Exit('stock');
   if LowerCase(Trim(ATheme.Category)) = 'horizontal' then Exit('horizontal');
   if LowerCase(Trim(ATheme.Category)) = 'vertical' then Exit('vertical');
   Result := 'minimal';
@@ -7416,7 +7415,7 @@ end;
 
 procedure TMangoHudNextUiHelper.RebuildMural;
 const
-  SECTIONS: array[0..4] of string = ('stock', 'user', 'vertical', 'horizontal', 'minimal');
+  SECTIONS: array[0..3] of string = ('user', 'vertical', 'horizontal', 'minimal');
 var
   i, Idx, s: Integer;
   Theme: TMangoHudNextTheme;
@@ -7426,16 +7425,15 @@ var
   NameLbl, MetaLbl, ScaleLbl: TLabel;
   ScaleDownBtn, ScaleUpBtn: TBitBtn;
   SecLbl: TLabel;
-  SecCaps: array[0..4] of string;
+  SecCaps: array[0..3] of string;
 begin
   if not Assigned(FPresetsWrapper) or not Assigned(FThemeRegistry) then Exit;
   ClearMuralCards;
 
-  SecCaps[0] := rsMhThemesCatStock;
-  SecCaps[1] := rsMhThemesCatUser;
-  SecCaps[2] := rsMhThemesCatVertical;
-  SecCaps[3] := rsMhThemesCatHorizontal;
-  SecCaps[4] := rsMhThemesCatMinimal;
+  SecCaps[0] := rsMhThemesCatUser;
+  SecCaps[1] := rsMhThemesCatVertical;
+  SecCaps[2] := rsMhThemesCatHorizontal;
+  SecCaps[3] := rsMhThemesCatMinimal;
 
   Idx := 0;
   for i := 0 to FThemeRegistry.Count - 1 do
@@ -7817,7 +7815,7 @@ const
   MURAL_GAP = 14;
   MURAL_HDR_H = 24;
   MURAL_SEC_GAP = 18;
-  SECTIONS: array[0..4] of string = ('stock', 'user', 'vertical', 'horizontal', 'minimal');
+  SECTIONS: array[0..3] of string = ('user', 'vertical', 'horizontal', 'minimal');
 var
   i, s, ViewW, GridW, Y, Cols, CardW, PrevH, CardH, X, CW, SearchW: Integer;
   MaxScrollPos: Integer;

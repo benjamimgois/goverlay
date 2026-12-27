@@ -1,0 +1,11 @@
+{
+  "name": "RedAdrenalin",
+  "author": "Goverlay",
+  "description": "Dark technical vertical grid with a bold crimson header strip, FPS/frametime split row, red frametime graph, and a 2x3 metric grid.",
+  "category": "vertical",
+  "tags": ["vertical", "grid", "red", "graph", "detailed"],
+  "featured": false,
+  "layout": "layout.json",
+  "yaml": "theme.yml",
+  "preview": "preview.png"
+}

@@ -1,0 +1,101 @@
+hud:
+  windows:
+  - position:
+    - 32
+    - 32
+    background: false
+    table:
+      padding: 0
+      col_gap: 0
+      row_gap: 0
+      rows:
+      - - table:
+            padding: 0
+            col_gap: 0
+            row_gap: 0
+            rows:
+            - - table:
+                  rows: []
+                background_color: 76b900ff
+                padding: 3
+            - - table:
+                  padding: 10
+                  col_gap: 20
+                  row_gap: 2
+                  rows:
+                  - - text: FPS
+                      color: a0a6ad
+                      font_size: 13
+                    - value: FPS
+                      color: ffffff
+                      font_size: 20
+                      precision: 0
+                      unit: false
+                      align: right
+                      value_reserve: 0
+                  - - text: FRAMETIME
+                      color: a0a6ad
+                      font_size: 12
+                    - value: FRAMETIME
+                      color: ffffff
+                      font_size: 13
+                      precision: 1
+                      align: right
+                      value_reserve: 0
+                background_color: 111315db
+          separator: true
+          separator_color: 2b2f36
+          separator_thickness: 1
+      - - table:
+            padding: 10
+            col_gap: 20
+            row_gap: 3
+            rows:
+            - - text: GPU
+                color: a0a6ad
+                font_size: 13
+              - value:
+                - GPU
+                - 0
+                - LOAD
+                color: ffffff
+                font_size: 13
+                precision: 0
+                align: right
+                value_reserve: 0
+            - - text: GPU TEMP
+                color: a0a6ad
+                font_size: 13
+              - value:
+                - GPU
+                - 0
+                - TEMP
+                color: ffffff
+                font_size: 13
+                precision: 0
+                align: right
+                value_reserve: 0
+            - - text: GPU POWER
+                color: a0a6ad
+                font_size: 13
+              - value:
+                - GPU
+                - 0
+                - POWER
+                color: ffffff
+                font_size: 13
+                precision: 0
+                align: right
+                value_reserve: 0
+            - - text: CPU
+                color: a0a6ad
+                font_size: 13
+              - value:
+                - CPU
+                - LOAD
+                color: ffffff
+                font_size: 13
+                precision: 0
+                align: right
+                value_reserve: 0
+          background_color: 111315db

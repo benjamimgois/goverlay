@@ -1,0 +1,138 @@
+hud:
+  windows:
+  - position:
+    - 32
+    - 32
+    background: false
+    table:
+      padding: 0
+      col_gap: 0
+      row_gap: 0
+      rows:
+      - - table:
+            padding: 4
+            col_gap: 8
+            row_gap: 0
+            rows:
+            - - text: GPU
+                color: ff8000
+                font_size: 15
+              - value:
+                - GPU
+                - 0
+                - TEMP
+                color: ff8000
+                font_size: 15
+                precision: 0
+                align: right
+                value_reserve: 0
+              - value:
+                - GPU
+                - 0
+                - LOAD
+                color: ff8000
+                font_size: 15
+                precision: 0
+                align: right
+                value_reserve: 0
+              - value:
+                - GPU
+                - 0
+                - CORE_CLOCK
+                color: ff8000
+                font_size: 15
+                precision: 0
+                align: right
+                value_reserve: 0
+              - value:
+                - GPU
+                - 0
+                - POWER
+                color: ff8000
+                font_size: 15
+                precision: 0
+                align: right
+                value_reserve: 0
+            - - text: MEM
+                color: ff4081
+                font_size: 15
+              - value:
+                - GPU
+                - 0
+                - VRAM_USED
+                color: ff4081
+                font_size: 15
+                precision: 1
+                colspan: 4
+                align: left
+                value_reserve: 0
+            - - text: CPU
+                color: 00d4ff
+                font_size: 15
+              - value:
+                - CPU
+                - TEMP
+                color: 00d4ff
+                font_size: 15
+                precision: 0
+                align: right
+                value_reserve: 0
+              - value:
+                - CPU
+                - LOAD
+                color: 00d4ff
+                font_size: 15
+                precision: 0
+                align: right
+                value_reserve: 0
+              - value:
+                - CPU
+                - FREQ
+                color: 00d4ff
+                font_size: 15
+                precision: 0
+                align: right
+                value_reserve: 0
+              - value:
+                - CPU
+                - POWER
+                color: 00d4ff
+                font_size: 15
+                precision: 0
+                align: right
+                value_reserve: 0
+            - - text: RAM
+                color: ffd600
+                font_size: 15
+              - value:
+                - RAM
+                - USED
+                color: ffd600
+                font_size: 15
+                precision: 1
+                colspan: 4
+                align: left
+                value_reserve: 0
+            - - value: ENGINE_NAME
+                color: ff9800
+                font_size: 15
+                align: left
+              - value: FPS
+                color: ff9800
+                font_size: 15
+                precision: 0
+                unit: FPS
+                colspan: 2
+                align: left
+                value_reserve: 0
+              - value: FRAMETIME
+                color: ff9800
+                font_size: 15
+                precision: 1
+                colspan: 2
+                align: left
+                value_reserve: 0
+            - - graph: FRAMETIMES
+                color: ff9800
+                colspan: 5
+          background_color: '00000000'

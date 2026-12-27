@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "canvas_width": 1920,
+  "canvas_height": 1080,
+  "windows": [
+    {
+      "title": "GreenAPP",
+      "pos_x": 32,
+      "pos_y": 32,
+      "anchor": "top_left",
+      "margin_x": 32,
+      "margin_y": 32,
+      "background": false,
+      "section_direction": "vertical",
+      "section_gap": 0,
+      "sections": [
+        {
+          "title": "Performance",
+          "bg_color": "111315db",
+          "padding": 10,
+          "col_gap": 20,
+          "row_gap": 2,
+          "accent_edge": "top",
+          "accent_color": "76b900ff",
+          "accent_thickness": 3,
+          "separator_after": true,
+          "separator_color": "2b2f36",
+          "separator_thickness": 1,
+          "rows": [
+            {
+              "chips": [
+                { "kind": "text", "text": "FPS", "color": "a0a6ad", "font_size": 13, "role": "engine" },
+                { "kind": "metric", "metric_key": "FPS", "color": "ffffff", "font_size": 20, "precision": 0, "unit_mode": "none", "align": "right", "value_reserve": 0, "role": "engine" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "text", "text": "FRAMETIME", "color": "a0a6ad", "font_size": 12, "role": "text" },
+                { "kind": "metric", "metric_key": "FRAMETIME", "color": "ffffff", "font_size": 13, "precision": 1, "align": "right", "value_reserve": 0, "role": "text" }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Hardware",
+          "bg_color": "111315db",
+          "padding": 10,
+          "col_gap": 20,
+          "row_gap": 3,
+          "rows": [
+            {
+              "chips": [
+                { "kind": "text", "text": "GPU", "color": "a0a6ad", "font_size": 13, "role": "gpu" },
+                { "kind": "metric", "metric_key": "GPU.LOAD", "color": "ffffff", "font_size": 13, "precision": 0, "align": "right", "value_reserve": 0, "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "text", "text": "GPU TEMP", "color": "a0a6ad", "font_size": 13, "role": "gpu" },
+                { "kind": "metric", "metric_key": "GPU.TEMP", "color": "ffffff", "font_size": 13, "precision": 0, "align": "right", "value_reserve": 0, "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "text", "text": "GPU POWER", "color": "a0a6ad", "font_size": 13, "role": "gpu" },
+                { "kind": "metric", "metric_key": "GPU.POWER", "color": "ffffff", "font_size": 13, "precision": 0, "align": "right", "value_reserve": 0, "role": "text" }
+              ]
+            },
+            {
+              "chips": [
+                { "kind": "text", "text": "CPU", "color": "a0a6ad", "font_size": 13, "role": "cpu" },
+                { "kind": "metric", "metric_key": "CPU.LOAD", "color": "ffffff", "font_size": 13, "precision": 0, "align": "right", "value_reserve": 0, "role": "text" }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

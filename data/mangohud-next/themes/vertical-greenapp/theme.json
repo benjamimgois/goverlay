@@ -1,0 +1,11 @@
+{
+  "name": "GreenAPP",
+  "author": "Goverlay",
+  "description": "Compact matte dark vertical card with a green top accent strip and clean key/value FPS, frametime, GPU, and CPU readouts.",
+  "category": "vertical",
+  "tags": ["vertical", "compact", "green", "minimal", "dark"],
+  "featured": false,
+  "layout": "layout.json",
+  "yaml": "theme.yml",
+  "preview": "preview.png"
+}

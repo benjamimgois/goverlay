@@ -1,8 +1,8 @@
 {
-  "name" : "FPS Only",
+  "name" : "Stock FPS",
   "author" : "flightlessmango (MangoHud)",
   "description" : "Minimal MangoHud Next counter showing only FPS.",
-  "category" : "stock",
+  "category" : "horizontal",
   "tags" : [
     "stock",
     "minimal",

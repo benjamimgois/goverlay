@@ -11814,7 +11814,7 @@ var
   Strip: TFPList;
   i, HorizCount, VertCount, MinCount: Integer;
 const
-  BundledIds: array[0..11] of string = (
+  BundledIds: array[0..15] of string = (
     'stock-basic',
     'stock-full',
     'stock-horizontal',
@@ -11826,7 +11826,11 @@ const
     'vertical-next-telemetry',
     'vertical-neon-rail',
     'vertical-minimal-stack',
-    'vertical-racing-telemetry'
+    'vertical-racing-telemetry',
+    'vertical-afterburner',
+    'vertical-greenapp',
+    'vertical-redadrenalin',
+    'vertical-redmond-bar'
   );
 begin
   TmpDir := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'mhnext_themes_' + IntToStr(Random(100000));
@@ -11905,7 +11909,7 @@ begin
     // Verify all 12 bundled themes (4 Stock + 8 stylized) in repo
     RepoThemeDir := ExpandFileName(ExtractFilePath(ParamStr(0)) + '../../data/mangohud-next/themes');
     Reg.ScanDirectories(RepoThemeDir, '');
-    AssertEquals('All 14 bundled themes (4 Stock + 10 stylized) discovered', 14, Reg.Count);
+    AssertEquals('All 18 bundled themes (4 Stock + 14 stylized) discovered', 18, Reg.Count);
     AssertTrue('stock-basic is pinned at index 0', Reg.GetTheme(0).IsStock);
     AssertEquals('stock-basic id at index 0', STOCK_BASIC_THEME_ID, Reg.GetTheme(0).Id);
     AssertTrue('stock-basic is editable in Designer', Reg.GetTheme(0).IsEditable);
@@ -11954,8 +11958,8 @@ begin
       if Theme.MatchesQuery('', 'vertical') then Inc(VertCount);
       if Theme.MatchesQuery('', 'minimal') then Inc(MinCount);
     end;
-    AssertEquals('Horizontal category/tag matches 7 themes', 7, HorizCount);
-    AssertEquals('Vertical category matches 4 themes', 4, VertCount);
+    AssertEquals('Horizontal category/tag matches 8 themes', 8, HorizCount);
+    AssertEquals('Vertical category matches 10 themes', 10, VertCount);
     AssertTrue('Minimal tag/category matches at least 4 themes', MinCount >= 4);
   finally
     Reg.Free;
@@ -12615,7 +12619,7 @@ end;
 
 procedure TMangoHudNextDesignerModelTests.TestBundledThemesLayoutJsonAndSaveUserPreset;
 const
-  BUNDLED: array[0..9] of string = (
+  BUNDLED: array[0..13] of string = (
     'horizontal-clean',
     'horizontal-compact-ribbon',
     'horizontal-horizon-strip',
@@ -12625,7 +12629,11 @@ const
     'vertical-minimal-stack',
     'vertical-neon-rail',
     'vertical-next-telemetry',
-    'vertical-racing-telemetry'
+    'vertical-racing-telemetry',
+    'vertical-afterburner',
+    'vertical-greenapp',
+    'vertical-redadrenalin',
+    'vertical-redmond-bar'
   );
 var
   Doc: TMhDesignerDoc;
@@ -12751,7 +12759,7 @@ var
   RepoThemeDir, LayoutFile: string;
   LayoutSL: TStringList;
 const
-  BundledIds: array[0..11] of string = (
+  BundledIds: array[0..15] of string = (
     'stock-basic',
     'stock-full',
     'stock-horizontal',
@@ -12763,7 +12771,11 @@ const
     'vertical-next-telemetry',
     'vertical-neon-rail',
     'vertical-minimal-stack',
-    'vertical-racing-telemetry'
+    'vertical-racing-telemetry',
+    'vertical-afterburner',
+    'vertical-greenapp',
+    'vertical-redadrenalin',
+    'vertical-redmond-bar'
   );
 begin
   ParseResolutionMode('1920x1080', RW, RH);

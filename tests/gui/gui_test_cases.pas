@@ -13539,8 +13539,8 @@ begin
     AssertTrue('Themes mural stock-basic card visible',
       Assigned(goverlayform.FMangoHudNextUi.GetMuralCardPanel(STOCK_BASIC_THEME_ID)) and
       goverlayform.FMangoHudNextUi.GetMuralCardPanel(STOCK_BASIC_THEME_ID).Visible);
-    AssertEquals('Stock section header shows 4 bundled themes',
-      'Stock · 4', goverlayform.FMangoHudNextUi.GetMuralHeaderCaption('stock'));
+    AssertEquals('Stock section removed from mural',
+      '', goverlayform.FMangoHudNextUi.GetMuralHeaderCaption('stock'));
     AssertEquals('Builder Mode shows stock-basic as selected theme card',
       1, goverlayform.FMangoHudNextUi.VisibleThemeCardCount);
     AssertEquals('Builder Mode defaults to stock-basic theme',
@@ -13549,16 +13549,26 @@ begin
       goverlayform.FMangoHudNextUi.MuralVisibleCardCount >= 12);
     AssertTrue('vertical-racing-telemetry mural card present',
       Assigned(goverlayform.FMangoHudNextUi.GetMuralCardPanel('vertical-racing-telemetry')));
+    AssertTrue('vertical-afterburner mural card present',
+      Assigned(goverlayform.FMangoHudNextUi.GetMuralCardPanel('vertical-afterburner')));
+    AssertTrue('vertical-greenapp mural card present',
+      Assigned(goverlayform.FMangoHudNextUi.GetMuralCardPanel('vertical-greenapp')));
+    AssertTrue('vertical-redadrenalin mural card present',
+      Assigned(goverlayform.FMangoHudNextUi.GetMuralCardPanel('vertical-redadrenalin')));
+    AssertTrue('vertical-redmond-bar mural card present',
+      Assigned(goverlayform.FMangoHudNextUi.GetMuralCardPanel('vertical-redmond-bar')));
     AssertTrue('horizontal-clean mural card present',
       goverlayform.FMangoHudNextUi.MuralCardIndexOfTheme('horizontal-clean') >= 0);
+    AssertEquals('Vertical section header shows bundled count',
+      'Vertical · 10', goverlayform.FMangoHudNextUi.GetMuralHeaderCaption('vertical'));
     AssertEquals('Horizontal section header shows bundled count',
-      'Horizontal · 6', goverlayform.FMangoHudNextUi.GetMuralHeaderCaption('horizontal'));
+      'Horizontal · 8', goverlayform.FMangoHudNextUi.GetMuralHeaderCaption('horizontal'));
     AssertTrue('Horizontal preview area is shorter than Vertical preview area',
       (goverlayform.FMangoHudNextUi.MuralCardImageHeight('horizontal-clean') >= 0) and
       (goverlayform.FMangoHudNextUi.MuralCardImageHeight('horizontal-clean') <
        goverlayform.FMangoHudNextUi.MuralCardImageHeight('vertical-minimal-stack')));
-    AssertTrue('Stock themes appear before Vertical themes in mural',
-      goverlayform.FMangoHudNextUi.GetMuralCardPanel(STOCK_BASIC_THEME_ID).Top <
+    AssertTrue('stock-basic appears at or before vertical-minimal-stack in mural',
+      goverlayform.FMangoHudNextUi.GetMuralCardPanel(STOCK_BASIC_THEME_ID).Top <=
       goverlayform.FMangoHudNextUi.GetMuralCardPanel('vertical-minimal-stack').Top);
     AssertTrue('Vertical themes appear before Horizontal themes in mural',
       Assigned(goverlayform.FMangoHudNextUi.GetMuralCardPanel('vertical-minimal-stack')) and

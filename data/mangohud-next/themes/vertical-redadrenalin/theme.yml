@@ -1,0 +1,177 @@
+hud:
+  windows:
+  - position:
+    - 32
+    - 32
+    background: false
+    table:
+      padding: 0
+      col_gap: 0
+      row_gap: 0
+      rows:
+      - - table:
+            rows: []
+          background_color: ed1c24ff
+          padding: 2
+      - - table:
+            padding: 8
+            col_gap: 0
+            row_gap: 2
+            rows:
+            - - text: PERFORMANCE
+                color: ffffff
+                font_size: 13
+                padding: 5
+                colspan: 2
+                background_color: ed1c24ff
+              - value: ENGINE_NAME
+                color: ffffff
+                font_size: 13
+                padding: 5
+                colspan: 2
+                align: right
+                background_color: ed1c24ff
+            - - text: FPS
+                color: a1a1aa
+                font_size: 12
+                padding: 4
+                border: bottom
+                border_color: 2b2b30
+              - value: FPS
+                color: ffffff
+                font_size: 18
+                padding: 4
+                precision: 0
+                unit: false
+                align: right
+                value_reserve: 0
+                border: bottom
+                border_color: 2b2b30
+                separator: true
+                separator_color: 2b2b30
+              - text: FT
+                color: a1a1aa
+                font_size: 12
+                padding: 4
+                border: bottom
+                border_color: 2b2b30
+              - value: FRAMETIME
+                color: ffffff
+                font_size: 13
+                padding: 4
+                precision: 1
+                align: right
+                value_reserve: 0
+                border: bottom
+                border_color: 2b2b30
+            - - graph: FRAMETIMES
+                color: ed1c24
+                padding: 4
+                colspan: 4
+                border: bottom
+                border_color: 2b2b30
+            - - text: GPU UTIL
+                color: a1a1aa
+                font_size: 12
+                padding: 4
+                border: bottom
+                border_color: 2b2b30
+              - value:
+                - GPU
+                - 0
+                - LOAD
+                color: ffffff
+                font_size: 13
+                padding: 4
+                precision: 0
+                align: right
+                value_reserve: 0
+                border: bottom
+                border_color: 2b2b30
+                separator: true
+                separator_color: 2b2b30
+              - text: TEMP
+                color: a1a1aa
+                font_size: 12
+                padding: 4
+                border: bottom
+                border_color: 2b2b30
+              - value:
+                - GPU
+                - 0
+                - TEMP
+                color: ffffff
+                font_size: 13
+                padding: 4
+                precision: 0
+                align: right
+                value_reserve: 0
+                border: bottom
+                border_color: 2b2b30
+            - - text: GPU PWR
+                color: a1a1aa
+                font_size: 12
+                padding: 4
+                border: bottom
+                border_color: 2b2b30
+              - value:
+                - GPU
+                - 0
+                - POWER
+                color: ffffff
+                font_size: 13
+                padding: 4
+                precision: 0
+                align: right
+                value_reserve: 0
+                border: bottom
+                border_color: 2b2b30
+                separator: true
+                separator_color: 2b2b30
+              - text: VRAM
+                color: a1a1aa
+                font_size: 12
+                padding: 4
+                border: bottom
+                border_color: 2b2b30
+              - value:
+                - GPU
+                - 0
+                - VRAM_USED
+                color: ffffff
+                font_size: 13
+                padding: 4
+                precision: 1
+                align: right
+                value_reserve: 0
+                border: bottom
+                border_color: 2b2b30
+            - - text: CPU UTIL
+                color: a1a1aa
+                font_size: 12
+                padding: 4
+              - value:
+                - CPU
+                - LOAD
+                color: ffffff
+                font_size: 13
+                padding: 4
+                precision: 0
+                align: right
+                value_reserve: 0
+                separator: true
+                separator_color: 2b2b30
+              - text: RAM
+                color: a1a1aa
+                font_size: 12
+                padding: 4
+              - value:
+                - RAM
+                - USED
+                color: ffffff
+                font_size: 13
+                padding: 4
+                precision: 1
+                align: right
+                value_reserve: 0
+          background_color: 141416e0

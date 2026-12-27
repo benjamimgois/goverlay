@@ -1,0 +1,149 @@
+hud:
+  windows:
+  - position:
+    - 32
+    - 32
+    background: false
+    table:
+      padding: 0
+      col_gap: 0
+      row_gap: 0
+      rows:
+      - - table:
+            padding: 8
+            col_gap: 8
+            row_gap: 0
+            rows:
+            - - text: PERFORMANCE
+                color: f3f3f3
+                font_size: 13
+          background_color: 1f1f1fdb
+          separator: true
+          separator_color: 333333
+          separator_thickness: 1
+      - - table:
+            padding: 8
+            col_gap: 12
+            row_gap: 3
+            rows:
+            - - text: CPU
+                color: d1d5db
+                font_size: 13
+              - value:
+                - CPU
+                - LOAD
+                color: f3f3f3
+                font_size: 13
+                precision: 0
+                align: right
+                value_reserve: 0
+            - - progress:
+                - CPU
+                - LOAD
+                color: 2ecc71
+                background_color: 333333
+                text: ''
+                colspan: 2
+                font_size: 7
+                padding: 3
+            - - text: GPU
+                color: d1d5db
+                font_size: 13
+              - value:
+                - GPU
+                - 0
+                - LOAD
+                color: f3f3f3
+                font_size: 13
+                precision: 0
+                align: right
+                value_reserve: 0
+            - - progress:
+                - GPU
+                - 0
+                - LOAD
+                color: 2ecc71
+                background_color: 333333
+                text: ''
+                colspan: 2
+                font_size: 7
+                padding: 3
+            - - text: VRAM
+                color: d1d5db
+                font_size: 13
+              - format: '%.1f / %.1f'
+                values:
+                - - GPU
+                  - 0
+                  - VRAM_USED
+                - - GPU
+                  - 0
+                  - VRAM_TOTAL
+                unit: GiB
+                color: f3f3f3
+                font_size: 13
+                align: right
+                value_reserve: 0
+            - - progress:
+                - GPU
+                - 0
+                - VRAM_USED
+                max:
+                - GPU
+                - 0
+                - VRAM_TOTAL
+                color: 2ecc71
+                background_color: 333333
+                text: ''
+                colspan: 2
+                font_size: 7
+                padding: 3
+            - - text: RAM
+                color: d1d5db
+                font_size: 13
+              - format: '%.1f / %.1f'
+                values:
+                - - RAM
+                  - USED
+                - - RAM
+                  - TOTAL
+                unit: GiB
+                color: f3f3f3
+                font_size: 13
+                align: right
+                value_reserve: 0
+            - - progress:
+                - RAM
+                - USED
+                max:
+                - RAM
+                - TOTAL
+                color: 2ecc71
+                background_color: 333333
+                text: ''
+                colspan: 2
+                font_size: 7
+                padding: 3
+          background_color: 1f1f1fdb
+          separator: true
+          separator_color: 333333
+          separator_thickness: 1
+      - - table:
+            padding: 8
+            col_gap: 12
+            row_gap: 4
+            rows:
+            - - text: FPS
+                color: d1d5db
+                font_size: 13
+              - value: FPS
+                color: f3f3f3
+                font_size: 22
+                precision: 0
+                unit: false
+                align: right
+                value_reserve: 0
+            - - graph: FRAMETIMES
+                color: 2ecc71
+                colspan: 2
+          background_color: 1f1f1fdb

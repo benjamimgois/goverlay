@@ -1,8 +1,8 @@
 {
-  "name" : "Basic Horizontal",
+  "name" : "Stock Horizontal",
   "author" : "flightlessmango (MangoHud)",
   "description" : "Compact horizontal MangoHud Next strip with essential GPU, CPU, and FPS metrics.",
-  "category" : "stock",
+  "category" : "horizontal",
   "tags" : [
     "stock",
     "horizontal",
