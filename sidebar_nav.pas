@@ -874,7 +874,13 @@ begin
       if Assigned(FForm.losslessScalingTabSheet) then
         FForm.SetControlTreeEnabled(FForm.losslessScalingTabSheet, AEnabled);
       if Assigned(FForm.frameLimiterTabSheet) then
-        FForm.SetControlTreeEnabled(FForm.frameLimiterTabSheet, AEnabled);
+      begin
+        // Keep Presets card clickable so users can re-enable vkNemu after selecting OFF
+        if Assigned(FForm.FFrameLimiterParamsCard) then
+          FForm.SetControlTreeEnabled(FForm.FFrameLimiterParamsCard, AEnabled);
+        if Assigned(FForm.FFrameLimiterHeaderCard) then
+          FForm.SetControlTreeEnabled(FForm.FFrameLimiterHeaderCard, True);
+      end;
       if AEnabled then
       begin
         if Assigned(FForm.nvidiaRadioButton) and FForm.nvidiaRadioButton.Checked then
