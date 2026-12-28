@@ -764,10 +764,12 @@ begin
     if AToolIdx = 1 then
       Result := (Ini.ReadString('Config', 'GOVERLAY_VKBASALT', '0') = '1') or
                 (Ini.ReadString('Config', 'GOVERLAY_VKPOST', '0') = '1') or
-                (Ini.ReadString('Config', 'GOVERLAY_RESHADE', '0') = '1')
+                (Ini.ReadString('Config', 'GOVERLAY_RESHADE', '0') = '1') or
+                (Ini.ReadString('Config', 'GOVERLAY_VKSUMI', '0') = '1')
     else if AToolIdx = 2 then
       Result := (Ini.ReadString('Config', 'GOVERLAY_OPTISCALER', DefaultVal) = '1') or
-                (Ini.ReadString('Config', 'GOVERLAY_LOSSLESS', '0') = '1')
+                (Ini.ReadString('Config', 'GOVERLAY_LOSSLESS', '0') = '1') or
+                (Ini.ReadString('Config', 'GOVERLAY_VKNEMU', '0') = '1')
     else
       Result := Ini.ReadString('Config', FLAGS[AToolIdx], DefaultVal) = '1';
   finally
@@ -800,6 +802,7 @@ begin
         Ini.WriteString('Config', 'GOVERLAY_RESHADE', '0');
         Ini.WriteString('Config', 'GOVERLAY_VKBASALT', '0');
         Ini.WriteString('Config', 'GOVERLAY_VKPOST', '0');
+        Ini.WriteString('Config', 'GOVERLAY_VKSUMI', '0');
       end;
     end
     else if AToolIdx = 2 then
@@ -821,6 +824,7 @@ begin
       begin
         Ini.WriteString('Config', 'GOVERLAY_OPTISCALER', '0');
         Ini.WriteString('Config', 'GOVERLAY_LOSSLESS', '0');
+        Ini.WriteString('Config', 'GOVERLAY_VKNEMU', '0');
       end;
     end
     else
@@ -869,6 +873,8 @@ begin
       FForm.SetControlTreeEnabled(FForm.optiscalertabsheet,  AEnabled);
       if Assigned(FForm.losslessScalingTabSheet) then
         FForm.SetControlTreeEnabled(FForm.losslessScalingTabSheet, AEnabled);
+      if Assigned(FForm.frameLimiterTabSheet) then
+        FForm.SetControlTreeEnabled(FForm.frameLimiterTabSheet, AEnabled);
       if AEnabled then
       begin
         if Assigned(FForm.nvidiaRadioButton) and FForm.nvidiaRadioButton.Checked then
@@ -927,7 +933,8 @@ begin
     Result := 0
   else if (P = FForm.reshadeTabSheet) or (P = FForm.vkbasaltTabsheet) or (P = FForm.vksumiTabSheet) then
     Result := 1
-  else if (P = FForm.optiscalertabsheet) or (P = FForm.losslessScalingTabSheet) then
+  else if (P = FForm.optiscalertabsheet) or (P = FForm.losslessScalingTabSheet) or
+          (Assigned(FForm.frameLimiterTabSheet) and (P = FForm.frameLimiterTabSheet)) then
     Result := 2
   else if (P = FForm.tweaksTabSheet) or (P = FForm.launchArgsTabSheet) then
     Result := 3

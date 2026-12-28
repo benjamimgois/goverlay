@@ -14,11 +14,11 @@ uses
 type
   THubToolKey = (
     htkMangoHud,
-    htkVkNemu,
     htkUpscaler,
     htkFrameGen,
-    htkReShade,
-    htkVkBasalt,
+    htkVkNemu,
+    htkPostProc,
+    htkVkSumi,
     htkTweaks
   );
 
@@ -857,12 +857,13 @@ begin
   try
     case AKey of
       htkMangoHud: Result := Ini.ReadString('Config', 'GOVERLAY_MANGOHUD', DefaultVal) = '1';
-      htkVkNemu:   Result := Ini.ReadString('Config', 'GOVERLAY_VKNEMU', '0') = '1';
       htkUpscaler: Result := Ini.ReadString('Config', 'GOVERLAY_OPTISCALER', DefaultVal) = '1';
       htkFrameGen: Result := Ini.ReadString('Config', 'GOVERLAY_LOSSLESS', '0') = '1';
-      htkReShade:  Result := Ini.ReadString('Config', 'GOVERLAY_RESHADE', '0') = '1';
-      htkVkBasalt: Result := (Ini.ReadString('Config', 'GOVERLAY_VKBASALT', '0') = '1') or
+      htkVkNemu:   Result := Ini.ReadString('Config', 'GOVERLAY_VKNEMU', '0') = '1';
+      htkPostProc: Result := (Ini.ReadString('Config', 'GOVERLAY_RESHADE', '0') = '1') or
+                             (Ini.ReadString('Config', 'GOVERLAY_VKBASALT', '0') = '1') or
                              (Ini.ReadString('Config', 'GOVERLAY_VKPOST', '0') = '1');
+      htkVkSumi:   Result := Ini.ReadString('Config', 'GOVERLAY_VKSUMI', '0') = '1';
       htkTweaks:   Result := Ini.ReadString('Config', 'GOVERLAY_TWEAKS', DefaultVal) = '1';
     end;
   finally
@@ -972,11 +973,29 @@ begin
           end;
         end;
 
-      htkReShade:
+      htkPostProc:
         begin
           ABadge := 'ReShade';
           ASummary := 'ReShade post-processing active';
-          if FileExists(CfgDir + 'ReShadePreset.ini') then
+          if FileExists(BgPath) then
+          begin
+            Ini := TIniFile.Create(BgPath);
+            try
+              if Ini.ReadString('Config', 'GOVERLAY_VKPOST', '0') = '1' then
+              begin
+                ABadge := 'vkPost';
+                ASummary := 'vkPost shader pipeline active';
+              end
+              else if Ini.ReadString('Config', 'GOVERLAY_VKBASALT', '0') = '1' then
+              begin
+                ABadge := 'vkBasalt';
+                ASummary := 'vkBasalt Vulkan post-processing active';
+              end;
+            finally
+              Ini.Free;
+            end;
+          end;
+          if (ABadge = 'ReShade') and FileExists(CfgDir + 'ReShadePreset.ini') then
           begin
             Ini := TIniFile.Create(CfgDir + 'ReShadePreset.ini');
             try
@@ -989,23 +1008,10 @@ begin
           end;
         end;
 
-      htkVkBasalt:
+      htkVkSumi:
         begin
-          ABadge := 'vkBasalt';
-          ASummary := 'Vulkan post-processing active';
-          if FileExists(BgPath) then
-          begin
-            Ini := TIniFile.Create(BgPath);
-            try
-              if Ini.ReadString('Config', 'GOVERLAY_VKPOST', '0') = '1' then
-              begin
-                ABadge := 'vkPost';
-                ASummary := 'vkPost shader pipeline active';
-              end;
-            finally
-              Ini.Free;
-            end;
-          end;
+          ABadge := 'vkSumi';
+          ASummary := 'vkSumi color grading layer active';
         end;
 
       htkTweaks:
@@ -1053,12 +1059,13 @@ function TGameHubHelper.IsToolModuleVisible(AKey: THubToolKey): Boolean;
 begin
   case AKey of
     htkMangoHud: Result := TConfigManager.IsModuleEnabled(MODULE_MANGOHUD, True);
-    htkVkNemu:   Result := TConfigManager.IsModuleEnabled(MODULE_VKNEMU, True);
     htkUpscaler: Result := TConfigManager.IsModuleEnabled(MODULE_UPSCALERS, True);
     htkFrameGen: Result := TConfigManager.IsModuleEnabled(MODULE_FRAMEGENERATION, True);
-    htkReShade:  Result := TConfigManager.IsModuleEnabled(MODULE_RESHADE, True);
-    htkVkBasalt: Result := TConfigManager.IsModuleEnabled(MODULE_VKBASALT, True) or
-                           TConfigManager.IsModuleEnabled(MODULE_VKSUMI, True);
+    htkVkNemu:   Result := TConfigManager.IsModuleEnabled(MODULE_VKNEMU, True);
+    htkPostProc: Result := TConfigManager.IsModuleEnabled(MODULE_RESHADE, True) or
+                           TConfigManager.IsModuleEnabled(MODULE_VKBASALT, True) or
+                           TConfigManager.IsModuleEnabled(MODULE_POSTPROCESSING, True);
+    htkVkSumi:   Result := TConfigManager.IsModuleEnabled(MODULE_VKSUMI, True);
     htkTweaks:   Result := True;
   else
     Result := True;
@@ -1095,16 +1102,26 @@ begin
   try
     case AKey of
       htkMangoHud: Ini.WriteString('Config', 'GOVERLAY_MANGOHUD', IfThen(AEnabled, '1', '0'));
-      htkVkNemu:   Ini.WriteString('Config', 'GOVERLAY_VKNEMU', IfThen(AEnabled, '1', '0'));
       htkUpscaler: Ini.WriteString('Config', 'GOVERLAY_OPTISCALER', IfThen(AEnabled, '1', '0'));
       htkFrameGen: Ini.WriteString('Config', 'GOVERLAY_LOSSLESS', IfThen(AEnabled, '1', '0'));
-      htkReShade:  Ini.WriteString('Config', 'GOVERLAY_RESHADE', IfThen(AEnabled, '1', '0'));
-      htkVkBasalt:
+      htkVkNemu:   Ini.WriteString('Config', 'GOVERLAY_VKNEMU', IfThen(AEnabled, '1', '0'));
+      htkPostProc:
         begin
-          Ini.WriteString('Config', 'GOVERLAY_VKBASALT', IfThen(AEnabled, '1', '0'));
-          if not AEnabled then
+          if AEnabled then
+          begin
+            if (Ini.ReadString('Config', 'GOVERLAY_RESHADE', '0') <> '1') and
+               (Ini.ReadString('Config', 'GOVERLAY_VKBASALT', '0') <> '1') and
+               (Ini.ReadString('Config', 'GOVERLAY_VKPOST', '0') <> '1') then
+              Ini.WriteString('Config', 'GOVERLAY_RESHADE', '1');
+          end
+          else
+          begin
+            Ini.WriteString('Config', 'GOVERLAY_RESHADE', '0');
+            Ini.WriteString('Config', 'GOVERLAY_VKBASALT', '0');
             Ini.WriteString('Config', 'GOVERLAY_VKPOST', '0');
+          end;
         end;
+      htkVkSumi:   Ini.WriteString('Config', 'GOVERLAY_VKSUMI', IfThen(AEnabled, '1', '0'));
       htkTweaks:   Ini.WriteString('Config', 'GOVERLAY_TWEAKS', IfThen(AEnabled, '1', '0'));
     end;
   finally
@@ -1308,14 +1325,14 @@ const
   SECTION_TITLES: array[0..3] of string = (
     rsHubSecMonitoring, rsHubSecUpscaling, rsHubSecPostProc, rsHubSecSystem);
   ROW_KEYS: array[0..6] of THubToolKey = (
-    htkMangoHud, htkVkNemu, htkUpscaler, htkFrameGen, htkReShade, htkVkBasalt, htkTweaks);
-  ROW_SECTIONS: array[0..6] of Integer = (0, 0, 1, 1, 2, 2, 3);
+    htkMangoHud, htkUpscaler, htkFrameGen, htkVkNemu, htkPostProc, htkVkSumi, htkTweaks);
+  ROW_SECTIONS: array[0..6] of Integer = (0, 1, 1, 1, 2, 2, 3);
   ROW_TITLES: array[0..6] of string = (
-    rsHubRowMangoHud, rsHubRowVkNemu, rsHubRowUpscaler, rsHubRowFrameGen,
-    rsHubRowReShade, rsHubRowVkBasalt, rsHubRowTweaks);
+    rsHubRowMangoHud, rsHubRowUpscaler, rsHubRowFrameGen, rsHubRowVkNemu,
+    rsHubRowPostProc, rsHubRowVkSumi, rsHubRowTweaks);
   ROW_ICONS: array[0..6] of string = (
-    'mango-active.png', 'speedometer.png', 'scale-up2-active.png', 'lossless_scaling.png',
-    'post.png', 'postprocessing-active.png', 'envvars-active.png');
+    'mango-active.png', 'scale-up2-active.png', 'framegen-active.png', 'speedometer.png',
+    'postprocessing-active.png', 'post.png', 'envvars-active.png');
 var
   i: Integer;
 begin
@@ -2213,17 +2230,15 @@ begin
 end;
 
 procedure TGameHubHelper.NavigateToTool(AKey: THubToolKey);
+var
+  BgPath: string;
+  Ini: TIniFile;
+  GoVkBasalt: Boolean;
 begin
   HideHub;
   case AKey of
     htkMangoHud:
       FForm.mangohudLabelClick(nil);
-    htkVkNemu:
-      begin
-        FForm.mangohudLabelClick(nil);
-        if Assigned(FForm.extrasTabSheet) and FForm.extrasTabSheet.TabVisible then
-          FForm.goverlayPageControl.ActivePage := FForm.extrasTabSheet;
-      end;
     htkUpscaler:
       begin
         FForm.optiscalerLabelClick(nil);
@@ -2236,17 +2251,41 @@ begin
         if Assigned(FForm.losslessScalingTabSheet) and FForm.losslessScalingTabSheet.TabVisible then
           FForm.goverlayPageControl.ActivePage := FForm.losslessScalingTabSheet;
       end;
-    htkReShade:
+    htkVkNemu:
       begin
+        FForm.optiscalerLabelClick(nil);
+        if Assigned(FForm.frameLimiterTabSheet) and FForm.frameLimiterTabSheet.TabVisible then
+        begin
+          FForm.goverlayPageControl.ActivePage := FForm.frameLimiterTabSheet;
+          FForm.frameLimiterTabSheetShow(nil);
+          FForm.TriggerTabEntranceAnimation;
+        end;
+      end;
+    htkPostProc:
+      begin
+        GoVkBasalt := False;
+        BgPath := GetBgmodConfPath;
+        if FileExists(BgPath) then
+        begin
+          Ini := TIniFile.Create(BgPath);
+          try
+            GoVkBasalt := (Ini.ReadString('Config', 'GOVERLAY_VKBASALT', '0') = '1') or
+                          (Ini.ReadString('Config', 'GOVERLAY_VKPOST', '0') = '1');
+          finally
+            Ini.Free;
+          end;
+        end;
         FForm.vkbasaltLabelClick(nil);
-        if Assigned(FForm.reshadeTabSheet) and FForm.reshadeTabSheet.TabVisible then
+        if GoVkBasalt and Assigned(FForm.vkbasaltTabSheet) and FForm.vkbasaltTabSheet.TabVisible then
+          FForm.goverlayPageControl.ActivePage := FForm.vkbasaltTabSheet
+        else if Assigned(FForm.reshadeTabSheet) and FForm.reshadeTabSheet.TabVisible then
           FForm.goverlayPageControl.ActivePage := FForm.reshadeTabSheet;
       end;
-    htkVkBasalt:
+    htkVkSumi:
       begin
         FForm.vkbasaltLabelClick(nil);
-        if Assigned(FForm.vkbasaltTabSheet) and FForm.vkbasaltTabSheet.TabVisible then
-          FForm.goverlayPageControl.ActivePage := FForm.vkbasaltTabSheet;
+        if Assigned(FForm.vksumiTabSheet) and FForm.vksumiTabSheet.TabVisible then
+          FForm.goverlayPageControl.ActivePage := FForm.vksumiTabSheet;
       end;
     htkTweaks:
       FForm.tweaksLabelClick(nil);

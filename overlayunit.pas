@@ -483,6 +483,30 @@ type
     reshadeTabSheet: TTabSheet;
     vksumiTabSheet: TTabSheet;
     losslessScalingTabSheet: TTabSheet;
+    frameLimiterTabSheet: TTabSheet;
+    FFrameLimiterScrollBox: TScrollBox;
+    FFrameLimiterBgPanel: TPanel;
+    FFrameLimiterHeaderCard: TPanel;
+    FFrameLimiterIconBox: TPanel;
+    FFrameLimiterIconImg: TImage;
+    FVkNemuHeaderTitleLbl: TLabel;
+    FVkNemuHeaderSubLbl: TLabel;
+    FVkNemuVerBadgePanel: TPanel;
+    FVkNemuVerBadgeLbl: TLabel;
+    FFrameLimiterPresetsLbl: TLabel;
+    FFrameLimiterParamsCard: TPanel;
+    FFrameLimiterParamsHdr: TLabel;
+    FFrameLimiterParamsDiv: TShape;
+    FVkNemuIdleFpsHelp: TLabel;
+    FVkNemuTimeoutHelp: TLabel;
+    FVkNemuInputHelp: TLabel;
+    FVkNemuDelayHelp: TLabel;
+    FVkNemuUnfocusedHelp: TLabel;
+    FFrameLimiterStatusCard: TPanel;
+    FFrameLimiterStatusHdr: TLabel;
+    FVkNemuStatusDot: TShape;
+    FVkNemuStatusName: TLabel;
+    FVkNemuStatusVer: TLabel;
     vkbtogglekeyCombobox: TComboBox;
     vktoggleLabel: TLabel;
     vpsCheckBox: TCheckBox;
@@ -1178,6 +1202,7 @@ type
     FPerfLimitSec: TPanel;
     FPerfFrametimeSec: TPanel;
     FVkNemuSec: TPanel;
+    FVkNemuPresetBtns: array[0..4] of TBitBtn;
     FPerfFiltersSec: TPanel;
     FFpsPresetChips: array[0..3] of TBitBtn;
     // FPS Limit custom input (replaces chip grid)
@@ -1606,6 +1631,12 @@ type
     procedure DockFinishClick(Sender: TObject);
     procedure optiscalerTabSheetShow(Sender: TObject);
     procedure losslessScalingTabSheetShow(Sender: TObject);
+    procedure frameLimiterTabSheetShow(Sender: TObject);
+    procedure FrameLimiterScrollBoxResize(Sender: TObject);
+    procedure ReflowFrameLimiterTab;
+    procedure ApplyFrameLimiterTheme;
+    procedure VkNemuPresetClick(Sender: TObject);
+    procedure UpdateVkNemuPresetHighlight;
     procedure goverlayPageControlChange(Sender: TObject);
     function  CloneGlobalConfigToGame(const AGameName: string; const AGamePath: string = ''): Boolean;
     procedure GameCardCloneGlobalClick(Sender: TObject);
@@ -2071,6 +2102,7 @@ try
   vksumiTabSheet.TabVisible:=false;   //disable vksumi tab
   optiscalertabsheet.TabVisible:=false; //disable optiscaler tab
   losslessScalingTabSheet.TabVisible:=false; //disable lossless scaling tab
+  if Assigned(frameLimiterTabSheet) then frameLimiterTabSheet.TabVisible:=false;
   gamesTabSheet.TabVisible:=false; //disable games tab
   FHomeTabSheet.TabVisible:=false; //disable home tab
   tweakstabsheet.TabVisible:=true;
@@ -2184,6 +2216,7 @@ begin
     HideMangoHudNextTabs;
     optiscalertabsheet.TabVisible:=false;
     losslessScalingTabSheet.TabVisible:=false;
+    if Assigned(frameLimiterTabSheet) then frameLimiterTabSheet.TabVisible:=false;
     tweakstabsheet.TabVisible:=false;
     if Assigned(launchArgsTabSheet) then launchArgsTabSheet.TabVisible:=false;
     gamesTabSheet.TabVisible:=false;
@@ -2547,6 +2580,7 @@ begin
         vksumiTabSheet.TabVisible := False;
         optiscalertabsheet.TabVisible := False;
         losslessScalingTabSheet.TabVisible := False;
+        if Assigned(frameLimiterTabSheet) then frameLimiterTabSheet.TabVisible := False;
         tweakstabsheet.TabVisible := False;
         if Assigned(launchArgsTabSheet) then launchArgsTabSheet.TabVisible := False;
         FHomeTabSheet.TabVisible := False;
@@ -2623,6 +2657,7 @@ begin
     vksumiTabSheet.TabVisible := False;
     optiscalertabsheet.TabVisible := False;
     losslessScalingTabSheet.TabVisible := False;
+    if Assigned(frameLimiterTabSheet) then frameLimiterTabSheet.TabVisible := False;
     tweakstabsheet.TabVisible := False;
     if Assigned(launchArgsTabSheet) then launchArgsTabSheet.TabVisible := False;
     FHomeTabSheet.TabVisible := False;
@@ -2783,7 +2818,8 @@ end;
 procedure Tgoverlayform.VkNemuToggleChange(Sender: TObject);
 var
   AEnabled: Boolean;
-  DisColor, LblColor: TColor;
+  DisColor, LblColor, HelpColor: TColor;
+  i: Integer;
 begin
   if Assigned(FVkNemuCheckBox) then
     AEnabled := FVkNemuCheckBox.Checked
@@ -2802,6 +2838,7 @@ begin
 
   DisColor := IfThen(CurrentTheme = tmLight, $00A0A0A0, RGBToColor(100, 110, 130));
   LblColor := IfThen(AEnabled, IfThen(CurrentTheme = tmLight, LightTextColor, DarkTextColor), DisColor);
+  HelpColor := IfThen(AEnabled, IfThen(CurrentTheme = tmLight, RGBToColor(96, 104, 122), RGBToColor(156, 166, 190)), DisColor);
 
   if Assigned(FVkNemuSectionLbl) then   FVkNemuSectionLbl.Enabled   := True;
   if Assigned(FVkNemuIdleFpsLbl) then
@@ -2831,13 +2868,46 @@ begin
   end;
   if Assigned(FVkNemuDelaySpin) then    FVkNemuDelaySpin.Enabled    := AEnabled;
 
+  if Assigned(FVkNemuIdleFpsHelp) then
+  begin
+    FVkNemuIdleFpsHelp.Enabled := AEnabled;
+    FVkNemuIdleFpsHelp.Font.Color := HelpColor;
+  end;
+  if Assigned(FVkNemuTimeoutHelp) then
+  begin
+    FVkNemuTimeoutHelp.Enabled := AEnabled;
+    FVkNemuTimeoutHelp.Font.Color := HelpColor;
+  end;
+  if Assigned(FVkNemuInputHelp) then
+  begin
+    FVkNemuInputHelp.Enabled := AEnabled;
+    FVkNemuInputHelp.Font.Color := HelpColor;
+  end;
+  if Assigned(FVkNemuDelayHelp) then
+  begin
+    FVkNemuDelayHelp.Enabled := AEnabled;
+    FVkNemuDelayHelp.Font.Color := HelpColor;
+  end;
+  if Assigned(FVkNemuUnfocusedHelp) then
+  begin
+    FVkNemuUnfocusedHelp.Enabled := AEnabled;
+    FVkNemuUnfocusedHelp.Font.Color := HelpColor;
+  end;
+  for i := 0 to 4 do
+    if Assigned(FVkNemuPresetBtns[i]) then
+      FVkNemuPresetBtns[i].Enabled := True;
+
   if Assigned(FVkNemuUnfocusedToggle) then FVkNemuUnfocusedToggle.Invalidate;
 
+  UpdateVkNemuPresetHighlight;
   UpdateVkNemuFlowDiagram;
 
   if Assigned(Sender) and (not FLoadingConfig) and (not FClosing) then
   begin
     SaveVkNemuConfig;
+    LoadGameToggleStates;
+    if (FActiveGameName <> '') and Assigned(FGamesHelper) then
+      TGamesTabHelper(FGamesHelper).UpdateGameCardBadge(FActiveGameName);
     ShowSavedStatus;
     if Assigned(FFADock) then
       FFADock.TriggerSyncPulse;
@@ -2852,6 +2922,7 @@ end;
 
 procedure Tgoverlayform.VkNemuControlChange(Sender: TObject);
 begin
+  UpdateVkNemuPresetHighlight;
   UpdateVkNemuFlowDiagram;
   if (not FLoadingConfig) and (not FClosing) then
   begin
@@ -2904,7 +2975,7 @@ var
     if not FileExists(APath) then Exit;
     Ini := TIniFile.Create(APath);
     try
-      AEnabled   := Ini.ReadBool('Config', 'GOVERLAY_VKNEMU', AEnabled);
+      AEnabled   := Ini.ReadString('Config', 'GOVERLAY_VKNEMU', '0') = '1';
       IdleFps    := Ini.ReadInteger('Config', 'VKNEMU_IDLE_FPS', IdleFps);
       TimeoutVal := Ini.ReadInteger('Config', 'VKNEMU_TIMEOUT', TimeoutVal);
       AUnfocused := Ini.ReadBool('Config', 'VKNEMU_UNFOCUSED', AUnfocused);
@@ -4343,6 +4414,14 @@ begin
   losslessScalingTabSheet.PageIndex   := optiscalertabsheet.PageIndex + 1;
   losslessScalingTabSheet.OnShow      := @losslessScalingTabSheetShow;
 
+  // Create Frame Limiter (vkNemu) tab sheet inside Upscalers
+  frameLimiterTabSheet := TTabSheet.Create(goverlayPageControl);
+  frameLimiterTabSheet.PageControl := goverlayPageControl;
+  frameLimiterTabSheet.Caption     := 'Frame Limiter';
+  frameLimiterTabSheet.TabVisible  := False;
+  frameLimiterTabSheet.PageIndex   := losslessScalingTabSheet.PageIndex + 1;
+  frameLimiterTabSheet.OnShow      := @frameLimiterTabSheetShow;
+
   // Tweaks sub-tabs: EnvVars and Launch options
   tweaksTabSheet.Caption := 'EnvVars';
   launchArgsTabSheet := TTabSheet.Create(goverlayPageControl);
@@ -4621,6 +4700,7 @@ begin
     FMangoHudNextUi.ApplyTheme;
   if Assigned(FGameHubHelper) then
     TGameHubHelper(FGameHubHelper).ApplyTheme;
+  ApplyFrameLimiterTheme;
 
   themeMenuItem.Visible := False;
 
@@ -6297,6 +6377,7 @@ begin
     vksumiTabSheet.TabVisible:=false;
     optiscalertabsheet.TabVisible:=false;
     losslessScalingTabSheet.TabVisible:=false;
+    if Assigned(frameLimiterTabSheet) then frameLimiterTabSheet.TabVisible:=false;
     tweakstabsheet.TabVisible:=false;
     if Assigned(launchArgsTabSheet) then
       launchArgsTabSheet.TabVisible:=false;
@@ -6366,6 +6447,7 @@ try
   vksumiTabSheet.TabVisible:=false;   //disable vksumi tab
   optiscalertabsheet.TabVisible:=false; //disable optiscaler tab
   losslessScalingTabSheet.TabVisible:=false; //disable lossless scaling tab
+  if Assigned(frameLimiterTabSheet) then frameLimiterTabSheet.TabVisible:=false;
   tweakstabsheet.TabVisible:=false;  //disable tweaks tab
   if Assigned(launchArgsTabSheet) then launchArgsTabSheet.TabVisible:=false;
   gamesTabSheet.TabVisible:=false; //disable games tab
@@ -7035,10 +7117,14 @@ begin
 
     optiscalertabsheet.TabVisible := True;
     losslessScalingTabSheet.TabVisible := True;
+    if Assigned(frameLimiterTabSheet) then
+      frameLimiterTabSheet.TabVisible := True;
 
     HideMangoHudNextTabs;
 
-    if (goverlayPageControl.ActivePage <> losslessScalingTabSheet) and (goverlayPageControl.ActivePage <> optiscalertabsheet) then
+    if (goverlayPageControl.ActivePage <> losslessScalingTabSheet) and
+       (goverlayPageControl.ActivePage <> optiscalertabsheet) and
+       ((not Assigned(frameLimiterTabSheet)) or (goverlayPageControl.ActivePage <> frameLimiterTabSheet)) then
       goverlayPageControl.ActivePage := optiscalerTabsheet;
   finally
     FSwitchingNavSection := False;
@@ -7051,6 +7137,8 @@ begin
 
   if goverlayPageControl.ActivePage = losslessScalingTabSheet then
     losslessScalingTabSheetShow(nil)
+  else if Assigned(frameLimiterTabSheet) and (goverlayPageControl.ActivePage = frameLimiterTabSheet) then
+    frameLimiterTabSheetShow(nil)
   else
   begin
     FLastOptiScalerShowTick := 0;
@@ -8108,6 +8196,7 @@ begin
   end
   else if (goverlayPageControl.ActivePage = optiscalerTabSheet) or
           (goverlayPageControl.ActivePage = losslessScalingTabSheet) or
+          (Assigned(frameLimiterTabSheet) and (goverlayPageControl.ActivePage = frameLimiterTabSheet)) or
           (goverlayPageControl.ActivePage = tweaksTabSheet) or
           (goverlayPageControl.ActivePage = launchArgsTabSheet) then
   begin
@@ -8446,6 +8535,14 @@ end;  //  ################### END - SAVE MANGOHUD
     if goverlayPageControl.ActivePage = vksumiTabSheet then
     begin
       SaveVkSumiConfig;
+      Exit;
+    end;
+
+    // ################### START - SAVE FRAME LIMITER (VKNEMU)
+    if Assigned(frameLimiterTabSheet) and (goverlayPageControl.ActivePage = frameLimiterTabSheet) then
+    begin
+      SaveVkNemuConfig;
+      LoadGameToggleStates;
       Exit;
     end;
 
@@ -8934,6 +9031,7 @@ begin
     FMangoHudNextUi.ApplyTheme;
   if Assigned(FGameHubHelper) then
     TGameHubHelper(FGameHubHelper).ApplyTheme;
+  ApplyFrameLimiterTheme;
 
   // Re-apply transparent Qt stylesheet to status bar (theme change overrides it)
   TQtWidget(statusBar.Handle).StyleSheet :=
@@ -10425,6 +10523,384 @@ end;
 // LOSSLESS SCALING TAB
 // ============================================================================
 
+procedure Tgoverlayform.ApplyFrameLimiterTheme;
+var
+  Bg, CardBg, Brd, Txt, Muted, IconBg: TColor;
+  IconStyle: string;
+  VerStr: string;
+begin
+  if not Assigned(FFrameLimiterScrollBox) then Exit;
+  if CurrentTheme = tmLight then
+  begin
+    Bg := RGBToColor(245, 246, 250);
+    CardBg := RGBToColor(240, 240, 240);
+    Brd := RGBToColor(224, 224, 224);
+    Txt := RGBToColor(24, 28, 38);
+    Muted := RGBToColor(96, 104, 122);
+    IconBg := RGBToColor(232, 237, 248);
+  end
+  else
+  begin
+    Bg := RGBToColor(22, 26, 40);
+    CardBg := RGBToColor(26, 30, 46);
+    Brd := RGBToColor(32, 38, 52);
+    Txt := RGBToColor(238, 241, 248);
+    Muted := RGBToColor(156, 166, 190);
+    IconBg := RGBToColor(38, 46, 72);
+  end;
+
+  FFrameLimiterScrollBox.Color := Bg;
+  if Assigned(FFrameLimiterBgPanel) then
+    FFrameLimiterBgPanel.Color := Bg;
+
+  IconStyle := Format(
+    'QFrame { background-color: rgb(%d,%d,%d); border: 1px solid rgb(%d,%d,%d); border-radius: 10px; }',
+    [Red(IconBg), Green(IconBg), Blue(IconBg), Red(Brd), Green(Brd), Blue(Brd)]);
+
+  {$IFDEF LCLqt6}
+  if Assigned(FFrameLimiterIconBox) then
+  begin
+    FFrameLimiterIconBox.HandleNeeded;
+    TQtWidget(FFrameLimiterIconBox.Handle).StyleSheet := IconStyle;
+  end;
+  {$ENDIF}
+  // Cards use native SubCardPaint for exact parity with Frame Interpolation / Optiscaler
+  if Assigned(FFrameLimiterHeaderCard) then
+  begin
+    FFrameLimiterHeaderCard.Color := CardBg;
+    FFrameLimiterHeaderCard.Invalidate;
+  end;
+  if Assigned(FFrameLimiterParamsCard) then
+  begin
+    FFrameLimiterParamsCard.Color := CardBg;
+    FFrameLimiterParamsCard.Invalidate;
+  end;
+  if Assigned(FFrameLimiterStatusCard) then
+  begin
+    FFrameLimiterStatusCard.Color := CardBg;
+    FFrameLimiterStatusCard.Invalidate;
+  end;
+
+  if Assigned(FVkNemuHeaderTitleLbl) then FVkNemuHeaderTitleLbl.Font.Color := Txt;
+  if Assigned(FVkNemuHeaderSubLbl) then FVkNemuHeaderSubLbl.Font.Color := Muted;
+  if Assigned(FFrameLimiterPresetsLbl) then FFrameLimiterPresetsLbl.Font.Color := Txt;
+  if Assigned(FFrameLimiterParamsHdr) then FFrameLimiterParamsHdr.Font.Color := Txt;
+  if Assigned(FFrameLimiterParamsDiv) then FFrameLimiterParamsDiv.Brush.Color := IfThen(CurrentTheme = tmLight, RGBToColor(210, 214, 224), RGBToColor(48, 56, 78));
+  if Assigned(FFrameLimiterStatusHdr) then FFrameLimiterStatusHdr.Font.Color := Txt;
+  if Assigned(FVkNemuStatusName) then FVkNemuStatusName.Font.Color := Txt;
+
+  if Assigned(FVkNemuVerBadgePanel) then
+    FVkNemuVerBadgePanel.Visible := False;
+  if Assigned(FVkNemuToggleBtn) then
+    FVkNemuToggleBtn.Visible := False;
+
+  VerStr := Trim(GetVkNemuVersion);
+  if (Length(VerStr) > 1) and ((VerStr[1] = 'v') or (VerStr[1] = 'V')) then
+    Delete(VerStr, 1, 1);
+
+  if Assigned(FVkNemuStatusDot) and Assigned(FVkNemuStatusVer) then
+  begin
+    if (VerStr <> '') and (Pos('not', LowerCase(VerStr)) = 0) then
+    begin
+      FVkNemuStatusDot.Brush.Color := RGBToColor(34, 197, 94);
+      FVkNemuStatusVer.Caption := VerStr;
+      FVkNemuStatusVer.Font.Color := RGBToColor(48, 190, 240);
+    end
+    else
+    begin
+      FVkNemuStatusDot.Brush.Color := RGBToColor(110, 118, 136);
+      FVkNemuStatusVer.Caption := 'Not installed';
+      FVkNemuStatusVer.Font.Color := Muted;
+    end;
+  end;
+
+  if Assigned(FVkNemuIdleFpsHelp) then FVkNemuIdleFpsHelp.Font.Color := Muted;
+  if Assigned(FVkNemuTimeoutHelp) then FVkNemuTimeoutHelp.Font.Color := Muted;
+  if Assigned(FVkNemuInputHelp) then FVkNemuInputHelp.Font.Color := Muted;
+  if Assigned(FVkNemuDelayHelp) then FVkNemuDelayHelp.Font.Color := Muted;
+  if Assigned(FVkNemuUnfocusedHelp) then FVkNemuUnfocusedHelp.Font.Color := Muted;
+  if Assigned(FVkNemuSec) then FVkNemuSec.Color := CardBg;
+
+  UpdateVkNemuPresetHighlight;
+  UpdateVkNemuFlowDiagram;
+end;
+
+procedure Tgoverlayform.UpdateVkNemuPresetHighlight;
+const
+  PRESET_FPS: array[1..4] of Integer = (15, 30, 20, 15);
+  PRESET_TO:  array[1..4] of Integer = (2, 3, 1, 60);
+var
+  i: Integer;
+  CurFps, CurTo, CurDelay: Integer;
+  CurEnabled, CurUnfocus, IsMatch, IsLight: Boolean;
+  CurWake, StyleStr: string;
+begin
+  CurEnabled := Assigned(FVkNemuCheckBox) and FVkNemuCheckBox.Checked;
+  if Assigned(FVkNemuIdleFpsSpin) then CurFps := FVkNemuIdleFpsSpin.Value else CurFps := 30;
+  if Assigned(FVkNemuTimeoutSpin) then CurTo := FVkNemuTimeoutSpin.Value else CurTo := 2;
+  if Assigned(FVkNemuDelaySpin) then CurDelay := FVkNemuDelaySpin.Value else CurDelay := 0;
+  if Assigned(FVkNemuInputCombo) then CurWake := LowerCase(Trim(FVkNemuInputCombo.Text)) else CurWake := 'all';
+  if Assigned(FVkNemuUnfocusedToggle) then CurUnfocus := FVkNemuUnfocusedToggle.Checked else CurUnfocus := True;
+  IsLight := CurrentTheme = tmLight;
+
+  for i := 0 to 4 do
+  begin
+    if not Assigned(FVkNemuPresetBtns[i]) then Continue;
+    if i = 0 then
+      IsMatch := not CurEnabled
+    else
+      IsMatch := CurEnabled and (CurFps = PRESET_FPS[i]) and (CurTo = PRESET_TO[i]) and
+                 (CurDelay = 0) and (CurWake = 'all') and CurUnfocus;
+
+    if IsMatch and (i = 0) then
+      StyleStr := 'QPushButton { background-color: rgba(244,63,94,36); color: ' +
+        IfThen(IsLight, 'rgb(190,18,60)', 'rgb(251,113,133)') +
+        '; border: 2px solid rgba(244,63,94,175); border-radius: 7px; padding: 6px 10px; font-weight: bold; }'
+    else if IsMatch then
+      StyleStr := 'QPushButton { background-color: rgba(48,190,240,36); color: ' +
+        IfThen(IsLight, 'rgb(3,105,161)', 'rgb(125,211,252)') +
+        '; border: 2px solid rgb(48,190,240); border-radius: 7px; padding: 6px 10px; font-weight: bold; }'
+    else if IsLight then
+      StyleStr := 'QPushButton { background-color: rgb(255,255,255); color: rgb(24,28,38); border: 1px solid rgb(210,214,224); border-radius: 7px; padding: 6px 10px; }' +
+        'QPushButton:hover { background-color: rgb(232,240,250); border-color: rgb(48,190,240); }'
+    else
+      StyleStr := 'QPushButton { background-color: rgb(30,35,52); color: rgb(226,232,240); border: 1px solid rgb(52,60,84); border-radius: 7px; padding: 6px 10px; }' +
+        'QPushButton:hover { background-color: rgb(38,46,68); border-color: rgb(48,190,240); }';
+
+    {$IFDEF LCLqt6}
+    FVkNemuPresetBtns[i].HandleNeeded;
+    TQtWidget(FVkNemuPresetBtns[i].Handle).StyleSheet := StyleStr;
+    {$ENDIF}
+  end;
+end;
+
+procedure Tgoverlayform.VkNemuPresetClick(Sender: TObject);
+const
+  PRESET_FPS: array[1..4] of Integer = (15, 30, 20, 15);
+  PRESET_TO:  array[1..4] of Integer = (2, 3, 1, 60);
+var
+  Idx: Integer;
+  WasLoading: Boolean;
+begin
+  if not (Sender is TBitBtn) then Exit;
+  Idx := TBitBtn(Sender).Tag;
+  if (Idx < 0) or (Idx > 4) then Exit;
+
+  if Idx = 0 then
+  begin
+    if Assigned(FVkNemuCheckBox) then FVkNemuCheckBox.Checked := False;
+    if Assigned(FVkNemuToggle) then FVkNemuToggle.Checked := False;
+    VkNemuToggleChange(Sender);
+    Exit;
+  end;
+
+  WasLoading := FLoadingConfig;
+  FLoadingConfig := True;
+  try
+    if Assigned(FVkNemuIdleFpsSpin) then FVkNemuIdleFpsSpin.Value := PRESET_FPS[Idx];
+    if Assigned(FVkNemuTimeoutSpin) then FVkNemuTimeoutSpin.Value := PRESET_TO[Idx];
+    if Assigned(FVkNemuDelaySpin) then FVkNemuDelaySpin.Value := 0;
+    if Assigned(FVkNemuInputCombo) then FVkNemuInputCombo.ItemIndex := 0; // 'all'
+    if Assigned(FVkNemuUnfocusedCheckBox) then FVkNemuUnfocusedCheckBox.Checked := True;
+    if Assigned(FVkNemuUnfocusedToggle) then FVkNemuUnfocusedToggle.Checked := True;
+    if Assigned(FVkNemuCheckBox) then FVkNemuCheckBox.Checked := True;
+    if Assigned(FVkNemuToggle) then FVkNemuToggle.Checked := True;
+  finally
+    FLoadingConfig := WasLoading;
+  end;
+  VkNemuToggleChange(Sender);
+end;
+
+procedure Tgoverlayform.frameLimiterTabSheetShow(Sender: TObject);
+begin
+  if Assigned(FFADock) then
+    FFADock.UpdateForTab(True, True, False);
+  LoadVkNemuConfig;
+  ApplyFrameLimiterTheme;
+  ReflowFrameLimiterTab;
+end;
+
+procedure Tgoverlayform.FrameLimiterScrollBoxResize(Sender: TObject);
+begin
+  ReflowFrameLimiterTab;
+end;
+
+procedure Tgoverlayform.ReflowFrameLimiterTab;
+const
+  MARGIN = 10;
+  GAP = 10;
+var
+  AvailW, ContentW, LeftX, Y, i, PresetW, PresetGap: Integer;
+  ColW, Col1X, Col2X, NemuCtrlH: Integer;
+begin
+  if not Assigned(FFrameLimiterScrollBox) then Exit;
+  AvailW := Max(360, FFrameLimiterScrollBox.ClientWidth);
+  ContentW := AvailW - MARGIN * 2;
+  if ContentW < 300 then ContentW := AvailW - 8;
+  LeftX := MARGIN;
+
+  Y := MARGIN;
+
+  // Top illustration: State Transition Flow
+  if Assigned(FVkNemuFlowCard) then
+  begin
+    FVkNemuFlowCard.SetBounds(LeftX, Y, ContentW, 96);
+    Inc(Y, 96 + GAP);
+  end;
+
+  // Card 1: Presets (SubCardPaint)
+  if Assigned(FFrameLimiterHeaderCard) then
+  begin
+    FFrameLimiterHeaderCard.SetBounds(LeftX, Y, ContentW, 92);
+    if Assigned(FFrameLimiterIconBox) then FFrameLimiterIconBox.Visible := False;
+    if Assigned(FVkNemuHeaderTitleLbl) then FVkNemuHeaderTitleLbl.Visible := False;
+    if Assigned(FVkNemuHeaderSubLbl) then FVkNemuHeaderSubLbl.Visible := False;
+    if Assigned(FVkNemuVerBadgePanel) then FVkNemuVerBadgePanel.Visible := False;
+    if Assigned(FVkNemuToggleBtn) then FVkNemuToggleBtn.Visible := False;
+
+    if Assigned(FFrameLimiterPresetsLbl) then
+    begin
+      FFrameLimiterPresetsLbl.Caption := 'Presets';
+      FFrameLimiterPresetsLbl.Font.Size := 10;
+      FFrameLimiterPresetsLbl.SetBounds(16, 10, ContentW - 32, 20);
+    end;
+
+    PresetGap := 10;
+    PresetW := (ContentW - 32 - PresetGap * 4) div 5;
+    for i := 0 to 4 do
+      if Assigned(FVkNemuPresetBtns[i]) then
+        FVkNemuPresetBtns[i].SetBounds(16 + i * (PresetW + PresetGap), 36, PresetW, 44);
+    Inc(Y, 92 + GAP);
+  end;
+
+  // Card 2: Options (SubCardPaint)
+  if Assigned(FFrameLimiterParamsCard) then
+  begin
+    FFrameLimiterParamsCard.SetBounds(LeftX, Y, ContentW, 252);
+    if Assigned(FFrameLimiterParamsHdr) then
+    begin
+      FFrameLimiterParamsHdr.Caption := 'Options';
+      FFrameLimiterParamsHdr.Font.Size := 10;
+      FFrameLimiterParamsHdr.SetBounds(16, 10, ContentW - 32, 20);
+    end;
+
+    if Assigned(FVkNemuSec) then
+    begin
+      FVkNemuSec.SetBounds(1, 34, ContentW - 2, 214);
+      if Assigned(FVkNemuDivider) then FVkNemuDivider.Visible := False;
+      if Assigned(FVkNemuSectionLbl) then FVkNemuSectionLbl.Visible := False;
+
+      Col1X := 15;
+      ColW := (ContentW - 32 - 20) div 2;
+      Col2X := Col1X + ColW + 20;
+
+      NemuCtrlH := 30;
+      if Assigned(FVkNemuInputCombo) and (FVkNemuInputCombo.Height > 24) and (FVkNemuInputCombo.Height <= 34) then
+        NemuCtrlH := FVkNemuInputCombo.Height;
+
+      // Row 1: Idle FPS | Timeout
+      if Assigned(FVkNemuIdleFpsLbl) then
+      begin
+        FVkNemuIdleFpsLbl.Caption := 'Idle FPS';
+        FVkNemuIdleFpsLbl.SetBounds(Col1X, 4, ColW, 16);
+      end;
+      if Assigned(FVkNemuIdleFpsSpin) then
+      begin
+        FVkNemuIdleFpsSpin.AutoSize := False;
+        FVkNemuIdleFpsSpin.Constraints.MinHeight := NemuCtrlH;
+        FVkNemuIdleFpsSpin.Constraints.MaxHeight := NemuCtrlH;
+        FVkNemuIdleFpsSpin.SetBounds(Col1X, 22, ColW, NemuCtrlH);
+      end;
+      if Assigned(FVkNemuIdleFpsHelp) then
+        FVkNemuIdleFpsHelp.SetBounds(Col1X, 22 + NemuCtrlH + 3, ColW, 14);
+
+      if Assigned(FVkNemuTimeoutLbl) then
+      begin
+        FVkNemuTimeoutLbl.Caption := 'Timeout (seconds)';
+        FVkNemuTimeoutLbl.SetBounds(Col2X, 4, ColW, 16);
+      end;
+      if Assigned(FVkNemuTimeoutSpin) then
+      begin
+        FVkNemuTimeoutSpin.AutoSize := False;
+        FVkNemuTimeoutSpin.Constraints.MinHeight := NemuCtrlH;
+        FVkNemuTimeoutSpin.Constraints.MaxHeight := NemuCtrlH;
+        FVkNemuTimeoutSpin.SetBounds(Col2X, 22, ColW, NemuCtrlH);
+      end;
+      if Assigned(FVkNemuTimeoutHelp) then
+        FVkNemuTimeoutHelp.SetBounds(Col2X, 22 + NemuCtrlH + 3, ColW, 14);
+
+      // Row 2: Wake Input Trigger | Resume Delay
+      if Assigned(FVkNemuInputLbl) then
+      begin
+        FVkNemuInputLbl.Caption := 'Wake Input Trigger';
+        FVkNemuInputLbl.SetBounds(Col1X, 80, ColW, 16);
+      end;
+      if Assigned(FVkNemuInputCombo) then
+      begin
+        FVkNemuInputCombo.Constraints.MinHeight := NemuCtrlH;
+        FVkNemuInputCombo.Constraints.MaxHeight := NemuCtrlH;
+        FVkNemuInputCombo.SetBounds(Col1X, 98, ColW, NemuCtrlH);
+      end;
+      if Assigned(FVkNemuInputHelp) then
+        FVkNemuInputHelp.SetBounds(Col1X, 98 + NemuCtrlH + 3, ColW, 14);
+
+      if Assigned(FVkNemuDelayLbl) then
+      begin
+        FVkNemuDelayLbl.Caption := 'Resume Delay (seconds)';
+        FVkNemuDelayLbl.SetBounds(Col2X, 80, ColW, 16);
+      end;
+      if Assigned(FVkNemuDelaySpin) then
+      begin
+        FVkNemuDelaySpin.AutoSize := False;
+        FVkNemuDelaySpin.Constraints.MinHeight := NemuCtrlH;
+        FVkNemuDelaySpin.Constraints.MaxHeight := NemuCtrlH;
+        FVkNemuDelaySpin.SetBounds(Col2X, 98, ColW, NemuCtrlH);
+      end;
+      if Assigned(FVkNemuDelayHelp) then
+        FVkNemuDelayHelp.SetBounds(Col2X, 98 + NemuCtrlH + 3, ColW, 14);
+
+      // Divider + Row 3: Cap on window unfocus
+      if Assigned(FFrameLimiterParamsDiv) then
+        FFrameLimiterParamsDiv.SetBounds(15, 152, ContentW - 32, 1);
+
+      if Assigned(FVkNemuUnfocusedToggle) then
+      begin
+        FVkNemuUnfocusedToggle.Left := 15;
+        FVkNemuUnfocusedToggle.Top := 164;
+        FVkNemuUnfocusedToggle.Width := FVkNemuUnfocusedToggle.GetOptimalWidth;
+      end;
+      if Assigned(FVkNemuUnfocusedHelp) then
+        FVkNemuUnfocusedHelp.SetBounds(15, 188, ContentW - 32, 16);
+    end;
+    Inc(Y, 252 + GAP);
+  end;
+
+  // Card 3: Software Status (matching Frame Interpolation bottom card)
+  if Assigned(FFrameLimiterStatusCard) then
+  begin
+    FFrameLimiterStatusCard.SetBounds(LeftX, Y, ContentW, 72);
+    if Assigned(FFrameLimiterStatusHdr) then
+    begin
+      FFrameLimiterStatusHdr.Caption := 'Software Status';
+      FFrameLimiterStatusHdr.Font.Size := 10;
+      FFrameLimiterStatusHdr.SetBounds(16, 10, ContentW - 32, 20);
+    end;
+    if Assigned(FVkNemuStatusDot) then
+      FVkNemuStatusDot.SetBounds(16, 42, 10, 10);
+    if Assigned(FVkNemuStatusName) then
+      FVkNemuStatusName.SetBounds(34, 38, 110, 20);
+    if Assigned(FVkNemuStatusVer) then
+      FVkNemuStatusVer.SetBounds(150, 38, Max(100, ContentW - 180), 20);
+    Inc(Y, 72 + MARGIN);
+  end;
+
+  if Assigned(FFrameLimiterBgPanel) then
+  begin
+    FFrameLimiterBgPanel.Width := AvailW;
+    FFrameLimiterBgPanel.Height := Max(FFrameLimiterScrollBox.ClientHeight, Y);
+  end;
+end;
+
 procedure Tgoverlayform.goverlayPageControlChange(Sender: TObject);
 begin
   if Assigned(FTabAnimator) then
@@ -10441,6 +10917,8 @@ begin
 
   if goverlayPageControl.ActivePage = losslessScalingTabSheet then
     losslessScalingTabSheetShow(nil)
+  else if Assigned(frameLimiterTabSheet) and (goverlayPageControl.ActivePage = frameLimiterTabSheet) then
+    frameLimiterTabSheetShow(nil)
   else if goverlayPageControl.ActivePage = optiscalerTabSheet then
     optiscalerTabSheetShow(nil)
   else if goverlayPageControl.ActivePage = vkbasaltTabSheet then

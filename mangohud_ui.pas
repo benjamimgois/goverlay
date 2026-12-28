@@ -917,24 +917,15 @@ end;
 
 procedure TMangoHudUiHelper.VkNemuFlowCardPaint(Sender: TObject);
 const
-  DARK_BG      = $00241A14;  // rgb(20, 26, 36)
-  DARK_BRD     = $003C3026;  // rgb(38, 48, 60)
-  LIGHT_BG     = $00F0F5F2;  // rgb(242, 245, 240)
-  LIGHT_BRD    = $00D0D5E0;
-  CLR_EMERALD  = $006EE744;  // rgb(68, 231, 110)
-  CLR_SLATE    = $00949AA8;  // rgb(168, 154, 148)
-  CLR_ARROW    = $00808898;  // rgb(152, 136, 128)
-  CLR_AMBER    = $0038C8F8;  // rgb(248, 200, 56)
-  CORNER_R     = 8;
+  CORNER_R = 12;
 var
   Card: TPanel;
-  BgClear, BgColor, BorderColor: TColor;
-  Node1Color, Node2Color, SubColor, ArrowColor: TColor;
-  IsEnabled: Boolean;
-  W, H, X1, X2, X3, Arrow1X, Arrow2X: Integer;
-  TitleY, SubY, ArrowY: Integer;
+  BgClear, BgColor, BorderColor, MutedColor, TxtColor, PillBg, PillBrd: TColor;
+  EmFill, EmBrd, EmTxt, AmFill, AmBrd, AmTxt, SkFill, SkBrd, SkTxt: TColor;
+  IsEnabled, IsLight, UnfocusOn: Boolean;
+  W, H, BoxTop, BoxH, BoxW, ArrowGap, B1X, B2X, B3X, MidY, A1X, A2X, PillW, PillH, TH: Integer;
   IdleFps, TimeoutVal, DelayVal: Integer;
-  InputModeStr: string;
+  InputModeStr, UnfocusTxt, BadgeTxt: string;
 
   procedure DrawCentered(ACenterX, AY: Integer; const AText: string;
                          ASize: Integer; AStyle: TFontStyles; AColor: TColor);
@@ -948,64 +939,137 @@ var
     Card.Canvas.TextOut(ACenterX - (Card.Canvas.TextWidth(AText) div 2), AY, AText);
   end;
 
+  procedure DrawStateBox(AX, AY, AW, AH: Integer; AFill, ABrd, ATitleCol: TColor;
+                         const ATitle, AValue, ASub: string);
+  begin
+    Card.Canvas.Brush.Style := bsSolid;
+    Card.Canvas.Brush.Color := AFill;
+    Card.Canvas.Pen.Style   := psSolid;
+    Card.Canvas.Pen.Color   := ABrd;
+    Card.Canvas.Pen.Width   := 1;
+    Card.Canvas.RoundRect(AX, AY, AX + AW, AY + AH, 8, 8);
+    DrawCentered(AX + AW div 2, AY + 5, ATitle, 7, [fsBold], ATitleCol);
+    DrawCentered(AX + AW div 2, AY + 19, AValue, 11, [fsBold], TxtColor);
+    DrawCentered(AX + AW div 2, AY + 40, ASub, 7, [], MutedColor);
+  end;
+
+  procedure DrawTransition(AFromX, AToX, AY: Integer; const ABadge: string);
+  var
+    CX, PW, PTop, PBot, LineY, LTH: Integer;
+  begin
+    CX := (AFromX + AToX) div 2;
+    Card.Canvas.Font.Name := 'Noto Sans';
+    Card.Canvas.Font.Size := 7;
+    Card.Canvas.Font.Style := [fsBold];
+    PW := Card.Canvas.TextWidth(ABadge) + 16;
+    LTH := Card.Canvas.TextHeight(ABadge);
+
+    // Vertically balanced pill + arrow around AY
+    PTop := AY - 19;
+    PBot := AY + 1;
+    LineY := AY + 11;
+
+    // Pill badge
+    Card.Canvas.Brush.Style := bsSolid;
+    Card.Canvas.Brush.Color := PillBg;
+    Card.Canvas.Pen.Style := psSolid;
+    Card.Canvas.Pen.Color := PillBrd;
+    Card.Canvas.Pen.Width := 1;
+    Card.Canvas.RoundRect(CX - PW div 2, PTop, CX + PW div 2, PBot, 10, 10);
+    DrawCentered(CX, PTop + ((PBot - PTop) - LTH) div 2, ABadge, 7, [fsBold], TxtColor);
+
+    // Arrow line + head
+    Card.Canvas.Pen.Color := MutedColor;
+    Card.Canvas.Pen.Width := 2;
+    Card.Canvas.Line(AFromX + 8, LineY, AToX - 10, LineY);
+    Card.Canvas.Brush.Color := MutedColor;
+    Card.Canvas.Pen.Width := 1;
+    Card.Canvas.Polygon([
+      Point(AToX - 8, LineY),
+      Point(AToX - 15, LineY - 5),
+      Point(AToX - 15, LineY + 5)
+    ]);
+  end;
+
 begin
   if not (Sender is TPanel) then Exit;
   Card := TPanel(Sender);
-
-  if CurrentTheme = tmLight then
-  begin
-    BgClear     := $00F0F0F0;
-    BgColor     := LIGHT_BG;
-    BorderColor := LIGHT_BRD;
-  end
-  else
-  begin
-    BgClear     := $002E1E1A;
-    BgColor     := DARK_BG;
-    BorderColor := DARK_BRD;
-  end;
-
+  IsLight := CurrentTheme = tmLight;
   IsEnabled := Assigned(FForm.FVkNemuCheckBox) and FForm.FVkNemuCheckBox.Checked;
-  if not IsEnabled then
+
+  if Card.Parent is TWinControl then
+    BgClear := TWinControl(Card.Parent).Color
+  else if IsLight then
+    BgClear := RGBToColor(245, 246, 250)
+  else
+    BgClear := RGBToColor(22, 26, 40);
+
+  // Match native SubCardPaint surface & border exactly
+  if IsLight then
   begin
-    if CurrentTheme = tmLight then
+    BgColor := RGBToColor(240, 240, 240);
+    BorderColor := RGBToColor(224, 224, 224);
+    if IsEnabled then
     begin
-      BgColor     := $00E6E8EB;
-      BorderColor := $00C0C6D0;
+      TxtColor := RGBToColor(24, 28, 38);
+      MutedColor := RGBToColor(96, 104, 122);
     end
     else
     begin
-      BgColor     := $001A1410;
-      BorderColor := $002E241C;
+      TxtColor := RGBToColor(145, 152, 165);
+      MutedColor := RGBToColor(168, 174, 186);
     end;
+    PillBg := RGBToColor(228, 232, 238);
+    PillBrd := RGBToColor(206, 212, 224);
+  end
+  else
+  begin
+    BgColor := RGBToColor(26, 30, 46);
+    BorderColor := RGBToColor(32, 38, 52);
+    if IsEnabled then
+    begin
+      TxtColor := RGBToColor(238, 241, 248);
+      MutedColor := RGBToColor(156, 166, 190);
+    end
+    else
+    begin
+      TxtColor := RGBToColor(104, 114, 134);
+      MutedColor := RGBToColor(84, 92, 110);
+    end;
+    PillBg := RGBToColor(34, 40, 60);
+    PillBrd := RGBToColor(52, 62, 86);
   end;
 
   if IsEnabled then
   begin
-    Node1Color := CLR_EMERALD;
-    Node2Color := CLR_AMBER;
-    SubColor   := CLR_SLATE;
-    ArrowColor := CLR_ARROW;
+    if IsLight then
+    begin
+      EmFill := RGBToColor(236, 253, 245); EmBrd := RGBToColor(110, 231, 183); EmTxt := RGBToColor(4, 120, 87);
+      AmFill := RGBToColor(255, 251, 235); AmBrd := RGBToColor(252, 211, 77);  AmTxt := RGBToColor(180, 83, 9);
+      SkFill := RGBToColor(240, 249, 255); SkBrd := RGBToColor(125, 211, 252); SkTxt := RGBToColor(3, 105, 161);
+    end
+    else
+    begin
+      EmFill := RGBToColor(22, 48, 44); EmBrd := RGBToColor(38, 112, 86);  EmTxt := RGBToColor(110, 231, 183);
+      AmFill := RGBToColor(52, 40, 26); AmBrd := RGBToColor(138, 98, 34);  AmTxt := RGBToColor(252, 211, 77);
+      SkFill := RGBToColor(22, 40, 62); SkBrd := RGBToColor(42, 102, 152); SkTxt := RGBToColor(125, 211, 252);
+    end;
   end
   else
   begin
-    Node1Color := $00646E82;
-    Node2Color := $00646E82;
-    SubColor   := $004A5260;
-    ArrowColor := $00424A56;
+    EmFill := PillBg; EmBrd := BorderColor; EmTxt := MutedColor;
+    AmFill := PillBg; AmBrd := BorderColor; AmTxt := MutedColor;
+    SkFill := PillBg; SkBrd := BorderColor; SkTxt := MutedColor;
   end;
-
-  if Card.Parent is TWinControl then
-    BgClear := TWinControl(Card.Parent).Color;
 
   W := Card.ClientWidth;
   H := Card.ClientHeight;
+  if (W < 200) or (H < 80) then Exit;
 
-  // Clear the client area so rounded corners blend with the parent surface.
   Card.Canvas.Brush.Color := BgClear;
   Card.Canvas.Brush.Style := bsSolid;
-  Card.Canvas.Pen.Color   := BgClear;
-  Card.Canvas.Pen.Width   := 1;
+  Card.Canvas.Pen.Color := BgClear;
+  Card.Canvas.Pen.Width := 1;
   Card.Canvas.FillRect(Card.ClientRect);
 
   {$IFDEF LCLqt6}
@@ -1013,66 +1077,71 @@ begin
     TQtDeviceContext(Card.Canvas.Handle).setRenderHint(QPainterAntialiasing, True);
   {$ENDIF}
 
-  // Rounded surface fill.
+  // Card surface + border (W-1, H-1 avoids clipping right/bottom 1px stroke on Qt6)
   Card.Canvas.Brush.Color := BgColor;
-  Card.Canvas.Brush.Style := bsSolid;
-  Card.Canvas.Pen.Color   := BgColor;
-  Card.Canvas.Pen.Width   := 1;
-  Card.Canvas.RoundRect(0, 0, W, H, CORNER_R, CORNER_R);
-
-  // Rounded border stroke.
-  Card.Canvas.Brush.Style := bsClear;
-  Card.Canvas.Pen.Color   := BorderColor;
-  Card.Canvas.Pen.Width   := 1;
-  Card.Canvas.RoundRect(1, 1, W - 1, H - 1, CORNER_R, CORNER_R);
+  Card.Canvas.Pen.Color := BorderColor;
+  Card.Canvas.RoundRect(0, 0, W - 1, H - 1, CORNER_R, CORNER_R);
 
   // Live values
-  if Assigned(FForm.FVkNemuIdleFpsSpin) then
-    IdleFps := FForm.FVkNemuIdleFpsSpin.Value
-  else
-    IdleFps := 30;
-  if Assigned(FForm.FVkNemuTimeoutSpin) then
-    TimeoutVal := FForm.FVkNemuTimeoutSpin.Value
-  else
-    TimeoutVal := 2;
-  if Assigned(FForm.FVkNemuDelaySpin) then
-    DelayVal := FForm.FVkNemuDelaySpin.Value
-  else
-    DelayVal := 0;
+  if Assigned(FForm.FVkNemuIdleFpsSpin) then IdleFps := FForm.FVkNemuIdleFpsSpin.Value else IdleFps := 30;
+  if Assigned(FForm.FVkNemuTimeoutSpin) then TimeoutVal := FForm.FVkNemuTimeoutSpin.Value else TimeoutVal := 2;
+  if Assigned(FForm.FVkNemuDelaySpin) then DelayVal := FForm.FVkNemuDelaySpin.Value else DelayVal := 0;
   if Assigned(FForm.FVkNemuInputCombo) and (Trim(FForm.FVkNemuInputCombo.Text) <> '') then
     InputModeStr := LowerCase(Trim(FForm.FVkNemuInputCombo.Text))
   else
     InputModeStr := 'all';
+  UnfocusOn := Assigned(FForm.FVkNemuUnfocusedToggle) and FForm.FVkNemuUnfocusedToggle.Checked;
 
-  // Flow geometry
-  X2       := W div 2;
-  X1       := 56;
-  X3       := W - 56;
-  Arrow1X  := (X1 + X2) div 2;
-  Arrow2X  := (X2 + X3) div 2;
-  TitleY   := 9;
-  SubY     := 30;
-  ArrowY   := 19;
+  // Card Header row
+  Card.Canvas.Font.Name := 'Noto Sans';
+  Card.Canvas.Font.Size := 7;
+  Card.Canvas.Font.Style := [fsBold];
+  Card.Canvas.Font.Color := MutedColor;
+  Card.Canvas.Brush.Style := bsClear;
+  Card.Canvas.TextOut(16, 9, 'STATE TRANSITION FLOW');
 
-  // Node 1: Active Game
-  DrawCentered(X1, TitleY, 'Active Game', 9, [fsBold], Node1Color);
-  DrawCentered(X1, SubY, 'Max FPS', 8, [], SubColor);
+  if UnfocusOn then
+    UnfocusTxt := 'Alt+Tab Cap: ON'
+  else
+    UnfocusTxt := 'Alt+Tab Cap: OFF';
+  PillW := Card.Canvas.TextWidth(UnfocusTxt) + 16;
+  PillH := 18;
+  TH := Card.Canvas.TextHeight(UnfocusTxt);
+  Card.Canvas.Brush.Style := bsSolid;
+  if UnfocusOn and IsEnabled then
+  begin
+    Card.Canvas.Brush.Color := SkFill;
+    Card.Canvas.Pen.Color := SkBrd;
+    BadgeTxt := UnfocusTxt;
+  end
+  else
+  begin
+    Card.Canvas.Brush.Color := PillBg;
+    Card.Canvas.Pen.Color := PillBrd;
+    BadgeTxt := UnfocusTxt;
+  end;
+  Card.Canvas.RoundRect(W - 16 - PillW, 6, W - 16, 6 + PillH, 9, 9);
+  DrawCentered(W - 16 - PillW div 2, 6 + (PillH - TH) div 2, BadgeTxt, 7, [fsBold], IfThen(UnfocusOn and IsEnabled, SkTxt, MutedColor));
 
-  // Arrow 1: idle timeout
-  DrawCentered(Arrow1X, ArrowY, Format('-[ %ds ]->', [TimeoutVal]), 8, [], ArrowColor);
+  // Three state boxes + transition arrows
+  BoxTop := 30;
+  BoxH := 58;
+  ArrowGap := Max(70, Min(112, (W - 32) div 8));
+  BoxW := (W - 32 - ArrowGap * 2) div 3;
+  B1X := 16;
+  B2X := B1X + BoxW + ArrowGap;
+  B3X := B2X + BoxW + ArrowGap;
+  MidY := BoxTop + BoxH div 2 + 2;
+  A1X := B1X + BoxW;
+  A2X := B2X + BoxW;
 
-  // Node 2: Standby
-  DrawCentered(X2, TitleY, 'Standby', 9, [fsBold], Node2Color);
-  DrawCentered(X2, SubY, Format('%d FPS', [IdleFps]), 8, [fsBold], SubColor);
+  DrawStateBox(B1X, BoxTop, BoxW, BoxH, EmFill, EmBrd, EmTxt, 'ACTIVE GAME', 'Max FPS', 'Full performance');
+  DrawTransition(A1X, B2X, MidY, Format('%ds idle', [TimeoutVal]));
+  DrawStateBox(B2X, BoxTop, BoxW, BoxH, AmFill, AmBrd, AmTxt, 'STANDBY', Format('%d FPS', [IdleFps]), 'Low power mode');
+  DrawTransition(A2X, B3X, MidY, 'Wake: ' + InputModeStr);
+  DrawStateBox(B3X, BoxTop, BoxW, BoxH, SkFill, SkBrd, SkTxt, 'RESUME', Format('%ds delay', [DelayVal]), 'Back to Max FPS');
 
-  // Arrow 2: wake input mode
-  DrawCentered(Arrow2X, ArrowY, Format('-[ %s ]->', [InputModeStr]), 8, [], ArrowColor);
-
-  // Node 3: Resume
-  DrawCentered(X3, TitleY, 'Resume', 9, [fsBold], Node1Color);
-  DrawCentered(X3, SubY, Format('%ds delay', [DelayVal]), 8, [], SubColor);
-
-  Card.Canvas.Pen.Width   := 1;
+  Card.Canvas.Pen.Width := 1;
   Card.Canvas.Brush.Style := bsSolid;
 end;
 
@@ -3036,8 +3105,10 @@ begin
   FVkNemuCheckBox := TCheckBox.Create(FForm);
   FVkNemuCheckBox.Parent := FVkNemuSec;
   FVkNemuCheckBox.Caption := '';
+  FVkNemuCheckBox.Checked := False;
   FVkNemuCheckBox.Visible := False;
   FVkNemuToggle := PlacePerfToggle(FVkNemuCheckBox, FVkNemuSec);
+  FVkNemuToggle.Checked := False;
   FVkNemuToggle.OnClick := @FForm.VkNemuToggleChange;
   FVkNemuToggle.Visible := False;
 
@@ -3114,6 +3185,217 @@ begin
   FVkNemuDelaySpin.MaxValue := 60;
   FVkNemuDelaySpin.Value := 0;
   FVkNemuDelaySpin.OnChange := @FForm.VkNemuControlChange;
+
+  // Build redesigned 4-block Frame Limiter (vkNemu) tab inside Upscalers
+  if Assigned(frameLimiterTabSheet) and Assigned(FVkNemuSec) then
+  begin
+    FFrameLimiterScrollBox := TScrollBox.Create(FForm);
+    FFrameLimiterScrollBox.Parent := frameLimiterTabSheet;
+    FFrameLimiterScrollBox.Align := alClient;
+    FFrameLimiterScrollBox.AutoScroll := True;
+    FFrameLimiterScrollBox.BorderStyle := bsNone;
+    FFrameLimiterScrollBox.HorzScrollBar.Visible := False;
+    FFrameLimiterScrollBox.Color := RGBToColor(22, 26, 40);
+    FFrameLimiterScrollBox.ParentColor := False;
+    ApplyModernScrollBarStylesheet(FFrameLimiterScrollBox);
+    FFrameLimiterScrollBox.OnResize := @FForm.FrameLimiterScrollBoxResize;
+
+    FFrameLimiterBgPanel := TPanel.Create(FForm);
+    FFrameLimiterBgPanel.Parent := FFrameLimiterScrollBox;
+    FFrameLimiterBgPanel.BevelOuter := bvNone;
+    FFrameLimiterBgPanel.Color := RGBToColor(22, 26, 40);
+    FFrameLimiterBgPanel.OnPaint := @FForm.PresetsWrapperPaint;
+    FFrameLimiterBgPanel.Caption := '';
+    FFrameLimiterBgPanel.Left := 0;
+    FFrameLimiterBgPanel.Top := 0;
+    FFrameLimiterBgPanel.Width := Max(400, FFrameLimiterScrollBox.ClientWidth);
+    FFrameLimiterBgPanel.Height := 600;
+
+    // Card 1: Presets (SubCardPaint matches Frame Interpolation / Optiscaler)
+    FFrameLimiterHeaderCard := TPanel.Create(FForm);
+    FFrameLimiterHeaderCard.Parent := FFrameLimiterBgPanel;
+    FFrameLimiterHeaderCard.BevelOuter := bvNone;
+    FFrameLimiterHeaderCard.Caption := '';
+    FFrameLimiterHeaderCard.OnPaint := @FForm.SubCardPaint;
+
+    FFrameLimiterIconBox := TPanel.Create(FForm);
+    FFrameLimiterIconBox.Parent := FFrameLimiterHeaderCard;
+    FFrameLimiterIconBox.BevelOuter := bvNone;
+    FFrameLimiterIconBox.Caption := '';
+
+    FFrameLimiterIconImg := TImage.Create(FForm);
+    FFrameLimiterIconImg.Parent := FFrameLimiterIconBox;
+    FFrameLimiterIconImg.SetBounds(10, 10, 24, 24);
+    FFrameLimiterIconImg.Stretch := True;
+    FFrameLimiterIconImg.Proportional := True;
+    FFrameLimiterIconImg.Center := True;
+    if FileExists(FForm.GetAppBaseDir + 'assets/icons/speedometer.png') then
+      try FFrameLimiterIconImg.Picture.LoadFromFile(FForm.GetAppBaseDir + 'assets/icons/speedometer.png'); except end;
+
+    FVkNemuHeaderTitleLbl := TLabel.Create(FForm);
+    FVkNemuHeaderTitleLbl.Parent := FFrameLimiterHeaderCard;
+    FVkNemuHeaderTitleLbl.Caption := 'vkNemu — Idle Frame Limiter';
+    FVkNemuHeaderTitleLbl.Font.Size := 12;
+    FVkNemuHeaderTitleLbl.Font.Style := [fsBold];
+    FVkNemuHeaderTitleLbl.AutoSize := True;
+    FVkNemuHeaderTitleLbl.ShowAccelChar := False;
+
+    FVkNemuVerBadgePanel := TPanel.Create(FForm);
+    FVkNemuVerBadgePanel.Parent := FFrameLimiterHeaderCard;
+    FVkNemuVerBadgePanel.BevelOuter := bvNone;
+    FVkNemuVerBadgePanel.Caption := '';
+
+    FVkNemuVerBadgeLbl := TLabel.Create(FForm);
+    FVkNemuVerBadgeLbl.Parent := FVkNemuVerBadgePanel;
+    FVkNemuVerBadgeLbl.Font.Size := 7;
+    FVkNemuVerBadgeLbl.Font.Style := [fsBold];
+    FVkNemuVerBadgeLbl.Left := 8;
+    FVkNemuVerBadgeLbl.Top := 4;
+    FVkNemuVerBadgeLbl.AutoSize := True;
+    FVkNemuVerBadgeLbl.ShowAccelChar := False;
+
+    FVkNemuHeaderSubLbl := TLabel.Create(FForm);
+    FVkNemuHeaderSubLbl.Parent := FFrameLimiterHeaderCard;
+    FVkNemuHeaderSubLbl.Caption := 'Automatically lowers FPS during inactivity or Alt+Tab to save power and reduce GPU noise.';
+    FVkNemuHeaderSubLbl.Font.Size := 8;
+    FVkNemuHeaderSubLbl.AutoSize := False;
+    FVkNemuHeaderSubLbl.ShowAccelChar := False;
+
+    // Keep master ON/OFF pill toggle hidden (controlled via OFF / Quick Presets)
+    if Assigned(FVkNemuToggleBtn) then
+    begin
+      FVkNemuToggleBtn.Parent := FFrameLimiterHeaderCard;
+      FVkNemuToggleBtn.Visible := False;
+    end;
+
+    // 2. Quick Presets inside Card 1 ("Presets")
+    FFrameLimiterPresetsLbl := TLabel.Create(FForm);
+    FFrameLimiterPresetsLbl.Parent := FFrameLimiterHeaderCard;
+    FFrameLimiterPresetsLbl.Caption := 'Presets';
+    FFrameLimiterPresetsLbl.Font.Size := 10;
+    FFrameLimiterPresetsLbl.Font.Style := [fsBold];
+    FFrameLimiterPresetsLbl.ShowAccelChar := False;
+
+    FVkNemuPresetBtns[0] := TBitBtn.Create(FForm);
+    FVkNemuPresetBtns[0].Caption := 'OFF' + LineEnding + 'Disabled';
+    FVkNemuPresetBtns[1] := TBitBtn.Create(FForm);
+    FVkNemuPresetBtns[1].Caption := 'Battery Saver' + LineEnding + '15 FPS • 2s';
+    FVkNemuPresetBtns[2] := TBitBtn.Create(FForm);
+    FVkNemuPresetBtns[2].Caption := 'Balanced' + LineEnding + '30 FPS • 3s';
+    FVkNemuPresetBtns[3] := TBitBtn.Create(FForm);
+    FVkNemuPresetBtns[3].Caption := 'Aggressive' + LineEnding + '20 FPS • 1s';
+    FVkNemuPresetBtns[4] := TBitBtn.Create(FForm);
+    FVkNemuPresetBtns[4].Caption := 'Alt+Tab Only' + LineEnding + '15 FPS • 60s';
+    for i := 0 to 4 do
+    begin
+      FVkNemuPresetBtns[i].Parent := FFrameLimiterHeaderCard;
+      FVkNemuPresetBtns[i].Tag := i;
+      FVkNemuPresetBtns[i].Cursor := crHandPoint;
+      FVkNemuPresetBtns[i].Font.Size := 8;
+      FVkNemuPresetBtns[i].OnClick := @FForm.VkNemuPresetClick;
+    end;
+
+    // Card 2: Options (hosting FVkNemuSec)
+    FFrameLimiterParamsCard := TPanel.Create(FForm);
+    FFrameLimiterParamsCard.Parent := FFrameLimiterBgPanel;
+    FFrameLimiterParamsCard.BevelOuter := bvNone;
+    FFrameLimiterParamsCard.Caption := '';
+    FFrameLimiterParamsCard.OnPaint := @FForm.SubCardPaint;
+
+    FFrameLimiterParamsHdr := TLabel.Create(FForm);
+    FFrameLimiterParamsHdr.Parent := FFrameLimiterParamsCard;
+    FFrameLimiterParamsHdr.Caption := 'Options';
+    FFrameLimiterParamsHdr.Font.Size := 10;
+    FFrameLimiterParamsHdr.Font.Style := [fsBold];
+    FFrameLimiterParamsHdr.ShowAccelChar := False;
+
+    // Top illustration: State Transition Flow
+    if Assigned(FVkNemuFlowCard) then
+      FVkNemuFlowCard.Parent := FFrameLimiterBgPanel;
+
+    FVkNemuSec.Parent := FFrameLimiterParamsCard;
+    FVkNemuSec.OnPaint := nil;
+    FVkNemuSec.ParentColor := True;
+    FVkNemuSec.BorderStyle := bsNone;
+    FVkNemuSec.BevelOuter := bvNone;
+
+    FFrameLimiterParamsDiv := TShape.Create(FForm);
+    FFrameLimiterParamsDiv.Parent := FVkNemuSec;
+    FFrameLimiterParamsDiv.Shape := stRectangle;
+    FFrameLimiterParamsDiv.Pen.Style := psClear;
+    FFrameLimiterParamsDiv.Brush.Style := bsSolid;
+
+    FVkNemuIdleFpsHelp := TLabel.Create(FForm);
+    FVkNemuIdleFpsHelp.Parent := FVkNemuSec;
+    FVkNemuIdleFpsHelp.Caption := 'Target frame rate cap while in standby mode.';
+    FVkNemuIdleFpsHelp.Font.Size := 7;
+    FVkNemuIdleFpsHelp.ShowAccelChar := False;
+
+    FVkNemuTimeoutHelp := TLabel.Create(FForm);
+    FVkNemuTimeoutHelp.Parent := FVkNemuSec;
+    FVkNemuTimeoutHelp.Caption := 'Seconds without input before entering standby.';
+    FVkNemuTimeoutHelp.Font.Size := 7;
+    FVkNemuTimeoutHelp.ShowAccelChar := False;
+
+    FVkNemuInputHelp := TLabel.Create(FForm);
+    FVkNemuInputHelp.Parent := FVkNemuSec;
+    FVkNemuInputHelp.Caption := 'Input devices that wake the game back to Max FPS.';
+    FVkNemuInputHelp.Font.Size := 7;
+    FVkNemuInputHelp.ShowAccelChar := False;
+
+    FVkNemuDelayHelp := TLabel.Create(FForm);
+    FVkNemuDelayHelp.Parent := FVkNemuSec;
+    FVkNemuDelayHelp.Caption := 'Optional grace delay before restoring full frame rate.';
+    FVkNemuDelayHelp.Font.Size := 7;
+    FVkNemuDelayHelp.ShowAccelChar := False;
+
+    FVkNemuUnfocusedHelp := TLabel.Create(FForm);
+    FVkNemuUnfocusedHelp.Parent := FVkNemuSec;
+    FVkNemuUnfocusedHelp.Caption := 'Immediately drop to Idle FPS when the game window loses focus.';
+    FVkNemuUnfocusedHelp.Font.Size := 7;
+    FVkNemuUnfocusedHelp.ShowAccelChar := False;
+
+    if Assigned(FPerfLeftLbl[2]) then
+      FPerfLeftLbl[2].Visible := False;
+
+    // Card 3: Software Status (SubCardPaint matches Frame Interpolation)
+    FFrameLimiterStatusCard := TPanel.Create(FForm);
+    FFrameLimiterStatusCard.Parent := FFrameLimiterBgPanel;
+    FFrameLimiterStatusCard.BevelOuter := bvNone;
+    FFrameLimiterStatusCard.Caption := '';
+    FFrameLimiterStatusCard.OnPaint := @FForm.SubCardPaint;
+
+    FFrameLimiterStatusHdr := TLabel.Create(FForm);
+    FFrameLimiterStatusHdr.Parent := FFrameLimiterStatusCard;
+    FFrameLimiterStatusHdr.Caption := 'Software Status';
+    FFrameLimiterStatusHdr.Font.Size := 9;
+    FFrameLimiterStatusHdr.Font.Style := [fsBold];
+    FFrameLimiterStatusHdr.ShowAccelChar := False;
+
+    FVkNemuStatusDot := TShape.Create(FForm);
+    FVkNemuStatusDot.Parent := FFrameLimiterStatusCard;
+    FVkNemuStatusDot.Shape := stEllipse;
+    FVkNemuStatusDot.Pen.Style := psClear;
+    FVkNemuStatusDot.Brush.Style := bsSolid;
+    FVkNemuStatusDot.SetBounds(16, 42, 10, 10);
+
+    FVkNemuStatusName := TLabel.Create(FForm);
+    FVkNemuStatusName.Parent := FFrameLimiterStatusCard;
+    FVkNemuStatusName.Caption := 'vkNemu';
+    FVkNemuStatusName.Font.Size := 9;
+    FVkNemuStatusName.Font.Style := [fsBold];
+    FVkNemuStatusName.ShowAccelChar := False;
+
+    FVkNemuStatusVer := TLabel.Create(FForm);
+    FVkNemuStatusVer.Parent := FFrameLimiterStatusCard;
+    FVkNemuStatusVer.Caption := '';
+    FVkNemuStatusVer.Font.Size := 9;
+    FVkNemuStatusVer.ShowAccelChar := False;
+
+    FForm.ApplyFrameLimiterTheme;
+    FForm.VkNemuToggleChange(nil);
+    FForm.ReflowFrameLimiterTab;
+  end;
 
   FForm.UpdateVkNemuFlowDiagram;
   FVkNemuIdleFpsSpin.Enabled := False;
@@ -3202,14 +3484,13 @@ begin
     if Assigned(FPerfFrametimeSec) then
       FPerfFrametimeSec.SetBounds(IMARGIN + SecW + IGAP, GB_OFF, SecW, CARD1_H - GB_OFF - IMARGIN);
 
-    if Assigned(FVkNemuSec) then
-      FVkNemuSec.SetBounds(IMARGIN, GB_OFF, SecW, CARD2_H - GB_OFF - IMARGIN);
-
-    // Reposition Filter controls within FPerfFiltersSec
+    // Reposition Filter controls within full-width FPerfFiltersSec (vkNemu moved to Frame Limiter tab)
     if Assigned(FPerfFiltersSec) then
     begin
+      if Assigned(FPerfRightLbl[2]) then
+        FPerfRightLbl[2].Left := IMARGIN + 12;
       FilterSecH := CARD2_H - GB_OFF - IMARGIN;
-      FPerfFiltersSec.SetBounds(IMARGIN + SecW + IGAP, GB_OFF, SecW, FilterSecH);
+      FPerfFiltersSec.SetBounds(IMARGIN, GB_OFF, CardW - 2 * IMARGIN, FilterSecH);
 
       filterRadioGroup.Left   := (FPerfFiltersSec.ClientWidth - filterRadioGroup.Width) div 2;
       filterRadioGroup.Top    := 10;
@@ -3395,91 +3676,9 @@ begin
       fpscolor3SpinEdit.SetBounds(ColorStart + 196, 116, 52, 24);
     end;
 
-    // Idle Limiter (vkNemu) section
-    if Assigned(FVkNemuSec) then
-    begin
-      if Assigned(FVkNemuDivider) then
-        FVkNemuDivider.Visible := False;
-      if Assigned(FVkNemuToggleBtn) then
-        FVkNemuToggleBtn.SetBounds(FVkNemuSec.ClientWidth - 44 - 14, 5, 44, 24);
-      if Assigned(FVkNemuSectionLbl) then
-      begin
-        FVkNemuSectionLbl.Visible := True;
-        FVkNemuSectionLbl.SetBounds(14, 8, FVkNemuSec.ClientWidth - 44 - 28, 18);
-      end;
-
-      if Assigned(FVkNemuFlowCard) then
-        FVkNemuFlowCard.SetBounds(14, 28, FVkNemuSec.ClientWidth - 28, 44);
-
-      ColW := (FVkNemuSec.ClientWidth - 28 - 14) div 2;
-      Col1Left := 14;
-      Col2Left := 14 + ColW + 14;
-
-      NemuCtrlH := 32;
-      if Assigned(FVkNemuInputCombo) and (FVkNemuInputCombo.Height > 24) then
-        NemuCtrlH := FVkNemuInputCombo.Height;
-
-      // Row 1: Idle FPS | Timeout
-      if Assigned(FVkNemuIdleFpsLbl) then
-      begin
-        FVkNemuIdleFpsLbl.Caption := 'Idle FPS:';
-        FVkNemuIdleFpsLbl.SetBounds(Col1Left, 78, ColW, 16);
-      end;
-      if Assigned(FVkNemuIdleFpsSpin) then
-      begin
-        FVkNemuIdleFpsSpin.AutoSize := False;
-        FVkNemuIdleFpsSpin.Constraints.MinHeight := NemuCtrlH;
-        FVkNemuIdleFpsSpin.Constraints.MaxHeight := NemuCtrlH;
-        FVkNemuIdleFpsSpin.SetBounds(Col1Left, 96, ColW, NemuCtrlH);
-      end;
-
-      if Assigned(FVkNemuTimeoutLbl) then
-      begin
-        FVkNemuTimeoutLbl.Caption := 'Timeout (sec):';
-        FVkNemuTimeoutLbl.SetBounds(Col2Left, 78, ColW, 16);
-      end;
-      if Assigned(FVkNemuTimeoutSpin) then
-      begin
-        FVkNemuTimeoutSpin.AutoSize := False;
-        FVkNemuTimeoutSpin.Constraints.MinHeight := NemuCtrlH;
-        FVkNemuTimeoutSpin.Constraints.MaxHeight := NemuCtrlH;
-        FVkNemuTimeoutSpin.SetBounds(Col2Left, 96, ColW, NemuCtrlH);
-      end;
-
-      // Row 2: Wake | Delay
-      if Assigned(FVkNemuInputLbl) then
-      begin
-        FVkNemuInputLbl.Caption := 'Wake:';
-        FVkNemuInputLbl.SetBounds(Col1Left, 134, ColW, 16);
-      end;
-      if Assigned(FVkNemuInputCombo) then
-      begin
-        FVkNemuInputCombo.Constraints.MinHeight := NemuCtrlH;
-        FVkNemuInputCombo.Constraints.MaxHeight := NemuCtrlH;
-        FVkNemuInputCombo.SetBounds(Col1Left, 152, ColW, NemuCtrlH);
-      end;
-
-      if Assigned(FVkNemuDelayLbl) then
-      begin
-        FVkNemuDelayLbl.Caption := 'Delay (sec):';
-        FVkNemuDelayLbl.SetBounds(Col2Left, 134, ColW, 16);
-      end;
-      if Assigned(FVkNemuDelaySpin) then
-      begin
-        FVkNemuDelaySpin.AutoSize := False;
-        FVkNemuDelaySpin.Constraints.MinHeight := NemuCtrlH;
-        FVkNemuDelaySpin.Constraints.MaxHeight := NemuCtrlH;
-        FVkNemuDelaySpin.SetBounds(Col2Left, 152, ColW, NemuCtrlH);
-      end;
-
-      // Row 3: Cap on window unfocus
-      if Assigned(FVkNemuUnfocusedToggle) then
-      begin
-        FVkNemuUnfocusedToggle.Left   := 14;
-        FVkNemuUnfocusedToggle.Top    := 192;
-        FVkNemuUnfocusedToggle.Width  := FVkNemuUnfocusedToggle.GetOptimalWidth;
-      end;
-    end;
+    // vkNemu section is now hosted in Upscalers -> Frame Limiter
+    if Assigned(FForm.frameLimiterTabSheet) then
+      FForm.ReflowFrameLimiterTab;
   end;
   end;
 end;
