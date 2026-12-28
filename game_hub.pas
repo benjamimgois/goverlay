@@ -96,17 +96,20 @@ type
     FSideOpenPrefixBtn: TBitBtn;
     FSideModsHdr, FSideModsVal: TLabel;
     FSideUninstallBtn: TBitBtn;
-    FSideCmdHdr: TLabel;
-    FSideCmdPanel: TPanel;
-    FSideCmdLbl: TLabel;
-    FSideCopyCmdBtn: TBitBtn;
+    FSideFoldersHdr: TLabel;
+    FSideOpenConfigBtn: TBitBtn;
+    FSideOpenLogBtn: TBitBtn;
     FSideExtraHdr, FSideExtraVal: TLabel;
 
     // State
     FIsGlobalMode: Boolean;
     FUpdatingToggles: Boolean;
+    FInReflow: Boolean;
+    FLastHubClientW: Integer;
     FHeroLoadGen: PtrInt;
     FActiveThread: THeroDownloadThread;
+
+    procedure SyncContainerScrollPos;
 
     function  GetHubBgColor: TColor;
     function  GetCardBgColor: TColor;
@@ -131,6 +134,7 @@ type
     procedure LoadGlobalArtwork;
 
     function  ReadActiveGameSourceText: string;
+    function  ResolvePrefixPath: string;
     function  FindInstalledModDlls(const AGamePath: string): string;
     function  CountCustomizedGames: Integer;
     function  GetBgmodConfPath: string;
@@ -145,7 +149,9 @@ type
     procedure LoadRowIcon(AImg: TImage; const AIconName: string);
 
     procedure BackBtnClick(Sender: TObject);
-    procedure CopyCmdClick(Sender: TObject);
+    procedure ApplyClick(Sender: TObject);
+    procedure OpenConfigFolderClick(Sender: TObject);
+    procedure OpenLogFolderClick(Sender: TObject);
     procedure CloneGlobalClick(Sender: TObject);
     procedure RevertGlobalClick(Sender: TObject);
     procedure OpenFolderClick(Sender: TObject);
@@ -183,9 +189,7 @@ uses
   games_tab;
 
 const
-  HUB_HERO_H = 224;
-  HUB_COVER_W = 104;
-  HUB_COVER_H = 152;
+  HUB_HERO_H = 200;
   HUB_RIGHT_W = 248;
   HUB_STACK_BREAKPOINT = 780;
   HUB_PAD_X = 24;
@@ -271,6 +275,8 @@ begin
   FHeroCompTheme := tmDark;
   FIsGlobalMode := False;
   FUpdatingToggles := False;
+  FInReflow := False;
+  FLastHubClientW := 0;
 end;
 
 destructor TGameHubHelper.Destroy;
@@ -769,8 +775,7 @@ end;
 procedure TGameHubHelper.HeroPaintBoxPaint(Sender: TObject);
 var
   C: TCanvas;
-  W, H, CovX, CovY: Integer;
-  CovR: TRect;
+  W, H: Integer;
 begin
   C := FHeroPaintBox.Canvas;
   W := FHeroPaintBox.Width;
@@ -783,32 +788,6 @@ begin
 
   if Assigned(FHeroCompositedBmp) then
     C.Draw(0, 0, FHeroCompositedBmp);
-
-  // Soft drop shadow + rounded frame for cover art
-  CovX := HUB_PAD_X;
-  CovY := H - HUB_COVER_H - 18;
-  CovR := Bounds(CovX, CovY, HUB_COVER_W, HUB_COVER_H);
-
-  C.Brush.Color := RGBToColor(8, 10, 16);
-  C.Pen.Style := psClear;
-  C.RoundRect(CovX + 3, CovY + 4, CovX + HUB_COVER_W + 4, CovY + HUB_COVER_H + 5, 10, 10);
-
-  C.Pen.Style := psSolid;
-  C.Pen.Width := 1;
-  C.Pen.Color := RGBToColor(110, 120, 145);
-  C.Brush.Color := RGBToColor(16, 18, 26);
-  C.RoundRect(CovX - 1, CovY - 1, CovX + HUB_COVER_W + 1, CovY + HUB_COVER_H + 1, 8, 8);
-
-  if Assigned(FCoverBmp) and (FCoverBmp.Width > 0) and (FCoverBmp.Height > 0) then
-    C.StretchDraw(CovR, FCoverBmp)
-  else
-  begin
-    C.Font.Color := clWhite;
-    C.Font.Style := [fsBold];
-    C.Font.Size := 10;
-    C.Brush.Style := bsClear;
-    C.TextOut(CovX + 14, CovY + HUB_COVER_H div 2 - 8, IfThen(FIsGlobalMode, 'GOVERLAY', 'GAME'));
-  end;
 end;
 
 procedure TGameHubHelper.LoadRowIcon(AImg: TImage; const AIconName: string);
@@ -1284,13 +1263,13 @@ begin
 
   FHeroPrimaryBtn := TBitBtn.Create(FForm);
   FHeroPrimaryBtn.Parent := FHubContainer;
-  FHeroPrimaryBtn.Caption := rsHubCopyLaunchCmd;
+  FHeroPrimaryBtn.Caption := rsHubApply;
   FHeroPrimaryBtn.Font.Size := 9;
   FHeroPrimaryBtn.Font.Style := [fsBold];
   FHeroPrimaryBtn.Cursor := crHandPoint;
   FHeroPrimaryBtn.Height := 32;
-  FHeroPrimaryBtn.Width := 178;
-  FHeroPrimaryBtn.OnClick := @CopyCmdClick;
+  FHeroPrimaryBtn.Width := 124;
+  FHeroPrimaryBtn.OnClick := @ApplyClick;
   SetQtStyle(FHeroPrimaryBtn,
     'QPushButton { background-color: rgb(37,99,235); color: white; border: none; border-radius: 8px; padding: 4px 14px; font-weight: bold; }' +
     'QPushButton:hover { background-color: rgb(59,130,246); }');
@@ -1571,33 +1550,26 @@ begin
   FSideUninstallBtn.Cursor := crHandPoint;
   FSideUninstallBtn.OnClick := @UninstallModsClick;
 
-  FSideCmdHdr := TLabel.Create(FForm);
-  FSideCmdHdr.Parent := FRightColPanel;
-  FSideCmdHdr.Caption := rsHubLaunchCmd;
-  FSideCmdHdr.Font.Size := 8;
-  FSideCmdHdr.Font.Style := [fsBold];
-  FSideCmdHdr.ShowAccelChar := False;
+  FSideFoldersHdr := TLabel.Create(FForm);
+  FSideFoldersHdr.Parent := FRightColPanel;
+  FSideFoldersHdr.Caption := rsHubFolders;
+  FSideFoldersHdr.Font.Size := 8;
+  FSideFoldersHdr.Font.Style := [fsBold];
+  FSideFoldersHdr.ShowAccelChar := False;
 
-  FSideCmdPanel := TPanel.Create(FForm);
-  FSideCmdPanel.Parent := FRightColPanel;
-  FSideCmdPanel.BevelOuter := bvNone;
-  FSideCmdPanel.BorderStyle := bsNone;
-  FSideCmdPanel.Caption := '';
+  FSideOpenConfigBtn := TBitBtn.Create(FForm);
+  FSideOpenConfigBtn.Parent := FRightColPanel;
+  FSideOpenConfigBtn.Caption := rsHubOpenConfigFolder;
+  FSideOpenConfigBtn.Height := 30;
+  FSideOpenConfigBtn.Cursor := crHandPoint;
+  FSideOpenConfigBtn.OnClick := @OpenConfigFolderClick;
 
-  FSideCmdLbl := TLabel.Create(FForm);
-  FSideCmdLbl.Parent := FSideCmdPanel;
-  FSideCmdLbl.Font.Name := 'monospace';
-  FSideCmdLbl.Font.Size := 8;
-  FSideCmdLbl.WordWrap := True;
-  FSideCmdLbl.AutoSize := False;
-  FSideCmdLbl.ShowAccelChar := False;
-
-  FSideCopyCmdBtn := TBitBtn.Create(FForm);
-  FSideCopyCmdBtn.Parent := FRightColPanel;
-  FSideCopyCmdBtn.Caption := rsHubCopy;
-  FSideCopyCmdBtn.Height := 28;
-  FSideCopyCmdBtn.Cursor := crHandPoint;
-  FSideCopyCmdBtn.OnClick := @CopyCmdClick;
+  FSideOpenLogBtn := TBitBtn.Create(FForm);
+  FSideOpenLogBtn.Parent := FRightColPanel;
+  FSideOpenLogBtn.Caption := rsHubOpenLogFolder;
+  FSideOpenLogBtn.Height := 30;
+  FSideOpenLogBtn.Cursor := crHandPoint;
+  FSideOpenLogBtn.OnClick := @OpenLogFolderClick;
 
   FSideExtraHdr := TLabel.Create(FForm);
   FSideExtraHdr.Parent := FRightColPanel;
@@ -1623,6 +1595,8 @@ begin
   FHubScrollBox.AutoScroll := True;
   FHubScrollBox.BorderStyle := bsNone;
   FHubScrollBox.HorzScrollBar.Visible := False;
+  FHubScrollBox.VertScrollBar.Tracking := True;
+  FHubScrollBox.VertScrollBar.Smooth := True;
   FHubScrollBox.Visible := False;
   FHubScrollBox.OnResize := @HubScrollBoxResize;
   ApplyModernScrollBarStylesheet(FHubScrollBox);
@@ -1710,17 +1684,15 @@ begin
   FSideFolderVal.Font.Color := Muted;
   FSidePrefixHdr.Font.Color := Muted;
   FSideModsHdr.Font.Color := Muted;
-  FSideCmdHdr.Font.Color := Muted;
-  FSideCmdPanel.Color := CardBg;
-  FSideCmdLbl.Font.Color := Txt;
+  FSideFoldersHdr.Font.Color := Muted;
   FSideExtraHdr.Font.Color := Muted;
   FSideExtraVal.Font.Color := Txt;
 
   SetQtStyle(FSideOpenFolderBtn, BtnStyle);
   SetQtStyle(FSideOpenPrefixBtn, BtnStyle);
-  SetQtStyle(FSideCopyCmdBtn, BtnStyle);
+  SetQtStyle(FSideOpenConfigBtn, BtnStyle);
+  SetQtStyle(FSideOpenLogBtn, BtnStyle);
   SetQtStyle(FSideUninstallBtn, DestructiveStyle);
-  SetQtStyle(FSideCmdPanel, CodeStyle);
 
   InvalidateHeroComposite;
   if Assigned(FHeroPaintBox) then
@@ -1743,7 +1715,6 @@ begin
   if Assigned(FForm.FGamesScrollBox) then
     FForm.FGamesScrollBox.Visible := False;
   FHubScrollBox.Visible := True;
-  FHubScrollBox.VertScrollBar.Position := 0;
 
   FForm.SetNavActive(0);
   FForm.UpdateGameProfileStatusUI;
@@ -1751,7 +1722,8 @@ begin
     FForm.FFADock.UpdateForTab(False, True, False, False, False, '');
 
   RefreshHub;
-  ReflowLayout;
+  FHubScrollBox.VertScrollBar.Position := 0;
+  SyncContainerScrollPos;
   TriggerHubEntranceAnimation;
 end;
 
@@ -1764,7 +1736,6 @@ begin
   if Assigned(FForm.FGamesScrollBox) then
     FForm.FGamesScrollBox.Visible := False;
   FHubScrollBox.Visible := True;
-  FHubScrollBox.VertScrollBar.Position := 0;
 
   FForm.SetNavActive(0);
   FForm.UpdateGameProfileStatusUI;
@@ -1772,13 +1743,15 @@ begin
     FForm.FFADock.UpdateForTab(False, True, False, False, False, '');
 
   RefreshHub;
-  ReflowLayout;
+  FHubScrollBox.VertScrollBar.Position := 0;
+  SyncContainerScrollPos;
   TriggerHubEntranceAnimation;
 end;
 
 procedure TGameHubHelper.HideHub;
 begin
   if not Assigned(FHubScrollBox) then Exit;
+  FHubScrollBox.VertScrollBar.Position := 0;
   FHubScrollBox.Visible := False;
   if Assigned(FForm.FGamesScrollBox) then
     FForm.FGamesScrollBox.Visible := True;
@@ -1827,8 +1800,7 @@ begin
       FStatusDotLbl.Font.Color := RGBToColor(110, 231, 183);
       FStatusTextLbl.Caption := rsHubCustomProfileBadge;
       FHeroSubtitleLbl.Caption := rsHubCustomProfileSubtitle;
-      FHeroCloneBtn.Caption := rsHubOverwriteGlobal;
-      FHeroCloneBtn.Visible := True;
+      FHeroCloneBtn.Visible := False;
       FHeroRevertBtn.Visible := True;
     end
     else
@@ -1878,10 +1850,9 @@ begin
   begin
     FSideOriginHdr.Caption := rsHubScope;
     FSideOriginVal.Caption := rsHubScopeDesc;
-    FSideFolderHdr.Caption := rsHubConfigDir;
-    FSideFolderVal.Caption := TConfigManager.GetGoverlayFolder;
-    FSideOpenFolderBtn.Caption := rsHubOpenConfigDir;
-    FSideOpenFolderBtn.Enabled := True;
+    FSideFolderHdr.Visible := False;
+    FSideFolderVal.Visible := False;
+    FSideOpenFolderBtn.Visible := False;
     FSidePrefixHdr.Visible := False;
     FSideOpenPrefixBtn.Visible := False;
     FSideModsHdr.Visible := False;
@@ -1895,6 +1866,9 @@ begin
   begin
     FSideOriginHdr.Caption := rsHubSource;
     FSideOriginVal.Caption := ReadActiveGameSourceText;
+    FSideFolderHdr.Visible := True;
+    FSideFolderVal.Visible := True;
+    FSideOpenFolderBtn.Visible := True;
     FSideFolderHdr.Caption := rsHubInstallFolder;
     if FForm.FActiveGamePath <> '' then
       FSideFolderVal.Caption := FForm.FActiveGamePath
@@ -1905,7 +1879,7 @@ begin
 
     FSidePrefixHdr.Visible := True;
     FSideOpenPrefixBtn.Visible := True;
-    FSideOpenPrefixBtn.Enabled := FForm.FActiveGameAppId <> '';
+    FSideOpenPrefixBtn.Enabled := ResolvePrefixPath <> '';
 
     FSideModsHdr.Visible := True;
     FSideModsVal.Visible := True;
@@ -1928,9 +1902,27 @@ begin
   end;
 
   FForm.FLaunchCommand := FForm.GetLaunchCommand;
-  FSideCmdLbl.Caption := FForm.FLaunchCommand;
   ReflowLayout;
 end;
+
+procedure TGameHubHelper.SyncContainerScrollPos;
+{$IFDEF LCLqt6}
+var
+  ScrollY: Integer;
+begin
+  if Assigned(FHubScrollBox) and Assigned(FHubContainer) and
+     FHubScrollBox.HandleAllocated and FHubContainer.HandleAllocated and
+     (TQtWidget(FHubScrollBox.Handle) is TQtCustomControl) and
+     Assigned(TQtCustomControl(FHubScrollBox.Handle).verticalScrollBar) then
+  begin
+    ScrollY := TQtCustomControl(FHubScrollBox.Handle).verticalScrollBar.getValue;
+    QWidget_move(TQtWidget(FHubContainer.Handle).Widget, 0, -ScrollY);
+  end;
+end;
+{$ELSE}
+begin
+end;
+{$ENDIF}
 
 procedure TGameHubHelper.ReflowLayout;
 var
@@ -1938,26 +1930,35 @@ var
   Stacked, HasVisibleInSec: Boolean;
   HeroTextX: Integer;
 begin
-  if not Assigned(FHubScrollBox) then Exit;
+  if (not Assigned(FHubScrollBox)) or (not Assigned(FHubContainer)) or FInReflow then Exit;
+  FInReflow := True;
+  FHubContainer.DisableAutoSizing;
+  {$IFDEF LCLqt6}
+  if FHubContainer.HandleAllocated then
+    QWidget_setUpdatesEnabled(TQtWidget(FHubContainer.Handle).Widget, False);
+  {$ENDIF}
+  try
   TotalW := Max(360, FHubScrollBox.ClientWidth);
-  FHubContainer.Width := TotalW;
 
   // Hero layout
   FHeroPaintBox.SetBounds(0, 0, TotalW, HUB_HERO_H);
   FSourcePillPanel.Left := TotalW - FSourcePillPanel.Width - HUB_PAD_X;
 
-  HeroTextX := HUB_PAD_X + HUB_COVER_W + 20;
-  FHeroTitleLbl.SetBounds(HeroTextX, 72, Max(120, TotalW - HeroTextX - HUB_PAD_X), 38);
+  HeroTextX := HUB_PAD_X;
+  FHeroTitleLbl.SetBounds(HeroTextX, 60, Max(120, TotalW - HeroTextX - HUB_PAD_X), 38);
   FStatusBadgePanel.Left := HeroTextX;
-  FStatusBadgePanel.Top := 114;
+  FStatusBadgePanel.Top := 102;
   FHeroSubtitleLbl.Left := FStatusBadgePanel.Left + FStatusBadgePanel.Width + 10;
-  FHeroSubtitleLbl.Top := 119;
+  FHeroSubtitleLbl.Top := 107;
   FHeroPrimaryBtn.Left := HeroTextX;
-  FHeroPrimaryBtn.Top := 156;
+  FHeroPrimaryBtn.Top := 142;
   FHeroCloneBtn.Left := FHeroPrimaryBtn.Left + FHeroPrimaryBtn.Width + 10;
-  FHeroCloneBtn.Top := 156;
-  FHeroRevertBtn.Left := FHeroCloneBtn.Left + FHeroCloneBtn.Width + 10;
-  FHeroRevertBtn.Top := 156;
+  FHeroCloneBtn.Top := 142;
+  if FHeroCloneBtn.Visible then
+    FHeroRevertBtn.Left := FHeroCloneBtn.Left + FHeroCloneBtn.Width + 10
+  else
+    FHeroRevertBtn.Left := FHeroPrimaryBtn.Left + FHeroPrimaryBtn.Width + 10;
+  FHeroRevertBtn.Top := 142;
 
   // Body layout
   BodyTop := HUB_HERO_H + 18;
@@ -2037,9 +2038,12 @@ begin
   FSideOriginHdr.SetBounds(0, RightY, RightW, 16); Inc(RightY, 17);
   FSideOriginVal.SetBounds(0, RightY, RightW, 22); Inc(RightY, 30);
 
-  FSideFolderHdr.SetBounds(0, RightY, RightW, 16); Inc(RightY, 17);
-  FSideFolderVal.SetBounds(0, RightY, RightW, 34); Inc(RightY, 36);
-  FSideOpenFolderBtn.SetBounds(0, RightY, RightW, 30); Inc(RightY, 42);
+  if FSideFolderHdr.Visible then
+  begin
+    FSideFolderHdr.SetBounds(0, RightY, RightW, 16); Inc(RightY, 17);
+    FSideFolderVal.SetBounds(0, RightY, RightW, 34); Inc(RightY, 36);
+    FSideOpenFolderBtn.SetBounds(0, RightY, RightW, 30); Inc(RightY, 42);
+  end;
 
   if FSidePrefixHdr.Visible then
   begin
@@ -2059,12 +2063,9 @@ begin
       Inc(RightY, 8);
   end;
 
-  FSideCmdHdr.SetBounds(0, RightY, RightW, 16); Inc(RightY, 18);
-  CmdBoxH := IfThen(Length(FSideCmdLbl.Caption) > 64, 76, 58);
-  FSideCmdPanel.SetBounds(0, RightY, RightW, CmdBoxH);
-  FSideCmdLbl.SetBounds(10, 8, Max(40, RightW - 20), CmdBoxH - 16);
-  Inc(RightY, CmdBoxH + 8);
-  FSideCopyCmdBtn.SetBounds(0, RightY, RightW, 28); Inc(RightY, 40);
+  FSideFoldersHdr.SetBounds(0, RightY, RightW, 16); Inc(RightY, 18);
+  FSideOpenConfigBtn.SetBounds(0, RightY, RightW, 30); Inc(RightY, 36);
+  FSideOpenLogBtn.SetBounds(0, RightY, RightW, 30); Inc(RightY, 42);
 
   if FSideExtraHdr.Visible then
   begin
@@ -2078,11 +2079,23 @@ begin
   else
     FBodyPanel.Height := Max(Y, FRightColPanel.Height) + 24;
 
-  FHubContainer.Height := BodyTop + FBodyPanel.Height;
+  FHubContainer.SetBounds(0, 0, TotalW, Max(FHubScrollBox.ClientHeight, BodyTop + FBodyPanel.Height));
+  FLastHubClientW := FHubScrollBox.ClientWidth;
+  finally
+    {$IFDEF LCLqt6}
+    if FHubContainer.HandleAllocated then
+      QWidget_setUpdatesEnabled(TQtWidget(FHubContainer.Handle).Widget, True);
+    {$ENDIF}
+    FHubContainer.EnableAutoSizing;
+    FInReflow := False;
+    SyncContainerScrollPos;
+  end;
 end;
 
 procedure TGameHubHelper.HubScrollBoxResize(Sender: TObject);
 begin
+  if (not Assigned(FHubScrollBox)) or (not FHubScrollBox.Visible) then Exit;
+  if Abs(FHubScrollBox.ClientWidth - FLastHubClientW) <= 1 then Exit;
   ReflowLayout;
 end;
 
@@ -2093,10 +2106,26 @@ begin
     FForm.ReflowGamesGrid;
 end;
 
-procedure TGameHubHelper.CopyCmdClick(Sender: TObject);
+procedure TGameHubHelper.ApplyClick(Sender: TObject);
 begin
-  Clipboard.AsText := FForm.FLaunchCommand;
-  SendNotification('GOverlay', rsHubLaunchCmdCopied, GetIconFile);
+  FForm.FLaunchCommand := FForm.GetLaunchCommand;
+  FForm.DockFinishClick(nil);
+end;
+
+procedure TGameHubHelper.OpenConfigFolderClick(Sender: TObject);
+var
+  Dir: string;
+begin
+  Dir := FForm.GetGameConfigDir(IfThen(FIsGlobalMode, '', FForm.FActiveGameName));
+  if not DirectoryExists(Dir) then
+    ForceDirectories(Dir);
+  if DirectoryExists(Dir) then
+    ExecuteShellCommand('xdg-open ' + ShellQuote(Dir) + ' >/dev/null 2>&1 &');
+end;
+
+procedure TGameHubHelper.OpenLogFolderClick(Sender: TObject);
+begin
+  FForm.openLogFileMenuItemClick(nil);
 end;
 
 procedure TGameHubHelper.CloneGlobalClick(Sender: TObject);
@@ -2144,18 +2173,43 @@ begin
     ExecuteShellCommand('xdg-open ' + ShellQuote(Dir) + ' >/dev/null 2>&1 &');
 end;
 
+function TGameHubHelper.ResolvePrefixPath: string;
+var
+  HomeDir, Candidate: string;
+  p: Integer;
+begin
+  Result := '';
+  if FForm.FActiveGameAppId = '' then Exit;
+
+  // 1. Same Steam library as the game installation path (supports secondary libraries)
+  if FForm.FActiveGamePath <> '' then
+  begin
+    p := Pos('/common/', FForm.FActiveGamePath);
+    if p > 0 then
+    begin
+      Candidate := Copy(FForm.FActiveGamePath, 1, p - 1) + '/compatdata/' + FForm.FActiveGameAppId + '/pfx';
+      if DirectoryExists(Candidate) then Exit(Candidate);
+      Candidate := Copy(FForm.FActiveGamePath, 1, p - 1) + '/compatdata/' + FForm.FActiveGameAppId;
+      if DirectoryExists(Candidate) then Exit(Candidate);
+    end;
+  end;
+
+  // 2. Default Steam libraries
+  HomeDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME'));
+  Candidate := HomeDir + '.local/share/Steam/steamapps/compatdata/' + FForm.FActiveGameAppId + '/pfx';
+  if DirectoryExists(Candidate) then Exit(Candidate);
+  Candidate := HomeDir + '.steam/steam/steamapps/compatdata/' + FForm.FActiveGameAppId + '/pfx';
+  if DirectoryExists(Candidate) then Exit(Candidate);
+  Candidate := HomeDir + '.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/compatdata/' + FForm.FActiveGameAppId + '/pfx';
+  if DirectoryExists(Candidate) then Exit(Candidate);
+end;
+
 procedure TGameHubHelper.OpenPrefixClick(Sender: TObject);
 var
-  HomeDir, PrefixDir: string;
+  PrefixDir: string;
 begin
-  if FForm.FActiveGameAppId = '' then Exit;
-  HomeDir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME'));
-  PrefixDir := HomeDir + '.local/share/Steam/steamapps/compatdata/' + FForm.FActiveGameAppId + '/pfx';
-  if not DirectoryExists(PrefixDir) then
-    PrefixDir := HomeDir + '.steam/steam/steamapps/compatdata/' + FForm.FActiveGameAppId + '/pfx';
-  if not DirectoryExists(PrefixDir) then
-    PrefixDir := HomeDir + '.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/compatdata/' + FForm.FActiveGameAppId + '/pfx';
-  if DirectoryExists(PrefixDir) then
+  PrefixDir := ResolvePrefixPath;
+  if PrefixDir <> '' then
     ExecuteShellCommand('xdg-open ' + ShellQuote(PrefixDir) + ' >/dev/null 2>&1 &');
 end;
 
