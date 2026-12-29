@@ -583,10 +583,18 @@ var
   NewCaption, NewHint: string;
 begin
   if Length(FForm.FNavLabels) = 0 then Exit;
-  if (FForm.FActiveGameName <> '') and (FForm.FNavActive > 0) then
+  if FForm.FNavActive > 0 then
   begin
-    NewCaption := 'Game Hub';
-    NewHint    := 'Return to ' + FForm.FActiveGameName + ' Profile Hub';
+    if FForm.FActiveGameName <> '' then
+    begin
+      NewCaption := 'Game Hub';
+      NewHint    := 'Return to ' + FForm.FActiveGameName + ' Profile Hub';
+    end
+    else
+    begin
+      NewCaption := 'Global Hub';
+      NewHint    := 'Return to Global Profile Hub';
+    end;
   end
   else
   begin

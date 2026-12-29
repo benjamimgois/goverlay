@@ -121,12 +121,23 @@ type
     FFilterCounts: array[TGameLibraryFilter] of Integer;
     FCardSources: array of TGameSource;
     FCardNames: TStringList;
+    // Pinned Global profile card (kept separate from FCardPanels so discovery,
+    // refresh, badge updates, and counts never treat it as a game).
+    FGlobalCardPanel: TPanel;
+    FGlobalCardImg: TImage;
+    FGlobalCardBmp: TBitmap;
+    FGlobalOrigCover: TLazIntfImage;
     // Card-to-sidebar fly animation
     FFlyCardImg: TImage;
     FFlyTimer: TTimer;
     FFlyStartTick: QWord;
     FFlyFromRect, FFlyToRect: TRect;
     FFlyActive: Boolean;
+    procedure InitGlobalCard;
+    procedure GlobalCardClick(Sender: TObject);
+    procedure GlobalCardMouseEnter(Sender: TObject);
+    procedure GlobalCardMouseLeave(Sender: TObject);
+    procedure StartGlobalCardFlyAnimation(const AFromRect: TRect);
     procedure FlyTimerTick(Sender: TObject);
     function  GetLibraryBgColor: TColor;
     procedure InitLibraryHeroAndFilters;
@@ -377,6 +388,10 @@ begin
   FLibHeroCompW := 0;
   FLibHeroCompH := 0;
   FLibHeroCompTheme := tmDark;
+  FGlobalCardPanel := nil;
+  FGlobalCardImg := nil;
+  FGlobalCardBmp := nil;
+  FGlobalOrigCover := nil;
   FFlyCardImg := nil;
   FFlyTimer := nil;
   FFlyActive := False;
@@ -386,6 +401,8 @@ destructor TGamesTabHelper.Destroy;
 begin
   CancelCardFlyAnimation;
   FreeAndNil(FFlyTimer);
+  FreeAndNil(FGlobalCardBmp);
+  FreeAndNil(FGlobalOrigCover);
   CancelPendingGameLoads;
   FreeAndNil(FLibraryHeroCompBmp);
   FreeAndNil(FLibraryHeroBmp);
@@ -807,13 +824,15 @@ var
   i: Integer;
   Card: TPanel;
 begin
-  if not Assigned(FForm.FCardPanels) then Exit;
-  for i := 0 to FForm.FCardPanels.Count - 1 do
-  begin
-    Card := TPanel(FForm.FCardPanels[i]);
-    if Assigned(Card) then
-      Card.Visible := MatchesLibraryFilter(i, FActiveFilter);
-  end;
+  if Assigned(FForm.FCardPanels) then
+    for i := 0 to FForm.FCardPanels.Count - 1 do
+    begin
+      Card := TPanel(FForm.FCardPanels[i]);
+      if Assigned(Card) then
+        Card.Visible := MatchesLibraryFilter(i, FActiveFilter);
+    end;
+  if Assigned(FGlobalCardPanel) then
+    FGlobalCardPanel.Visible := (FActiveFilter = glfAll);
   if Assigned(FForm.FGamesScrollBox) then
     LayoutLibraryHeroAndFilters(FForm.FGamesScrollBox.Width);
   ReflowGamesGrid;
@@ -2520,6 +2539,7 @@ begin
   FGamesScrollBox.OnClick := @GamesEmptySpaceClick;
 
   InitLibraryHeroAndFilters;
+  InitGlobalCard;
 
   // Cache badge icons for corner ribbon (loaded once, reused per card)
   FMangoIconGfx := TPortableNetworkGraphic.Create;
@@ -2799,9 +2819,17 @@ var
 begin
   with FForm do
   begin
-    // Card position (dynamic margin distributes leftover space evenly)
-    CardX := ARowMargin + (AIndex mod ACardsPerRow) * (CARD_W + ARowMargin);
-    CardY := GetGridTopOffset + ARowMargin + (AIndex div ACardsPerRow) * (CARD_H + ARowMargin);
+    // Reserve slot #0 for the pinned Global card when the All filter is active.
+    if Assigned(FGlobalCardPanel) and (FActiveFilter = glfAll) then
+    begin
+      CardX := ARowMargin + ((AIndex + 1) mod ACardsPerRow) * (CARD_W + ARowMargin);
+      CardY := GetGridTopOffset + ARowMargin + ((AIndex + 1) div ACardsPerRow) * (CARD_H + ARowMargin);
+    end
+    else
+    begin
+      CardX := ARowMargin + (AIndex mod ACardsPerRow) * (CARD_W + ARowMargin);
+      CardY := GetGridTopOffset + ARowMargin + (AIndex div ACardsPerRow) * (CARD_H + ARowMargin);
+    end;
 
     CardPanel := TPanel.Create(FForm);
     CardPanel.Parent := FGamesPanel;
@@ -3274,8 +3302,7 @@ begin
     if Length(AGames) = 0 then
     begin
       UpdateLibraryHeaderAndFilters;
-      FGamesPanel.Width := FGamesScrollBox.ClientWidth;
-      FGamesPanel.Height := Max(300, FGamesScrollBox.ClientHeight);
+      ApplyLibraryFilter;
 
       NoGamesLabel := TLabel.Create(FForm);
       NoGamesLabel.Parent := FGamesPanel;
@@ -3285,7 +3312,7 @@ begin
       NoGamesLabel.Font.Size := 10;
       NoGamesLabel.Alignment := taCenter;
       NoGamesLabel.Layout := tlCenter;
-      NoGamesLabel.SetBounds(0, GetGridTopOffset + 40, FGamesPanel.Width, 60);
+      NoGamesLabel.SetBounds(0, GetGridTopOffset + CARD_H + 36, FGamesPanel.Width, 60);
       Exit;
     end;
 
@@ -3293,7 +3320,8 @@ begin
     FBuildRowMargin := (FGamesScrollBox.Width - FBuildCardsPerRow * CARD_W) div (FBuildCardsPerRow + 1);
     if FBuildRowMargin < 4 then FBuildRowMargin := 4;
 
-    TotalRows := (Length(AGames) + FBuildCardsPerRow - 1) div FBuildCardsPerRow;
+    TotalRows := (Length(AGames) + IfThen(Assigned(FGlobalCardPanel) and (FActiveFilter = glfAll), 1, 0) +
+                  FBuildCardsPerRow - 1) div FBuildCardsPerRow;
     FGamesPanel.Width := FGamesScrollBox.Width;
     FGamesPanel.Height := GetGridTopOffset + FBuildRowMargin + TotalRows * (CARD_H + FBuildRowMargin);
 
@@ -3965,10 +3993,15 @@ var
 begin
   with FForm do
   begin
-  if not Assigned(FCardPanels) or not Assigned(FOrigCovers) then Exit;
-  CardIdx := FCardPanels.IndexOf(ACard);
-  if (CardIdx < 0) or (CardIdx >= FOrigCovers.Count) then Exit;
-  OrigIntf := TLazIntfImage(FOrigCovers[CardIdx]);
+  if ACard = FGlobalCardPanel then
+    OrigIntf := FGlobalOrigCover
+  else
+  begin
+    if not Assigned(FCardPanels) or not Assigned(FOrigCovers) then Exit;
+    CardIdx := FCardPanels.IndexOf(ACard);
+    if (CardIdx < 0) or (CardIdx >= FOrigCovers.Count) then Exit;
+    OrigIntf := TLazIntfImage(FOrigCovers[CardIdx]);
+  end;
   if OrigIntf = nil then Exit;
   if (ACard.ControlCount = 0) then Exit;
   Img := nil;
@@ -4043,6 +4076,234 @@ begin
 end;
 
 
+
+procedure TGamesTabHelper.InitGlobalCard;
+var
+  CoverPath, BadgePath: string;
+  Pic, BadgePic: TPicture;
+  ScaledBmp: TBitmap;
+  BadgeImg: TImage;
+  TitleLbl, SubLbl: TLabel;
+begin
+  if not Assigned(FForm.FGamesPanel) then Exit;
+
+  FGlobalCardPanel := TPanel.Create(FForm);
+  FGlobalCardPanel.Parent := FForm.FGamesPanel;
+  FGlobalCardPanel.SetBounds(CARD_MARGIN, GetGridTopOffset + CARD_MARGIN, CARD_W, CARD_H);
+  FGlobalCardPanel.BevelOuter := bvNone;
+  FGlobalCardPanel.BevelInner := bvNone;
+  FGlobalCardPanel.BorderWidth := 0;
+  FGlobalCardPanel.Caption := '';
+  FGlobalCardPanel.Color := RGBToColor(22, 26, 40);
+  FGlobalCardPanel.Tag := 9999; // excluded from generic theme overwrite
+  FGlobalCardPanel.Cursor := crHandPoint;
+  FGlobalCardPanel.Hint := 'Global Config' + LineEnding +
+    'Default profile applied to games without custom settings';
+  FGlobalCardPanel.ShowHint := True;
+  FGlobalCardPanel.OnClick := @GlobalCardClick;
+  FGlobalCardPanel.OnMouseEnter := @GlobalCardMouseEnter;
+  FGlobalCardPanel.OnMouseLeave := @GlobalCardMouseLeave;
+
+  FGlobalCardImg := TImage.Create(FGlobalCardPanel);
+  FGlobalCardImg.Parent := FGlobalCardPanel;
+  FGlobalCardImg.Tag := 9995;
+  FGlobalCardImg.SetBounds(0, 0, CARD_W, CARD_H);
+  FGlobalCardImg.Stretch := True;
+  FGlobalCardImg.Proportional := False;
+  FGlobalCardImg.Center := False;
+  FGlobalCardImg.AntialiasingMode := amOn;
+  FGlobalCardImg.Cursor := crHandPoint;
+  FGlobalCardImg.Hint := FGlobalCardPanel.Hint;
+  FGlobalCardImg.ShowHint := True;
+  FGlobalCardImg.OnClick := @GlobalCardClick;
+  FGlobalCardImg.OnMouseEnter := @GlobalCardMouseEnter;
+  FGlobalCardImg.OnMouseLeave := @GlobalCardMouseLeave;
+
+  ScaledBmp := TBitmap.Create;
+  try
+    ScaledBmp.SetSize(CARD_W, CARD_H);
+    ScaledBmp.PixelFormat := pf32bit;
+    ScaledBmp.Canvas.Brush.Color := RGBToColor(20, 32, 58);
+    ScaledBmp.Canvas.FillRect(Rect(0, 0, CARD_W, CARD_H));
+
+    CoverPath := FForm.GetAppBaseDir + 'data/steam_grid/cover.png';
+    if not FileExists(CoverPath) then
+      CoverPath := FForm.GetAppBaseDir + 'data/goverlay_logo.png';
+    if FileExists(CoverPath) then
+    begin
+      Pic := TPicture.Create;
+      try
+        try
+          Pic.LoadFromFile(CoverPath);
+          if (Pic.Width > 0) and (Pic.Height > 0) then
+            DrawCoverAspectFill(ScaledBmp, Pic.Graphic);
+        except
+        end;
+      finally
+        Pic.Free;
+      end;
+    end;
+
+    ProcessCoverBitmap(ScaledBmp, GRAD_H);
+    FreeAndNil(FGlobalCardBmp);
+    FGlobalCardBmp := TBitmap.Create;
+    FGlobalCardBmp.Assign(ScaledBmp);
+
+    FreeAndNil(FGlobalOrigCover);
+    FGlobalOrigCover := ScaledBmp.CreateIntfImage;
+    FGlobalCardImg.Picture.Bitmap.Assign(ScaledBmp);
+  finally
+    ScaledBmp.Free;
+  end;
+
+  // Top-left Goverlay icon badge (matches launcher icon corner on game cards)
+  BadgePath := FForm.GetAppBaseDir + 'data/icons/128x128/goverlay.png';
+  if not FileExists(BadgePath) then
+    BadgePath := GetIconFile();
+  if FileExists(BadgePath) then
+  begin
+    BadgeImg := TImage.Create(FGlobalCardPanel);
+    BadgeImg.Parent := FGlobalCardPanel;
+    BadgeImg.Tag := 9990;
+    BadgeImg.SetBounds(6, 6, 22, 22);
+    BadgeImg.Stretch := True;
+    BadgeImg.Proportional := True;
+    BadgeImg.Center := True;
+    BadgeImg.AntialiasingMode := amOn;
+    BadgeImg.Cursor := crHandPoint;
+    BadgeImg.Hint := FGlobalCardPanel.Hint;
+    BadgeImg.ShowHint := True;
+    BadgeImg.OnClick := @GlobalCardClick;
+    BadgeImg.OnMouseEnter := @GlobalCardMouseEnter;
+    BadgeImg.OnMouseLeave := @GlobalCardMouseLeave;
+    BadgePic := TPicture.Create;
+    try
+      try
+        BadgePic.LoadFromFile(BadgePath);
+        BadgeImg.Picture.Assign(BadgePic);
+      except
+      end;
+    finally
+      BadgePic.Free;
+    end;
+    BadgeImg.BringToFront;
+  end;
+
+  TitleLbl := TLabel.Create(FGlobalCardPanel);
+  TitleLbl.Parent := FGlobalCardPanel;
+  TitleLbl.Transparent := True;
+  TitleLbl.Caption := 'Global Config';
+  TitleLbl.Font.Name := 'Noto Sans';
+  TitleLbl.Font.Size := 10;
+  TitleLbl.Font.Style := [fsBold];
+  TitleLbl.Font.Color := clWhite;
+  TitleLbl.Alignment := taCenter;
+  TitleLbl.SetBounds(6, CARD_H - 40, CARD_W - 12, 18);
+  TitleLbl.Cursor := crHandPoint;
+  TitleLbl.Hint := FGlobalCardPanel.Hint;
+  TitleLbl.ShowHint := True;
+  TitleLbl.OnClick := @GlobalCardClick;
+  TitleLbl.OnMouseEnter := @GlobalCardMouseEnter;
+  TitleLbl.OnMouseLeave := @GlobalCardMouseLeave;
+
+  SubLbl := TLabel.Create(FGlobalCardPanel);
+  SubLbl.Parent := FGlobalCardPanel;
+  SubLbl.Transparent := True;
+  SubLbl.Caption := 'DEFAULT PROFILE';
+  SubLbl.Font.Name := 'Noto Sans';
+  SubLbl.Font.Size := 7;
+  SubLbl.Font.Style := [fsBold];
+  SubLbl.Font.Color := RGBToColor(150, 200, 255);
+  SubLbl.Alignment := taCenter;
+  SubLbl.SetBounds(6, CARD_H - 21, CARD_W - 12, 14);
+  SubLbl.Cursor := crHandPoint;
+  SubLbl.Hint := FGlobalCardPanel.Hint;
+  SubLbl.ShowHint := True;
+  SubLbl.OnClick := @GlobalCardClick;
+  SubLbl.OnMouseEnter := @GlobalCardMouseEnter;
+  SubLbl.OnMouseLeave := @GlobalCardMouseLeave;
+
+  ApplyCardBrightness(FGlobalCardPanel, 90);
+end;
+
+procedure TGamesTabHelper.GlobalCardMouseEnter(Sender: TObject);
+begin
+  if Assigned(FGlobalCardPanel) then
+    ApplyCardBrightness(FGlobalCardPanel, 100);
+end;
+
+procedure TGamesTabHelper.GlobalCardMouseLeave(Sender: TObject);
+var
+  Pt: TPoint;
+begin
+  if not Assigned(FGlobalCardPanel) then Exit;
+  Pt := FGlobalCardPanel.ScreenToClient(Mouse.CursorPos);
+  if PtInRect(FGlobalCardPanel.ClientRect, Pt) then Exit;
+  ApplyCardBrightness(FGlobalCardPanel, 90);
+end;
+
+procedure TGamesTabHelper.StartGlobalCardFlyAnimation(const AFromRect: TRect);
+var
+  ToRect: TRect;
+begin
+  if not Assigned(FForm) then Exit;
+  if (GetEnvironmentVariable('GOVERLAY_TEST') = '1') or
+     (not Assigned(FGlobalCardBmp)) or
+     (FGlobalCardBmp.Width <= 0) or
+     (FGlobalCardBmp.Height <= 0) or
+     (AFromRect.Right <= AFromRect.Left) or
+     (AFromRect.Bottom <= AFromRect.Top) then
+    Exit;
+
+  ToRect := FForm.GetGameThumbRect(FGlobalCardBmp.Width, FGlobalCardBmp.Height);
+  OffsetRect(ToRect, FForm.goverlayPaintBox.Left, FForm.goverlayPaintBox.Top);
+  if (ToRect.Right <= ToRect.Left) or (ToRect.Bottom <= ToRect.Top) then
+    Exit;
+
+  if not Assigned(FFlyCardImg) then
+  begin
+    FFlyCardImg := TImage.Create(FForm);
+    FFlyCardImg.Parent := FForm;
+    FFlyCardImg.Stretch := True;
+    FFlyCardImg.Proportional := False;
+    FFlyCardImg.Center := False;
+    FFlyCardImg.AntialiasingMode := amOn;
+    FFlyCardImg.Enabled := False;
+  end;
+
+  if not Assigned(FFlyTimer) then
+  begin
+    FFlyTimer := TTimer.Create(FForm);
+    FFlyTimer.Enabled := False;
+    FFlyTimer.Interval := 14;
+    FFlyTimer.OnTimer := @FlyTimerTick;
+  end;
+
+  FFlyCardImg.Picture.Bitmap.Assign(FGlobalCardBmp);
+  FFlyFromRect := AFromRect;
+  FFlyToRect := ToRect;
+  FFlyStartTick := GetTickCount64;
+  FFlyActive := True;
+  FForm.FGameThumbFlying := True;
+
+  FFlyCardImg.SetBounds(AFromRect.Left, AFromRect.Top,
+    AFromRect.Right - AFromRect.Left, AFromRect.Bottom - AFromRect.Top);
+  FFlyCardImg.Visible := True;
+  FFlyCardImg.BringToFront;
+  FFlyTimer.Enabled := True;
+end;
+
+procedure TGamesTabHelper.GlobalCardClick(Sender: TObject);
+var
+  StartPt: TPoint;
+  StartRect: TRect;
+begin
+  if not Assigned(FForm) or not Assigned(FGlobalCardPanel) then Exit;
+  StartPt := FForm.ScreenToClient(FGlobalCardPanel.ClientToScreen(Point(0, 0)));
+  StartRect := Bounds(StartPt.X, StartPt.Y, FGlobalCardPanel.Width, FGlobalCardPanel.Height);
+  FForm.GlobalLogoClick(nil);
+  StartGlobalCardFlyAnimation(StartRect);
+end;
 
 procedure TGamesTabHelper.StartCardFlyAnimation(const AFromRect: TRect);
 var
@@ -5953,6 +6214,16 @@ begin
   {$ENDIF}
   try
     LayoutLibraryHeroAndFilters(FGamesScrollBox.Width);
+
+    if Assigned(FGlobalCardPanel) and FGlobalCardPanel.Visible then
+    begin
+      CardX := RowMargin;
+      CardY := GetGridTopOffset + RowMargin;
+      if (FGlobalCardPanel.Left <> CardX) or (FGlobalCardPanel.Top <> CardY) or
+         (FGlobalCardPanel.Width <> CARD_W) or (FGlobalCardPanel.Height <> CARD_H) then
+        FGlobalCardPanel.SetBounds(CardX, CardY, CARD_W, CARD_H);
+      Inc(CardCount);
+    end;
 
     for i := 0 to FCardPanels.Count - 1 do
     begin

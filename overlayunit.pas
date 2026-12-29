@@ -6329,9 +6329,9 @@ var
   WasInGameMode: Boolean;
   LastGameName: string;
 begin
-  // When configuring a game on a tool tab, item 0 ("Game Overview") returns to
-  // that game's Profile Hub without exiting game mode.
-  if (FActiveGameName <> '') and (FNavActive > 0) and Assigned(FGameHubHelper) then
+  // When on a tool tab, item 0 returns to the active context's Profile Hub
+  // ("Game Hub" in Game mode, "Global Hub" in Global mode).
+  if (FNavActive > 0) and Assigned(FGameHubHelper) then
   begin
     SetNavActive(0);
     FSwitchingNavSection := True;
@@ -6361,7 +6361,10 @@ begin
     notificationLabel.Visible := False;
     commandPanel.Visible := False;
     UpdateGameProfileStatusUI;
-    TGameHubHelper(FGameHubHelper).ShowGameHub(nil);
+    if FActiveGameName <> '' then
+      TGameHubHelper(FGameHubHelper).ShowGameHub(nil)
+    else
+      TGameHubHelper(FGameHubHelper).ShowGlobalHub;
     Exit;
   end;
 
