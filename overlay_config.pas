@@ -464,6 +464,8 @@ function SaveVkBasaltConfig(const Settings: TVkBasaltSettings; out ErrMsg: strin
 function BuildSubdirSearchPath(const ARootDir: string): string;
 function SaveVkPostConfig(const Settings: TVkPostSettings; out ErrMsg: string): Boolean;
 function SaveVkSumiConfig(const Settings: TVkSumiSettings; out ErrMsg: string): Boolean;
+function NormalizeFsrVersionName(const AName: string; AItemIndex: Integer): string;
+function IsPinnedSdkFsrVersion(const AVersionName: string): Boolean;
 function SaveOptiScalerConfigCore(var Settings: TOptiScalerSettings; const EnvGamemodeRun, LaunchCommandSuffix: string; GeneralCheckbox1Checked, ActiveGameIsNonSteam, ActiveGameIsNonSteamLocal: Boolean; out ErrMsg: string; out LaunchCommand: string; ARuntimeProfile: Boolean = False; AToolEnabled: Boolean = True): Boolean;
 
 function LoadVkBasaltConfig(const CfgFile: string; const AvEffectsList, ActEffectsList: TStrings; out Settings: TVkBasaltSettings; const PipelineList: TStrings = nil): Boolean;
@@ -2725,6 +2727,36 @@ begin
   end;
 end;
 
+function NormalizeFsrVersionName(const AName: string; AItemIndex: Integer): string;
+begin
+  Result := Trim(AName);
+  if Result = '' then
+  begin
+    case AItemIndex of
+      1: Result := '4.1.1b';
+      2: Result := '4.0.2c';
+    else
+      Result := 'Latest';
+    end;
+  end
+  else if SameText(Result, '4.0.2c (INT8)') or SameText(Result, '4.0.2c INT8') then
+    Result := '4.0.2c'
+  else if SameText(Result, 'Latest (FP8)') then
+    Result := 'Latest';
+end;
+
+function IsPinnedSdkFsrVersion(const AVersionName: string): Boolean;
+var
+  Ver, FsrDir: string;
+begin
+  Ver := Trim(AVersionName);
+  if (Ver = '') or SameText(Ver, 'Latest') or SameText(Ver, 'Latest (FP8)') then
+    Exit(False);
+  FsrDir := IncludeTrailingPathDelimiter(GetFSR4BasePath) + Ver + PathDelim;
+  Result := (not FileExists(FsrDir + 'amdxcffx64.dll')) and
+            (not FileExists(FsrDir + 'amdvkffx64.dll'));
+end;
+
 function SaveOptiScalerConfigCore(var Settings: TOptiScalerSettings; const EnvGamemodeRun, LaunchCommandSuffix: string; GeneralCheckbox1Checked, ActiveGameIsNonSteam, ActiveGameIsNonSteamLocal: Boolean; out ErrMsg: string; out LaunchCommand: string; ARuntimeProfile: Boolean = False; AToolEnabled: Boolean = True): Boolean;
 var
   ResolvedArch: Integer;
@@ -2906,7 +2938,11 @@ begin
   else
     DxgiValue := 'false';
 
-  Fsr4UpdateValue := 'auto';
+  TargetFsrVersion := NormalizeFsrVersionName(Settings.FsrVersionName, Settings.FsrversionItemIndex);
+  if IsPinnedSdkFsrVersion(TargetFsrVersion) then
+    Fsr4UpdateValue := 'false'
+  else
+    Fsr4UpdateValue := 'auto';
 
   if Settings.OptipatcherChecked then
     LoadAsiPluginsValue := 'true'
@@ -3379,16 +3415,7 @@ begin
 
   // ##### Copy FSR4 DLLs based on fsrversion selection #####
   // Persist by directory name when available; the index is only a legacy fallback.
-  TargetFsrVersion := Trim(Settings.FsrVersionName);
-  if TargetFsrVersion = '' then
-  begin
-    case Settings.FsrversionItemIndex of
-      1: TargetFsrVersion := '4.1.1b';
-      2: TargetFsrVersion := '4.0.2c';
-    else
-      TargetFsrVersion := 'Latest';
-    end;
-  end;
+  TargetFsrVersion := NormalizeFsrVersionName(Settings.FsrVersionName, Settings.FsrversionItemIndex);
 
   try
     FGModDestPath := ExcludeTrailingPathDelimiter(GetGameConfigDir(Settings.ActiveGameName));
@@ -3483,20 +3510,7 @@ begin
     end;
 
     // Persist the FSR folder name so future versions do not shift indices.
-    TargetFsrVersion := Trim(Settings.FsrVersionName);
-    if TargetFsrVersion = '' then
-    begin
-      case Settings.FsrversionItemIndex of
-        1: TargetFsrVersion := '4.1.1b';
-        2: TargetFsrVersion := '4.0.2c';
-      else
-        TargetFsrVersion := 'Latest';
-      end;
-    end
-    else if SameText(TargetFsrVersion, '4.0.2c (INT8)') or SameText(TargetFsrVersion, '4.0.2c INT8') then
-      TargetFsrVersion := '4.0.2c'
-    else if SameText(TargetFsrVersion, 'Latest (FP8)') then
-      TargetFsrVersion := 'Latest';
+    TargetFsrVersion := NormalizeFsrVersionName(Settings.FsrVersionName, Settings.FsrversionItemIndex);
 
     // Update fsrversion in the list
     Found := False;
@@ -3897,9 +3911,8 @@ begin
         else
           Settings.LogLevelItemIndex := 2;
 
-        Value := OptiCfg.GetValue(OPTI_KEY_FSR4_UPDATE, '');
-        if SameText(Value, 'auto') or SameText(Value, 'true') then
-          Settings.FsrversionItemIndex := 0;
+        // Fsr4Update=auto is valid for both Latest and driver-DLL builds; fsrversion is loaded authoritatively from goverlay.vars.
+        OptiCfg.GetValue(OPTI_KEY_FSR4_UPDATE, '');
 
         Settings.SpoofChecked := SameText(OptiCfg.GetValue(OPTI_KEY_DXGI, ''), 'auto');
 

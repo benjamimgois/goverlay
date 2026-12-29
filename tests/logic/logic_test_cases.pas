@@ -47,6 +47,8 @@ type
     procedure TestHelixSrIniGeneration;
     procedure TestParseOptiScalerManifestDlssEnabler;
     procedure TestSaveOptiScalerConfigRespectsToolEnabled;
+    procedure TestFsr4UpdatePolicyAndLoadConsistency;
+    procedure TestBgmodFsr4MultiDllAndEnvIsolation;
   end;
 
   TSandboxIsolationTests = class(TTestCase)
@@ -712,6 +714,333 @@ begin
       Ini.ReadString('Config', 'GOVERLAY_OPTISCALER', '0'));
   finally
     Ini.Free;
+  end;
+end;
+
+procedure TOptiScalerIniTests.TestFsr4UpdatePolicyAndLoadConsistency;
+var
+  GameName, CfgDir, FsrBase, IniPath, ErrMsg, LaunchCommand, IniText: string;
+  Settings, Loaded: TOptiScalerSettings;
+  F: TextFile;
+
+  procedure SeedMinimalIni(const APath: string);
+  var
+    TF: TextFile;
+  begin
+    ForceDirectories(ExtractFileDir(APath));
+    AssignFile(TF, APath);
+    Rewrite(TF);
+    WriteLn(TF, '[FSR]');
+    WriteLn(TF, 'Fsr4Update=auto');
+    WriteLn(TF, 'FsrAgilitySDKUpgrade=auto');
+    WriteLn(TF, '[Menu]');
+    WriteLn(TF, 'ShortcutKey=auto');
+    WriteLn(TF, 'Scale=auto');
+    WriteLn(TF, '[Log]');
+    WriteLn(TF, 'LogLevel=2');
+    CloseFile(TF);
+  end;
+
+  procedure WriteDummyFile(const APath, ABody: string);
+  var
+    TF: TextFile;
+  begin
+    ForceDirectories(ExtractFileDir(APath));
+    AssignFile(TF, APath);
+    Rewrite(TF);
+    WriteLn(TF, ABody);
+    CloseFile(TF);
+  end;
+
+begin
+  GameName := 'TestFsr4UpdatePolicy';
+  CfgDir := IncludeTrailingPathDelimiter(GetGameConfigDir(GameName));
+  FsrBase := IncludeTrailingPathDelimiter(GetFSR4BasePath);
+  IniPath := CfgDir + 'OptiScaler.ini';
+
+  WriteDummyFile(FsrBase + 'Latest' + PathDelim + 'amd_fidelityfx_upscaler_dx12.dll', 'latest');
+  WriteDummyFile(FsrBase + '4.0.2c' + PathDelim + 'amd_fidelityfx_upscaler_dx12.dll', '4.0.2c');
+  WriteDummyFile(FsrBase + '4.1.1b' + PathDelim + 'amd_fidelityfx_upscaler_dx12.dll', '4.1.1b');
+  WriteDummyFile(FsrBase + '4.1.2-drv' + PathDelim + 'amdxcffx64.dll', 'drv-xc');
+  WriteDummyFile(FsrBase + '4.1.2-drv' + PathDelim + 'amdvkffx64.dll', 'drv-vk');
+
+  // 1. Pinned SDK build 4.0.2c -> Fsr4Update=false
+  SeedMinimalIni(IniPath);
+  Settings := Default(TOptiScalerSettings);
+  Settings.ActiveGameName := GameName;
+  Settings.UpscalerTypeItemIndex := 0;
+  Settings.FsrVersionName := '4.0.2c';
+  Settings.FsrversionItemIndex := 2;
+  AssertTrue('Save 4.0.2c succeeds',
+    SaveOptiScalerConfigCore(Settings, '', '', False, False, False, ErrMsg, LaunchCommand));
+  IniText := '';
+  AssignFile(F, IniPath);
+  Reset(F);
+  try
+    while not EOF(F) do
+    begin
+      ReadLn(F, ErrMsg);
+      IniText := IniText + ErrMsg + LineEnding;
+    end;
+  finally
+    CloseFile(F);
+  end;
+  AssertTrue('4.0.2c sets Fsr4Update=false', Pos('Fsr4Update=false', IniText) > 0);
+  AssertTrue('Load 4.0.2c succeeds', LoadOptiScalerConfig(GameName, Loaded));
+  AssertEquals('Loaded FsrVersionName is 4.0.2c', '4.0.2c', Loaded.FsrVersionName);
+  AssertEquals('Loaded FsrversionItemIndex is 2', 2, Loaded.FsrversionItemIndex);
+
+  // 2. Pinned SDK build 4.1.1b -> Fsr4Update=false
+  SeedMinimalIni(IniPath);
+  Settings.FsrVersionName := '4.1.1b';
+  Settings.FsrversionItemIndex := 1;
+  AssertTrue('Save 4.1.1b succeeds',
+    SaveOptiScalerConfigCore(Settings, '', '', False, False, False, ErrMsg, LaunchCommand));
+  IniText := '';
+  AssignFile(F, IniPath);
+  Reset(F);
+  try
+    while not EOF(F) do
+    begin
+      ReadLn(F, ErrMsg);
+      IniText := IniText + ErrMsg + LineEnding;
+    end;
+  finally
+    CloseFile(F);
+  end;
+  AssertTrue('4.1.1b sets Fsr4Update=false', Pos('Fsr4Update=false', IniText) > 0);
+
+  // 3. Driver-DLL build 4.1.2-drv -> Fsr4Update=auto and reloads cleanly
+  SeedMinimalIni(IniPath);
+  Settings.FsrVersionName := '4.1.2-drv';
+  Settings.FsrversionItemIndex := 3;
+  AssertTrue('Save 4.1.2-drv succeeds',
+    SaveOptiScalerConfigCore(Settings, '', '', False, False, False, ErrMsg, LaunchCommand));
+  IniText := '';
+  AssignFile(F, IniPath);
+  Reset(F);
+  try
+    while not EOF(F) do
+    begin
+      ReadLn(F, ErrMsg);
+      IniText := IniText + ErrMsg + LineEnding;
+    end;
+  finally
+    CloseFile(F);
+  end;
+  AssertTrue('4.1.2-drv keeps Fsr4Update=auto', Pos('Fsr4Update=auto', IniText) > 0);
+  AssertTrue('Load 4.1.2-drv succeeds', LoadOptiScalerConfig(GameName, Loaded));
+  AssertEquals('Loaded FsrVersionName is 4.1.2-drv', '4.1.2-drv', Loaded.FsrVersionName);
+
+  // 4. Latest -> Fsr4Update=auto
+  SeedMinimalIni(IniPath);
+  Settings.FsrVersionName := 'Latest';
+  Settings.FsrversionItemIndex := 0;
+  AssertTrue('Save Latest succeeds',
+    SaveOptiScalerConfigCore(Settings, '', '', False, False, False, ErrMsg, LaunchCommand));
+  IniText := '';
+  AssignFile(F, IniPath);
+  Reset(F);
+  try
+    while not EOF(F) do
+    begin
+      ReadLn(F, ErrMsg);
+      IniText := IniText + ErrMsg + LineEnding;
+    end;
+  finally
+    CloseFile(F);
+  end;
+  AssertTrue('Latest keeps Fsr4Update=auto', Pos('Fsr4Update=auto', IniText) > 0);
+end;
+
+procedure TOptiScalerIniTests.TestBgmodFsr4MultiDllAndEnvIsolation;
+var
+  BgmodBin, TmpRoot, DataDir, StableDir, ProfileDir, GameDir, EnvOut, FakeExe, Content: string;
+  Proc: TProcess;
+
+  procedure WriteFileText(const APath, ABody: string);
+  var
+    TF: TextFile;
+  begin
+    ForceDirectories(ExtractFileDir(APath));
+    AssignFile(TF, APath);
+    Rewrite(TF);
+    Write(TF, ABody);
+    CloseFile(TF);
+  end;
+
+  function ReadFileTextLocal(const APath: string): string;
+  var
+    SL: TStringList;
+  begin
+    Result := '';
+    if not FileExists(APath) then Exit;
+    SL := TStringList.Create;
+    try
+      SL.LoadFromFile(APath);
+      Result := SL.Text;
+    finally
+      SL.Free;
+    end;
+  end;
+
+  procedure RunBgmod(const AExtraOverrides: string);
+  var
+    Buf: array[0..4095] of Byte;
+    N: LongInt;
+  begin
+    if FileExists(EnvOut) then DeleteFile(EnvOut);
+    Proc := TProcess.Create(nil);
+    try
+      Proc.Executable := ProfileDir + '/bgmod';
+      Proc.Parameters.Add(FakeExe);
+      Proc.Parameters.Add(GameDir + '/game.exe');
+      Proc.Parameters.Add(EnvOut);
+      Proc.Options := [poUsePipes, poStderrToOutPut];
+      Proc.Environment.Add('HOME=' + TmpRoot);
+      Proc.Environment.Add('XDG_DATA_HOME=' + TmpRoot + '/.local/share');
+      Proc.Environment.Add('XDG_CONFIG_HOME=' + TmpRoot + '/.config');
+      Proc.Environment.Add('XDG_CACHE_HOME=' + TmpRoot + '/.cache');
+      Proc.Environment.Add('PROTON_FSR4_UPGRADE=1');
+      Proc.Environment.Add('PROTON_FSR4_RDNA3_UPGRADE=1');
+      if AExtraOverrides <> '' then
+        Proc.Environment.Add('WINEDLLOVERRIDES=' + AExtraOverrides);
+      Proc.Environment.Add('PATH=' + GetEnvironmentVariable('PATH'));
+      Proc.Execute;
+      while Proc.Running do
+      begin
+        if Proc.Output.NumBytesAvailable > 0 then
+        begin
+          N := Proc.Output.Read(Buf[0], SizeOf(Buf));
+          if N <= 0 then Break;
+        end
+        else
+          Sleep(10);
+      end;
+      Proc.WaitOnExit;
+    finally
+      Proc.Free;
+    end;
+  end;
+
+begin
+  BgmodBin := '';
+  if FileExists('./bgmod') then
+    BgmodBin := ExpandFileName('./bgmod')
+  else if FileExists('../../bgmod') then
+    BgmodBin := ExpandFileName('../../bgmod')
+  else if FileExists('data/bgmod/bgmod') then
+    BgmodBin := ExpandFileName('data/bgmod/bgmod')
+  else if FileExists('../../data/bgmod/bgmod') then
+    BgmodBin := ExpandFileName('../../data/bgmod/bgmod');
+  AssertTrue('bgmod binary available', (BgmodBin <> '') and FileExists(BgmodBin));
+
+  TmpRoot := GetTempDir(False) + 'goverlay_bgmod_fsr4_' + IntToStr(GetTickCount64);
+  DataDir := TmpRoot + '/.local/share/goverlay';
+  StableDir := DataDir + '/optiscaler-stable';
+  ProfileDir := DataDir + '/gameconfig/Fsr4TestGame';
+  GameDir := TmpRoot + '/game';
+  EnvOut := TmpRoot + '/env_out.txt';
+  FakeExe := TmpRoot + '/run_game.sh';
+
+  try
+    ForceDirectories(StableDir);
+    ForceDirectories(ProfileDir);
+    ForceDirectories(GameDir);
+    WriteFileText(GameDir + '/game.exe', 'MZ' + StringOfChar(#0, 64));
+
+    // Seed fake launcher script that dumps env vars
+    WriteFileText(FakeExe,
+      '#!/bin/sh' + LineEnding +
+      'env > "$2"' + LineEnding);
+    fpChmod(PChar(FakeExe), &755);
+
+    // Copy bgmod into ProfileDir so it resolves the isolated data dir and profile
+    CopyFile(BgmodBin, ProfileDir + '/bgmod');
+    fpChmod(PChar(ProfileDir + '/bgmod'), &755);
+
+    // Seed source OptiScaler cache (Latest)
+    WriteFileText(StableDir + '/OptiScaler.dll', 'opti');
+    WriteFileText(StableDir + '/OptiScaler.ini', '[FSR]' + LineEnding + 'Fsr4Update=auto' + LineEnding);
+    WriteFileText(StableDir + '/amd_fidelityfx_upscaler_dx12.dll', 'LATEST_DLL');
+    WriteFileText(StableDir + '/goverlay.vars',
+      'OptiScalerVersion=stable-0.9.5' + LineEnding +
+      'fsrversion=Latest' + LineEnding);
+
+    // Seed profile config: pinned SDK 4.0.2c
+    WriteFileText(ProfileDir + '/bgmod.conf',
+      '[Config]' + LineEnding +
+      'GOVERLAY_OPTISCALER=1' + LineEnding +
+      'OPT_CHANNEL=0' + LineEnding +
+      'OPT_PRESERVE_INI=0' + LineEnding +
+      'OPT_UNMANAGED_INI=0' + LineEnding);
+    WriteFileText(ProfileDir + '/OptiScaler.ini', '[FSR]' + LineEnding + 'Fsr4Update=false' + LineEnding);
+    WriteFileText(ProfileDir + '/amd_fidelityfx_upscaler_dx12.dll', 'SDK_402C');
+    WriteFileText(ProfileDir + '/goverlay.vars',
+      'OptiScalerVersion=stable-0.9.5' + LineEnding +
+      'fsrversion=4.0.2c' + LineEnding +
+      'proxydll=dxgi.dll' + LineEnding);
+
+    // Pre-populate stale driver DLLs in GameDir to verify orphan purge
+    WriteFileText(GameDir + '/amdxcffx64.dll', 'STALE_XC');
+    WriteFileText(GameDir + '/amdvkffx64.dll', 'STALE_VK');
+
+    // Scenario 1: Pinned SDK 4.0.2c -> copies SDK DLL, purges driver DLLs, strips PROTON_FSR4_*, adds amdxcffx64=
+    RunBgmod('');
+    AssertTrue('GameDir got 4.0.2c SDK DLL', FileExists(GameDir + '/amd_fidelityfx_upscaler_dx12.dll'));
+    AssertEquals('GameDir SDK DLL matches 4.0.2c', 'SDK_402C', Trim(ReadFileTextLocal(GameDir + '/amd_fidelityfx_upscaler_dx12.dll')));
+    AssertFalse('Stale amdxcffx64.dll purged from GameDir', FileExists(GameDir + '/amdxcffx64.dll'));
+    AssertFalse('Stale amdvkffx64.dll purged from GameDir', FileExists(GameDir + '/amdvkffx64.dll'));
+
+    Content := ReadFileTextLocal(EnvOut);
+    AssertEquals('PROTON_FSR4_UPGRADE removed for pinned SDK', 0, Pos('PROTON_FSR4_UPGRADE=', Content));
+    AssertEquals('PROTON_FSR4_RDNA3_UPGRADE removed for pinned SDK', 0, Pos('PROTON_FSR4_RDNA3_UPGRADE=', Content));
+    AssertTrue('amdxcffx64= added to WINEDLLOVERRIDES for pinned SDK', Pos('amdxcffx64=', Content) > 0);
+
+    // Scenario 2: Pinned SDK with explicit user amdxcffx64=n,b -> preserves explicit override without duplicate
+    RunBgmod('amdxcffx64=n,b');
+    Content := ReadFileTextLocal(EnvOut);
+    AssertTrue('Explicit amdxcffx64=n,b preserved', Pos('amdxcffx64=n,b', Content) > 0);
+    AssertEquals('No duplicate amdxcffx64= appended', 0, Pos(';amdxcffx64=;', Content + ';'));
+
+    // Scenario 3: Switch to driver-DLL build -> copies amdxcffx64.dll + amdvkffx64.dll, removes SDK DLL, preserves env
+    DeleteFile(ProfileDir + '/amd_fidelityfx_upscaler_dx12.dll');
+    WriteFileText(ProfileDir + '/amdxcffx64.dll', 'DRV_XC');
+    WriteFileText(ProfileDir + '/amdvkffx64.dll', 'DRV_VK');
+    WriteFileText(ProfileDir + '/goverlay.vars',
+      'OptiScalerVersion=stable-0.9.5' + LineEnding +
+      'fsrversion=4.1.2-drv' + LineEnding +
+      'proxydll=dxgi.dll' + LineEnding);
+    RunBgmod('');
+    AssertFalse('Old SDK DLL purged on switch to driver build', FileExists(GameDir + '/amd_fidelityfx_upscaler_dx12.dll'));
+    AssertTrue('amdxcffx64.dll deployed to GameDir', FileExists(GameDir + '/amdxcffx64.dll'));
+    AssertTrue('amdvkffx64.dll deployed to GameDir', FileExists(GameDir + '/amdvkffx64.dll'));
+    Content := ReadFileTextLocal(EnvOut);
+    AssertTrue('PROTON_FSR4_UPGRADE preserved for driver build', Pos('PROTON_FSR4_UPGRADE=1', Content) > 0);
+    AssertEquals('amdxcffx64= not added for driver build', 0, Pos('amdxcffx64=', Content));
+
+    // Scenario 4: NeedsLocalUpdate sync must preserve fsrversion=4.0.2c instead of
+    // letting SourceDir/goverlay.vars (fsrversion=4.1.1) clobber it.
+    WriteFileText(DataDir + '/FSR4/4.0.2c/amd_fidelityfx_upscaler_dx12.dll', 'SDK_402C');
+    WriteFileText(DataDir + '/FSR4/Latest/amd_fidelityfx_upscaler_dx12.dll', 'LATEST_DLL');
+    WriteFileText(StableDir + '/goverlay.vars',
+      'OptiScalerVersion=stable-0.9.6' + LineEnding +
+      'fsrversion=4.1.1' + LineEnding);
+    DeleteFile(ProfileDir + '/amdxcffx64.dll');
+    DeleteFile(ProfileDir + '/amdvkffx64.dll');
+    WriteFileText(ProfileDir + '/amd_fidelityfx_upscaler_dx12.dll', 'SDK_402C');
+    WriteFileText(ProfileDir + '/goverlay.vars',
+      'OptiScalerVersion=stable-0.9.5' + LineEnding +
+      'fsrversion=4.0.2c' + LineEnding +
+      'proxydll=dxgi.dll' + LineEnding);
+    RunBgmod('');
+    AssertTrue('ProfileDir goverlay.vars preserved fsrversion=4.0.2c after sync',
+      Pos('fsrversion=4.0.2c', ReadFileTextLocal(ProfileDir + '/goverlay.vars')) > 0);
+    AssertEquals('GameDir got 4.0.2c SDK DLL after sync (not Latest)',
+      'SDK_402C', Trim(ReadFileTextLocal(GameDir + '/amd_fidelityfx_upscaler_dx12.dll')));
+  finally
+    if DirectoryExists(TmpRoot) then
+      ExecuteShellCommand('rm -rf ' + QuotedStr(TmpRoot));
   end;
 end;
 

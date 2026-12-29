@@ -389,6 +389,8 @@ var
   OrigDllExistedBefore: array[0..25] of Boolean;
   InstalledDllsList: TStringList;
   PrevInstalledDlls, InstalledDllsCsv, EntryItem: string;
+  FsrVariantCopied, IsPinnedSdkFsr: Boolean;
+  ActiveFsrVer: string;
   OrigDlls: array[0..25] of string = (
     'd3dcompiler_47.dll',
     'amd_fidelityfx_dx12.dll',
@@ -3908,6 +3910,8 @@ begin
   SafeDeleteFile(IncludeTrailingPathDelimiter(AGameDir) + 'fakenvapi.log');
   SafeDeleteFile(IncludeTrailingPathDelimiter(AGameDir) + 'fakenvapi.dll');
   SafeDeleteFile(IncludeTrailingPathDelimiter(AGameDir) + 'dlssg_to_fsr3_amd_is_better.dll');
+  SafeDeleteFile(IncludeTrailingPathDelimiter(AGameDir) + 'amdxcffx64.dll');
+  SafeDeleteFile(IncludeTrailingPathDelimiter(AGameDir) + 'amdvkffx64.dll');
 
   if IsOptiScalerDirExternallyManaged(AGameDir) then
     Log('OptiScaler directory is managed externally by Vortex or another mod manager; skipping deletion.')
@@ -6299,7 +6303,10 @@ begin
         if (SourceDir <> ConfigDir) and NeedsLocalUpdate(ConfigDir, SourceDir) then
         begin
           Log('OptiScaler update detected. Syncing local config files from ' + SourceDir);
+          ActiveFsrVer := Trim(ReadVarFromFile(IncludeTrailingPathDelimiter(ConfigDir) + 'goverlay.vars', 'fsrversion'));
           CopyDirectoryFiltered(SourceDir, ConfigDir);
+          if ActiveFsrVer <> '' then
+            WriteVarToFile(IncludeTrailingPathDelimiter(ConfigDir) + 'goverlay.vars', 'fsrversion', ActiveFsrVer);
           // Re-apply the saved FSR DLL version in ConfigDir after the sync overwrote it.
           RestoreFsrDllInConfigDir(ConfigDir, SourceDir);
         end;
@@ -6854,9 +6861,28 @@ begin
           SafeCopyFile(SourceDir + 'amd_fidelityfx_framegeneration_dx12.dll', IncludeTrailingPathDelimiter(GameDir) + 'amd_fidelityfx_framegeneration_dx12.dll');
           if UpscalerType <> 3 then
           begin
+            // Purge previous FSR4 DLL variants so switching between SDK and driver builds leaves no orphans.
+            SafeDeleteFile(IncludeTrailingPathDelimiter(GameDir) + 'amd_fidelityfx_upscaler_dx12.dll');
+            SafeDeleteFile(IncludeTrailingPathDelimiter(GameDir) + 'amdxcffx64.dll');
+            SafeDeleteFile(IncludeTrailingPathDelimiter(GameDir) + 'amdvkffx64.dll');
+
+            FsrVariantCopied := False;
             if FileExists(ConfigDir + 'amd_fidelityfx_upscaler_dx12.dll') then
-              SafeCopyFile(ConfigDir + 'amd_fidelityfx_upscaler_dx12.dll', IncludeTrailingPathDelimiter(GameDir) + 'amd_fidelityfx_upscaler_dx12.dll')
-            else
+            begin
+              SafeCopyFile(ConfigDir + 'amd_fidelityfx_upscaler_dx12.dll', IncludeTrailingPathDelimiter(GameDir) + 'amd_fidelityfx_upscaler_dx12.dll');
+              FsrVariantCopied := True;
+            end;
+            if FileExists(ConfigDir + 'amdxcffx64.dll') then
+            begin
+              SafeCopyFile(ConfigDir + 'amdxcffx64.dll', IncludeTrailingPathDelimiter(GameDir) + 'amdxcffx64.dll');
+              FsrVariantCopied := True;
+            end;
+            if FileExists(ConfigDir + 'amdvkffx64.dll') then
+            begin
+              SafeCopyFile(ConfigDir + 'amdvkffx64.dll', IncludeTrailingPathDelimiter(GameDir) + 'amdvkffx64.dll');
+              FsrVariantCopied := True;
+            end;
+            if not FsrVariantCopied then
               SafeCopyFile(SourceDir + 'amd_fidelityfx_upscaler_dx12.dll', IncludeTrailingPathDelimiter(GameDir) + 'amd_fidelityfx_upscaler_dx12.dll');
           end
           else
@@ -7520,6 +7546,22 @@ begin
     begin
       if Pos('nvngx=', NewOverrides) = 0 then
         NewOverrides := NewOverrides + ';nvngx=n,b';
+    end;
+    if UpscalerType <> 3 then
+    begin
+      ActiveFsrVer := Trim(ReadVarFromFile(IncludeTrailingPathDelimiter(ConfigDir) + 'goverlay.vars', 'fsrversion'));
+      IsPinnedSdkFsr := (ActiveFsrVer <> '') and
+                        (not SameText(ActiveFsrVer, 'Latest')) and
+                        (not SameText(ActiveFsrVer, 'Latest (FP8)')) and
+                        (not FileExists(IncludeTrailingPathDelimiter(ConfigDir) + 'amdxcffx64.dll')) and
+                        (not FileExists(IncludeTrailingPathDelimiter(ConfigDir) + 'amdvkffx64.dll'));
+      if IsPinnedSdkFsr then
+      begin
+        RemoveEnvVarFromList(EnvStrings, 'PROTON_FSR4_UPGRADE');
+        RemoveEnvVarFromList(EnvStrings, 'PROTON_FSR4_RDNA3_UPGRADE');
+        NewOverrides := AddDllOverride(NewOverrides, 'amdxcffx64', '');
+        Log('Pinned SDK FSR4 (' + ActiveFsrVer + ') active: disabled PROTON_FSR4_UPGRADE and system amdxcffx64 override.');
+      end;
     end;
     SetEnvVarInList(EnvStrings, 'WINEDLLOVERRIDES', NewOverrides);
     Log('Export WINEDLLOVERRIDES=' + NewOverrides);

@@ -1152,6 +1152,10 @@ var
   DlssNrSrcDir, DlssNrDstDir: string;
   ManifestList: TStringList;
   i: Integer;
+  SavedFsrVer, GameVarsPath, VarsLine, VarsKey: string;
+  VarsSL: TStringList;
+  VarsSep: Integer;
+  VarsFound: Boolean;
 begin
   UpscalerType := 0;
   OptChannel := 0;
@@ -1191,12 +1195,69 @@ begin
       CacheDir := GetBGModOriginalPath;
     end;
 
+  GameVarsPath := IncludeTrailingPathDelimiter(AGameCfgDir) + 'goverlay.vars';
+  SavedFsrVer := '';
+  if FileExists(GameVarsPath) then
+  begin
+    VarsSL := TStringList.Create;
+    try
+      VarsSL.LoadFromFile(GameVarsPath);
+      for i := 0 to VarsSL.Count - 1 do
+      begin
+        VarsLine := Trim(VarsSL[i]);
+        VarsSep := Pos('=', VarsLine);
+        if VarsSep > 0 then
+        begin
+          VarsKey := Trim(Copy(VarsLine, 1, VarsSep - 1));
+          if SameText(VarsKey, 'fsrversion') then
+          begin
+            SavedFsrVer := Trim(Copy(VarsLine, VarsSep + 1, Length(VarsLine)));
+            Break;
+          end;
+        end;
+      end;
+    finally
+      VarsSL.Free;
+    end;
+  end;
+
   WriteLn('[BGMOD] Copying OptiScaler assets from ', CacheDir, ' to ', AGameCfgDir);
   ExecuteShellCommand('cp -rn ' + QuotedStr(IncludeTrailingPathDelimiter(CacheDir) + '.') + ' ' +
     QuotedStr(AGameCfgDir) + ' 2>/dev/null');
   if FileExists(IncludeTrailingPathDelimiter(CacheDir) + 'goverlay.vars') then
     ExecuteShellCommand('cp -f ' + QuotedStr(IncludeTrailingPathDelimiter(CacheDir) + 'goverlay.vars') + ' ' +
       QuotedStr(AGameCfgDir) + ' 2>/dev/null');
+
+  // Preserve the user's selected fsrversion in the game profile goverlay.vars
+  // so refreshing component versions from CacheDir never resets it.
+  if (SavedFsrVer <> '') and FileExists(GameVarsPath) then
+  begin
+    VarsSL := TStringList.Create;
+    try
+      VarsSL.LoadFromFile(GameVarsPath);
+      VarsFound := False;
+      for i := 0 to VarsSL.Count - 1 do
+      begin
+        VarsLine := Trim(VarsSL[i]);
+        VarsSep := Pos('=', VarsLine);
+        if VarsSep > 0 then
+        begin
+          VarsKey := Trim(Copy(VarsLine, 1, VarsSep - 1));
+          if SameText(VarsKey, 'fsrversion') then
+          begin
+            VarsSL[i] := 'fsrversion=' + SavedFsrVer;
+            VarsFound := True;
+            Break;
+          end;
+        end;
+      end;
+      if not VarsFound then
+        VarsSL.Add('fsrversion=' + SavedFsrVer);
+      VarsSL.SaveToFile(GameVarsPath);
+    finally
+      VarsSL.Free;
+    end;
+  end;
 
   // OptiScaler.dll runtime binary must match the active channel (force overwrite pre-existing DLL)
   if FileExists(IncludeTrailingPathDelimiter(CacheDir) + 'OptiScaler.dll') then

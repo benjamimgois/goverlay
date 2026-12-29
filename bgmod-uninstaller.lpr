@@ -1398,6 +1398,8 @@ begin
       
       // Copied proxy/supporting files (restore if backup exists, otherwise safe to delete)
       SafeCleanOrRestore(GameDir, BackupsDir, 'OptiScaler.dll', False);
+      SafeCleanOrRestore(GameDir, BackupsDir, 'amdxcffx64.dll', False);
+      SafeCleanOrRestore(GameDir, BackupsDir, 'amdvkffx64.dll', False);
       SafeCleanOrRestore(GameDir, BackupsDir, 'dxgi.dll', False);
       SafeCleanOrRestore(GameDir, BackupsDir, 'winmm.dll', False);
       SafeCleanOrRestore(GameDir, BackupsDir, 'dbghelp.dll', False);

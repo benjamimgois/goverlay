@@ -1804,6 +1804,8 @@ begin
     FileExists(IsolatedHome + '/.local/share/goverlay/gameconfig/global/amdvkffx64.dll'));
   AssertTrue('amdxcffx64.dll copied for 4.1.1b',
     FileExists(IsolatedHome + '/.local/share/goverlay/gameconfig/global/amdxcffx64.dll'));
+  IniContent := ReadFileText(OptiIniPath);
+  AssertTrue('Fsr4Update=auto preserved for driver-DLL 4.1.1b', Pos('Fsr4Update=auto', IniContent) > 0);
 
   // Reload tab and verify index 1 restored
   NavigateOptiScalerTab;
@@ -1817,6 +1819,9 @@ begin
   goverlayform.TriggerAutoSave;
   Content := ReadFileText(VarsPath);
   AssertTrue('fsrversion=4.0.2c persisted in goverlay.vars', Pos('fsrversion=4.0.2c', Content) > 0);
+  SaveOpti;
+  IniContent := ReadFileText(OptiIniPath);
+  AssertTrue('Fsr4Update=false written for pinned SDK 4.0.2c', Pos('Fsr4Update=false', IniContent) > 0);
 
   // Reload tab and verify index 2 restored
   NavigateOptiScalerTab;
@@ -1829,6 +1834,7 @@ begin
   AssertTrue('fsrversion=Latest persisted in goverlay.vars', Pos('fsrversion=Latest', Content) > 0);
   IniContent := ReadFileText(OptiIniPath);
   AssertTrue('FsrAgilitySDKUpgrade=true persisted for Latest', Pos('FsrAgilitySDKUpgrade=true', IniContent) > 0);
+  AssertTrue('Fsr4Update=auto persisted for Latest', Pos('Fsr4Update=auto', IniContent) > 0);
 
   // Reload tab and verify index 0 restored
   NavigateOptiScalerTab;
@@ -1844,6 +1850,32 @@ begin
   end;
   NavigateOptiScalerTab;
   AssertEquals('legacy 4.0.2c INT8 maps to index 2', 2, goverlayform.fsrversionComboBox.ItemIndex);
+
+  // 6. Per-game profile save must preserve fsrversion=4.0.2c and 4.0.2c DLL
+  // even when optiscaler-stable/goverlay.vars carries fsrversion=4.1.1.
+  ForceDirectories(IsolatedHome + '/.local/share/goverlay/optiscaler-stable');
+  SL := TStringList.Create;
+  try
+    SL.Add('OptiScalerVersion=stable-0.9.5');
+    SL.Add('fsrversion=4.1.1');
+    SL.SaveToFile(IsolatedHome + '/.local/share/goverlay/optiscaler-stable/goverlay.vars');
+  finally
+    SL.Free;
+  end;
+  ForceDirectories(IsolatedHome + '/.local/share/goverlay/gameconfig/ControlTest');
+  goverlayform.FActiveGameName := 'ControlTest';
+  try
+    goverlayform.fsrversionComboBox.ItemIndex := 2; // 4.0.2c
+    SaveOpti;
+    VarsPath := IsolatedHome + '/.local/share/goverlay/gameconfig/ControlTest/goverlay.vars';
+    Content := ReadFileText(VarsPath);
+    AssertTrue('per-game fsrversion=4.0.2c preserved after CopyOptiScalerGameFiles',
+      Pos('fsrversion=4.0.2c', Content) > 0);
+    AssertTrue('per-game 4.0.2c DLL matches source',
+      Pos('dummy 4.0.2c', ReadFileText(IsolatedHome + '/.local/share/goverlay/gameconfig/ControlTest/amd_fidelityfx_upscaler_dx12.dll')) > 0);
+  finally
+    goverlayform.FActiveGameName := '';
+  end;
 end;
 
 procedure TGoverlayGuiTests.TestCustomFsrBuildImport;
