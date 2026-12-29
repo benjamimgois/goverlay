@@ -121,6 +121,13 @@ type
     FFilterCounts: array[TGameLibraryFilter] of Integer;
     FCardSources: array of TGameSource;
     FCardNames: TStringList;
+    // Card-to-sidebar fly animation
+    FFlyCardImg: TImage;
+    FFlyTimer: TTimer;
+    FFlyStartTick: QWord;
+    FFlyFromRect, FFlyToRect: TRect;
+    FFlyActive: Boolean;
+    procedure FlyTimerTick(Sender: TObject);
     function  GetLibraryBgColor: TColor;
     procedure InitLibraryHeroAndFilters;
     procedure RebuildLibraryHeroComposite(W, H: Integer);
@@ -194,6 +201,8 @@ type
     procedure RefreshGameCards;
     procedure ReflowGamesGrid;
     procedure UpdateGameCardBadge(const AGameName: string);
+    procedure StartCardFlyAnimation(const AFromRect: TRect);
+    procedure CancelCardFlyAnimation;
     procedure UpdateLibraryHeaderAndFilters;
     procedure ApplyLibraryFilter;
     procedure ApplyTheme;
@@ -368,10 +377,15 @@ begin
   FLibHeroCompW := 0;
   FLibHeroCompH := 0;
   FLibHeroCompTheme := tmDark;
+  FFlyCardImg := nil;
+  FFlyTimer := nil;
+  FFlyActive := False;
 end;
 
 destructor TGamesTabHelper.Destroy;
 begin
+  CancelCardFlyAnimation;
+  FreeAndNil(FFlyTimer);
   CancelPendingGameLoads;
   FreeAndNil(FLibraryHeroCompBmp);
   FreeAndNil(FLibraryHeroBmp);
@@ -4030,12 +4044,123 @@ end;
 
 
 
+procedure TGamesTabHelper.StartCardFlyAnimation(const AFromRect: TRect);
+var
+  ToRect: TRect;
+begin
+  if not Assigned(FForm) then Exit;
+  if (GetEnvironmentVariable('GOVERLAY_TEST') = '1') or
+     (not Assigned(FForm.FGameThumbBmp)) or
+     (FForm.FGameThumbBmp.Width <= 0) or
+     (FForm.FGameThumbBmp.Height <= 0) or
+     (AFromRect.Right <= AFromRect.Left) or
+     (AFromRect.Bottom <= AFromRect.Top) then
+  begin
+    FForm.FGameThumbFlying := False;
+    FForm.goverlayPaintBox.Invalidate;
+    Exit;
+  end;
+
+  ToRect := FForm.GetGameThumbRect(FForm.FGameThumbBmp.Width, FForm.FGameThumbBmp.Height);
+  OffsetRect(ToRect, FForm.goverlayPaintBox.Left, FForm.goverlayPaintBox.Top);
+  if (ToRect.Right <= ToRect.Left) or (ToRect.Bottom <= ToRect.Top) then
+  begin
+    FForm.FGameThumbFlying := False;
+    FForm.goverlayPaintBox.Invalidate;
+    Exit;
+  end;
+
+  if not Assigned(FFlyCardImg) then
+  begin
+    FFlyCardImg := TImage.Create(FForm);
+    FFlyCardImg.Parent := FForm;
+    FFlyCardImg.Stretch := True;
+    FFlyCardImg.Proportional := False;
+    FFlyCardImg.Center := False;
+    FFlyCardImg.AntialiasingMode := amOn;
+    FFlyCardImg.Enabled := False;
+  end;
+
+  if not Assigned(FFlyTimer) then
+  begin
+    FFlyTimer := TTimer.Create(FForm);
+    FFlyTimer.Enabled := False;
+    FFlyTimer.Interval := 14;
+    FFlyTimer.OnTimer := @FlyTimerTick;
+  end;
+
+  FFlyCardImg.Picture.Bitmap.Assign(FForm.FGameThumbBmp);
+  FFlyFromRect := AFromRect;
+  FFlyToRect := ToRect;
+  FFlyStartTick := GetTickCount64;
+  FFlyActive := True;
+  FForm.FGameThumbFlying := True;
+
+  FFlyCardImg.SetBounds(AFromRect.Left, AFromRect.Top,
+    AFromRect.Right - AFromRect.Left, AFromRect.Bottom - AFromRect.Top);
+  FFlyCardImg.Visible := True;
+  FFlyCardImg.BringToFront;
+  FForm.goverlayPaintBox.Invalidate;
+  FFlyTimer.Enabled := True;
+end;
+
+procedure TGamesTabHelper.CancelCardFlyAnimation;
+begin
+  if Assigned(FFlyTimer) then
+    FFlyTimer.Enabled := False;
+  FFlyActive := False;
+  if Assigned(FFlyCardImg) then
+    FFlyCardImg.Visible := False;
+  if Assigned(FForm) then
+  begin
+    FForm.FGameThumbFlying := False;
+    if Assigned(FForm.goverlayPaintBox) then
+      FForm.goverlayPaintBox.Invalidate;
+  end;
+end;
+
+procedure TGamesTabHelper.FlyTimerTick(Sender: TObject);
+const
+  FLY_DURATION_MS = 230;
+var
+  T, Ease: Double;
+  L, TopY, W, H: Integer;
+begin
+  if (not FFlyActive) or (not Assigned(FFlyCardImg)) or (not Assigned(FForm)) then
+  begin
+    CancelCardFlyAnimation;
+    Exit;
+  end;
+
+  T := (GetTickCount64 - FFlyStartTick) / FLY_DURATION_MS;
+  if T >= 1.0 then
+  begin
+    CancelCardFlyAnimation;
+    Exit;
+  end;
+
+  // Smooth cubic ease-out
+  Ease := 1.0 - Power(1.0 - T, 3);
+  L    := Round(FFlyFromRect.Left   + (FFlyToRect.Left   - FFlyFromRect.Left)   * Ease);
+  TopY := Round(FFlyFromRect.Top    + (FFlyToRect.Top    - FFlyFromRect.Top)    * Ease);
+  W    := Max(4, Round((FFlyFromRect.Right  - FFlyFromRect.Left) +
+                       ((FFlyToRect.Right   - FFlyToRect.Left) -
+                        (FFlyFromRect.Right - FFlyFromRect.Left)) * Ease));
+  H    := Max(4, Round((FFlyFromRect.Bottom - FFlyFromRect.Top) +
+                       ((FFlyToRect.Bottom  - FFlyToRect.Top) -
+                        (FFlyFromRect.Bottom - FFlyFromRect.Top)) * Ease));
+  FFlyCardImg.SetBounds(L, TopY, W, H);
+  FFlyCardImg.BringToFront;
+end;
+
 procedure TGamesTabHelper.GameCardClick(Sender: TObject);
 var
   Panel: TPanel;
   GameName, GameCfgDir, BGTemplate: string;
   Lines: TStringList;
   p: Integer;
+  StartPt: TPoint;
+  StartRect: TRect;
 begin
   with FForm do
   begin
@@ -4043,6 +4168,11 @@ begin
   else if Sender is TImage then Panel := TPanel(TImage(Sender).Parent)
   else if Sender is TLabel then Panel := TPanel(TLabel(Sender).Parent)
   else Exit;
+
+  // Capture the card's current position in form coordinates before ShowGameHub
+  // hides the library grid.
+  StartPt := FForm.ScreenToClient(Panel.ClientToScreen(Point(0, 0)));
+  StartRect := Bounds(StartPt.X, StartPt.Y, Panel.Width, Panel.Height);
 
   // Extract game name, AppID, and install path from card hint
   FActiveGameAppId := '';
@@ -4076,6 +4206,7 @@ begin
   FLoadingConfig := True;
   try
   FActiveGameName := GameName;
+  FGameThumbFlying := True;
   ShowGameThumb(Panel);
   LoadGameToggleStates;
 
@@ -4156,6 +4287,7 @@ begin
     TGameHubHelper(FGameHubHelper).ShowGameHub(Panel)
   else
     mangohudLabelClick(nil);
+  StartCardFlyAnimation(StartRect);
   FLoadingConfig := True;
   finally
     FLoadingConfig := False;

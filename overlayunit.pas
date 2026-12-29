@@ -1399,6 +1399,7 @@ type
     FFloatingToast:     TFloatingToast;           // floating warning/error toast overlay
     FFloatingProgress:  TFloatingProgressBanner;  // floating download progress banner
     FGameThumbBmp:      TBitmap;              // game cover drawn on the sidebar paintbox
+    FGameThumbFlying:   Boolean;              // true while card cover is flying into sidebar slot
     FGlobalThumbPng:    TPortableNetworkGraphic; // global-config icon (white, transparent)
     FGameCardMenu: TPopupMenu;      // right-click context menu for game cards
     FRemoveFoldersMenu: TPopupMenu;  // right-click context menu for Add Non-Steam Folder card
@@ -1615,6 +1616,7 @@ type
     procedure UpdateGameContextLabel;
     procedure PreviewBtnClick(Sender: TObject);
     procedure HideGameThumb;
+    function  GetGameThumbRect(ABmpW, ABmpH: Integer): TRect;
     procedure ApplyCardBrightness(ACard: TPanel; BrightFactor: Integer);
     procedure HoverTimerTick(Sender: TObject);
     function ParseAcfValue(const AContent, AKey: string): string;
@@ -2390,6 +2392,41 @@ begin
   P.Canvas.FillRect(Rect(0, 0, P.Width, P.Height));
 end;
 
+function Tgoverlayform.GetGameThumbRect(ABmpW, ABmpH: Integer): TRect;
+const
+  THUMB_MARGIN = 8;
+  THUMB_GAP    = 12;
+var
+  TWidth, THeight: Integer;
+  ThumbY, ThumbW, ThumbH: Integer;
+  AvailH, IconTop: Integer;
+begin
+  Result := Rect(0, 0, 0, 0);
+  if (Length(FNavItems) = 0) or (ABmpW <= 0) or (ABmpH <= 0) then Exit;
+
+  TWidth  := goverlayPaintBox.Width;
+  THeight := goverlayPaintBox.Height;
+
+  ThumbY := (FNavItems[High(FNavItems)].Top - goverlayPaintBox.Top)
+            + FNavItems[High(FNavItems)].Height + THUMB_GAP;
+  ThumbH := (THeight - 52) - ThumbY - THUMB_GAP;
+  if ThumbH < 4 then ThumbH := 4;
+  ThumbW := TWidth - THUMB_MARGIN * 2;
+  if ThumbW < 4 then ThumbW := 4;
+
+  if ThumbW * ABmpH div ABmpW > ThumbH then
+    ThumbW := ThumbH * ABmpW div ABmpH;
+  ThumbH := ThumbW * ABmpH div ABmpW;
+
+  AvailH := (THeight - 52) - ThumbY - THUMB_GAP;
+  IconTop := ThumbY + (AvailH - ThumbH) div 2;
+  if IconTop < ThumbY then IconTop := ThumbY;
+
+  Result := Rect(
+    (TWidth - ThumbW) div 2, IconTop,
+    (TWidth - ThumbW) div 2 + ThumbW, IconTop + ThumbH);
+end;
+
 procedure Tgoverlayform.goverlayPaintBoxPaint(Sender: TObject);
 const
   THUMB_MARGIN = 8;
@@ -2453,18 +2490,12 @@ begin
 
     if Assigned(FGameThumbBmp) and (FGameThumbBmp.Width > 0) then
     begin
-      // Game cover: preserve aspect ratio, scale to fit
-      if ThumbW * FGameThumbBmp.Height div FGameThumbBmp.Width > ThumbH then
-        ThumbW := ThumbH * FGameThumbBmp.Width div FGameThumbBmp.Height;
-      ThumbH := ThumbW * FGameThumbBmp.Height div FGameThumbBmp.Width;
-      // Vertically center within available slot
-      AvailH := (THeight - 52) - ThumbY - THUMB_GAP;
-      IconTop := ThumbY + (AvailH - ThumbH) div 2;
-      if IconTop < ThumbY then IconTop := ThumbY;
-      ThumbDst := Rect(
-        (TWidth - ThumbW) div 2, IconTop,
-        (TWidth - ThumbW) div 2 + ThumbW, IconTop + ThumbH);
-      goverlayPaintBox.Canvas.StretchDraw(ThumbDst, FGameThumbBmp);
+      // While the clicked card is flying into this slot, leave the slot empty.
+      if not FGameThumbFlying then
+      begin
+        ThumbDst := GetGameThumbRect(FGameThumbBmp.Width, FGameThumbBmp.Height);
+        goverlayPaintBox.Canvas.StretchDraw(ThumbDst, FGameThumbBmp);
+      end;
     end
     else if Assigned(FGlobalThumbPng) and (FGlobalThumbPng.Width > 0)
          and (FNavActive > 0) then
@@ -9809,6 +9840,8 @@ begin
   DbgLog('  FormResize BEGIN');
   if Assigned(FTabAnimator) then
     FTabAnimator.CancelAndSnap;
+  if Assigned(FGamesHelper) then
+    TGamesTabHelper(FGamesHelper).CancelCardFlyAnimation;
   NavW     := goverlayPaintBox.Width;
   ContentW := Max(1, Self.ClientWidth - NavW);
   ContentH := Max(1, Self.ClientHeight);   // always reliable in FormResize
@@ -12434,6 +12467,8 @@ begin
 end;
 procedure Tgoverlayform.HideGameThumb;
 begin
+  if Assigned(FGamesHelper) then
+    TGamesTabHelper(FGamesHelper).CancelCardFlyAnimation;
   LoadGlobalThumb;
 end;
 
