@@ -44,10 +44,9 @@ type
     procedure SettingsBtnClick(Sender: TObject);
     procedure CubeAutoLaunchMenuItemClick(Sender: TObject);
     
-    procedure BuildNavToolToggles;
-    procedure BuildSmallToggleImages;
-    procedure NavToolToggleClick(Sender: TObject);
-    procedure UpdateNavToolToggleVisibility(AShowLabels: Boolean);
+    procedure BuildNavStatusDots;
+    procedure UpdateNavStatusDots(AShowLabels: Boolean);
+    procedure UpdateGamesNavItemCaption;
     procedure LoadGameToggleStates;
     function  GetGameToolEnabled(const AGameName: string; AToolIdx: Integer): Boolean;
     procedure SetGameToolEnabled(const AGameName: string; AToolIdx: Integer; AEnabled: Boolean);
@@ -98,7 +97,7 @@ procedure TSidebarNavHelper.BuildNavRail;
 const
   // Item definitions: (unicode icon, caption, top offset)
   ITEMS: array[0..4] of record Icon, Caption: string; end = (
-    (Icon: '󰊴'; Caption: 'Games'),
+    (Icon: '󰊴'; Caption: 'Library'),
     (Icon: '󱁥'; Caption: 'MangoHud'),
     (Icon: '󰏘'; Caption: 'Post processing'),
     (Icon: '󰋮'; Caption: 'Upscalers'),
@@ -334,9 +333,9 @@ begin
     FForm.FNavLabels[i]     := CaptionLbl;
   end;
 
-  // Build per-tool toggle buttons (game mode only)
-  BuildNavToolToggles;
-  BuildSmallToggleImages;
+  // Build passive per-tool status dots (read-only indicators)
+  BuildNavStatusDots;
+  UpdateGamesNavItemCaption;
 
   // Apply persisted collapsed state (no animation on startup)
   if FForm.FNavCollapsed then
@@ -526,173 +525,90 @@ begin
   end;
 end;
 
-procedure TSidebarNavHelper.BuildNavToolToggles;
+procedure TSidebarNavHelper.BuildNavStatusDots;
 const
-  BTN_SIZE = 32;
+  DOT_SIZE = 8;
 var
   i: Integer;
-  Btn: TSpeedButton;
+  Dot: TShape;
 begin
   for i := 0 to 3 do
   begin
     FForm.FNavToolEnabled[i] := True;
-    Btn := TSpeedButton.Create(FForm);
-    Btn.Parent    := FForm.FNavItems[i + 1];  // offset by 1: Games is at index 0
-    Btn.SetBounds(162, (NAV_ITEM_H - BTN_SIZE) div 2, BTN_SIZE, BTN_SIZE);
-    Btn.Flat      := True;
-    Btn.Caption   := '';
-    Btn.Images    := FForm.globalbuttonImageList;
-    Btn.ImageIndex := 1;  // 1 = ON
-    Btn.Cursor    := crHandPoint;
-    Btn.Tag       := i;
-    Btn.OnClick   := @FForm.NavToolToggleClick;
-    Btn.Visible   := False;
-    FForm.FNavToolBtns[i] := Btn;
+    Dot := TShape.Create(FForm);
+    Dot.Parent      := FForm.FNavItems[i + 1];  // offset by 1: Games is at index 0
+    Dot.Shape       := stCircle;
+    Dot.SetBounds(NAV_W_EXPANDED - 22, (NAV_ITEM_H - DOT_SIZE) div 2, DOT_SIZE, DOT_SIZE);
+    Dot.Brush.Color := RGBToColor(76, 217, 100);
+    Dot.Pen.Color   := RGBToColor(76, 217, 100);
+    Dot.Cursor      := crHandPoint;
+    Dot.Tag         := i + 1;
+    Dot.OnClick     := @FForm.NavItemClick;
+    Dot.OnMouseEnter := @FForm.NavItemMouseEnter;
+    Dot.OnMouseLeave := @FForm.NavItemMouseLeave;
+    Dot.Visible     := False;
+    FForm.FNavStatusDots[i] := Dot;
   end;
 end;
 
-procedure TSidebarNavHelper.BuildSmallToggleImages;
-var
-  SrcBmp, DstBmp: TBitmap;
-  i: Integer;
-begin
-  if Assigned(FForm.FNavToolImgListSmall) then
-    FreeAndNil(FForm.FNavToolImgListSmall);
-
-  FForm.FNavToolImgListSmall := TImageList.Create(FForm);
-  FForm.FNavToolImgListSmall.Width  := 20;
-  FForm.FNavToolImgListSmall.Height := 9;
-
-  for i := 0 to 1 do
-  begin
-    SrcBmp := TBitmap.Create;
-    try
-      SrcBmp.Width  := FForm.globalbuttonImageList.Width;
-      SrcBmp.Height := FForm.globalbuttonImageList.Height;
-      SrcBmp.Canvas.Brush.Color := clFuchsia;
-      SrcBmp.Canvas.FillRect(0, 0, SrcBmp.Width, SrcBmp.Height);
-      FForm.globalbuttonImageList.Draw(SrcBmp.Canvas, 0, 0, i);
-
-      DstBmp := TBitmap.Create;
-      try
-        DstBmp.Width  := 20;
-        DstBmp.Height := 9;
-        DstBmp.Canvas.Brush.Color := clFuchsia;
-        DstBmp.Canvas.FillRect(0, 0, DstBmp.Width, DstBmp.Height);
-        DstBmp.Canvas.StretchDraw(Rect(0, 0, 20, 9), SrcBmp);
-        FForm.FNavToolImgListSmall.AddMasked(DstBmp, clFuchsia);
-      finally
-        DstBmp.Free;
-      end;
-    finally
-      SrcBmp.Free;
-    end;
-  end;
-end;
-
-procedure TSidebarNavHelper.NavToolToggleClick(Sender: TObject);
+procedure TSidebarNavHelper.UpdateNavStatusDots(AShowLabels: Boolean);
 const
-  // Section names: two of them cover more than one tool
-  TOOL_NAMES: array[0..3] of string = ('MangoHud', 'Post processing', 'Upscalers', 'Tweaks');
+  DOT_SIZE = 8;
 var
-  Idx: Integer;
-  NewEnabled: Boolean;
-  GameCfgDir, ToolName, ActionStr, Msg: string;
-  ConfigFiles: array[0..2] of string;
+  i: Integer;
+  DotLeft, DotTop, NavW: Integer;
 begin
-  Idx        := (Sender as TSpeedButton).Tag;
-  NewEnabled := not FForm.FNavToolEnabled[Idx];
-  FForm.FNavToolEnabled[Idx] := NewEnabled;
-  // ImageIndex 1 = ON (green), 0 = OFF (red)
-  FForm.FNavToolBtns[Idx].ImageIndex := IfThen(NewEnabled, 1, 0);
+  NavW := FForm.goverlayPaintBox.Width;
+  for i := 0 to 3 do
+    if Assigned(FForm.FNavStatusDots[i]) then
+    begin
+      if AShowLabels then
+      begin
+        DotLeft := Max(1, NavW - 22);
+        DotTop  := (NAV_ITEM_H - DOT_SIZE) div 2;
+      end
+      else
+      begin
+        DotLeft := (NavW div 2) + 12;
+        DotTop  := (NAV_ITEM_H - 32) div 2;
+      end;
+      FForm.FNavStatusDots[i].SetBounds(DotLeft, DotTop, DOT_SIZE, DOT_SIZE);
+      FForm.FNavStatusDots[i].Visible := FForm.FNavToolEnabled[i];
+      FForm.FNavStatusDots[i].BringToFront;
+    end;
+end;
 
-  if FForm.FActiveGameName <> '' then
+procedure TSidebarNavHelper.UpdateGamesNavItemCaption;
+var
+  NewCaption, NewHint: string;
+begin
+  if Length(FForm.FNavLabels) = 0 then Exit;
+  if (FForm.FActiveGameName <> '') and (FForm.FNavActive > 0) then
   begin
-    FForm.EnsureActiveGameProfilePromoted;
-    SetGameToolEnabled(FForm.FActiveGameName, Idx, NewEnabled);
-    GameCfgDir := FForm.GetGameConfigDir(FForm.FActiveGameName);
-    // Ensure conditional export lines exist in the fgmod for tools that need them.
-    // The GOVERLAY_X flag (set above) controls whether each line actually runs.
-    if Idx = 0 then
-      FForm.PatchGameFGModConditionalExport(GameCfgDir + 'fgmod',
-        '[[ "$GOVERLAY_MANGOHUD" == "1" ]] && export MANGOHUD=1',
-        'MANGOHUD=1');
-    if Idx = 1 then
-    begin
-      FForm.PatchGameFGModConditionalExport(GameCfgDir + 'fgmod',
-        '[[ "$GOVERLAY_VKBASALT" == "1" ]] && export ENABLE_VKBASALT=1',
-        'ENABLE_VKBASALT=1');
-      FForm.PatchGameFGModConditionalExport(GameCfgDir + 'fgmod',
-        '[[ "$GOVERLAY_VKSUMI" == "1" ]] && export ENABLE_VKSUMI=1',
-        'ENABLE_VKSUMI=1');
-    end;
-    // OptiScaler toggle updates wine DLL overrides and seeds template files if enabled
-    if Idx = 2 then
-    begin
-      FForm.PatchGameFGModWineDllOverrides(GameCfgDir + 'fgmod', NewEnabled);
-      if NewEnabled then
-        CopyOptiScalerGameFiles(GameCfgDir);
-    end;
+    NewCaption := 'Game Hub';
+    NewHint    := 'Return to ' + FForm.FActiveGameName + ' Profile Hub';
   end
   else
   begin
-    SetGameToolEnabled('', Idx, NewEnabled);
-    if NewEnabled and (Idx = 2) then
-      CopyOptiScalerGameFiles(FForm.GetGameConfigDir(''));
+    NewCaption := 'Library';
+    NewHint    := 'Games Library';
   end;
-  ApplyToolEnabledState(Idx, NewEnabled);
-
-  if (Idx >= 0) and (Idx <= 3) then ToolName := TOOL_NAMES[Idx] else ToolName := 'Tool';
-  if NewEnabled then ActionStr := 'enabled' else ActionStr := 'disabled';
-
-  if FForm.FActiveGameName <> '' then
-    Msg := Format('%s %s for %s', [ToolName, ActionStr, FForm.FActiveGameName])
-  else
-    Msg := Format('%s %s globally', [ToolName, ActionStr]);
-
-  SendNotification('Goverlay', Msg, GetIconFile());
-  FForm.ShowStatusMessage(Msg);
-  if NewEnabled and ((Idx = 1) or (Idx = 2)) then
-    FForm.WarnIfVkSumiLsfgConflict;
-end;
-
-procedure TSidebarNavHelper.UpdateNavToolToggleVisibility(AShowLabels: Boolean);
-const
-  BTN_FULL   = 32;  // button size in expanded mode
-  BTN_SMALL  = 20;  // button size in collapsed mode
-  ICON_TOP_C = 8;   // icon top offset in collapsed mode (shifted up to make room)
-var
-  i: Integer;
-  ShouldShow: Boolean;
-  BtnLeft, BtnTop, BtnW: Integer;
-begin
-  ShouldShow := FForm.FNavActive > 0;
-  for i := 0 to 3 do
-    if Assigned(FForm.FNavToolBtns[i]) then
-    begin
-      if ShouldShow then
-      begin
-        if AShowLabels then
-        begin
-          // Expanded: full-size button on the right side of the nav item
-          BtnW    := BTN_FULL;
-          BtnLeft := 162;
-          BtnTop  := (NAV_ITEM_H - BtnW) div 2;
-          FForm.FNavToolBtns[i].Images := FForm.globalbuttonImageList;
-        end
-        else
-        begin
-          // Collapsed: small button below the icon, horizontally centred
-          BtnW    := BTN_SMALL;
-          BtnLeft := (NAV_W_COLLAPSED - BtnW) div 2;
-          BtnTop  := ICON_TOP_C + NAV_ICON_SIZE + 4;
-          if Assigned(FForm.FNavToolImgListSmall) then
-            FForm.FNavToolBtns[i].Images := FForm.FNavToolImgListSmall;
-        end;
-        FForm.FNavToolBtns[i].SetBounds(BtnLeft, BtnTop, BtnW, BtnW);
-      end;
-      FForm.FNavToolBtns[i].Visible := ShouldShow;
-    end;
+  if Assigned(FForm.FNavLabels[0]) then
+  begin
+    FForm.FNavLabels[0].Caption  := NewCaption;
+    FForm.FNavLabels[0].Hint     := NewHint;
+    FForm.FNavLabels[0].ShowHint := True;
+  end;
+  if (Length(FForm.FNavItems) > 0) and Assigned(FForm.FNavItems[0]) then
+  begin
+    FForm.FNavItems[0].Hint     := NewHint;
+    FForm.FNavItems[0].ShowHint := True;
+  end;
+  if (Length(FForm.FNavImgIcons) > 0) and Assigned(FForm.FNavImgIcons[0]) then
+  begin
+    FForm.FNavImgIcons[0].Hint     := NewHint;
+    FForm.FNavImgIcons[0].ShowHint := True;
+  end;
 end;
 
 procedure TSidebarNavHelper.LoadGameToggleStates;
@@ -709,11 +625,7 @@ begin
     FForm.FNavToolEnabled[3] := GetGameToolEnabled('', 3);
     
     for i := 0 to 3 do
-    begin
-      if Assigned(FForm.FNavToolBtns[i]) then
-        FForm.FNavToolBtns[i].ImageIndex := IfThen(FForm.FNavToolEnabled[i], 1, 0);
       ApplyToolEnabledState(i, FForm.FNavToolEnabled[i]);
-    end;
     ApplyNavWidth(IfThen(FForm.FNavCollapsed, NAV_W_COLLAPSED, NAV_W_EXPANDED));
     Exit;
   end;
@@ -724,11 +636,8 @@ begin
     else
       ToolOn := GetGameToolEnabled(FForm.FActiveGameName, i);
     FForm.FNavToolEnabled[i] := ToolOn;
-    if Assigned(FForm.FNavToolBtns[i]) then
-      FForm.FNavToolBtns[i].ImageIndex := IfThen(ToolOn, 1, 0);
     ApplyToolEnabledState(i, ToolOn);
   end;
-  // Update visibility, button size/position, and icon vertical position
   ApplyNavWidth(IfThen(FForm.FNavCollapsed, NAV_W_COLLAPSED, NAV_W_EXPANDED));
 end;
 
@@ -844,60 +753,59 @@ end;
 
 procedure TSidebarNavHelper.ApplyToolEnabledState(AToolIdx: Integer; AEnabled: Boolean);
 begin
+  // Tool configuration tabs stay editable even when the category is disabled in
+  // the active profile; ON/OFF toggling is concentrated in the Profile Hub.
+  // Only intra-tab dependency rules are enforced here.
   case AToolIdx of
-    0: // MangoHud spans several tab sheets (Classic + Next)
+    0:
     begin
-      FForm.SetControlTreeEnabled(FForm.presetTabSheet,       AEnabled);
-      FForm.SetControlTreeEnabled(FForm.visualTabSheet,        AEnabled);
-      FForm.SetControlTreeEnabled(FForm.performanceTabSheet,   AEnabled);
-      FForm.SetControlTreeEnabled(FForm.metricsTabSheet,       AEnabled);
-      FForm.SetControlTreeEnabled(FForm.extrasTabSheet,        AEnabled);
+      FForm.SetControlTreeEnabled(FForm.presetTabSheet,       True);
+      FForm.SetControlTreeEnabled(FForm.visualTabSheet,        True);
+      FForm.SetControlTreeEnabled(FForm.performanceTabSheet,   True);
+      FForm.SetControlTreeEnabled(FForm.metricsTabSheet,       True);
+      FForm.SetControlTreeEnabled(FForm.extrasTabSheet,        True);
       if Assigned(FForm.benchmarksTabSheet) then
-        FForm.SetControlTreeEnabled(FForm.benchmarksTabSheet,  AEnabled);
+        FForm.SetControlTreeEnabled(FForm.benchmarksTabSheet,  True);
       if Assigned(FForm.nextPresetTabSheet) then
-        FForm.SetControlTreeEnabled(FForm.nextPresetTabSheet, AEnabled);
+        FForm.SetControlTreeEnabled(FForm.nextPresetTabSheet, True);
       if Assigned(FForm.nextDesignerTabSheet) then
-        FForm.SetControlTreeEnabled(FForm.nextDesignerTabSheet, AEnabled);
+        FForm.SetControlTreeEnabled(FForm.nextDesignerTabSheet, True);
       if Assigned(FForm.nextSettingsTabSheet) then
-        FForm.SetControlTreeEnabled(FForm.nextSettingsTabSheet, AEnabled);
+        FForm.SetControlTreeEnabled(FForm.nextSettingsTabSheet, True);
     end;
     1:
     begin
       if Assigned(FForm.reshadeTabSheet) then
-        FForm.SetControlTreeEnabled(FForm.reshadeTabSheet,     AEnabled);
-      FForm.SetControlTreeEnabled(FForm.vkbasaltTabsheet,    AEnabled);
-      FForm.SetControlTreeEnabled(FForm.vksumiTabSheet,      AEnabled);
+        FForm.SetControlTreeEnabled(FForm.reshadeTabSheet,     True);
+      FForm.SetControlTreeEnabled(FForm.vkbasaltTabsheet,    True);
+      FForm.SetControlTreeEnabled(FForm.vksumiTabSheet,      True);
     end;
     2:
     begin
-      FForm.SetControlTreeEnabled(FForm.optiscalertabsheet,  AEnabled);
+      FForm.SetControlTreeEnabled(FForm.optiscalertabsheet,  True);
       if Assigned(FForm.losslessScalingTabSheet) then
-        FForm.SetControlTreeEnabled(FForm.losslessScalingTabSheet, AEnabled);
+        FForm.SetControlTreeEnabled(FForm.losslessScalingTabSheet, True);
       if Assigned(FForm.frameLimiterTabSheet) then
       begin
-        // Keep Presets card clickable so users can re-enable vkNemu after selecting OFF
         if Assigned(FForm.FFrameLimiterParamsCard) then
-          FForm.SetControlTreeEnabled(FForm.FFrameLimiterParamsCard, AEnabled);
+          FForm.SetControlTreeEnabled(FForm.FFrameLimiterParamsCard, True);
         if Assigned(FForm.FFrameLimiterHeaderCard) then
           FForm.SetControlTreeEnabled(FForm.FFrameLimiterHeaderCard, True);
       end;
-      if AEnabled then
+      if Assigned(FForm.nvidiaRadioButton) and FForm.nvidiaRadioButton.Checked then
       begin
-        if Assigned(FForm.nvidiaRadioButton) and FForm.nvidiaRadioButton.Checked then
+        if Assigned(FForm.spoofCheckBox) then FForm.spoofCheckBox.Enabled := False;
+        if Assigned(FForm.forcereflexCheckBox) then FForm.forcereflexCheckBox.Enabled := False;
+        if Assigned(FForm.reflexComboBox) then FForm.reflexComboBox.Enabled := False;
+      end
+      else if Assigned(FForm.mesaRadioButton) and FForm.mesaRadioButton.Checked then
+      begin
+        if Assigned(FForm.spoofCheckBox) then FForm.spoofCheckBox.Enabled := True;
+        if Assigned(FForm.forcereflexCheckBox) then
         begin
-          if Assigned(FForm.spoofCheckBox) then FForm.spoofCheckBox.Enabled := False;
-          if Assigned(FForm.forcereflexCheckBox) then FForm.forcereflexCheckBox.Enabled := False;
-          if Assigned(FForm.reflexComboBox) then FForm.reflexComboBox.Enabled := False;
-        end
-        else if Assigned(FForm.mesaRadioButton) and FForm.mesaRadioButton.Checked then
-        begin
-          if Assigned(FForm.spoofCheckBox) then FForm.spoofCheckBox.Enabled := True;
-          if Assigned(FForm.forcereflexCheckBox) then
-          begin
-            FForm.forcereflexCheckBox.Enabled := True;
-            if Assigned(FForm.reflexComboBox) then
-              FForm.reflexComboBox.Enabled := FForm.forcereflexCheckBox.Checked;
-          end;
+          FForm.forcereflexCheckBox.Enabled := True;
+          if Assigned(FForm.reflexComboBox) then
+            FForm.reflexComboBox.Enabled := FForm.forcereflexCheckBox.Checked;
         end;
       end;
       if Assigned(FForm.noneUpscalerRadioButton) and FForm.noneUpscalerRadioButton.Checked then
@@ -913,15 +821,15 @@ begin
       end;
       if Assigned(FForm.dlssenablerToggleBtn) then FForm.dlssenablerToggleBtn.Enabled := False;
     end;
-    3: begin
-         FForm.SetControlTreeEnabled(FForm.tweaksTabSheet, AEnabled);
-         if Assigned(FForm.launchArgsTabSheet) then
-           FForm.SetControlTreeEnabled(FForm.launchArgsTabSheet, AEnabled);
-       end;
+    3:
+    begin
+      FForm.SetControlTreeEnabled(FForm.tweaksTabSheet, True);
+      if Assigned(FForm.launchArgsTabSheet) then
+        FForm.SetControlTreeEnabled(FForm.launchArgsTabSheet, True);
+    end;
   end;
-  // Disable Save when the toggled tool owns the currently visible tab
   if ActiveToolIndex = AToolIdx then
-    SetSaveBtnEnabled(AEnabled);
+    SetSaveBtnEnabled(True);
 end;
 
 function TSidebarNavHelper.ActiveToolIndex: Integer;
@@ -1668,6 +1576,7 @@ begin
     FForm.StartCube
   else
     FForm.StopCube;
+  UpdateGamesNavItemCaption;
   ApplyNavWidth(IfThen(FForm.FNavCollapsed, NAV_W_COLLAPSED, NAV_W_EXPANDED));
   DbgLog(Format('  SetNavActive(%d) END', [AIndex]));
 end;
@@ -1860,25 +1769,20 @@ begin
     FForm.FNavIndicators[i].Visible := (i = FForm.FNavActive) and ShowLabels;
     FForm.FNavIndicators[i].SetBounds(8, 16, 3, NAV_ITEM_H - 32);
     FForm.FNavIcons[i].Left    := IfThen(ShowLabels, 18, (AWidth - NAV_ICON_SIZE) div 2);
-    // In collapsed+game mode the button sits below the icon, so shift icon up
-    FForm.FNavIcons[i].Top     := IfThen(ShowLabels or (FForm.FActiveGameName = ''),
-                              (NAV_ITEM_H - NAV_ICON_SIZE) div 2, 8);
+    FForm.FNavIcons[i].Top     := (NAV_ITEM_H - NAV_ICON_SIZE) div 2;
     if Assigned(FForm.FNavImgIcons[i]) then
     begin
       FForm.FNavImgIcons[i].Left   := IfThen(ShowLabels, 18, (AWidth - 32) div 2);
-      FForm.FNavImgIcons[i].Top    := IfThen(ShowLabels or (FForm.FActiveGameName = ''),
-                                       (NAV_ITEM_H - 32) div 2, 4);
+      FForm.FNavImgIcons[i].Top    := (NAV_ITEM_H - 32) div 2;
       FForm.FNavImgIcons[i].Width  := 32;
       FForm.FNavImgIcons[i].Height := 32;
     end;
     FForm.FNavLabels[i].Left    := 54;
-    FForm.FNavLabels[i].Width   := 104;
+    FForm.FNavLabels[i].Width   := Max(1, AWidth - 82);
     FForm.FNavLabels[i].Visible := ShowLabels;
   end;
 
-  // Show/hide the Games↔Tools separator section
-
-  UpdateNavToolToggleVisibility(ShowLabels);
+  UpdateNavStatusDots(ShowLabels);
 
   FForm.FNavToggleBtn.Left := IfThen(ShowLabels, AWidth - 28, AWidth - 26);
   FForm.FNavToggleBtn.Top  := IfThen(ShowLabels, 68, 56);

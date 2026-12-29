@@ -1474,7 +1474,7 @@ begin
       if Assigned(MainForm.FVkPipelineCard) then MainForm.SetControlTreeEnabled(MainForm.FVkPipelineCard, True);
       if Assigned(MainForm.FVkToggleCard) then MainForm.SetControlTreeEnabled(MainForm.FVkToggleCard, True);
       if IsPostProcessingActive then
-        MainForm.SetSaveBtnEnabled(MainForm.FNavToolEnabled[1]);
+        MainForm.SetSaveBtnEnabled(True);
     end;
   end
   else if FSelectedMethod = rmReshade then
@@ -1502,7 +1502,7 @@ begin
         MainForm.FReshadeMissingBanner.Visible := False;
     end;
     if IsPostProcessingActive then
-      MainForm.SetSaveBtnEnabled(MainForm.FNavToolEnabled[1]);
+      MainForm.SetSaveBtnEnabled(True);
   end
   else
   begin
@@ -1511,7 +1511,7 @@ begin
     if Assigned(MainForm.FReshadeMissingBanner) then
       MainForm.FReshadeMissingBanner.Visible := False;
     if IsPostProcessingActive then
-      MainForm.SetSaveBtnEnabled(MainForm.FNavToolEnabled[1]);
+      MainForm.SetSaveBtnEnabled(True);
   end;
 
   if Assigned(FScrollBox) then

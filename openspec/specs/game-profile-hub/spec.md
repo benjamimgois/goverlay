@@ -28,6 +28,10 @@ The system SHALL switch to the Global context and display the Profile Hub config
 - **WHEN** the user is on a tool configuration tab and clicks the bottom active-context thumbnail in the sidebar
 - **THEN** the system navigates back to the Profile Hub for the currently active context (selected game or Global).
 
+#### Scenario: User clicks Game Hub in the sidebar from a per-game tool tab
+- **WHEN** the user is on a tool configuration tab while configuring a selected game and clicks sidebar item 0 (`Game Hub`)
+- **THEN** the system navigates back to that game's Profile Hub without leaving game mode.
+
 ### Requirement: Hero Banner Artwork Resolution and Fallback
 The system SHALL resolve hero banner artwork by context: bundled Goverlay artwork in Global mode, Steam `library_hero.jpg` (local cache, then disk-cached CDN download) for Steam games, and a zoomed, blurred cover backdrop with a dark gradient overlay for non-Steam games or missing heroes.
 
@@ -44,11 +48,11 @@ The system SHALL resolve hero banner artwork by context: bundled Goverlay artwor
 - **THEN** the system ignores the stale download result and does not overwrite the currently displayed hero banner.
 
 ### Requirement: Granular Tool Summary Rows with Quick Toggles and Direct Navigation
-The system SHALL display section-grouped Hub rows: **Monitoring** (MangoHud), **Upscaling, Frame Gen & Limiter** (Upscaler, monochrome-icon Frame Generation, vkNemu Frame Limiter), **Post-Processing** (mutually exclusive ReShade/vkBasalt/vkPost plus independent vkSumi), and **System & Environment** (Environment Variables & Proton). Disabled modules SHALL be hidden, and sidebar indicators SHALL include `GOVERLAY_VKNEMU` (Upscalers) and `GOVERLAY_VKSUMI` (Post processing).
+The system SHALL serve as the primary ON/OFF control surface for profile tools, displaying section-grouped Hub rows: **Monitoring** (MangoHud), **Upscaling, Frame Gen & Limiter** (Upscaler, monochrome-icon Frame Generation, vkNemu Frame Limiter), **Post-Processing** (mutually exclusive ReShade/vkBasalt/vkPost plus independent vkSumi), and **System & Environment** (Environment Variables & Proton). Disabled modules SHALL be hidden, and passive sidebar status dots SHALL include `GOVERLAY_VKNEMU` (Upscalers) and `GOVERLAY_VKSUMI` (Post processing).
 
 #### Scenario: User toggles a tool from the Hub
 - **WHEN** the user clicks the quick toggle switch on a tool row (e.g., Frame Generation, Post-Processing, or vkSumi)
-- **THEN** the system updates the corresponding flag in `bgmod.conf`, refreshes the row summary, synchronizes the sidebar aggregate indicator (including `GOVERLAY_VKNEMU` for Upscalers and `GOVERLAY_VKSUMI` for Post processing) and in-place card badge, and does NOT navigate away from the Hub.
+- **THEN** the system updates the corresponding flag in `bgmod.conf`, refreshes the row summary, synchronizes the passive sidebar status dot (including `GOVERLAY_VKNEMU` for Upscalers and `GOVERLAY_VKSUMI` for Post processing) and in-place card badge, and does NOT navigate away from the Hub.
 
 #### Scenario: User clicks a tool row to customize it
 - **WHEN** the user clicks the body of a tool row outside its quick toggle switch

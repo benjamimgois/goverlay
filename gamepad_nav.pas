@@ -1209,9 +1209,6 @@ begin
 end;
 
 function TGamepadNavManager.HandleQuickToggle: Boolean;
-var
-  GF: Tgoverlayform;
-  i: Integer;
 begin
   Result := False;
   if Assigned(CurrentFocus) and (CurrentFocus is TToggleSwitch) and
@@ -1223,19 +1220,7 @@ begin
     Exit(True);
   end;
 
-  if Assigned(FMainForm) and (FMainForm is Tgoverlayform) then
-  begin
-    GF := Tgoverlayform(FMainForm);
-    for i := 1 to High(GF.FNavItems) do
-    begin
-      if (CurrentFocus = GF.FNavItems[i]) and (i - 1 <= High(GF.FNavToolBtns)) and
-         Assigned(GF.FNavToolBtns[i - 1]) and GF.FNavToolBtns[i - 1].Visible then
-      begin
-        GF.FNavToolBtns[i - 1].Click;
-        Exit(True);
-      end;
-    end;
-  end;
+  // Sidebar tool toggle buttons were removed; ON/OFF toggling lives in the Profile Hub.
 end;
 
 function TGamepadNavManager.HandleContextMenu: Boolean;

@@ -18,8 +18,12 @@ const
   GRAD_H      = 55;
   CARD_MARGIN = 8;
   SEL_EXPAND  = 3;
+  LIB_HERO_H   = 150;
+  LIB_FILTER_H = 44;
 
 type
+  TGameLibraryFilter = (glfAll, glfSteam, glfHeroic, glfFaugus, glfLocal, glfCustomized);
+
   TNonSteamCoverItem = record
     GameName:  string;
     SubPath:   string;
@@ -101,6 +105,31 @@ type
     FBuildPendingCount: Integer;
     FCardBuildGen: PtrInt;
     FIsBuildingCards: Boolean;
+    // Library hero banner & dynamic filter pills
+    FLibraryHeroPanel: TPanel;
+    FLibraryHeroPaintBox: TPaintBox;
+    FLibraryHeroBmp: TBitmap;
+    FLibraryHeroCompBmp: TBitmap;
+    FLibHeroCompW, FLibHeroCompH: Integer;
+    FLibHeroCompTheme: TThemeMode;
+    FLibHeroTitleLbl: TLabel;
+    FLibHeroSubLbl: TLabel;
+    FFilterBarPanel: TPanel;
+    FActiveFilter: TGameLibraryFilter;
+    FFilterPills: array[TGameLibraryFilter] of TPanel;
+    FFilterLabels: array[TGameLibraryFilter] of TLabel;
+    FFilterCounts: array[TGameLibraryFilter] of Integer;
+    FCardSources: array of TGameSource;
+    FCardNames: TStringList;
+    function  GetLibraryBgColor: TColor;
+    procedure InitLibraryHeroAndFilters;
+    procedure RebuildLibraryHeroComposite(W, H: Integer);
+    procedure LibraryHeroPaint(Sender: TObject);
+    procedure FilterPillPaint(Sender: TObject);
+    procedure FilterPillClick(Sender: TObject);
+    function  MatchesLibraryFilter(AIndex: Integer; AFilter: TGameLibraryFilter): Boolean;
+    procedure LayoutLibraryHeroAndFilters(AScrollW: Integer);
+    function  GetGridTopOffset: Integer;
     function  LoadCachedBadgeIcon(const AIconPath: string; ATargetImg: TImage): Boolean;
     procedure CreateSingleGameCard(const AGame: TGameDiscoveryItem;
       AIndex, ACardsPerRow, ARowMargin: Integer;
@@ -165,6 +194,9 @@ type
     procedure RefreshGameCards;
     procedure ReflowGamesGrid;
     procedure UpdateGameCardBadge(const AGameName: string);
+    procedure UpdateLibraryHeaderAndFilters;
+    procedure ApplyLibraryFilter;
+    procedure ApplyTheme;
     function  CloneGlobalConfigToGame(const AGameName: string; const AGamePath: string = ''): Boolean;
     procedure GameCardCloneGlobalClick(Sender: TObject);
     procedure GameCardGameSpecificClick(Sender: TObject);
@@ -328,14 +360,465 @@ begin
   FBuildPendingCount := 0;
   FCardBuildGen := 0;
   FIsBuildingCards := False;
+  FActiveFilter := glfAll;
+  FCardNames := TStringList.Create;
+  SetLength(FCardSources, 0);
+  FLibraryHeroBmp := nil;
+  FLibraryHeroCompBmp := nil;
+  FLibHeroCompW := 0;
+  FLibHeroCompH := 0;
+  FLibHeroCompTheme := tmDark;
 end;
 
 destructor TGamesTabHelper.Destroy;
 begin
   CancelPendingGameLoads;
+  FreeAndNil(FLibraryHeroCompBmp);
+  FreeAndNil(FLibraryHeroBmp);
+  FreeAndNil(FCardNames);
+  SetLength(FCardSources, 0);
   FreeAndNil(FBadgeIconCache);
   FreeAndNil(FModMarkerCache);
   inherited Destroy;
+end;
+
+function TGamesTabHelper.GetLibraryBgColor: TColor;
+begin
+  if CurrentTheme = tmLight then
+    Result := RGBToColor(245, 245, 245)
+  else
+    Result := RGBToColor(22, 26, 40);
+end;
+
+procedure TGamesTabHelper.InitLibraryHeroAndFilters;
+const
+  PILL_CAPTIONS: array[TGameLibraryFilter] of string = (
+    'All', 'Steam', 'Heroic', 'Faugus', 'Local', 'Customized'
+  );
+var
+  HeroPath: string;
+  Pic: TPicture;
+  f: TGameLibraryFilter;
+  Pill: TPanel;
+  Lbl: TLabel;
+begin
+  if not Assigned(FForm.FGamesPanel) then Exit;
+
+  FLibraryHeroBmp := TBitmap.Create;
+  HeroPath := FForm.GetAppBaseDir + 'data/steam_grid/hero.png';
+  if FileExists(HeroPath) then
+  begin
+    Pic := TPicture.Create;
+    try
+      try
+        Pic.LoadFromFile(HeroPath);
+        if (Pic.Width > 0) and (Pic.Height > 0) then
+        begin
+          FLibraryHeroBmp.SetSize(Pic.Width, Pic.Height);
+          FLibraryHeroBmp.PixelFormat := pf32bit;
+          FLibraryHeroBmp.Canvas.Draw(0, 0, Pic.Graphic);
+        end;
+      except
+        FLibraryHeroBmp.SetSize(0, 0);
+      end;
+    finally
+      Pic.Free;
+    end;
+  end;
+
+  FLibraryHeroPanel := TPanel.Create(FForm);
+  FLibraryHeroPanel.Parent := FForm.FGamesPanel;
+  FLibraryHeroPanel.BevelOuter := bvNone;
+  FLibraryHeroPanel.Caption := '';
+  FLibraryHeroPanel.Color := GetLibraryBgColor;
+  FLibraryHeroPanel.SetBounds(0, 0, Max(400, FForm.FGamesScrollBox.Width), LIB_HERO_H);
+  FLibraryHeroPanel.Tag := 9998; // excluded from generic theme overwrite
+
+  FLibraryHeroPaintBox := TPaintBox.Create(FForm);
+  FLibraryHeroPaintBox.Parent := FLibraryHeroPanel;
+  FLibraryHeroPaintBox.Align := alClient;
+  FLibraryHeroPaintBox.OnPaint := @LibraryHeroPaint;
+
+  FLibHeroTitleLbl := TLabel.Create(FForm);
+  FLibHeroTitleLbl.Parent := FLibraryHeroPanel;
+  FLibHeroTitleLbl.Transparent := True;
+  FLibHeroTitleLbl.Caption := 'Games Library';
+  FLibHeroTitleLbl.Font.Name := 'Noto Sans';
+  FLibHeroTitleLbl.Font.Size := 20;
+  FLibHeroTitleLbl.Font.Style := [fsBold];
+  FLibHeroTitleLbl.Font.Color := clWhite;
+  FLibHeroTitleLbl.SetBounds(24, LIB_HERO_H - 76, 380, 36);
+
+  FLibHeroSubLbl := TLabel.Create(FForm);
+  FLibHeroSubLbl.Parent := FLibraryHeroPanel;
+  FLibHeroSubLbl.Transparent := True;
+  FLibHeroSubLbl.Caption := 'Scanning library...';
+  FLibHeroSubLbl.Font.Name := 'Noto Sans';
+  FLibHeroSubLbl.Font.Size := 9;
+  FLibHeroSubLbl.Font.Color := RGBToColor(210, 218, 232);
+  FLibHeroSubLbl.SetBounds(26, LIB_HERO_H - 36, 420, 20);
+
+  FFilterBarPanel := TPanel.Create(FForm);
+  FFilterBarPanel.Parent := FForm.FGamesPanel;
+  FFilterBarPanel.BevelOuter := bvNone;
+  FFilterBarPanel.Caption := '';
+  FFilterBarPanel.Color := GetLibraryBgColor;
+  FFilterBarPanel.SetBounds(0, LIB_HERO_H, Max(400, FForm.FGamesScrollBox.Width), LIB_FILTER_H);
+  FFilterBarPanel.Tag := 9998;
+
+  for f := Low(TGameLibraryFilter) to High(TGameLibraryFilter) do
+  begin
+    Pill := TPanel.Create(FForm);
+    Pill.Parent := FFilterBarPanel;
+    Pill.BevelOuter := bvNone;
+    Pill.Caption := '';
+    Pill.Color := GetLibraryBgColor;
+    Pill.Cursor := crHandPoint;
+    Pill.Tag := Ord(f);
+    Pill.OnPaint := @FilterPillPaint;
+    Pill.OnClick := @FilterPillClick;
+    Pill.Visible := (f = glfAll);
+    FFilterPills[f] := Pill;
+
+    Lbl := TLabel.Create(FForm);
+    Lbl.Parent := Pill;
+    Lbl.Transparent := True;
+    Lbl.Caption := PILL_CAPTIONS[f];
+    Lbl.Alignment := taCenter;
+    Lbl.Layout := tlCenter;
+    Lbl.Align := alClient;
+    Lbl.Font.Name := 'Noto Sans';
+    Lbl.Font.Size := 9;
+    Lbl.Font.Style := [fsBold];
+    Lbl.Cursor := crHandPoint;
+    Lbl.Tag := Ord(f);
+    Lbl.OnClick := @FilterPillClick;
+    FFilterLabels[f] := Lbl;
+  end;
+
+  LayoutLibraryHeroAndFilters(FForm.FGamesScrollBox.Width);
+end;
+
+procedure TGamesTabHelper.RebuildLibraryHeroComposite(W, H: Integer);
+const
+  FADE_BOTTOM_H = 56;
+  SCRIM_R = 14;
+  SCRIM_G = 17;
+  SCRIM_B = 28;
+var
+  Bmp: TBitmap;
+  Intf: TLazIntfImage;
+  SrcRatio, DstRatio, T, AlphaH, AlphaV, InvA: Double;
+  CropW, CropH, x, y: Integer;
+  SrcR: TRect;
+  BgCol: TColor;
+  BgR, BgG, BgB: Integer;
+  Col: TFPColor;
+  RowAlphaH: array of Double;
+begin
+  FreeAndNil(FLibraryHeroCompBmp);
+  FLibHeroCompW := 0;
+  FLibHeroCompH := 0;
+  if (W <= 0) or (H <= 0) then Exit;
+
+  Bmp := TBitmap.Create;
+  Bmp.SetSize(W, H);
+  Bmp.PixelFormat := pf32bit;
+  Bmp.Canvas.Brush.Color := RGBToColor(18, 28, 52);
+  Bmp.Canvas.FillRect(Rect(0, 0, W, H));
+
+  if Assigned(FLibraryHeroBmp) and (FLibraryHeroBmp.Width > 0) and (FLibraryHeroBmp.Height > 0) then
+  begin
+    SrcRatio := FLibraryHeroBmp.Width / FLibraryHeroBmp.Height;
+    DstRatio := W / H;
+    if SrcRatio > DstRatio then
+    begin
+      CropH := FLibraryHeroBmp.Height;
+      CropW := Max(1, Round(FLibraryHeroBmp.Height * DstRatio));
+    end
+    else
+    begin
+      CropW := FLibraryHeroBmp.Width;
+      CropH := Max(1, Round(FLibraryHeroBmp.Width / DstRatio));
+    end;
+    SrcR := Bounds((FLibraryHeroBmp.Width - CropW) div 2, (FLibraryHeroBmp.Height - CropH) div 3, CropW, CropH);
+    Bmp.Canvas.CopyRect(Rect(0, 0, W, H), FLibraryHeroBmp.Canvas, SrcR);
+  end;
+
+  BgCol := GetLibraryBgColor;
+  BgR := Red(BgCol) * 257;
+  BgG := Green(BgCol) * 257;
+  BgB := Blue(BgCol) * 257;
+
+  SetLength(RowAlphaH, W);
+  for x := 0 to W - 1 do
+  begin
+    T := x / Max(1, W - 1);
+    if T <= 0.45 then
+      AlphaH := 0.88 - (T / 0.45) * 0.28
+    else
+      AlphaH := 0.60 - ((T - 0.45) / 0.55) * 0.48;
+    RowAlphaH[x] := AlphaH;
+  end;
+
+  Intf := Bmp.CreateIntfImage;
+  try
+    for y := 0 to H - 1 do
+    begin
+      if y >= H - FADE_BOTTOM_H then
+      begin
+        AlphaV := (y - (H - FADE_BOTTOM_H)) / Max(1, FADE_BOTTOM_H - 1);
+        AlphaV := AlphaV * AlphaV;
+      end
+      else
+        AlphaV := 0.0;
+
+      for x := 0 to W - 1 do
+      begin
+        Col := Intf.Colors[x, y];
+        AlphaH := RowAlphaH[x];
+        InvA := 1.0 - AlphaH;
+        Col.Red   := Round(Col.Red   * InvA + (SCRIM_R * 257) * AlphaH);
+        Col.Green := Round(Col.Green * InvA + (SCRIM_G * 257) * AlphaH);
+        Col.Blue  := Round(Col.Blue  * InvA + (SCRIM_B * 257) * AlphaH);
+        if AlphaV > 0.0 then
+        begin
+          InvA := 1.0 - AlphaV;
+          Col.Red   := Round(Col.Red   * InvA + BgR * AlphaV);
+          Col.Green := Round(Col.Green * InvA + BgG * AlphaV);
+          Col.Blue  := Round(Col.Blue  * InvA + BgB * AlphaV);
+        end;
+        Intf.Colors[x, y] := Col;
+      end;
+    end;
+    Bmp.LoadFromIntfImage(Intf);
+  finally
+    Intf.Free;
+  end;
+
+  FLibraryHeroCompBmp := Bmp;
+  FLibHeroCompW := W;
+  FLibHeroCompH := H;
+  FLibHeroCompTheme := CurrentTheme;
+end;
+
+procedure TGamesTabHelper.LibraryHeroPaint(Sender: TObject);
+var
+  PB: TPaintBox;
+begin
+  PB := TPaintBox(Sender);
+  if (PB.Width <= 0) or (PB.Height <= 0) then Exit;
+  if (not Assigned(FLibraryHeroCompBmp)) or
+     (FLibHeroCompW <> PB.Width) or
+     (FLibHeroCompH <> PB.Height) or
+     (FLibHeroCompTheme <> CurrentTheme) then
+    RebuildLibraryHeroComposite(PB.Width, PB.Height);
+
+  if Assigned(FLibraryHeroCompBmp) then
+    PB.Canvas.Draw(0, 0, FLibraryHeroCompBmp);
+end;
+
+procedure TGamesTabHelper.FilterPillPaint(Sender: TObject);
+var
+  P: TPanel;
+  IsActive: Boolean;
+  BgCol, FillCol, BorderCol: TColor;
+begin
+  P := TPanel(Sender);
+  IsActive := (Ord(FActiveFilter) = P.Tag);
+  BgCol := GetLibraryBgColor;
+  if IsActive then
+  begin
+    FillCol := clHighlight;
+    BorderCol := clHighlight;
+  end
+  else if CurrentTheme = tmLight then
+  begin
+    FillCol := RGBToColor(228, 232, 240);
+    BorderCol := RGBToColor(196, 202, 214);
+  end
+  else
+  begin
+    FillCol := RGBToColor(34, 40, 58);
+    BorderCol := RGBToColor(56, 66, 92);
+  end;
+
+  P.Canvas.Brush.Color := BgCol;
+  P.Canvas.Brush.Style := bsSolid;
+  P.Canvas.FillRect(P.ClientRect);
+
+  P.Canvas.Brush.Color := FillCol;
+  P.Canvas.Pen.Color := BorderCol;
+  P.Canvas.Pen.Width := 1;
+  P.Canvas.RoundRect(0, 0, P.ClientWidth, P.ClientHeight, P.ClientHeight, P.ClientHeight);
+end;
+
+procedure TGamesTabHelper.FilterPillClick(Sender: TObject);
+var
+  NewFilter: TGameLibraryFilter;
+begin
+  NewFilter := TGameLibraryFilter((Sender as TControl).Tag);
+  if NewFilter = FActiveFilter then Exit;
+  FActiveFilter := NewFilter;
+  ApplyLibraryFilter;
+end;
+
+function TGamesTabHelper.MatchesLibraryFilter(AIndex: Integer; AFilter: TGameLibraryFilter): Boolean;
+begin
+  if AFilter = glfAll then Exit(True);
+  if (AIndex < 0) or (AIndex >= Length(FCardSources)) then Exit(True);
+  case AFilter of
+    glfSteam:      Result := (FCardSources[AIndex] = gsSteam) or (FCardSources[AIndex] = gsSteamShortcut);
+    glfHeroic:     Result := (FCardSources[AIndex] = gsHeroic);
+    glfFaugus:     Result := (FCardSources[AIndex] = gsFaugus);
+    glfLocal:      Result := (FCardSources[AIndex] = gsLocal);
+    glfCustomized: Result := (AIndex < FCardNames.Count) and
+                             IsGameProfileEnabled(FForm.GetGameConfigDir(FCardNames[AIndex]));
+  else
+    Result := True;
+  end;
+end;
+
+function TGamesTabHelper.GetGridTopOffset: Integer;
+begin
+  if Assigned(FFilterBarPanel) then
+    Result := LIB_HERO_H + FFilterBarPanel.Height + 8
+  else
+    Result := 0;
+end;
+
+procedure TGamesTabHelper.LayoutLibraryHeroAndFilters(AScrollW: Integer);
+const
+  PILL_H = 28;
+  PILL_GAP = 8;
+  PAD_X = 20;
+var
+  W, CurX, CurY, PillW: Integer;
+  f: TGameLibraryFilter;
+  IsActive: Boolean;
+begin
+  if not Assigned(FLibraryHeroPanel) or not Assigned(FFilterBarPanel) then Exit;
+  W := Max(280, AScrollW);
+  FLibraryHeroPanel.SetBounds(0, 0, W, LIB_HERO_H);
+  FLibraryHeroPanel.Color := GetLibraryBgColor;
+  if Assigned(FLibHeroTitleLbl) then
+    FLibHeroTitleLbl.SetBounds(24, LIB_HERO_H - 76, Max(120, W - 48), 36);
+  if Assigned(FLibHeroSubLbl) then
+    FLibHeroSubLbl.SetBounds(26, LIB_HERO_H - 36, Max(120, W - 48), 20);
+
+  FFilterBarPanel.Color := GetLibraryBgColor;
+  CurX := PAD_X;
+  CurY := 8;
+  for f := Low(TGameLibraryFilter) to High(TGameLibraryFilter) do
+  begin
+    if not Assigned(FFilterPills[f]) then Continue;
+    if not FFilterPills[f].Visible then Continue;
+    PillW := Max(62, FFilterLabels[f].Canvas.TextWidth(FFilterLabels[f].Caption) + 28);
+    if (CurX > PAD_X) and (CurX + PillW > W - PAD_X) then
+    begin
+      CurX := PAD_X;
+      CurY := CurY + PILL_H + 6;
+    end;
+    FFilterPills[f].Color := GetLibraryBgColor;
+    FFilterPills[f].SetBounds(CurX, CurY, PillW, PILL_H);
+    IsActive := (f = FActiveFilter);
+    if IsActive then
+      FFilterLabels[f].Font.Color := clWhite
+    else if CurrentTheme = tmLight then
+      FFilterLabels[f].Font.Color := RGBToColor(40, 48, 64)
+    else
+      FFilterLabels[f].Font.Color := RGBToColor(200, 210, 228);
+    FFilterPills[f].Invalidate;
+    Inc(CurX, PillW + PILL_GAP);
+  end;
+  FFilterBarPanel.SetBounds(0, LIB_HERO_H, W, CurY + PILL_H + 8);
+end;
+
+procedure TGamesTabHelper.UpdateLibraryHeaderAndFilters;
+const
+  BASE_LABELS: array[TGameLibraryFilter] of string = (
+    'All', 'Steam', 'Heroic', 'Faugus', 'Local', 'Customized'
+  );
+var
+  i, TotalCount: Integer;
+  f: TGameLibraryFilter;
+begin
+  if not Assigned(FLibraryHeroPanel) then Exit;
+
+  for f := Low(TGameLibraryFilter) to High(TGameLibraryFilter) do
+    FFilterCounts[f] := 0;
+
+  TotalCount := FForm.FCardPanels.Count;
+  FFilterCounts[glfAll] := TotalCount;
+  for i := 0 to TotalCount - 1 do
+  begin
+    if i < Length(FCardSources) then
+    begin
+      case FCardSources[i] of
+        gsSteam, gsSteamShortcut: Inc(FFilterCounts[glfSteam]);
+        gsHeroic: Inc(FFilterCounts[glfHeroic]);
+        gsFaugus: Inc(FFilterCounts[glfFaugus]);
+        gsLocal:  Inc(FFilterCounts[glfLocal]);
+      end;
+    end;
+    if (i < FCardNames.Count) and IsGameProfileEnabled(FForm.GetGameConfigDir(FCardNames[i])) then
+      Inc(FFilterCounts[glfCustomized]);
+  end;
+
+  if Assigned(FLibHeroSubLbl) then
+  begin
+    if FFilterCounts[glfCustomized] > 0 then
+      FLibHeroSubLbl.Caption := Format('%d games  -  %d customized', [TotalCount, FFilterCounts[glfCustomized]])
+    else
+      FLibHeroSubLbl.Caption := Format('%d games', [TotalCount]);
+  end;
+
+  for f := Low(TGameLibraryFilter) to High(TGameLibraryFilter) do
+  begin
+    if Assigned(FFilterLabels[f]) then
+      FFilterLabels[f].Caption := Format('%s (%d)', [BASE_LABELS[f], FFilterCounts[f]]);
+    if Assigned(FFilterPills[f]) then
+      FFilterPills[f].Visible := (f = glfAll) or (FFilterCounts[f] > 0);
+  end;
+
+  if (FActiveFilter <> glfAll) and (FFilterCounts[FActiveFilter] = 0) then
+    FActiveFilter := glfAll;
+
+  if Assigned(FForm.FGamesScrollBox) then
+    LayoutLibraryHeroAndFilters(FForm.FGamesScrollBox.Width);
+end;
+
+procedure TGamesTabHelper.ApplyLibraryFilter;
+var
+  i: Integer;
+  Card: TPanel;
+begin
+  if not Assigned(FForm.FCardPanels) then Exit;
+  for i := 0 to FForm.FCardPanels.Count - 1 do
+  begin
+    Card := TPanel(FForm.FCardPanels[i]);
+    if Assigned(Card) then
+      Card.Visible := MatchesLibraryFilter(i, FActiveFilter);
+  end;
+  if Assigned(FForm.FGamesScrollBox) then
+    LayoutLibraryHeroAndFilters(FForm.FGamesScrollBox.Width);
+  ReflowGamesGrid;
+end;
+
+procedure TGamesTabHelper.ApplyTheme;
+begin
+  FreeAndNil(FLibraryHeroCompBmp);
+  FLibHeroCompW := 0;
+  FLibHeroCompH := 0;
+  if Assigned(FForm.FGamesScrollBox) then
+  begin
+    FForm.FGamesScrollBox.Color := GetLibraryBgColor;
+    if Assigned(FForm.FGamesPanel) then
+      FForm.FGamesPanel.Color := GetLibraryBgColor;
+    LayoutLibraryHeroAndFilters(FForm.FGamesScrollBox.Width);
+  end;
+  if Assigned(FLibraryHeroPaintBox) then
+    FLibraryHeroPaintBox.Invalidate;
 end;
 
 { TGameDiscoveryThread }
@@ -2022,6 +2505,8 @@ begin
   FGamesPanel.OnClick := @GamesEmptySpaceClick;
   FGamesScrollBox.OnClick := @GamesEmptySpaceClick;
 
+  InitLibraryHeroAndFilters;
+
   // Cache badge icons for corner ribbon (loaded once, reused per card)
   FMangoIconGfx := TPortableNetworkGraphic.Create;
   IconPath := GetAppBaseDir + 'assets/icons/mango-active.png';
@@ -2302,7 +2787,7 @@ begin
   begin
     // Card position (dynamic margin distributes leftover space evenly)
     CardX := ARowMargin + (AIndex mod ACardsPerRow) * (CARD_W + ARowMargin);
-    CardY := ARowMargin + (AIndex div ACardsPerRow) * (CARD_H + ARowMargin);
+    CardY := GetGridTopOffset + ARowMargin + (AIndex div ACardsPerRow) * (CARD_H + ARowMargin);
 
     CardPanel := TPanel.Create(FForm);
     CardPanel.Parent := FGamesPanel;
@@ -2627,6 +3112,9 @@ begin
 
     // Store card and original image; apply gradient
     FCardPanels.Add(CardPanel);
+    SetLength(FCardSources, Length(FCardSources) + 1);
+    FCardSources[High(FCardSources)] := AGame.Source;
+    FCardNames.Add(AGame.Name);
     if (AGame.Kind = gkSteam) then
     begin
       if (CardImage.Picture.Graphic <> nil) and
@@ -2771,6 +3259,7 @@ begin
 
     if Length(AGames) = 0 then
     begin
+      UpdateLibraryHeaderAndFilters;
       FGamesPanel.Width := FGamesScrollBox.ClientWidth;
       FGamesPanel.Height := Max(300, FGamesScrollBox.ClientHeight);
 
@@ -2782,7 +3271,7 @@ begin
       NoGamesLabel.Font.Size := 10;
       NoGamesLabel.Alignment := taCenter;
       NoGamesLabel.Layout := tlCenter;
-      NoGamesLabel.SetBounds(0, Max(40, (FGamesPanel.Height - 60) div 2), FGamesPanel.Width, 60);
+      NoGamesLabel.SetBounds(0, GetGridTopOffset + 40, FGamesPanel.Width, 60);
       Exit;
     end;
 
@@ -2792,7 +3281,7 @@ begin
 
     TotalRows := (Length(AGames) + FBuildCardsPerRow - 1) div FBuildCardsPerRow;
     FGamesPanel.Width := FGamesScrollBox.Width;
-    FGamesPanel.Height := FBuildRowMargin + TotalRows * (CARD_H + FBuildRowMargin);
+    FGamesPanel.Height := GetGridTopOffset + FBuildRowMargin + TotalRows * (CARD_H + FBuildRowMargin);
 
     FBuildGames := AGames;
     FBuildIndex := 0;
@@ -2872,8 +3361,8 @@ begin
     SetLength(FBuildGames, 0);
     FBuildIndex := 0;
 
-    if Assigned(FGamesScrollBox) and (FGamesScrollBox.ClientWidth > 0) then
-      ReflowGamesGrid;
+    UpdateLibraryHeaderAndFilters;
+    ApplyLibraryFilter;
   end;
 end;
 
@@ -5256,6 +5745,10 @@ begin
       TPanel(FCardPanels[i]).Free;
     FCardPanels.Clear;
   end;
+  SetLength(FCardSources, 0);
+  if Assigned(FCardNames) then
+    FCardNames.Clear;
+  UpdateLibraryHeaderAndFilters;
   // Free cached cover bitmaps
   if Assigned(FOrigCovers) then
   begin
@@ -5327,13 +5820,15 @@ begin
     QWidget_setUpdatesEnabled(TQtWidget(FGamesPanel.Handle).Widget, False);
   {$ENDIF}
   try
+    LayoutLibraryHeroAndFilters(FGamesScrollBox.Width);
+
     for i := 0 to FCardPanels.Count - 1 do
     begin
       Ctrl := TControl(FCardPanels[i]);
-      if not (Ctrl is TPanel) then
+      if not (Ctrl is TPanel) or (not Ctrl.Visible) then
         Continue;
       CardX := RowMargin + (CardCount mod CardsPerRow) * (CARD_W + RowMargin);
-      CardY := RowMargin + (CardCount div CardsPerRow) * (CARD_H + RowMargin);
+      CardY := GetGridTopOffset + RowMargin + (CardCount div CardsPerRow) * (CARD_H + RowMargin);
       // Only SetBounds if position actually changed (reduces LCL churn)
       if (Ctrl.Left <> CardX) or (Ctrl.Top <> CardY) or
          (Ctrl.Width <> CARD_W) or (Ctrl.Height <> CARD_H) then
@@ -5345,13 +5840,15 @@ begin
       Inc(CardCount);
     end;
 
+    FGamesPanel.Width := FGamesScrollBox.Width;
     if CardCount > 0 then
     begin
       TotalRows := (CardCount + CardsPerRow - 1) div CardsPerRow;
-      // Use Width (not ClientWidth) so scrollbar appearance doesn't trigger a loop
-      FGamesPanel.Width  := FGamesScrollBox.Width;
-      FGamesPanel.Height := RowMargin + TotalRows * (CARD_H + RowMargin);
-    end;
+      FGamesPanel.Height := Max(FGamesScrollBox.ClientHeight,
+        GetGridTopOffset + RowMargin + TotalRows * (CARD_H + RowMargin));
+    end
+    else
+      FGamesPanel.Height := Max(FGamesScrollBox.ClientHeight, GetGridTopOffset + 120);
   finally
     FInReflow := False;
     {$IFDEF LCLqt6}
@@ -5610,6 +6107,9 @@ begin
         end;
       end;
     end;
+    UpdateLibraryHeaderAndFilters;
+    if FActiveFilter = glfCustomized then
+      ApplyLibraryFilter;
   end;
 end;
 

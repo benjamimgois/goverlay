@@ -1717,6 +1717,7 @@ begin
   FHubScrollBox.Visible := True;
 
   FForm.SetNavActive(0);
+  FForm.UpdateGamesNavItemCaption;
   FForm.UpdateGameProfileStatusUI;
   if Assigned(FForm.FFADock) then
     FForm.FFADock.UpdateForTab(False, True, False, False, False, '');
@@ -1738,6 +1739,7 @@ begin
   FHubScrollBox.Visible := True;
 
   FForm.SetNavActive(0);
+  FForm.UpdateGamesNavItemCaption;
   FForm.UpdateGameProfileStatusUI;
   if Assigned(FForm.FFADock) then
     FForm.FFADock.UpdateForTab(False, True, False, False, False, '');
@@ -1755,6 +1757,12 @@ begin
   FHubScrollBox.Visible := False;
   if Assigned(FForm.FGamesScrollBox) then
     FForm.FGamesScrollBox.Visible := True;
+  if Assigned(FForm.FGamesHelper) then
+  begin
+    TGamesTabHelper(FForm.FGamesHelper).UpdateLibraryHeaderAndFilters;
+    TGamesTabHelper(FForm.FGamesHelper).ApplyLibraryFilter;
+  end;
+  FForm.UpdateGamesNavItemCaption;
 end;
 
 function TGameHubHelper.IsHubVisible: Boolean;
@@ -2101,9 +2109,10 @@ end;
 
 procedure TGameHubHelper.BackBtnClick(Sender: TObject);
 begin
-  HideHub;
-  if FForm.FGamesLoaded and Assigned(FForm.FGamesScrollBox) then
-    FForm.ReflowGamesGrid;
+  // FNavActive is already 0 inside the Hub, so gamesLabelClick(nil) cleanly
+  // exits game mode (restoring Global context + hiding the game thumbnail),
+  // hides the Hub, updates Library counts/filters, and shows the cached grid.
+  FForm.gamesLabelClick(nil);
 end;
 
 procedure TGameHubHelper.ApplyClick(Sender: TObject);

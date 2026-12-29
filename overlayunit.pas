@@ -1370,9 +1370,8 @@ type
     FShowLaunchSplash:   Boolean;    // whether to show launch splash screen on game start
     FPromotingProfile:   Boolean;    // guard against re-entrant profile promotion
 
-    FNavToolBtns:    array[0..3] of TSpeedButton;
+    FNavStatusDots:  array[0..3] of TShape;
     FNavToolEnabled: array[0..3] of Boolean;
-    FNavToolImgListSmall: TImageList;  // smaller ON/OFF icons for collapsed nav
     FNavHelper:      TObject;            // cached sidebar nav helper
 
     FGamesScrollBox: TScrollBox;
@@ -1552,10 +1551,9 @@ type
     procedure EnsureModulePlaceholder(ATabSheet: TTabSheet; const AModuleName, ATitle, ADesc: string; var APlaceholder: TPanel);
      procedure BenchmarkTimerTick(Sender: TObject);
      procedure CopyPasCubeLogs;
-     procedure BuildNavToolToggles;
-    procedure BuildSmallToggleImages;
-    procedure NavToolToggleClick(Sender: TObject);
-    procedure UpdateNavToolToggleVisibility(AShowLabels: Boolean);
+     procedure BuildNavStatusDots;
+     procedure UpdateNavStatusDots(AShowLabels: Boolean);
+     procedure UpdateGamesNavItemCaption;
     function  GetGameToolEnabled(const AGameName: string; AToolIdx: Integer): Boolean;
     procedure SetGameToolEnabled(const AGameName: string; AToolIdx: Integer; AEnabled: Boolean);
     procedure ApplyToolEnabledState(AToolIdx: Integer; AEnabled: Boolean);
@@ -2126,7 +2124,7 @@ UpdateMangoHudEnginePillUI;
 if Assigned(FFADock) then FFADock.UpdateForTab(False, True, True);
 UpdateGlobalEnableMenuItemVisibility;
   ApplyToolEnabledState(3, FNavToolEnabled[3]);
-  SetSaveBtnEnabled(FNavToolEnabled[3]);
+  SetSaveBtnEnabled(True);
 
 // Reload tweak checkboxes from the correct fgmod (game-specific or global)
 // depending on the current context. Without this, the UI always shows the
@@ -2642,6 +2640,7 @@ begin
 
   LoadGlobalThumb;
   SetNavActive(0);
+  UpdateGamesNavItemCaption;
 
   FSwitchingNavSection := True;
   try
@@ -4700,6 +4699,8 @@ begin
     FMangoHudNextUi.ApplyTheme;
   if Assigned(FGameHubHelper) then
     TGameHubHelper(FGameHubHelper).ApplyTheme;
+  if Assigned(FGamesHelper) then
+    TGamesTabHelper(FGamesHelper).ApplyTheme;
   ApplyFrameLimiterTheme;
 
   themeMenuItem.Visible := False;
@@ -5537,9 +5538,8 @@ begin
   // Ensure all UI controls fire auto-save
   WireAutoSaveEvents;
 
-  // Open MangoHud (Presets) as the default initial tab — it is by far the most
-  // used section and avoids an unnecessary extra click on every launch.
-  mangohudLabelClick(nil);
+  // Open Library as the default initial tab on launch.
+  gamesLabelClick(nil);
 
   // Show first-run onboarding wizard on fresh installations
   if (not TestMode) and (not TConfigManager.IsFirstRunWizardCompleted) then
@@ -5551,8 +5551,8 @@ begin
 
   // Discover game library on a background worker thread after the first frame
   // is painted so startup never blocks the UI thread (#525). Card widgets are
-  // built lazily in small chunks when the Games tab is opened.
-  if (not TestMode) and (not FGamesLoaded) and Assigned(FGamesHelper) then
+  // built lazily in small chunks when discovery completes.
+  if (not TestMode) and (not FGamesLoaded) and (not Assigned(FGameDiscoveryThread)) and Assigned(FGamesHelper) then
     TGamesTabHelper(FGamesHelper).StartBackgroundDiscovery;
 
   CleanupUnsolicitedDesktopFiles;
@@ -5843,8 +5843,8 @@ begin
         FMangoHudNextMissingBanner.Visible := False;
       if IsMangoActivePage and Assigned(goverlayPageControl.ActivePage) then
       begin
-        SetControlTreeEnabled(goverlayPageControl.ActivePage, FNavToolEnabled[0]);
-        SetSaveBtnEnabled(FNavToolEnabled[0]);
+        SetControlTreeEnabled(goverlayPageControl.ActivePage, True);
+        SetSaveBtnEnabled(True);
       end;
     end;
   end
@@ -5880,8 +5880,8 @@ begin
         FMangoHudMissingBanner.Visible := False;
       if IsMangoActivePage and Assigned(goverlayPageControl.ActivePage) then
       begin
-        SetControlTreeEnabled(goverlayPageControl.ActivePage, FNavToolEnabled[0]);
-        SetSaveBtnEnabled(FNavToolEnabled[0]);
+        SetControlTreeEnabled(goverlayPageControl.ActivePage, True);
+        SetSaveBtnEnabled(True);
       end;
     end;
   end;
@@ -5926,10 +5926,10 @@ begin
       FVkSumiMissingBanner.Visible := False;
     if (goverlayPageControl.ActivePage = vksumiTabSheet) then
     begin
-      if Assigned(FVsCards[1]) then SetControlTreeEnabled(FVsCards[1], FNavToolEnabled[1]);
-      if Assigned(FVsCards[2]) then SetControlTreeEnabled(FVsCards[2], FNavToolEnabled[1]);
-      if Assigned(FVsCards[0]) then SetControlTreeEnabled(FVsCards[0], FNavToolEnabled[1]);
-      SetSaveBtnEnabled(FNavToolEnabled[1]);
+      if Assigned(FVsCards[1]) then SetControlTreeEnabled(FVsCards[1], True);
+      if Assigned(FVsCards[2]) then SetControlTreeEnabled(FVsCards[2], True);
+      if Assigned(FVsCards[0]) then SetControlTreeEnabled(FVsCards[0], True);
+      SetSaveBtnEnabled(True);
     end;
   end;
 
@@ -6298,10 +6298,46 @@ var
   WasInGameMode: Boolean;
   LastGameName: string;
 begin
+  // When configuring a game on a tool tab, item 0 ("Game Overview") returns to
+  // that game's Profile Hub without exiting game mode.
+  if (FActiveGameName <> '') and (FNavActive > 0) and Assigned(FGameHubHelper) then
+  begin
+    SetNavActive(0);
+    FSwitchingNavSection := True;
+    try
+      goverlayPageControl.ShowTabs := False;
+      presetTabSheet.TabVisible := False;
+      visualTabSheet.TabVisible := False;
+      performanceTabSheet.TabVisible := False;
+      metricsTabSheet.TabVisible := False;
+      extrasTabSheet.TabVisible := False;
+      if Assigned(benchmarksTabSheet) then benchmarksTabSheet.TabVisible := False;
+      vkbasalttabsheet.TabVisible := False;
+      if Assigned(reshadeTabSheet) then reshadeTabSheet.TabVisible := False;
+      vksumiTabSheet.TabVisible := False;
+      optiscalertabsheet.TabVisible := False;
+      losslessScalingTabSheet.TabVisible := False;
+      if Assigned(frameLimiterTabSheet) then frameLimiterTabSheet.TabVisible := False;
+      tweakstabsheet.TabVisible := False;
+      if Assigned(launchArgsTabSheet) then launchArgsTabSheet.TabVisible := False;
+      FHomeTabSheet.TabVisible := False;
+      HideMangoHudNextTabs;
+      gamesTabSheet.TabVisible := True;
+      goverlayPageControl.ActivePage := gamesTabSheet;
+    finally
+      FSwitchingNavSection := False;
+    end;
+    notificationLabel.Visible := False;
+    commandPanel.Visible := False;
+    UpdateGameProfileStatusUI;
+    TGameHubHelper(FGameHubHelper).ShowGameHub(nil);
+    Exit;
+  end;
+
   WasInGameMode := FActiveGameName <> '';
   LastGameName := FActiveGameName;
 
-  // Clicking the logo always returns to global config mode
+  // Clicking "Games" from the Hub or Global mode returns to the Games Library
   if WasInGameMode then
   begin
     if Assigned(autoSaveTimer) then
@@ -6408,7 +6444,7 @@ begin
   // Floating dock configured for Games tab
   if Assigned(FFADock) then FFADock.UpdateForTab(False, True, True, True, False, '+ Add Folder');
 
-  if Visible and (not FGamesLoaded) and Assigned(FGamesHelper) then
+  if Visible and (not FGamesLoaded) and (GetEnvironmentVariable('GOVERLAY_TEST') <> '1') and Assigned(FGamesHelper) then
     TGamesTabHelper(FGamesHelper).EnsureGamesLoadedOnTabOpen;
 
   if FGamesLoaded and Assigned(FGamesScrollBox) and (FGamesScrollBox.ClientWidth > 0) then
@@ -6651,7 +6687,7 @@ begin
 
   RefreshOsStatusDots;
   ApplyToolEnabledState(2, FNavToolEnabled[2]);
-  SetSaveBtnEnabled(FNavToolEnabled[2]);
+  SetSaveBtnEnabled(True);
   if GetEnvironmentVariable('GOVERLAY_TEST') = '1' then
     SaveOptiScalerConfig(True);
   StartAutoSaveTimer;
@@ -6725,7 +6761,7 @@ begin
     FOptiscalerUpdate.LoadVersionsFromFile;
   RefreshOsStatusDots;
   ApplyToolEnabledState(2, FNavToolEnabled[2]);
-  SetSaveBtnEnabled(FNavToolEnabled[2]);
+  SetSaveBtnEnabled(True);
 
   if Assigned(optversionComboBox) then
   begin
@@ -6769,7 +6805,7 @@ begin
 
   RefreshOsStatusDots;
   ApplyToolEnabledState(2, FNavToolEnabled[2]);
-  SetSaveBtnEnabled(FNavToolEnabled[2]);
+  SetSaveBtnEnabled(True);
   if GetEnvironmentVariable('GOVERLAY_TEST') = '1' then
     SaveOptiScalerConfig(True);
   StartAutoSaveTimer;
@@ -7006,7 +7042,7 @@ begin
 
   RefreshOsStatusDots;
   ApplyToolEnabledState(2, FNavToolEnabled[2]);
-  SetSaveBtnEnabled(FNavToolEnabled[2]);
+  SetSaveBtnEnabled(True);
   SaveOptiScalerConfig(True);
   StartAutoSaveTimer;
 end;
@@ -9031,6 +9067,8 @@ begin
     FMangoHudNextUi.ApplyTheme;
   if Assigned(FGameHubHelper) then
     TGameHubHelper(FGameHubHelper).ApplyTheme;
+  if Assigned(FGamesHelper) then
+    TGamesTabHelper(FGamesHelper).ApplyTheme;
   ApplyFrameLimiterTheme;
 
   // Re-apply transparent Qt stylesheet to status bar (theme change overrides it)
@@ -9507,24 +9545,19 @@ begin
   end;
 end;
 
-procedure Tgoverlayform.BuildNavToolToggles;
+procedure Tgoverlayform.BuildNavStatusDots;
 begin
-  TSidebarNavHelper(FNavHelper).BuildNavToolToggles;
+  TSidebarNavHelper(FNavHelper).BuildNavStatusDots;
 end;
 
-procedure Tgoverlayform.BuildSmallToggleImages;
+procedure Tgoverlayform.UpdateNavStatusDots(AShowLabels: Boolean);
 begin
-  TSidebarNavHelper(FNavHelper).BuildSmallToggleImages;
+  TSidebarNavHelper(FNavHelper).UpdateNavStatusDots(AShowLabels);
 end;
 
-procedure Tgoverlayform.NavToolToggleClick(Sender: TObject);
+procedure Tgoverlayform.UpdateGamesNavItemCaption;
 begin
-  TSidebarNavHelper(FNavHelper).NavToolToggleClick(Sender);
-end;
-
-procedure Tgoverlayform.UpdateNavToolToggleVisibility(AShowLabels: Boolean);
-begin
-  TSidebarNavHelper(FNavHelper).UpdateNavToolToggleVisibility(AShowLabels);
+  TSidebarNavHelper(FNavHelper).UpdateGamesNavItemCaption;
 end;
 
 procedure Tgoverlayform.LoadGameToggleStates;
@@ -11042,7 +11075,7 @@ begin
     fsrversionComboBoxChange(nil);
     ApplyToolEnabledState(2, FNavToolEnabled[2]);
     UpdateGlobalEnableMenuItemVisibility;
-    TSidebarNavHelper(FNavHelper).SetSaveBtnEnabled(FNavToolEnabled[2]);
+    TSidebarNavHelper(FNavHelper).SetSaveBtnEnabled(True);
     if Assigned(FFADock) then FFADock.UpdateForTab(False, True, False);
     ReflowOptiScalerTabNew(0);
   finally
@@ -11087,10 +11120,10 @@ begin
       end;
     end;
     ApplyToolEnabledState(2, FNavToolEnabled[2]);
-    if FNavToolEnabled[2] and Assigned(FLosslessScalingHelper) then
+    if Assigned(FLosslessScalingHelper) then
       TLosslessScalingTabHelper(FLosslessScalingHelper).UpdateControlsEnabled;
     UpdateGlobalEnableMenuItemVisibility;
-    TSidebarNavHelper(FNavHelper).SetSaveBtnEnabled(FNavToolEnabled[2]);
+    TSidebarNavHelper(FNavHelper).SetSaveBtnEnabled(True);
     if Assigned(FFADock) then FFADock.UpdateForTab(True, True, False);
     ReflowLosslessScalingTab(Max(1, Self.ClientWidth - goverlayPaintBox.Width));
   finally
