@@ -15,7 +15,7 @@ type
 
 // Check and automatically install OptiScaler if not present
 // Returns True if OptiScaler is installed (or was successfully installed)
-function CheckAndInstallOptiScaler(const AFGModPath: string; AIsStable: Boolean = True; AOnProgress: TDownloadProgressProc = nil; AFailedFiles: TStrings = nil): Boolean;
+function CheckAndInstallOptiScaler(const AFGModPath: string; AIsStable: Boolean = True; AOnProgress: TDownloadProgressProc = nil; AFailedFiles: TStrings = nil; AForce: Boolean = False): Boolean;
 
 // Check and automatically install/heal central FSR4 runtime builds from fsr-builds.tar.gz
 function CheckAndInstallFsr4(AForce: Boolean = False; AOnProgress: TDownloadProgressProc = nil; AFailedFiles: TStrings = nil): Boolean;
@@ -260,6 +260,16 @@ function GetAfmfLibraryPath: string;
 function GetAfmfInstalledVersion: string;
 function GetAfmfLatestRemoteVersion(out AUrl: string): string;
 function CheckAndInstallAfmf(AForce: Boolean = False; AOnProgress: TDownloadProgressProc = nil): Boolean;
+
+// Silent startup update-check helpers (return False on missing install or network error)
+function IsOptiScalerChannelUpdateAvailable(AIsStable: Boolean): Boolean;
+function IsDlssEnablerChannelUpdateAvailable(AIsStable: Boolean): Boolean;
+function IsHelixSRUpdateAvailable: Boolean;
+function IsDlssNrArchUpdateAvailable(const AArch: string): Boolean;
+function IsReShadeUpdateAvailableNow: Boolean;
+function IsMakoUpdateAvailable: Boolean;
+function IsLsfgVkUpdateAvailable: Boolean;
+function IsAfmfUpdateAvailable: Boolean;
 
 // Check and automatically install ReShade runtime and standard shaders
 function ExtractArchive7z(const A7zFile, ADestPath: string): Boolean;
@@ -6366,7 +6376,7 @@ begin
   Result := True;
 end;
 
-function CheckAndInstallOptiScaler(const AFGModPath: string; AIsStable: Boolean = True; AOnProgress: TDownloadProgressProc = nil; AFailedFiles: TStrings = nil): Boolean;
+function CheckAndInstallOptiScaler(const AFGModPath: string; AIsStable: Boolean = True; AOnProgress: TDownloadProgressProc = nil; AFailedFiles: TStrings = nil; AForce: Boolean = False): Boolean;
 var
   OptiScalerTag: string;
   DownloadURL: string;
@@ -6428,7 +6438,7 @@ begin
   WriteLn('[AUTO-INSTALL] ========================================');
   
   // Check if OptiScaler.dll already exists in target cache
-  if FileExists(IncludeTrailingPathDelimiter(TargetCacheDir) + 'OptiScaler.dll') then
+  if (not AForce) and FileExists(IncludeTrailingPathDelimiter(TargetCacheDir) + 'OptiScaler.dll') then
   begin
     WriteLn('[AUTO-INSTALL] OptiScaler.dll already exists in ', TargetCacheDir, ', checking companion libraries and FSR4...');
 
@@ -11445,6 +11455,199 @@ end;
 procedure UninstallAllUserModules;
 begin
   UninstallUserModule('ALL');
+end;
+
+function StripLeadingVersionV(const S: string): string;
+begin
+  Result := Trim(S);
+  while (Result <> '') and ((Result[1] = 'v') or (Result[1] = 'V')) do
+    Delete(Result, 1, 1);
+end;
+
+function IsOptiScalerChannelUpdateAvailable(AIsStable: Boolean): Boolean;
+var
+  TargetCacheDir, VarsFilePath, LocalVer, RemoteTag: string;
+  VarsList: TStringList;
+  Tab: TOptiscalerTab;
+begin
+  Result := False;
+  if AIsStable then
+    TargetCacheDir := IncludeTrailingPathDelimiter(GetBGModOriginalPath)
+  else
+    TargetCacheDir := IncludeTrailingPathDelimiter(GetBGModOriginalEdgePath);
+
+  if not FileExists(TargetCacheDir + 'OptiScaler.dll') then
+    Exit;
+
+  LocalVer := '';
+  VarsFilePath := TargetCacheDir + 'goverlay.vars';
+  if FileExists(VarsFilePath) then
+  begin
+    VarsList := TStringList.Create;
+    try
+      VarsList.LoadFromFile(VarsFilePath);
+      LocalVer := Trim(VarsList.Values['optiScalerVersion']);
+      if LocalVer = '' then
+        LocalVer := Trim(VarsList.Values['OptiScalerVersion']);
+    finally
+      VarsList.Free;
+    end;
+  end;
+
+  Tab := TOptiscalerTab.Create;
+  try
+    if AIsStable then
+      RemoteTag := Trim(Tab.GetOptiScalerStableTag(True))
+    else
+      RemoteTag := Trim(Tab.GetOptiScalerPreReleaseTag(True, True));
+  finally
+    Tab.Free;
+  end;
+
+  Result := (RemoteTag <> '') and ((LocalVer = '') or IsOptiScalerUpdateAvailable(RemoteTag, LocalVer, AIsStable));
+end;
+
+function IsDlssEnablerChannelUpdateAvailable(AIsStable: Boolean): Boolean;
+var
+  VarsFilePath, LocalVer, RemoteTag, NormRemote, NormLocal: string;
+  VarsList: TStringList;
+  Tab: TOptiscalerTab;
+begin
+  Result := False;
+  VarsFilePath := IncludeTrailingPathDelimiter(GetDlssEnablerPath(AIsStable)) + 'goverlay.vars';
+  if not FileExists(VarsFilePath) then
+    Exit;
+
+  LocalVer := '';
+  VarsList := TStringList.Create;
+  try
+    VarsList.LoadFromFile(VarsFilePath);
+    LocalVer := Trim(VarsList.Values['dlssenablertag']);
+    if LocalVer = '' then
+      LocalVer := Trim(VarsList.Values['optiScalerVersion']);
+    if LocalVer = '' then
+      LocalVer := Trim(VarsList.Values['OptiScalerVersion']);
+    if LocalVer = '' then
+      LocalVer := Trim(VarsList.Values['dlssenablerversion']);
+    if LocalVer = '' then
+      LocalVer := Trim(VarsList.Values['dlssenabler']);
+  finally
+    VarsList.Free;
+  end;
+
+  Tab := TOptiscalerTab.Create;
+  try
+    RemoteTag := Trim(Tab.GetDlssEnablerLatestTag(AIsStable, True, True));
+  finally
+    Tab.Free;
+  end;
+
+  if RemoteTag = '' then Exit;
+  if LocalVer = '' then Exit(True);
+
+  NormRemote := StringReplace(RemoteTag, '-', '.', [rfReplaceAll]);
+  NormLocal := StringReplace(LocalVer, '-', '.', [rfReplaceAll]);
+  Result := CompareVersions(NormRemote, NormLocal) > 0;
+end;
+
+function IsHelixSRUpdateAvailable: Boolean;
+var
+  TargetDir, VarsFilePath, LocalVer, RemoteTag, DummyUrl, CleanRemote, CleanLocal: string;
+  VarsList: TStringList;
+begin
+  Result := False;
+  TargetDir := IncludeTrailingPathDelimiter(GetBGModOriginalHelixSRPath);
+  if not FileExists(GetHelixSRDx12DllPath(TargetDir)) then
+    Exit;
+
+  LocalVer := '';
+  VarsFilePath := TargetDir + 'goverlay.vars';
+  if FileExists(VarsFilePath) then
+  begin
+    VarsList := TStringList.Create;
+    try
+      VarsList.LoadFromFile(VarsFilePath);
+      LocalVer := Trim(VarsList.Values['OPTISCALER_HELIXSR_VERSION']);
+    finally
+      VarsList.Free;
+    end;
+  end;
+
+  RemoteTag := '';
+  DummyUrl := '';
+  if (not FetchHelixSRLatestRelease(RemoteTag, DummyUrl)) or (Trim(RemoteTag) = '') then
+    Exit;
+
+  CleanRemote := StripLeadingVersionV(RemoteTag);
+  CleanLocal := StripLeadingVersionV(LocalVer);
+  Result := (CleanLocal = '') or (CompareVersions(CleanRemote, CleanLocal) > 0);
+end;
+
+function IsDlssNrArchUpdateAvailable(const AArch: string): Boolean;
+var
+  RemoteTag, DummyUrl: string;
+begin
+  Result := False;
+  if not IsDlssNrInstalled(AArch) then
+    Exit;
+
+  RemoteTag := '';
+  DummyUrl := '';
+  if (not FetchDlssNrLatestRelease(AArch, RemoteTag, DummyUrl)) or (Trim(RemoteTag) = '') then
+    Exit;
+
+  Result := IsDlssNrUpdateAvailable(RemoteTag, GetDlssNrVersion(AArch));
+end;
+
+function IsReShadeUpdateAvailableNow: Boolean;
+var
+  RemoteVer, DummyUrl: string;
+begin
+  Result := False;
+  if not IsReShadeInstalled then
+    Exit;
+
+  RemoteVer := GetReShadeLatestRemoteVersion(DummyUrl);
+  Result := (Trim(RemoteVer) <> '') and IsReShadeUpdateAvailable(GetReShadeInstalledVersion, RemoteVer);
+end;
+
+function IsMakoUpdateAvailable: Boolean;
+var
+  CleanRemote, CleanLocal, DummyUrl: string;
+begin
+  Result := False;
+  if not IsMakoInstalled then
+    Exit;
+
+  CleanRemote := StripLeadingVersionV(GetMakoLatestRemoteVersion(DummyUrl));
+  CleanLocal := StripLeadingVersionV(GetMakoInstalledVersion);
+  Result := (CleanRemote <> '') and (CleanLocal <> '') and (CompareVersions(CleanRemote, CleanLocal) > 0);
+end;
+
+function IsLsfgVkUpdateAvailable: Boolean;
+var
+  CleanRemote, CleanLocal, DummyUrl: string;
+begin
+  Result := False;
+  if not IsLsfgVkInstalled then
+    Exit;
+
+  CleanRemote := StripLeadingVersionV(GetLsfgVkLatestRemoteVersion(DummyUrl));
+  CleanLocal := StripLeadingVersionV(GetLsfgVkInstalledVersion);
+  Result := (CleanRemote <> '') and (CleanLocal <> '') and (CompareVersions(CleanRemote, CleanLocal) > 0);
+end;
+
+function IsAfmfUpdateAvailable: Boolean;
+var
+  CleanRemote, CleanLocal, DummyUrl: string;
+begin
+  Result := False;
+  if not IsAfmfInstalled then
+    Exit;
+
+  CleanRemote := StripLeadingVersionV(GetAfmfLatestRemoteVersion(DummyUrl));
+  CleanLocal := StripLeadingVersionV(GetAfmfInstalledVersion);
+  Result := (CleanRemote <> '') and (CleanLocal <> '') and (CompareVersions(CleanRemote, CleanLocal) > 0);
 end;
 
 initialization

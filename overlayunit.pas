@@ -14049,75 +14049,162 @@ begin
 end;
 
 procedure TStartupDownloadThread.Execute;
+var
+  IsTestEnv: Boolean;
+  NeedOptiStable, NeedOptiEdge, NeedOptiPatcher: Boolean;
+  NeedDlssEnablerStable, NeedDlssEnablerEdge: Boolean;
+  NeedHelixSR, NeedDlssNrRdna3, NeedDlssNrRdna4: Boolean;
+  NeedReShade, NeedVkSumi, NeedVkPost, NeedVkNemu: Boolean;
+  NeedMako, NeedLsfgVk, NeedAfmf: Boolean;
 begin
   try
     SanitizeImplicitVulkanLayers;
+
+    IsTestEnv := GetEnvironmentVariable('GOVERLAY_TEST') = '1';
+    NeedOptiStable := False;
+    NeedOptiEdge := False;
+    NeedOptiPatcher := False;
+    NeedDlssEnablerStable := False;
+    NeedDlssEnablerEdge := False;
+    NeedHelixSR := False;
+    NeedDlssNrRdna3 := False;
+    NeedDlssNrRdna4 := False;
+    NeedReShade := False;
+    NeedVkSumi := False;
+    NeedVkPost := False;
+    NeedVkNemu := False;
+    NeedMako := False;
+    NeedLsfgVk := False;
+    NeedAfmf := False;
 
     // Gate first, on this worker thread: these checks talk to the network
     // and used to run on the main thread before the splash existed,
     // freezing the window for seconds at startup (forever, past the pipe
     // buffer, in #522). The splash appears lazily via OnDownloadProgress
-    // once the gate decides downloads are actually needed.
+    // once the gate decides downloads or updates are actually needed.
+    if not IsTestEnv then
+    begin
+      if TConfigManager.IsModuleEnabled(MODULE_OPTISCALER) then
+      begin
+        NeedOptiStable := IsOptiScalerChannelUpdateAvailable(True);
+        NeedOptiEdge := FileExists(IncludeTrailingPathDelimiter(GetBGModOriginalEdgePath) + 'OptiScaler.dll') and
+                        IsOptiScalerChannelUpdateAvailable(False);
+        NeedOptiPatcher := IsOptiPatcherUpdateAvailable;
+      end;
+
+      if TConfigManager.IsModuleEnabled(MODULE_DLSSENABLER) then
+      begin
+        NeedDlssEnablerStable := IsDlssEnablerChannelUpdateAvailable(True);
+        NeedDlssEnablerEdge := FileExists(IncludeTrailingPathDelimiter(GetDlssEnablerPath(False)) + 'goverlay.vars') and
+                               IsDlssEnablerChannelUpdateAvailable(False);
+      end;
+
+      if TConfigManager.IsModuleEnabled(MODULE_HELIXSR) then
+        NeedHelixSR := IsHelixSRUpdateAvailable;
+
+      if TConfigManager.IsModuleEnabled(MODULE_UPSCALERS) then
+      begin
+        NeedDlssNrRdna3 := IsDlssNrArchUpdateAvailable('rdna3');
+        NeedDlssNrRdna4 := IsDlssNrArchUpdateAvailable('rdna4');
+      end;
+
+      if TConfigManager.IsModuleEnabled(MODULE_RESHADE) then
+        NeedReShade := IsReShadeUpdateAvailableNow;
+
+      if TConfigManager.IsModuleEnabled(MODULE_VKSUMI) then
+        NeedVkSumi := IsVkSumiUpdateAvailable;
+
+      if TConfigManager.IsModuleEnabled(MODULE_VKPOST) then
+        NeedVkPost := IsVkPostUpdateAvailable;
+
+      if TConfigManager.IsModuleEnabled(MODULE_VKNEMU) then
+        NeedVkNemu := IsVkNemuUpdateAvailable;
+
+      if TConfigManager.IsModuleEnabled(MODULE_MAKO) then
+        NeedMako := IsMakoUpdateAvailable;
+
+      if TConfigManager.IsModuleEnabled(MODULE_LSFGVK) then
+        NeedLsfgVk := IsLsfgVkUpdateAvailable;
+
+      if TConfigManager.IsModuleEnabled(MODULE_AFMF) then
+        NeedAfmf := IsAfmfUpdateAvailable;
+    end;
+
     FNeedsDownload := HasMissingMandatoryLibraries or
-      (TConfigManager.IsModuleEnabled(MODULE_UPSCALERS) and IsOptiPatcherUpdateAvailable) or
-      (TConfigManager.IsModuleEnabled(MODULE_POSTPROCESSING) and IsVkSumiUpdateAvailable) or
-      ((GetEnvironmentVariable('GOVERLAY_TEST') <> '1') and TConfigManager.IsModuleEnabled(MODULE_VKPOST) and IsVkPostUpdateAvailable);
+      NeedOptiStable or NeedOptiEdge or NeedOptiPatcher or
+      NeedDlssEnablerStable or NeedDlssEnablerEdge or
+      NeedHelixSR or NeedDlssNrRdna3 or NeedDlssNrRdna4 or
+      NeedReShade or NeedVkSumi or NeedVkPost or NeedVkNemu or
+      NeedMako or NeedLsfgVk or NeedAfmf;
     if not FNeedsDownload then Exit;
 
     if TConfigManager.IsModuleEnabled(MODULE_OPTISCALER) then
     begin
-      CheckAndInstallOptiScaler(GetFGModPath, True, @OnDownloadProgress, FFailedFiles);   // Stable channel (0% - 30%)
-      CheckAndInstallOptiPatcher(False, @OnDownloadProgress, FFailedFiles);                // OptiPatcher ASI plugin
-      CheckAndInstallFsr4(False, @OnDownloadProgress, FFailedFiles);                       // Central FSR4 builds (30% - 40%)
+      CheckAndInstallOptiScaler(GetFGModPath, True, @OnDownloadProgress, FFailedFiles, NeedOptiStable);   // Stable channel (0% - 30%)
+      if NeedOptiEdge then
+        CheckAndInstallOptiScaler(GetFGModPath, False, @OnDownloadProgress, FFailedFiles, True);          // Edge channel (if installed)
+      CheckAndInstallOptiPatcher(False, @OnDownloadProgress, FFailedFiles);                               // OptiPatcher ASI plugin
+      CheckAndInstallFsr4(NeedOptiStable, @OnDownloadProgress, FFailedFiles);                             // Central FSR4 builds (30% - 40%)
     end;
 
     if TConfigManager.IsModuleEnabled(MODULE_DLSSENABLER) then
-      CheckAndInstallDlssEnabler(True, False, @OnDownloadProgress, FFailedFiles);          // Stable channel (40% - 55%)
+    begin
+      CheckAndInstallDlssEnabler(True, NeedDlssEnablerStable, @OnDownloadProgress, FFailedFiles);         // Stable channel (40% - 55%)
+      if NeedDlssEnablerEdge then
+        CheckAndInstallDlssEnabler(False, True, @OnDownloadProgress, FFailedFiles);                       // Edge channel (if installed)
+    end;
 
     if TConfigManager.IsModuleEnabled(MODULE_HELIXSR) then
-      CheckAndInstallHelixSR(False, @OnDownloadProgress, FFailedFiles);                    // HelixSR runtime (OptiScaler & DLSS Model E)
+      CheckAndInstallHelixSR(NeedHelixSR, @OnDownloadProgress, FFailedFiles);                             // HelixSR runtime (OptiScaler & DLSS Model E)
 
     if TConfigManager.IsModuleEnabled(MODULE_VKSUMI) then
-      CheckAndInstallVkSumi(False, @OnDownloadProgress);                    // vkSumi layer (55% - 68%)
+      CheckAndInstallVkSumi(False, @OnDownloadProgress);                                                  // vkSumi layer (55% - 68%)
 
     if TConfigManager.IsModuleEnabled(MODULE_RESHADE) then
-      CheckAndInstallReShade(False, @OnDownloadProgress, FFailedFiles);     // ReShade runtime (90% - 95%)
+      CheckAndInstallReShade(NeedReShade, @OnDownloadProgress, FFailedFiles);                             // ReShade runtime (90% - 95%)
 
     if TConfigManager.IsModuleEnabled(MODULE_VKBASALT) then
-      CheckAndInstallVkBasalt(False, @OnDownloadProgress);                       // vkBasalt runtime (64-bit/32-bit layers)
+      CheckAndInstallVkBasalt(False, @OnDownloadProgress);                                                // vkBasalt runtime (64-bit/32-bit layers)
 
-    if (GetEnvironmentVariable('GOVERLAY_TEST') <> '1') and
-       TConfigManager.IsModuleEnabled(MODULE_VKPOST) then
-      CheckAndInstallVkPost(False, @OnDownloadProgress);                         // vkPost Vulkan/OpenGL layer
+    if (not IsTestEnv) and TConfigManager.IsModuleEnabled(MODULE_VKPOST) then
+      CheckAndInstallVkPost(False, @OnDownloadProgress);                                                  // vkPost Vulkan/OpenGL layer
 
     if TConfigManager.IsModuleEnabled(MODULE_RESHADE) or
        TConfigManager.IsModuleEnabled(MODULE_VKBASALT) or
        TConfigManager.IsModuleEnabled(MODULE_VKPOST) then
-      CheckAndInstallSharedReShadeShaders(False, @OnDownloadProgress, FFailedFiles); // Shared 5-pack ReShade shaders
+      CheckAndInstallSharedReShadeShaders(False, @OnDownloadProgress, FFailedFiles);                      // Shared 5-pack ReShade shaders
 
     if TConfigManager.IsModuleEnabled(MODULE_MAKO) then
-      CheckAndInstallMako(False, @OnDownloadProgress);                      // MAKO layer (68% - 78%)
+      CheckAndInstallMako(NeedMako, @OnDownloadProgress);                                                 // MAKO layer (68% - 78%)
 
     if TConfigManager.IsModuleEnabled(MODULE_LSFGVK) then
-      CheckAndInstallLsfgVk(False, @OnDownloadProgress);                    // lsfg-vk layer (78% - 88%)
+      CheckAndInstallLsfgVk(NeedLsfgVk, @OnDownloadProgress);                                             // lsfg-vk layer (78% - 88%)
 
     if TConfigManager.IsModuleEnabled(MODULE_AFMF) then
-      CheckAndInstallAfmf(False, @OnDownloadProgress);                      // afmf-linux layer (88% - 90%)
+      CheckAndInstallAfmf(NeedAfmf, @OnDownloadProgress);                                                 // afmf-linux layer (88% - 90%)
 
-    if (GetEnvironmentVariable('GOVERLAY_TEST') <> '1') and
-       TConfigManager.IsModuleEnabled(MODULE_VKNEMU) then
-      CheckAndInstallVkNemu(False, @OnDownloadProgress);                    // vkNemu idle frame limiter layer
+    if (not IsTestEnv) and TConfigManager.IsModuleEnabled(MODULE_VKNEMU) then
+      CheckAndInstallVkNemu(False, @OnDownloadProgress);                                                  // vkNemu idle frame limiter layer
 
-    // DLSS-NR's 32-bit runtime (ReShade route for 32-bit DirectX 8/9 games) for
-    // users who extracted the model before GOverlay downloaded it with the model.
-    if (GetEnvironmentVariable('GOVERLAY_TEST') <> '1') and IsDlssNrModelReady then
+    // DLSS-NR auto-update for installed architectures (RDNA3 / RDNA4)
+    if not IsTestEnv then
     begin
-      // Best effort, no failure notice: only 32-bit DirectX 8/9 games need it,
-      // and bgmod says in their log when it is missing.
-      if IsDlssNrInstalled('rdna3') then
-        CheckAndInstallDlssNr32('rdna3', False, @OnDownloadProgress);
-      if IsDlssNrInstalled('rdna4') then
-        CheckAndInstallDlssNr32('rdna4', False, @OnDownloadProgress);
+      if NeedDlssNrRdna3 then
+        CheckAndInstallDlssNr('rdna3', True, @OnDownloadProgress, FFailedFiles);
+      if NeedDlssNrRdna4 then
+        CheckAndInstallDlssNr('rdna4', True, @OnDownloadProgress, FFailedFiles);
+
+      // DLSS-NR's 32-bit runtime (ReShade route for 32-bit DirectX 8/9 games) for
+      // users who extracted the model before GOverlay downloaded it with the model.
+      if IsDlssNrModelReady then
+      begin
+        // Best effort, no failure notice: only 32-bit DirectX 8/9 games need it,
+        // and bgmod says in their log when it is missing.
+        if IsDlssNrInstalled('rdna3') then
+          CheckAndInstallDlssNr32('rdna3', NeedDlssNrRdna3, @OnDownloadProgress);
+        if IsDlssNrInstalled('rdna4') then
+          CheckAndInstallDlssNr32('rdna4', NeedDlssNrRdna4, @OnDownloadProgress);
+      end;
     end;
 
     CleanupUnsolicitedDesktopFiles;
