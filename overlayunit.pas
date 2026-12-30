@@ -1203,6 +1203,25 @@ type
     FPerfFrametimeSec: TPanel;
     FVkNemuSec: TPanel;
     FVkNemuPresetBtns: array[0..4] of TBitBtn;
+    // Radeon Chill-style Frame Limiter controls
+    FChillProfileCards: array[0..3] of TPanel;
+    FChillProfileIcons: array[0..3] of TLabel;
+    FChillProfileTitles: array[0..3] of TLabel;
+    FChillProfileSubs: array[0..3] of TLabel;
+    FChillLimitsCard: TPanel;
+    FChillLimitsHdr: TLabel;
+    FChillMinTitleLbl: TLabel;
+    FChillMinSubLbl: TLabel;
+    FChillMinUnitLbl: TLabel;
+    FChillMinSlider: TTrackBar;
+    FChillMaxTitleLbl: TLabel;
+    FChillMaxSubLbl: TLabel;
+    FChillMaxUnitLbl: TLabel;
+    FChillMaxSlider: TTrackBar;
+    FChillMaxSpin: TSpinEdit;
+    FChillMangoWarnLbl: TLabel;
+    FUpdatingChillLimits: Boolean;
+    FChillActiveProfileIdx: Integer;
     FPerfFiltersSec: TPanel;
     FFpsPresetChips: array[0..3] of TBitBtn;
     // FPS Limit custom input (replaces chip grid)
@@ -1638,6 +1657,17 @@ type
     procedure ApplyFrameLimiterTheme;
     procedure VkNemuPresetClick(Sender: TObject);
     procedure UpdateVkNemuPresetHighlight;
+    function  GetPrimaryMonitorRefreshHz: Integer;
+    function  GetActiveMangoHudMaxFps: Integer;
+    procedure SetActiveMangoHudMaxFps(AVal: Integer);
+    procedure ChillProfileCardClick(Sender: TObject);
+    procedure ChillMinSliderChange(Sender: TObject);
+    procedure ChillMinSpinChange(Sender: TObject);
+    procedure ChillMaxSliderChange(Sender: TObject);
+    procedure ChillMaxSpinChange(Sender: TObject);
+    procedure SyncChillLimitsFromState;
+    procedure UpdateChillMangoWarning;
+    procedure ChillProfileCardPaint(Sender: TObject);
     procedure goverlayPageControlChange(Sender: TObject);
     function  CloneGlobalConfigToGame(const AGameName: string; const AGamePath: string = ''): Boolean;
     procedure GameCardCloneGlobalClick(Sender: TObject);
@@ -10659,14 +10689,25 @@ begin
     FFrameLimiterParamsCard.Invalidate;
   end;
   if Assigned(FFrameLimiterStatusCard) then
+    FFrameLimiterStatusCard.Visible := False;
+  if Assigned(FChillLimitsCard) then
   begin
-    FFrameLimiterStatusCard.Color := CardBg;
-    FFrameLimiterStatusCard.Invalidate;
+    FChillLimitsCard.Color := CardBg;
+    FChillLimitsCard.Invalidate;
   end;
 
   if Assigned(FVkNemuHeaderTitleLbl) then FVkNemuHeaderTitleLbl.Font.Color := Txt;
   if Assigned(FVkNemuHeaderSubLbl) then FVkNemuHeaderSubLbl.Font.Color := Muted;
   if Assigned(FFrameLimiterPresetsLbl) then FFrameLimiterPresetsLbl.Font.Color := Txt;
+  if Assigned(FChillLimitsHdr) then FChillLimitsHdr.Font.Color := Txt;
+  if Assigned(FChillMinTitleLbl) then FChillMinTitleLbl.Font.Color := Txt;
+  if Assigned(FChillMinSubLbl) then FChillMinSubLbl.Font.Color := Muted;
+  if Assigned(FChillMinUnitLbl) then FChillMinUnitLbl.Font.Color := Muted;
+  if Assigned(FChillMaxTitleLbl) then FChillMaxTitleLbl.Font.Color := Txt;
+  if Assigned(FChillMaxSubLbl) then FChillMaxSubLbl.Font.Color := Muted;
+  if Assigned(FChillMaxUnitLbl) then FChillMaxUnitLbl.Font.Color := Muted;
+  if Assigned(FChillMangoWarnLbl) then
+    FChillMangoWarnLbl.Font.Color := IfThen(CurrentTheme = tmLight, RGBToColor(180, 110, 0), RGBToColor(251, 191, 36));
   if Assigned(FFrameLimiterParamsHdr) then FFrameLimiterParamsHdr.Font.Color := Txt;
   if Assigned(FFrameLimiterParamsDiv) then FFrameLimiterParamsDiv.Brush.Color := IfThen(CurrentTheme = tmLight, RGBToColor(210, 214, 224), RGBToColor(48, 56, 78));
   if Assigned(FFrameLimiterStatusHdr) then FFrameLimiterStatusHdr.Font.Color := Txt;
@@ -10708,52 +10749,403 @@ begin
   UpdateVkNemuFlowDiagram;
 end;
 
-procedure Tgoverlayform.UpdateVkNemuPresetHighlight;
-const
-  PRESET_FPS: array[1..4] of Integer = (15, 30, 20, 15);
-  PRESET_TO:  array[1..4] of Integer = (2, 3, 1, 60);
+function Tgoverlayform.GetPrimaryMonitorRefreshHz: Integer;
+{$IFDEF LCLqt6}
 var
-  i: Integer;
-  CurFps, CurTo, CurDelay: Integer;
-  CurEnabled, CurUnfocus, IsMatch, IsLight: Boolean;
-  CurWake, StyleStr: string;
+  Scr: QScreenH;
+  Rate: Double;
+{$ENDIF}
 begin
-  CurEnabled := Assigned(FVkNemuCheckBox) and FVkNemuCheckBox.Checked;
-  if Assigned(FVkNemuIdleFpsSpin) then CurFps := FVkNemuIdleFpsSpin.Value else CurFps := 30;
-  if Assigned(FVkNemuTimeoutSpin) then CurTo := FVkNemuTimeoutSpin.Value else CurTo := 2;
+  Result := 60;
+  {$IFDEF LCLqt6}
+  try
+    Scr := QGuiApplication_primaryScreen();
+    if Scr <> nil then
+    begin
+      Rate := QScreen_refreshRate(Scr);
+      if (Rate >= 30.0) and (Rate <= 360.0) then
+        Result := Round(Rate);
+    end;
+  except
+    Result := 60;
+  end;
+  {$ENDIF}
+end;
+
+function Tgoverlayform.GetActiveMangoHudMaxFps: Integer;
+var
+  S, FirstTok: string;
+  CommaPos: Integer;
+begin
+  Result := 0;
+  if (FMangoHudEngine = mheNext) and Assigned(FMangoHudNextUi) and
+     Assigned(FMangoHudNextUi.FpsLimitSpin) then
+  begin
+    Result := Max(0, Min(300, FMangoHudNextUi.FpsLimitSpin.Value));
+    Exit;
+  end;
+
+  if Assigned(FFpsLimitEdit) then
+  begin
+    S := Trim(FFpsLimitEdit.Text);
+    CommaPos := Pos(',', S);
+    if CommaPos > 0 then
+      FirstTok := Trim(Copy(S, 1, CommaPos - 1))
+    else
+      FirstTok := S;
+    Result := Max(0, Min(300, StrToIntDef(FirstTok, 0)));
+  end;
+end;
+
+procedure Tgoverlayform.SetActiveMangoHudMaxFps(AVal: Integer);
+var
+  S, Rest: string;
+  CommaPos: Integer;
+begin
+  AVal := Max(0, Min(300, AVal));
+  if (FMangoHudEngine = mheNext) and Assigned(FMangoHudNextUi) and
+     Assigned(FMangoHudNextUi.FpsLimitSpin) then
+  begin
+    FMangoHudNextUi.FpsLimitSpin.Value := AVal;
+    if (not FLoadingConfig) and (not FClosing) then
+      FMangoHudNextUi.SaveConfig;
+    Exit;
+  end;
+
+  if Assigned(FFpsLimitEdit) then
+  begin
+    S := Trim(FFpsLimitEdit.Text);
+    CommaPos := Pos(',', S);
+    if CommaPos > 0 then
+    begin
+      Rest := Copy(S, CommaPos, Length(S) - CommaPos + 1);
+      FFpsLimitEdit.Text := IntToStr(AVal) + Rest;
+    end
+    else
+      FFpsLimitEdit.Text := IntToStr(AVal);
+    if (not FLoadingConfig) and (not FClosing) then
+      StartAutoSaveTimer;
+  end;
+end;
+
+procedure Tgoverlayform.UpdateChillMangoWarning;
+var
+  ShowWarn, WasVisible: Boolean;
+begin
+  if not Assigned(FChillMangoWarnLbl) then Exit;
+  ShowWarn := (not FNavToolEnabled[0]) and Assigned(FChillMaxSpin) and (FChillMaxSpin.Value > 0);
+  WasVisible := FChillMangoWarnLbl.Visible;
+  if WasVisible <> ShowWarn then
+  begin
+    FChillMangoWarnLbl.Visible := ShowWarn;
+    ReflowFrameLimiterTab;
+  end;
+end;
+
+procedure Tgoverlayform.SyncChillLimitsFromState;
+var
+  MinV, MaxV: Integer;
+begin
+  FUpdatingChillLimits := True;
+  try
+    if Assigned(FVkNemuIdleFpsSpin) then
+      MinV := Max(10, Min(300, FVkNemuIdleFpsSpin.Value))
+    else
+      MinV := 30;
+    MaxV := GetActiveMangoHudMaxFps;
+
+    if Assigned(FChillMinSlider) then FChillMinSlider.Position := MinV;
+    if Assigned(FChillMaxSlider) then FChillMaxSlider.Position := MaxV;
+    if Assigned(FChillMaxSpin) then FChillMaxSpin.Value := MaxV;
+    if Assigned(FChillMaxUnitLbl) then
+      FChillMaxUnitLbl.Caption := IfThen(MaxV = 0, 'Unlim.', 'fps');
+  finally
+    FUpdatingChillLimits := False;
+  end;
+  UpdateChillMangoWarning;
+  UpdateVkNemuPresetHighlight;
+  UpdateVkNemuFlowDiagram;
+end;
+
+procedure Tgoverlayform.ChillMinSliderChange(Sender: TObject);
+var
+  V: Integer;
+begin
+  if FUpdatingChillLimits then Exit;
+  V := Max(10, Min(300, FChillMinSlider.Position));
+  FUpdatingChillLimits := True;
+  try
+    if Assigned(FVkNemuIdleFpsSpin) then FVkNemuIdleFpsSpin.Value := V;
+    if Assigned(FChillMaxSpin) and (FChillMaxSpin.Value > 0) and (V > FChillMaxSpin.Value) then
+    begin
+      FChillMaxSpin.Value := V;
+      if Assigned(FChillMaxSlider) then FChillMaxSlider.Position := V;
+      SetActiveMangoHudMaxFps(V);
+    end;
+  finally
+    FUpdatingChillLimits := False;
+  end;
+  VkNemuControlChange(Sender);
+  UpdateChillMangoWarning;
+end;
+
+procedure Tgoverlayform.ChillMinSpinChange(Sender: TObject);
+var
+  V: Integer;
+begin
+  if FUpdatingChillLimits or FLoadingConfig then Exit;
+  V := Max(10, Min(300, FVkNemuIdleFpsSpin.Value));
+  FUpdatingChillLimits := True;
+  try
+    if Assigned(FChillMinSlider) then FChillMinSlider.Position := V;
+    if Assigned(FChillMaxSpin) and (FChillMaxSpin.Value > 0) and (V > FChillMaxSpin.Value) then
+    begin
+      FChillMaxSpin.Value := V;
+      if Assigned(FChillMaxSlider) then FChillMaxSlider.Position := V;
+      SetActiveMangoHudMaxFps(V);
+    end;
+  finally
+    FUpdatingChillLimits := False;
+  end;
+  VkNemuControlChange(Sender);
+  UpdateChillMangoWarning;
+end;
+
+procedure Tgoverlayform.ChillMaxSliderChange(Sender: TObject);
+var
+  V: Integer;
+begin
+  if FUpdatingChillLimits then Exit;
+  V := Max(0, Min(300, FChillMaxSlider.Position));
+  FUpdatingChillLimits := True;
+  try
+    if Assigned(FChillMaxSpin) then FChillMaxSpin.Value := V;
+    if Assigned(FChillMaxUnitLbl) then
+      FChillMaxUnitLbl.Caption := IfThen(V = 0, 'Unlim.', 'fps');
+    if (V > 0) and Assigned(FVkNemuIdleFpsSpin) and (V < FVkNemuIdleFpsSpin.Value) then
+    begin
+      FVkNemuIdleFpsSpin.Value := V;
+      if Assigned(FChillMinSlider) then FChillMinSlider.Position := V;
+      VkNemuControlChange(Sender);
+    end;
+  finally
+    FUpdatingChillLimits := False;
+  end;
+  SetActiveMangoHudMaxFps(V);
+  UpdateVkNemuPresetHighlight;
+  UpdateVkNemuFlowDiagram;
+  UpdateChillMangoWarning;
+end;
+
+procedure Tgoverlayform.ChillMaxSpinChange(Sender: TObject);
+var
+  V: Integer;
+begin
+  if FUpdatingChillLimits or FLoadingConfig then Exit;
+  V := Max(0, Min(300, FChillMaxSpin.Value));
+  FUpdatingChillLimits := True;
+  try
+    if Assigned(FChillMaxSlider) then FChillMaxSlider.Position := V;
+    if Assigned(FChillMaxUnitLbl) then
+      FChillMaxUnitLbl.Caption := IfThen(V = 0, 'Unlim.', 'fps');
+    if (V > 0) and Assigned(FVkNemuIdleFpsSpin) and (V < FVkNemuIdleFpsSpin.Value) then
+    begin
+      FVkNemuIdleFpsSpin.Value := V;
+      if Assigned(FChillMinSlider) then FChillMinSlider.Position := V;
+      VkNemuControlChange(Sender);
+    end;
+  finally
+    FUpdatingChillLimits := False;
+  end;
+  SetActiveMangoHudMaxFps(V);
+  UpdateVkNemuPresetHighlight;
+  UpdateVkNemuFlowDiagram;
+  UpdateChillMangoWarning;
+end;
+
+procedure Tgoverlayform.ChillProfileCardClick(Sender: TObject);
+var
+  Idx, R, MinFps, MaxFps, TimeoutVal: Integer;
+  WasLoading: Boolean;
+begin
+  if not (Sender is TControl) then Exit;
+  Idx := TControl(Sender).Tag;
+  if (Idx < 0) or (Idx > 3) then Exit;
+  if Idx = 3 then
+  begin
+    UpdateVkNemuPresetHighlight;
+    Exit;
+  end;
+
+  R := GetPrimaryMonitorRefreshHz;
+  case Idx of
+    0: begin MinFps := Max(30, Round(R / 2)); MaxFps := R;              TimeoutVal := 5;  end; // Gaming
+    1: begin MinFps := Max(30, R - 3);        MaxFps := Max(30, R - 3); TimeoutVal := 15; end; // eSports
+    2: begin MinFps := 20;                    MaxFps := 40;             TimeoutVal := 3;  end; // Mobile
+  else
+    Exit;
+  end;
+
+  WasLoading := FLoadingConfig;
+  FLoadingConfig := True;
+  FUpdatingChillLimits := True;
+  try
+    if Assigned(FVkNemuIdleFpsSpin) then FVkNemuIdleFpsSpin.Value := MinFps;
+    if Assigned(FChillMinSlider) then FChillMinSlider.Position := MinFps;
+    if Assigned(FChillMaxSpin) then FChillMaxSpin.Value := MaxFps;
+    if Assigned(FChillMaxSlider) then FChillMaxSlider.Position := MaxFps;
+    if Assigned(FChillMaxUnitLbl) then FChillMaxUnitLbl.Caption := IfThen(MaxFps = 0, 'Unlim.', 'fps');
+    if Assigned(FVkNemuTimeoutSpin) then FVkNemuTimeoutSpin.Value := TimeoutVal;
+    if Assigned(FVkNemuDelaySpin) then FVkNemuDelaySpin.Value := 0;
+    if Assigned(FVkNemuInputCombo) then FVkNemuInputCombo.ItemIndex := 0; // 'all'
+    if Assigned(FVkNemuUnfocusedCheckBox) then FVkNemuUnfocusedCheckBox.Checked := True;
+    if Assigned(FVkNemuUnfocusedToggle) then FVkNemuUnfocusedToggle.Checked := True;
+    if Assigned(FVkNemuCheckBox) then FVkNemuCheckBox.Checked := True;
+    if Assigned(FVkNemuToggle) then FVkNemuToggle.Checked := True;
+  finally
+    FUpdatingChillLimits := False;
+    FLoadingConfig := WasLoading;
+  end;
+  SetActiveMangoHudMaxFps(MaxFps);
+  if (FMangoHudEngine = mheClassic) and (not FLoadingConfig) and (not FClosing) then
+    TriggerAutoSave;
+  VkNemuToggleChange(Sender);
+  UpdateChillMangoWarning;
+end;
+
+procedure Tgoverlayform.ChillProfileCardPaint(Sender: TObject);
+const
+  CORNER_R = 10;
+var
+  P: TPanel;
+  IsActive, IsLight: Boolean;
+  OuterBg, FillCol, BrdCol: TColor;
+begin
+  P := TPanel(Sender);
+  IsActive := (P.Tag = FChillActiveProfileIdx);
+  IsLight := CurrentTheme = tmLight;
+
+  if IsLight then
+  begin
+    OuterBg := RGBToColor(255, 255, 255);
+    if IsActive then
+    begin
+      FillCol := RGBToColor(224, 242, 254);
+      BrdCol  := RGBToColor(14, 165, 233);
+    end
+    else
+    begin
+      FillCol := RGBToColor(248, 250, 252);
+      BrdCol  := RGBToColor(208, 214, 224);
+    end;
+  end
+  else
+  begin
+    OuterBg := RGBToColor(26, 30, 46);
+    if IsActive then
+    begin
+      FillCol := RGBToColor(24, 52, 74);
+      BrdCol  := RGBToColor(48, 190, 240);
+    end
+    else
+    begin
+      FillCol := RGBToColor(32, 38, 56);
+      BrdCol  := RGBToColor(52, 62, 86);
+    end;
+  end;
+
+  P.Canvas.Brush.Color := OuterBg;
+  P.Canvas.Brush.Style := bsSolid;
+  P.Canvas.Pen.Color   := OuterBg;
+  P.Canvas.Pen.Width   := 1;
+  P.Canvas.FillRect(P.ClientRect);
+
+  {$IFDEF LCLqt6}
+  if P.Canvas.Handle <> 0 then
+    TQtDeviceContext(P.Canvas.Handle).setRenderHint(QPainterAntialiasing, True);
+  {$ENDIF}
+
+  P.Canvas.Brush.Color := FillCol;
+  P.Canvas.Pen.Color   := BrdCol;
+  P.Canvas.Pen.Width   := IfThen(IsActive, 2, 1);
+  P.Canvas.RoundRect(1, 1, P.ClientWidth - 1, P.ClientHeight - 1, CORNER_R, CORNER_R);
+  P.Canvas.Pen.Width := 1;
+end;
+
+procedure Tgoverlayform.UpdateVkNemuPresetHighlight;
+var
+  i, R, ActiveIdx: Integer;
+  CurMin, CurMax, CurTo, CurDelay: Integer;
+  CurUnfocus, IsLight, IsActive: Boolean;
+  CurWake: string;
+  PresetMin, PresetMax, PresetTo: array[0..2] of Integer;
+  AccentTxt, NormalTxt, MutedTxt: TColor;
+begin
+  R := GetPrimaryMonitorRefreshHz;
+  PresetMin[0] := Max(30, Round(R / 2)); PresetMax[0] := R;              PresetTo[0] := 5;  // Gaming
+  PresetMin[1] := Max(30, R - 3);        PresetMax[1] := Max(30, R - 3); PresetTo[1] := 15; // eSports
+  PresetMin[2] := 20;                    PresetMax[2] := 40;             PresetTo[2] := 3;  // Mobile
+
+  if Assigned(FVkNemuIdleFpsSpin) then CurMin := FVkNemuIdleFpsSpin.Value else CurMin := 30;
+  CurMax := GetActiveMangoHudMaxFps;
+  if Assigned(FVkNemuTimeoutSpin) then CurTo := FVkNemuTimeoutSpin.Value else CurTo := 5;
   if Assigned(FVkNemuDelaySpin) then CurDelay := FVkNemuDelaySpin.Value else CurDelay := 0;
   if Assigned(FVkNemuInputCombo) then CurWake := LowerCase(Trim(FVkNemuInputCombo.Text)) else CurWake := 'all';
   if Assigned(FVkNemuUnfocusedToggle) then CurUnfocus := FVkNemuUnfocusedToggle.Checked else CurUnfocus := True;
   IsLight := CurrentTheme = tmLight;
 
-  for i := 0 to 4 do
+  ActiveIdx := 3; // Custom by default
+  for i := 0 to 2 do
+    if (CurMin = PresetMin[i]) and (CurMax = PresetMax[i]) and (CurTo = PresetTo[i]) and
+       (CurDelay = 0) and (CurWake = 'all') and CurUnfocus then
+    begin
+      ActiveIdx := i;
+      Break;
+    end;
+
+  FChillActiveProfileIdx := ActiveIdx;
+
+  if IsLight then
   begin
-    if not Assigned(FVkNemuPresetBtns[i]) then Continue;
-    if i = 0 then
-      IsMatch := not CurEnabled
-    else
-      IsMatch := CurEnabled and (CurFps = PRESET_FPS[i]) and (CurTo = PRESET_TO[i]) and
-                 (CurDelay = 0) and (CurWake = 'all') and CurUnfocus;
+    AccentTxt := RGBToColor(3, 105, 161);
+    NormalTxt := RGBToColor(24, 28, 38);
+    MutedTxt  := RGBToColor(100, 110, 130);
+  end
+  else
+  begin
+    AccentTxt := RGBToColor(125, 211, 252);
+    NormalTxt := RGBToColor(232, 236, 245);
+    MutedTxt  := RGBToColor(150, 160, 184);
+  end;
 
-    if IsMatch and (i = 0) then
-      StyleStr := 'QPushButton { background-color: rgba(244,63,94,36); color: ' +
-        IfThen(IsLight, 'rgb(190,18,60)', 'rgb(251,113,133)') +
-        '; border: 2px solid rgba(244,63,94,175); border-radius: 7px; padding: 6px 10px; font-weight: bold; }'
-    else if IsMatch then
-      StyleStr := 'QPushButton { background-color: rgba(48,190,240,36); color: ' +
-        IfThen(IsLight, 'rgb(3,105,161)', 'rgb(125,211,252)') +
-        '; border: 2px solid rgb(48,190,240); border-radius: 7px; padding: 6px 10px; font-weight: bold; }'
-    else if IsLight then
-      StyleStr := 'QPushButton { background-color: rgb(255,255,255); color: rgb(24,28,38); border: 1px solid rgb(210,214,224); border-radius: 7px; padding: 6px 10px; }' +
-        'QPushButton:hover { background-color: rgb(232,240,250); border-color: rgb(48,190,240); }'
+  for i := 0 to 3 do
+  begin
+    if not Assigned(FChillProfileCards[i]) then Continue;
+    if i <= 2 then
+    begin
+      if Assigned(FChillProfileSubs[i]) then
+      begin
+        if PresetMin[i] = PresetMax[i] then
+          FChillProfileSubs[i].Caption := Format('%d FPS', [PresetMin[i]])
+        else
+          FChillProfileSubs[i].Caption := Format('%d–%d FPS', [PresetMin[i], PresetMax[i]]);
+      end;
+    end
     else
-      StyleStr := 'QPushButton { background-color: rgb(30,35,52); color: rgb(226,232,240); border: 1px solid rgb(52,60,84); border-radius: 7px; padding: 6px 10px; }' +
-        'QPushButton:hover { background-color: rgb(38,46,68); border-color: rgb(48,190,240); }';
+    begin
+      if Assigned(FChillProfileSubs[i]) then
+        FChillProfileSubs[i].Caption := 'Manual values';
+    end;
 
-    {$IFDEF LCLqt6}
-    FVkNemuPresetBtns[i].HandleNeeded;
-    TQtWidget(FVkNemuPresetBtns[i].Handle).StyleSheet := StyleStr;
-    {$ENDIF}
+    IsActive := (i = ActiveIdx);
+    if Assigned(FChillProfileIcons[i]) then
+      FChillProfileIcons[i].Font.Color := IfThen(IsActive, AccentTxt, MutedTxt);
+    if Assigned(FChillProfileTitles[i]) then
+      FChillProfileTitles[i].Font.Color := IfThen(IsActive, AccentTxt, NormalTxt);
+    if Assigned(FChillProfileSubs[i]) then
+      FChillProfileSubs[i].Font.Color := IfThen(IsActive, AccentTxt, MutedTxt);
+
+    FChillProfileCards[i].Invalidate;
   end;
 end;
 
@@ -10799,6 +11191,9 @@ begin
   if Assigned(FFADock) then
     FFADock.UpdateForTab(True, True, False);
   LoadVkNemuConfig;
+  if (FMangoHudEngine = mheNext) and Assigned(FMangoHudNextUi) then
+    FMangoHudNextUi.LoadConfig;
+  SyncChillLimitsFromState;
   ApplyFrameLimiterTheme;
   ReflowFrameLimiterTab;
 end;
@@ -10813,8 +11208,8 @@ const
   MARGIN = 10;
   GAP = 10;
 var
-  AvailW, ContentW, LeftX, Y, i, PresetW, PresetGap: Integer;
-  ColW, Col1X, Col2X, NemuCtrlH: Integer;
+  AvailW, ContentW, LeftX, Y, i, CardW, CardGap: Integer;
+  ColW, Col1X, Col2X, Col3X, ColGap, NemuCtrlH, LimitsH, Row1Y, Row2Y, SliderW: Integer;
 begin
   if not Assigned(FFrameLimiterScrollBox) then Exit;
   AvailW := Max(360, FFrameLimiterScrollBox.ClientWidth);
@@ -10824,17 +11219,10 @@ begin
 
   Y := MARGIN;
 
-  // Top illustration: State Transition Flow
-  if Assigned(FVkNemuFlowCard) then
-  begin
-    FVkNemuFlowCard.SetBounds(LeftX, Y, ContentW, 96);
-    Inc(Y, 96 + GAP);
-  end;
-
-  // Card 1: Presets (SubCardPaint)
+  // Card 1: Radeon Chill-style Profiles (Gaming / eSports / Mobile / Custom)
   if Assigned(FFrameLimiterHeaderCard) then
   begin
-    FFrameLimiterHeaderCard.SetBounds(LeftX, Y, ContentW, 92);
+    FFrameLimiterHeaderCard.SetBounds(LeftX, Y, ContentW, 132);
     if Assigned(FFrameLimiterIconBox) then FFrameLimiterIconBox.Visible := False;
     if Assigned(FVkNemuHeaderTitleLbl) then FVkNemuHeaderTitleLbl.Visible := False;
     if Assigned(FVkNemuHeaderSubLbl) then FVkNemuHeaderSubLbl.Visible := False;
@@ -10843,144 +11231,189 @@ begin
 
     if Assigned(FFrameLimiterPresetsLbl) then
     begin
-      FFrameLimiterPresetsLbl.Caption := 'Presets';
+      FFrameLimiterPresetsLbl.Caption := 'Profiles';
       FFrameLimiterPresetsLbl.Font.Size := 10;
       FFrameLimiterPresetsLbl.SetBounds(16, 10, ContentW - 32, 20);
     end;
 
-    PresetGap := 10;
-    PresetW := (ContentW - 32 - PresetGap * 4) div 5;
+    CardGap := 10;
+    CardW := Max(72, (ContentW - 32 - CardGap * 3) div 4);
+    for i := 0 to 3 do
+    begin
+      if Assigned(FChillProfileCards[i]) then
+      begin
+        FChillProfileCards[i].SetBounds(16 + i * (CardW + CardGap), 36, CardW, 82);
+        if Assigned(FChillProfileIcons[i]) then
+          FChillProfileIcons[i].SetBounds(4, 10, CardW - 8, 28);
+        if Assigned(FChillProfileTitles[i]) then
+          FChillProfileTitles[i].SetBounds(4, 42, CardW - 8, 18);
+        if Assigned(FChillProfileSubs[i]) then
+          FChillProfileSubs[i].SetBounds(4, 60, CardW - 8, 14);
+        FChillProfileCards[i].Invalidate;
+      end;
+    end;
     for i := 0 to 4 do
       if Assigned(FVkNemuPresetBtns[i]) then
-        FVkNemuPresetBtns[i].SetBounds(16 + i * (PresetW + PresetGap), 36, PresetW, 44);
-    Inc(Y, 92 + GAP);
+        FVkNemuPresetBtns[i].Visible := False;
+    Inc(Y, 132 + GAP);
   end;
 
-  // Card 2: Options (SubCardPaint)
+  // Card 2: Unified FPS Limits (Min FPS = vkNemu, Max FPS = MangoHud)
+  if Assigned(FChillLimitsCard) then
+  begin
+    LimitsH := 146;
+    if Assigned(FChillMangoWarnLbl) and FChillMangoWarnLbl.Visible then
+      Inc(LimitsH, 24);
+    FChillLimitsCard.SetBounds(LeftX, Y, ContentW, LimitsH);
+    if Assigned(FChillLimitsHdr) then
+      FChillLimitsHdr.SetBounds(16, 10, ContentW - 32, 20);
+
+    Row1Y := 40;
+    Row2Y := 92;
+    SliderW := Max(100, ContentW - 32 - 200 - 156);
+
+    // Min FPS row
+    if Assigned(FChillMinTitleLbl) then FChillMinTitleLbl.SetBounds(16, Row1Y, 190, 18);
+    if Assigned(FChillMinSubLbl) then FChillMinSubLbl.SetBounds(16, Row1Y + 18, 190, 14);
+    if Assigned(FChillMinSlider) then FChillMinSlider.SetBounds(216, Row1Y + 4, SliderW, 26);
+    if Assigned(FVkNemuIdleFpsSpin) then
+    begin
+      FVkNemuIdleFpsSpin.AutoSize := False;
+      FVkNemuIdleFpsSpin.Constraints.MinHeight := 28;
+      FVkNemuIdleFpsSpin.Constraints.MaxHeight := 28;
+      FVkNemuIdleFpsSpin.SetBounds(216 + SliderW + 10, Row1Y + 3, 72, 28);
+    end;
+    if Assigned(FChillMinUnitLbl) then FChillMinUnitLbl.SetBounds(216 + SliderW + 92, Row1Y + 9, 50, 16);
+
+    // Max FPS row
+    if Assigned(FChillMaxTitleLbl) then FChillMaxTitleLbl.SetBounds(16, Row2Y, 190, 18);
+    if Assigned(FChillMaxSubLbl) then FChillMaxSubLbl.SetBounds(16, Row2Y + 18, 190, 14);
+    if Assigned(FChillMaxSlider) then FChillMaxSlider.SetBounds(216, Row2Y + 4, SliderW, 26);
+    if Assigned(FChillMaxSpin) then
+    begin
+      FChillMaxSpin.AutoSize := False;
+      FChillMaxSpin.Constraints.MinHeight := 28;
+      FChillMaxSpin.Constraints.MaxHeight := 28;
+      FChillMaxSpin.SetBounds(216 + SliderW + 10, Row2Y + 3, 72, 28);
+    end;
+    if Assigned(FChillMaxUnitLbl) then FChillMaxUnitLbl.SetBounds(216 + SliderW + 92, Row2Y + 9, 54, 16);
+
+    if Assigned(FChillMangoWarnLbl) and FChillMangoWarnLbl.Visible then
+      FChillMangoWarnLbl.SetBounds(216, Row2Y + 36, Max(160, ContentW - 232), 18);
+
+    Inc(Y, LimitsH + GAP);
+  end;
+
+  // Card 3: vkNemu Parameters (compact balanced 3-column layout)
   if Assigned(FFrameLimiterParamsCard) then
   begin
-    FFrameLimiterParamsCard.SetBounds(LeftX, Y, ContentW, 252);
+    FFrameLimiterParamsCard.SetBounds(LeftX, Y, ContentW, 174);
     if Assigned(FFrameLimiterParamsHdr) then
     begin
-      FFrameLimiterParamsHdr.Caption := 'Options';
+      FFrameLimiterParamsHdr.Caption := 'Idle Limiter Behavior (vkNemu)';
       FFrameLimiterParamsHdr.Font.Size := 10;
       FFrameLimiterParamsHdr.SetBounds(16, 10, ContentW - 32, 20);
     end;
 
     if Assigned(FVkNemuSec) then
     begin
-      FVkNemuSec.SetBounds(1, 34, ContentW - 2, 214);
+      FVkNemuSec.SetBounds(1, 34, ContentW - 2, 136);
       if Assigned(FVkNemuDivider) then FVkNemuDivider.Visible := False;
       if Assigned(FVkNemuSectionLbl) then FVkNemuSectionLbl.Visible := False;
+      if Assigned(FVkNemuIdleFpsLbl) then FVkNemuIdleFpsLbl.Visible := False;
+      if Assigned(FVkNemuIdleFpsHelp) then FVkNemuIdleFpsHelp.Visible := False;
 
       Col1X := 15;
-      ColW := (ContentW - 32 - 20) div 2;
-      Col2X := Col1X + ColW + 20;
+      ColGap := 16;
+      ColW := Max(100, (ContentW - 32 - ColGap * 2) div 3);
+      Col2X := Col1X + ColW + ColGap;
+      Col3X := Col2X + ColW + ColGap;
 
       NemuCtrlH := 30;
       if Assigned(FVkNemuInputCombo) and (FVkNemuInputCombo.Height > 24) and (FVkNemuInputCombo.Height <= 34) then
         NemuCtrlH := FVkNemuInputCombo.Height;
 
-      // Row 1: Idle FPS | Timeout
-      if Assigned(FVkNemuIdleFpsLbl) then
-      begin
-        FVkNemuIdleFpsLbl.Caption := 'Idle FPS';
-        FVkNemuIdleFpsLbl.SetBounds(Col1X, 4, ColW, 16);
-      end;
-      if Assigned(FVkNemuIdleFpsSpin) then
-      begin
-        FVkNemuIdleFpsSpin.AutoSize := False;
-        FVkNemuIdleFpsSpin.Constraints.MinHeight := NemuCtrlH;
-        FVkNemuIdleFpsSpin.Constraints.MaxHeight := NemuCtrlH;
-        FVkNemuIdleFpsSpin.SetBounds(Col1X, 22, ColW, NemuCtrlH);
-      end;
-      if Assigned(FVkNemuIdleFpsHelp) then
-        FVkNemuIdleFpsHelp.SetBounds(Col1X, 22 + NemuCtrlH + 3, ColW, 14);
-
+      // Single balanced Row 1: Timeout | Wake Input Trigger | Resume Delay
       if Assigned(FVkNemuTimeoutLbl) then
       begin
         FVkNemuTimeoutLbl.Caption := 'Timeout (seconds)';
-        FVkNemuTimeoutLbl.SetBounds(Col2X, 4, ColW, 16);
+        FVkNemuTimeoutLbl.SetBounds(Col1X, 4, ColW, 16);
       end;
       if Assigned(FVkNemuTimeoutSpin) then
       begin
         FVkNemuTimeoutSpin.AutoSize := False;
         FVkNemuTimeoutSpin.Constraints.MinHeight := NemuCtrlH;
         FVkNemuTimeoutSpin.Constraints.MaxHeight := NemuCtrlH;
-        FVkNemuTimeoutSpin.SetBounds(Col2X, 22, ColW, NemuCtrlH);
+        FVkNemuTimeoutSpin.SetBounds(Col1X, 22, ColW, NemuCtrlH);
       end;
       if Assigned(FVkNemuTimeoutHelp) then
-        FVkNemuTimeoutHelp.SetBounds(Col2X, 22 + NemuCtrlH + 3, ColW, 14);
+        FVkNemuTimeoutHelp.SetBounds(Col1X, 22 + NemuCtrlH + 3, ColW, 14);
 
-      // Row 2: Wake Input Trigger | Resume Delay
       if Assigned(FVkNemuInputLbl) then
       begin
         FVkNemuInputLbl.Caption := 'Wake Input Trigger';
-        FVkNemuInputLbl.SetBounds(Col1X, 80, ColW, 16);
+        FVkNemuInputLbl.SetBounds(Col2X, 4, ColW, 16);
       end;
       if Assigned(FVkNemuInputCombo) then
       begin
         FVkNemuInputCombo.Constraints.MinHeight := NemuCtrlH;
         FVkNemuInputCombo.Constraints.MaxHeight := NemuCtrlH;
-        FVkNemuInputCombo.SetBounds(Col1X, 98, ColW, NemuCtrlH);
+        FVkNemuInputCombo.SetBounds(Col2X, 22, ColW, NemuCtrlH);
       end;
       if Assigned(FVkNemuInputHelp) then
-        FVkNemuInputHelp.SetBounds(Col1X, 98 + NemuCtrlH + 3, ColW, 14);
+        FVkNemuInputHelp.SetBounds(Col2X, 22 + NemuCtrlH + 3, ColW, 14);
 
       if Assigned(FVkNemuDelayLbl) then
       begin
         FVkNemuDelayLbl.Caption := 'Resume Delay (seconds)';
-        FVkNemuDelayLbl.SetBounds(Col2X, 80, ColW, 16);
+        FVkNemuDelayLbl.SetBounds(Col3X, 4, ColW, 16);
       end;
       if Assigned(FVkNemuDelaySpin) then
       begin
         FVkNemuDelaySpin.AutoSize := False;
         FVkNemuDelaySpin.Constraints.MinHeight := NemuCtrlH;
         FVkNemuDelaySpin.Constraints.MaxHeight := NemuCtrlH;
-        FVkNemuDelaySpin.SetBounds(Col2X, 98, ColW, NemuCtrlH);
+        FVkNemuDelaySpin.SetBounds(Col3X, 22, ColW, NemuCtrlH);
       end;
       if Assigned(FVkNemuDelayHelp) then
-        FVkNemuDelayHelp.SetBounds(Col2X, 98 + NemuCtrlH + 3, ColW, 14);
+        FVkNemuDelayHelp.SetBounds(Col3X, 22 + NemuCtrlH + 3, ColW, 14);
 
-      // Divider + Row 3: Cap on window unfocus
+      // Divider + Row 2: Cap on window unfocus
       if Assigned(FFrameLimiterParamsDiv) then
-        FFrameLimiterParamsDiv.SetBounds(15, 152, ContentW - 32, 1);
+        FFrameLimiterParamsDiv.SetBounds(15, 76, ContentW - 32, 1);
 
       if Assigned(FVkNemuUnfocusedToggle) then
       begin
         FVkNemuUnfocusedToggle.Left := 15;
-        FVkNemuUnfocusedToggle.Top := 164;
+        FVkNemuUnfocusedToggle.Top := 86;
         FVkNemuUnfocusedToggle.Width := FVkNemuUnfocusedToggle.GetOptimalWidth;
       end;
       if Assigned(FVkNemuUnfocusedHelp) then
-        FVkNemuUnfocusedHelp.SetBounds(15, 188, ContentW - 32, 16);
+      begin
+        FVkNemuUnfocusedHelp.Caption := 'Immediately drop to Min FPS when the game window loses focus.';
+        FVkNemuUnfocusedHelp.SetBounds(15, 110, ContentW - 32, 16);
+      end;
     end;
-    Inc(Y, 252 + GAP);
+    Inc(Y, 174 + GAP);
   end;
 
-  // Card 3: Software Status (matching Frame Interpolation bottom card)
-  if Assigned(FFrameLimiterStatusCard) then
+  // Live State Transition Flow Diagram below parameters
+  if Assigned(FVkNemuFlowCard) then
   begin
-    FFrameLimiterStatusCard.SetBounds(LeftX, Y, ContentW, 72);
-    if Assigned(FFrameLimiterStatusHdr) then
-    begin
-      FFrameLimiterStatusHdr.Caption := 'Software Status';
-      FFrameLimiterStatusHdr.Font.Size := 10;
-      FFrameLimiterStatusHdr.SetBounds(16, 10, ContentW - 32, 20);
-    end;
-    if Assigned(FVkNemuStatusDot) then
-      FVkNemuStatusDot.SetBounds(16, 42, 10, 10);
-    if Assigned(FVkNemuStatusName) then
-      FVkNemuStatusName.SetBounds(34, 38, 110, 20);
-    if Assigned(FVkNemuStatusVer) then
-      FVkNemuStatusVer.SetBounds(150, 38, Max(100, ContentW - 180), 20);
-    Inc(Y, 72 + MARGIN);
+    FVkNemuFlowCard.SetBounds(LeftX, Y, ContentW, 96);
+    Inc(Y, 96 + GAP);
   end;
 
+  // Hide Software Status card
+  if Assigned(FFrameLimiterStatusCard) then
+    FFrameLimiterStatusCard.Visible := False;
+
+  // Only show the vertical scrollbar if content actually overflows the viewport
   if Assigned(FFrameLimiterBgPanel) then
   begin
     FFrameLimiterBgPanel.Width := AvailW;
     FFrameLimiterBgPanel.Height := Max(FFrameLimiterScrollBox.ClientHeight, Y);
+    FFrameLimiterScrollBox.VertScrollBar.Visible := (Y > FFrameLimiterScrollBox.ClientHeight);
   end;
 end;
 

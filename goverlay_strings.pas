@@ -191,7 +191,7 @@ resourcestring
   rsHubSecPostProc = 'Post-Processing';
   rsHubSecSystem = 'Tweaks';
   rsHubRowMangoHud = 'MangoHud';
-  rsHubRowVkNemu = 'vkNemu (Frame Limiter)';
+  rsHubRowVkNemu = 'Frame Limiter';
   rsHubRowUpscaler = 'Upscaler';
   rsHubRowFrameGen = 'Frame Generation';
   rsHubRowPostProc = 'Reshade method';

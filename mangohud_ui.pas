@@ -924,8 +924,8 @@ var
   EmFill, EmBrd, EmTxt, AmFill, AmBrd, AmTxt, SkFill, SkBrd, SkTxt: TColor;
   IsEnabled, IsLight, UnfocusOn: Boolean;
   W, H, BoxTop, BoxH, BoxW, ArrowGap, B1X, B2X, B3X, MidY, A1X, A2X, PillW, PillH, TH: Integer;
-  IdleFps, TimeoutVal, DelayVal: Integer;
-  InputModeStr, UnfocusTxt, BadgeTxt: string;
+  IdleFps, MaxFps, TimeoutVal, DelayVal: Integer;
+  InputModeStr, UnfocusTxt, BadgeTxt, MaxFpsTxt: string;
 
   procedure DrawCentered(ACenterX, AY: Integer; const AText: string;
                          ASize: Integer; AStyle: TFontStyles; AColor: TColor);
@@ -1084,6 +1084,8 @@ begin
 
   // Live values
   if Assigned(FForm.FVkNemuIdleFpsSpin) then IdleFps := FForm.FVkNemuIdleFpsSpin.Value else IdleFps := 30;
+  if Assigned(FForm.FChillMaxSpin) then MaxFps := FForm.FChillMaxSpin.Value else MaxFps := FForm.GetActiveMangoHudMaxFps;
+  if MaxFps > 0 then MaxFpsTxt := Format('≤ %d FPS', [MaxFps]) else MaxFpsTxt := 'Unlimited';
   if Assigned(FForm.FVkNemuTimeoutSpin) then TimeoutVal := FForm.FVkNemuTimeoutSpin.Value else TimeoutVal := 2;
   if Assigned(FForm.FVkNemuDelaySpin) then DelayVal := FForm.FVkNemuDelaySpin.Value else DelayVal := 0;
   if Assigned(FForm.FVkNemuInputCombo) and (Trim(FForm.FVkNemuInputCombo.Text) <> '') then
@@ -1135,11 +1137,11 @@ begin
   A1X := B1X + BoxW;
   A2X := B2X + BoxW;
 
-  DrawStateBox(B1X, BoxTop, BoxW, BoxH, EmFill, EmBrd, EmTxt, 'ACTIVE GAME', 'Max FPS', 'Full performance');
+  DrawStateBox(B1X, BoxTop, BoxW, BoxH, EmFill, EmBrd, EmTxt, 'ACTIVE GAME', MaxFpsTxt, 'MangoHud cap');
   DrawTransition(A1X, B2X, MidY, Format('%ds idle', [TimeoutVal]));
-  DrawStateBox(B2X, BoxTop, BoxW, BoxH, AmFill, AmBrd, AmTxt, 'STANDBY', Format('%d FPS', [IdleFps]), 'Low power mode');
+  DrawStateBox(B2X, BoxTop, BoxW, BoxH, AmFill, AmBrd, AmTxt, 'STANDBY', Format('%d FPS', [IdleFps]), 'vkNemu idle limit');
   DrawTransition(A2X, B3X, MidY, 'Wake: ' + InputModeStr);
-  DrawStateBox(B3X, BoxTop, BoxW, BoxH, SkFill, SkBrd, SkTxt, 'RESUME', Format('%ds delay', [DelayVal]), 'Back to Max FPS');
+  DrawStateBox(B3X, BoxTop, BoxW, BoxH, SkFill, SkBrd, SkTxt, 'RESUME', Format('%ds delay', [DelayVal]), 'Back to ' + MaxFpsTxt);
 
   Card.Canvas.Pen.Width := 1;
   Card.Canvas.Brush.Style := bsSolid;
@@ -3293,7 +3295,163 @@ begin
       FVkNemuPresetBtns[i].Cursor := crHandPoint;
       FVkNemuPresetBtns[i].Font.Size := 8;
       FVkNemuPresetBtns[i].OnClick := @FForm.VkNemuPresetClick;
+      FVkNemuPresetBtns[i].Visible := False;
     end;
+
+    // Build 4 Radeon Chill-style profile cards inside Card 1
+    for i := 0 to 3 do
+    begin
+      FChillProfileCards[i] := TPanel.Create(FForm);
+      FChillProfileCards[i].Parent := FFrameLimiterHeaderCard;
+      FChillProfileCards[i].BevelOuter := bvNone;
+      FChillProfileCards[i].Caption := '';
+      FChillProfileCards[i].Tag := i;
+      FChillProfileCards[i].Cursor := crHandPoint;
+      FChillProfileCards[i].OnPaint := @FForm.ChillProfileCardPaint;
+      FChillProfileCards[i].OnClick := @FForm.ChillProfileCardClick;
+
+      FChillProfileIcons[i] := TLabel.Create(FForm);
+      FChillProfileIcons[i].Parent := FChillProfileCards[i];
+      FChillProfileIcons[i].AutoSize := False;
+      FChillProfileIcons[i].Alignment := taCenter;
+      FChillProfileIcons[i].Layout := tlCenter;
+      FChillProfileIcons[i].Transparent := True;
+      FChillProfileIcons[i].Font.Name := 'Noto Sans';
+      FChillProfileIcons[i].Font.Size := 16;
+      FChillProfileIcons[i].Tag := i;
+      FChillProfileIcons[i].Cursor := crHandPoint;
+      FChillProfileIcons[i].OnClick := @FForm.ChillProfileCardClick;
+      case i of
+        0: FChillProfileIcons[i].Caption := '󰊴'; // Gaming
+        1: FChillProfileIcons[i].Caption := '󰋋'; // eSports
+        2: FChillProfileIcons[i].Caption := '󰁹'; // Mobile
+        3: FChillProfileIcons[i].Caption := '󰒓'; // Custom
+      end;
+
+      FChillProfileTitles[i] := TLabel.Create(FForm);
+      FChillProfileTitles[i].Parent := FChillProfileCards[i];
+      FChillProfileTitles[i].AutoSize := False;
+      FChillProfileTitles[i].Alignment := taCenter;
+      FChillProfileTitles[i].Layout := tlCenter;
+      FChillProfileTitles[i].Transparent := True;
+      FChillProfileTitles[i].Font.Name := 'Noto Sans';
+      FChillProfileTitles[i].Font.Size := 9;
+      FChillProfileTitles[i].Font.Style := [fsBold];
+      FChillProfileTitles[i].Tag := i;
+      FChillProfileTitles[i].Cursor := crHandPoint;
+      FChillProfileTitles[i].OnClick := @FForm.ChillProfileCardClick;
+      case i of
+        0: FChillProfileTitles[i].Caption := 'Gaming';
+        1: FChillProfileTitles[i].Caption := 'eSports';
+        2: FChillProfileTitles[i].Caption := 'Mobile';
+        3: FChillProfileTitles[i].Caption := 'Custom';
+      end;
+
+      FChillProfileSubs[i] := TLabel.Create(FForm);
+      FChillProfileSubs[i].Parent := FChillProfileCards[i];
+      FChillProfileSubs[i].AutoSize := False;
+      FChillProfileSubs[i].Alignment := taCenter;
+      FChillProfileSubs[i].Layout := tlCenter;
+      FChillProfileSubs[i].Transparent := True;
+      FChillProfileSubs[i].Font.Name := 'Noto Sans';
+      FChillProfileSubs[i].Font.Size := 7;
+      FChillProfileSubs[i].Caption := '';
+      FChillProfileSubs[i].Tag := i;
+      FChillProfileSubs[i].Cursor := crHandPoint;
+      FChillProfileSubs[i].OnClick := @FForm.ChillProfileCardClick;
+    end;
+
+    // Unified FPS Limits card (Min FPS = vkNemu, Max FPS = MangoHud)
+    FChillLimitsCard := TPanel.Create(FForm);
+    FChillLimitsCard.Parent := FFrameLimiterBgPanel;
+    FChillLimitsCard.BevelOuter := bvNone;
+    FChillLimitsCard.Caption := '';
+    FChillLimitsCard.OnPaint := @FForm.SubCardPaint;
+
+    FChillLimitsHdr := TLabel.Create(FForm);
+    FChillLimitsHdr.Parent := FChillLimitsCard;
+    FChillLimitsHdr.Caption := 'FPS Limits';
+    FChillLimitsHdr.Font.Size := 10;
+    FChillLimitsHdr.Font.Style := [fsBold];
+    FChillLimitsHdr.ShowAccelChar := False;
+
+    FChillMinTitleLbl := TLabel.Create(FForm);
+    FChillMinTitleLbl.Parent := FChillLimitsCard;
+    FChillMinTitleLbl.Caption := 'Min FPS';
+    FChillMinTitleLbl.Font.Size := 9;
+    FChillMinTitleLbl.Font.Style := [fsBold];
+    FChillMinTitleLbl.ShowAccelChar := False;
+
+    FChillMinSubLbl := TLabel.Create(FForm);
+    FChillMinSubLbl.Parent := FChillLimitsCard;
+    FChillMinSubLbl.Caption := 'vkNemu idle / standby limit';
+    FChillMinSubLbl.Font.Size := 7;
+    FChillMinSubLbl.ShowAccelChar := False;
+
+    FChillMinSlider := TTrackBar.Create(FForm);
+    FChillMinSlider.Parent := FChillLimitsCard;
+    FChillMinSlider.Min := 10;
+    FChillMinSlider.Max := 300;
+    FChillMinSlider.Position := 30;
+    FChillMinSlider.TickStyle := tsNone;
+    FChillMinSlider.Cursor := crHandPoint;
+    FChillMinSlider.OnChange := @FForm.ChillMinSliderChange;
+
+    if Assigned(FVkNemuIdleFpsSpin) then
+    begin
+      FVkNemuIdleFpsSpin.Parent := FChillLimitsCard;
+      FVkNemuIdleFpsSpin.MinValue := 10;
+      FVkNemuIdleFpsSpin.MaxValue := 300;
+      FVkNemuIdleFpsSpin.OnChange := @FForm.ChillMinSpinChange;
+    end;
+
+    FChillMinUnitLbl := TLabel.Create(FForm);
+    FChillMinUnitLbl.Parent := FChillLimitsCard;
+    FChillMinUnitLbl.Caption := 'fps';
+    FChillMinUnitLbl.Font.Size := 8;
+    FChillMinUnitLbl.ShowAccelChar := False;
+
+    FChillMaxTitleLbl := TLabel.Create(FForm);
+    FChillMaxTitleLbl.Parent := FChillLimitsCard;
+    FChillMaxTitleLbl.Caption := 'Max FPS';
+    FChillMaxTitleLbl.Font.Size := 9;
+    FChillMaxTitleLbl.Font.Style := [fsBold];
+    FChillMaxTitleLbl.ShowAccelChar := False;
+
+    FChillMaxSubLbl := TLabel.Create(FForm);
+    FChillMaxSubLbl.Parent := FChillLimitsCard;
+    FChillMaxSubLbl.Caption := 'MangoHud active frame cap';
+    FChillMaxSubLbl.Font.Size := 7;
+    FChillMaxSubLbl.ShowAccelChar := False;
+
+    FChillMaxSlider := TTrackBar.Create(FForm);
+    FChillMaxSlider.Parent := FChillLimitsCard;
+    FChillMaxSlider.Min := 0;
+    FChillMaxSlider.Max := 300;
+    FChillMaxSlider.Position := 0;
+    FChillMaxSlider.TickStyle := tsNone;
+    FChillMaxSlider.Cursor := crHandPoint;
+    FChillMaxSlider.OnChange := @FForm.ChillMaxSliderChange;
+
+    FChillMaxSpin := TSpinEdit.Create(FForm);
+    FChillMaxSpin.Parent := FChillLimitsCard;
+    FChillMaxSpin.MinValue := 0;
+    FChillMaxSpin.MaxValue := 300;
+    FChillMaxSpin.Value := 0;
+    FChillMaxSpin.OnChange := @FForm.ChillMaxSpinChange;
+
+    FChillMaxUnitLbl := TLabel.Create(FForm);
+    FChillMaxUnitLbl.Parent := FChillLimitsCard;
+    FChillMaxUnitLbl.Caption := 'Unlim.';
+    FChillMaxUnitLbl.Font.Size := 8;
+    FChillMaxUnitLbl.ShowAccelChar := False;
+
+    FChillMangoWarnLbl := TLabel.Create(FForm);
+    FChillMangoWarnLbl.Parent := FChillLimitsCard;
+    FChillMangoWarnLbl.Caption := 'Warning: MangoHud is disabled in this profile — enable MangoHud in the Profile Hub for Max FPS to take effect.';
+    FChillMangoWarnLbl.Font.Size := 8;
+    FChillMangoWarnLbl.ShowAccelChar := False;
+    FChillMangoWarnLbl.Visible := False;
 
     // Card 2: Options (hosting FVkNemuSec)
     FFrameLimiterParamsCard := TPanel.Create(FForm);

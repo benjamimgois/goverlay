@@ -1302,10 +1302,10 @@ end;
 procedure TGameHubHelper.BuildBodyUI;
 const
   SECTION_TITLES: array[0..3] of string = (
-    rsHubSecMonitoring, rsHubSecUpscaling, rsHubSecPostProc, rsHubSecSystem);
+    rsHubSecMonitoring, rsHubSecPostProc, rsHubSecUpscaling, rsHubSecSystem);
   ROW_KEYS: array[0..6] of THubToolKey = (
     htkMangoHud, htkUpscaler, htkFrameGen, htkVkNemu, htkPostProc, htkVkSumi, htkTweaks);
-  ROW_SECTIONS: array[0..6] of Integer = (0, 1, 1, 1, 2, 2, 3);
+  ROW_SECTIONS: array[0..6] of Integer = (0, 2, 2, 2, 1, 1, 3);
   ROW_TITLES: array[0..6] of string = (
     rsHubRowMangoHud, rsHubRowUpscaler, rsHubRowFrameGen, rsHubRowVkNemu,
     rsHubRowPostProc, rsHubRowVkSumi, rsHubRowTweaks);

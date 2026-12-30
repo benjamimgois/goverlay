@@ -18,7 +18,7 @@ const
   GRAD_H      = 55;
   CARD_MARGIN = 8;
   SEL_EXPAND  = 3;
-  LIB_HERO_H   = 150;
+  LIB_HERO_H   = 200;
   LIB_FILTER_H = 44;
 
 type
@@ -476,7 +476,7 @@ begin
   FLibHeroTitleLbl.Font.Size := 20;
   FLibHeroTitleLbl.Font.Style := [fsBold];
   FLibHeroTitleLbl.Font.Color := clWhite;
-  FLibHeroTitleLbl.SetBounds(24, LIB_HERO_H - 76, 380, 36);
+  FLibHeroTitleLbl.SetBounds(24, 58, 380, 36);
 
   FLibHeroSubLbl := TLabel.Create(FForm);
   FLibHeroSubLbl.Parent := FLibraryHeroPanel;
@@ -485,20 +485,14 @@ begin
   FLibHeroSubLbl.Font.Name := 'Noto Sans';
   FLibHeroSubLbl.Font.Size := 9;
   FLibHeroSubLbl.Font.Color := RGBToColor(210, 218, 232);
-  FLibHeroSubLbl.SetBounds(26, LIB_HERO_H - 36, 420, 20);
+  FLibHeroSubLbl.SetBounds(26, 98, 420, 20);
 
-  FFilterBarPanel := TPanel.Create(FForm);
-  FFilterBarPanel.Parent := FForm.FGamesPanel;
-  FFilterBarPanel.BevelOuter := bvNone;
-  FFilterBarPanel.Caption := '';
-  FFilterBarPanel.Color := GetLibraryBgColor;
-  FFilterBarPanel.SetBounds(0, LIB_HERO_H, Max(400, FForm.FGamesScrollBox.Width), LIB_FILTER_H);
-  FFilterBarPanel.Tag := 9998;
+  FFilterBarPanel := nil;
 
   for f := Low(TGameLibraryFilter) to High(TGameLibraryFilter) do
   begin
     Pill := TPanel.Create(FForm);
-    Pill.Parent := FFilterBarPanel;
+    Pill.Parent := FLibraryHeroPanel;
     Pill.BevelOuter := bvNone;
     Pill.Caption := '';
     Pill.Color := GetLibraryBgColor;
@@ -523,6 +517,8 @@ begin
     Lbl.Tag := Ord(f);
     Lbl.OnClick := @FilterPillClick;
     FFilterLabels[f] := Lbl;
+
+    Pill.BringToFront;
   end;
 
   LayoutLibraryHeroAndFilters(FForm.FGamesScrollBox.Width);
@@ -530,7 +526,7 @@ end;
 
 procedure TGamesTabHelper.RebuildLibraryHeroComposite(W, H: Integer);
 const
-  FADE_BOTTOM_H = 56;
+  FADE_BOTTOM_H = 68;
   SCRIM_R = 14;
   SCRIM_G = 17;
   SCRIM_B = 28;
@@ -672,9 +668,15 @@ begin
     BorderCol := RGBToColor(56, 66, 92);
   end;
 
-  P.Canvas.Brush.Color := BgCol;
-  P.Canvas.Brush.Style := bsSolid;
-  P.Canvas.FillRect(P.ClientRect);
+  if Assigned(FLibraryHeroCompBmp) and (FLibraryHeroCompBmp.Width > 0) and
+     (FLibraryHeroCompBmp.Height > 0) then
+    P.Canvas.CopyRect(P.ClientRect, FLibraryHeroCompBmp.Canvas, P.BoundsRect)
+  else
+  begin
+    P.Canvas.Brush.Color := BgCol;
+    P.Canvas.Brush.Style := bsSolid;
+    P.Canvas.FillRect(P.ClientRect);
+  end;
 
   P.Canvas.Brush.Color := FillCol;
   P.Canvas.Pen.Color := BorderCol;
@@ -710,34 +712,32 @@ end;
 
 function TGamesTabHelper.GetGridTopOffset: Integer;
 begin
-  if Assigned(FFilterBarPanel) then
-    Result := LIB_HERO_H + FFilterBarPanel.Height + 8
+  if Assigned(FLibraryHeroPanel) then
+    Result := FLibraryHeroPanel.Height
   else
-    Result := 0;
+    Result := LIB_HERO_H;
 end;
 
 procedure TGamesTabHelper.LayoutLibraryHeroAndFilters(AScrollW: Integer);
 const
   PILL_H = 28;
   PILL_GAP = 8;
-  PAD_X = 20;
+  PAD_X = 24;
+  PILL_START_Y = 142;
 var
-  W, CurX, CurY, PillW: Integer;
+  W, HeroH, CurX, CurY, PillW: Integer;
   f: TGameLibraryFilter;
   IsActive: Boolean;
 begin
-  if not Assigned(FLibraryHeroPanel) or not Assigned(FFilterBarPanel) then Exit;
+  if not Assigned(FLibraryHeroPanel) then Exit;
   W := Max(280, AScrollW);
-  FLibraryHeroPanel.SetBounds(0, 0, W, LIB_HERO_H);
-  FLibraryHeroPanel.Color := GetLibraryBgColor;
   if Assigned(FLibHeroTitleLbl) then
-    FLibHeroTitleLbl.SetBounds(24, LIB_HERO_H - 76, Max(120, W - 48), 36);
+    FLibHeroTitleLbl.SetBounds(24, 58, Max(120, W - 48), 36);
   if Assigned(FLibHeroSubLbl) then
-    FLibHeroSubLbl.SetBounds(26, LIB_HERO_H - 36, Max(120, W - 48), 20);
+    FLibHeroSubLbl.SetBounds(26, 98, Max(120, W - 48), 20);
 
-  FFilterBarPanel.Color := GetLibraryBgColor;
   CurX := PAD_X;
-  CurY := 8;
+  CurY := PILL_START_Y;
   for f := Low(TGameLibraryFilter) to High(TGameLibraryFilter) do
   begin
     if not Assigned(FFilterPills[f]) then Continue;
@@ -748,7 +748,6 @@ begin
       CurX := PAD_X;
       CurY := CurY + PILL_H + 6;
     end;
-    FFilterPills[f].Color := GetLibraryBgColor;
     FFilterPills[f].SetBounds(CurX, CurY, PillW, PILL_H);
     IsActive := (f = FActiveFilter);
     if IsActive then
@@ -757,10 +756,27 @@ begin
       FFilterLabels[f].Font.Color := RGBToColor(40, 48, 64)
     else
       FFilterLabels[f].Font.Color := RGBToColor(200, 210, 228);
-    FFilterPills[f].Invalidate;
     Inc(CurX, PillW + PILL_GAP);
   end;
-  FFilterBarPanel.SetBounds(0, LIB_HERO_H, W, CurY + PILL_H + 8);
+
+  HeroH := Max(LIB_HERO_H, CurY + PILL_H + 18);
+  FLibraryHeroPanel.SetBounds(0, 0, W, HeroH);
+  FLibraryHeroPanel.Color := GetLibraryBgColor;
+
+  if (not Assigned(FLibraryHeroCompBmp)) or
+     (FLibHeroCompW <> W) or
+     (FLibHeroCompH <> HeroH) or
+     (FLibHeroCompTheme <> CurrentTheme) then
+    RebuildLibraryHeroComposite(W, HeroH);
+
+  if Assigned(FLibraryHeroPaintBox) then
+    FLibraryHeroPaintBox.Invalidate;
+  for f := Low(TGameLibraryFilter) to High(TGameLibraryFilter) do
+    if Assigned(FFilterPills[f]) and FFilterPills[f].Visible then
+    begin
+      FFilterPills[f].BringToFront;
+      FFilterPills[f].Invalidate;
+    end;
 end;
 
 procedure TGamesTabHelper.UpdateLibraryHeaderAndFilters;
@@ -4181,11 +4197,11 @@ begin
     Tw := ScaledBmp.Canvas.TextWidth('Global Config');
     ScaledBmp.Canvas.TextOut((CARD_W - Tw) div 2, 128, 'Global Config');
 
-    ScaledBmp.Canvas.Font.Size := 7;
+    ScaledBmp.Canvas.Font.Size := 8;
     ScaledBmp.Canvas.Font.Style := [fsBold];
     ScaledBmp.Canvas.Font.Color := RGBToColor(150, 200, 255);
-    Tw := ScaledBmp.Canvas.TextWidth('DEFAULT PROFILE');
-    ScaledBmp.Canvas.TextOut((CARD_W - Tw) div 2, 152, 'DEFAULT PROFILE');
+    Tw := ScaledBmp.Canvas.TextWidth('DEFAULT');
+    ScaledBmp.Canvas.TextOut((CARD_W - Tw) div 2, 154, 'DEFAULT');
 
     ProcessCoverBitmap(ScaledBmp, GRAD_H);
     FreeAndNil(FGlobalCardBmp);
