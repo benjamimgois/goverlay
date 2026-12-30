@@ -2438,6 +2438,73 @@ begin
   end;
 end;
 
+procedure SyncHelixSrIni(const AConfigDir, AGameDir, ASourceDir: string; ANativeDlss, APreserveIni, AUnmanagedIni: Boolean);
+var
+  GameIni, ConfigIni, TemplateIni: string;
+  AgeConfig, AgeGame: TDateTime;
+begin
+  if ANativeDlss then
+    GameIni := IncludeTrailingPathDelimiter(AGameDir) + 'helixsr.ini'
+  else
+    GameIni := IncludeTrailingPathDelimiter(AGameDir) + 'HelixSR' + PathDelim + 'helixsr.ini';
+
+  ConfigIni := '';
+  if (not ANativeDlss) and FileExists(IncludeTrailingPathDelimiter(AConfigDir) + 'HelixSR' + PathDelim + 'helixsr.ini') then
+    ConfigIni := IncludeTrailingPathDelimiter(AConfigDir) + 'HelixSR' + PathDelim + 'helixsr.ini'
+  else if FileExists(IncludeTrailingPathDelimiter(AConfigDir) + 'helixsr.ini') then
+    ConfigIni := IncludeTrailingPathDelimiter(AConfigDir) + 'helixsr.ini';
+
+  TemplateIni := '';
+  if FileExists(IncludeTrailingPathDelimiter(ASourceDir) + 'HelixSR-fsrfg' + PathDelim + 'helixsr.ini') then
+    TemplateIni := IncludeTrailingPathDelimiter(ASourceDir) + 'HelixSR-fsrfg' + PathDelim + 'helixsr.ini'
+  else if FileExists(IncludeTrailingPathDelimiter(ASourceDir) + 'helixsr.ini') then
+    TemplateIni := IncludeTrailingPathDelimiter(ASourceDir) + 'helixsr.ini';
+
+  if not FileExists(GameIni) then
+  begin
+    if ConfigIni <> '' then
+    begin
+      ForceDirectories(ExtractFilePath(GameIni));
+      SafeCopyFile(ConfigIni, GameIni, True);
+      Log('helixsr.ini not found in game directory. Initializing from config directory...');
+    end
+    else if TemplateIni <> '' then
+    begin
+      ForceDirectories(ExtractFilePath(GameIni));
+      SafeCopyFile(TemplateIni, GameIni, False);
+      Log('helixsr.ini not found in game directory. Initializing from template...');
+    end;
+    Exit;
+  end;
+
+  if AUnmanagedIni then
+  begin
+    Log('Unmanaged INI mode enabled: preserving ' + GameIni + ' untouched.');
+    Exit;
+  end;
+
+  if ConfigIni = '' then
+    Exit;
+
+  if not APreserveIni then
+  begin
+    Log('PreserveIni is false. Overwriting helixsr.ini in game directory...');
+    SafeCopyFile(ConfigIni, GameIni, True);
+    Exit;
+  end;
+
+  if FileAge(ConfigIni, AgeConfig) and FileAge(GameIni, AgeGame) then
+  begin
+    if AgeConfig > AgeGame then
+    begin
+      Log('Config directory helixsr.ini is newer (modified in GOverlay). Syncing to game directory...');
+      SafeCopyFile(ConfigIni, GameIni, True);
+    end
+    else
+      Log('helixsr.ini in game directory is up to date or newer. Preserving...');
+  end;
+end;
+
 procedure SafeDeleteFile(const Path: string);
 begin
   if not FileExists(Path) then Exit;
@@ -2719,6 +2786,7 @@ begin
   begin
     Val := ReadVarFromFile(VarsPath, 'upscalertype');
     if Val = '1' then Exit(1);
+    if Val = '3' then Exit(3);
     if Val = '4' then Exit(4);
     if Val = '0' then Exit(0);
 
@@ -3551,6 +3619,96 @@ begin
     EnsureDlssNrModelAvailable(Lines, IncludeTrailingPathDelimiter(AGameDir) + 'dlssnr-amd');
     Lines.SaveToFile(GameIni);
     Log('Applied GOverlay DLSS-NR settings to ' + GameIni);
+  finally
+    Lines.Free;
+  end;
+end;
+
+// Applies the DLSS-NR settings GOverlay saved for this game (gameconfig's
+// dlssnr-amd.ini) to the 64-bit OptiScaler route's dlssnr-amd.ini, keeping
+// RenoDX.NRHookPoint and [wilsjo2] as saved while preserving unrelated keys.
+procedure ApplyGOverlayDlssNrOptiScalerSettings(Lines: TStrings; const AConfigIni: string);
+const
+  OptiSections: array[0..3] of string = ('Network', 'Preprocess', 'RenoDX', 'wilsjo2');
+var
+  Cfg: TIniFile;
+  Keys: TStringList;
+  s, k: Integer;
+begin
+  if not FileExists(AConfigIni) then Exit;
+  Cfg := TIniFile.Create(AConfigIni);
+  Keys := TStringList.Create;
+  try
+    for s := 0 to High(OptiSections) do
+    begin
+      Keys.Clear;
+      Cfg.ReadSection(OptiSections[s], Keys);
+      for k := 0 to Keys.Count - 1 do
+        SetIniTextValue(Lines, OptiSections[s], Keys[k], Trim(Cfg.ReadString(OptiSections[s], Keys[k], '')));
+    end;
+  finally
+    Keys.Free;
+    Cfg.Free;
+  end;
+end;
+
+// Synchronizes dlssnr-amd.ini on the 64-bit OptiScaler route using timestamp-
+// aware key-level merging so in-game END overlay adjustments survive restarts
+// while newer GOverlay changes still apply.
+procedure SyncDlssNrOptiScalerIni(const AGameDir, ASourceDir, AConfigDir: string; APreserveIni, AUnmanagedIni: Boolean);
+var
+  Lines: TStringList;
+  GamePath, GameIni, ConfigIni, TemplateIni: string;
+  AgeGame, AgeConfig: TDateTime;
+begin
+  GamePath := IncludeTrailingPathDelimiter(AGameDir);
+  GameIni := GamePath + 'dlssnr-amd.ini';
+  ConfigIni := IncludeTrailingPathDelimiter(AConfigDir) + 'dlssnr-amd.ini';
+  TemplateIni := IncludeTrailingPathDelimiter(ASourceDir) + 'ini' + PathDelim + 'dlssnr-amd-optiscaler.ini';
+
+  if not FileExists(GameIni) then
+  begin
+    if (not FileExists(ConfigIni)) and (not FileExists(TemplateIni)) then Exit;
+    Lines := TStringList.Create;
+    try
+      if FileExists(TemplateIni) then
+        Lines.LoadFromFile(TemplateIni);
+      ApplyGOverlayDlssNrOptiScalerSettings(Lines, ConfigIni);
+      EnsureDlssNrModelAvailable(Lines, GamePath + 'dlssnr-amd');
+      Lines.SaveToFile(GameIni);
+      if DirectoryExists(GamePath + 'dlssnr-amd') then
+        Lines.SaveToFile(GamePath + 'dlssnr-amd' + PathDelim + 'dlssnr-amd.default.ini');
+      Log('Initialized DLSS-NR OptiScaler dlssnr-amd.ini in ' + GameIni);
+    finally
+      Lines.Free;
+    end;
+    Exit;
+  end;
+
+  if AUnmanagedIni then
+  begin
+    Log('Unmanaged INI mode enabled: preserving GameDir/dlssnr-amd.ini untouched.');
+    Exit;
+  end;
+
+  if not FileExists(ConfigIni) then Exit;
+
+  if APreserveIni then
+  begin
+    if FileAge(ConfigIni, AgeConfig) and FileAge(GameIni, AgeGame) and (AgeConfig <= AgeGame) then
+    begin
+      Log('Game directory dlssnr-amd.ini is up to date or newer (modified in-game). Preserving...');
+      Exit;
+    end;
+  end;
+
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(GameIni);
+    ApplyGOverlayDlssNrOptiScalerSettings(Lines, ConfigIni);
+    EnsureDlssNrModelAvailable(Lines, GamePath + 'dlssnr-amd');
+    Lines.SaveToFile(GameIni);
+    Log('Merged GOverlay DLSS-NR settings into ' + GameIni);
   finally
     Lines.Free;
   end;
@@ -5503,6 +5661,9 @@ var
   RawSplashVal, GlobalConfPath: string;
   GlobalSplashIni: TIniFile;
   IsNrIni: Boolean;
+  ShouldApplyDlssNrOptiKeys: Boolean;
+  AgeOptiConfig, AgeOptiGame: TDateTime;
+  GameOptiIni, ConfigOptiIni: string;
   SplashExe, SplashGameTitle: string;
   SplashItems: TStringList;
   PipeFds: array[0..1] of cint;
@@ -6323,6 +6484,11 @@ begin
           RemoveVarFromFile(VarsFile, 'reshadeproxy');
         end;
 
+        if (UpscalerType in [3, 4]) and
+           FileExists(IncludeTrailingPathDelimiter(ConfigDir) + 'goverlay.vars') and
+           (ReadVarFromFile(IncludeTrailingPathDelimiter(ConfigDir) + 'goverlay.vars', 'upscalertype') <> IntToStr(UpscalerType)) then
+          WriteVarToFile(IncludeTrailingPathDelimiter(ConfigDir) + 'goverlay.vars', 'upscalertype', IntToStr(UpscalerType));
+
         if (not ReShadeHeldDllName) and
            FileExists(IncludeTrailingPathDelimiter(GameDir) + DllName) and
            FileExists(IncludeTrailingPathDelimiter(GameDir) + 'goverlay.vars') and
@@ -6331,8 +6497,13 @@ begin
           Log('OptiScaler files in game directory are already up to date, skipping copy.');
           // DLSS-NR networks GOverlay made since the files were installed
           if UpscalerType = 4 then
+          begin
             SyncDlssNrNetworks(GameDir, IncludeTrailingPathDelimiter(GetGOverlayBaseDataPath(BgmodPath)) + 'dlss-nr-models',
                                DlssNrInt4Runtime(SourceDir, ConfigDir), False);
+            SyncDlssNrOptiScalerIni(GameDir, SourceDir, ConfigDir, PreserveIni, UnmanagedIni);
+          end
+          else if UpscalerType = 3 then
+            SyncHelixSrIni(ConfigDir, GameDir, SourceDir, HelixSrNativeDlss = 1, PreserveIni, UnmanagedIni);
           SyncOptiScalerIni(ConfigDir, GameDir, PreserveIni, UnmanagedIni, UpscalerType, CentralLogDir);
           SyncFakeNvapiIni(ConfigDir, GameDir);
           if ReadVarFromFile(IncludeTrailingPathDelimiter(GameDir) + 'goverlay.vars', 'proxydll') = '' then
@@ -6406,12 +6577,7 @@ begin
               else if FileExists(ConfigDir + 'nvngx.dll') then
                 SafeCopyFile(ConfigDir + 'nvngx.dll', IncludeTrailingPathDelimiter(GameDir) + 'nvngx.dll');
 
-              if FileExists(ConfigDir + 'helixsr.ini') then
-                SafeCopyFile(ConfigDir + 'helixsr.ini', IncludeTrailingPathDelimiter(GameDir) + 'helixsr.ini')
-              else if FileExists(SourceDir + 'HelixSR-fsrfg' + PathDelim + 'helixsr.ini') then
-                SafeCopyFile(SourceDir + 'HelixSR-fsrfg' + PathDelim + 'helixsr.ini', IncludeTrailingPathDelimiter(GameDir) + 'helixsr.ini')
-              else if FileExists(SourceDir + 'helixsr.ini') then
-                SafeCopyFile(SourceDir + 'helixsr.ini', IncludeTrailingPathDelimiter(GameDir) + 'helixsr.ini');
+              SyncHelixSrIni(ConfigDir, GameDir, SourceDir, True, PreserveIni, UnmanagedIni);
 
               if DirectoryExists(SourceDir + 'HelixSR-fsrfg' + PathDelim + 'helixsr-fg') then
                 CopyDirectory(SourceDir + 'HelixSR-fsrfg' + PathDelim + 'helixsr-fg', IncludeTrailingPathDelimiter(GameDir) + 'helixsr-fg')
@@ -6510,14 +6676,7 @@ begin
                 SafeCopyFile(SourceDir + 'amd-fsr' + PathDelim + 'amd_fidelityfx_framegeneration_dx12.dll', IncludeTrailingPathDelimiter(GameDir) + 'HelixSR' + PathDelim + 'amd_fidelityfx_framegeneration_dx12.dll');
               if FileExists(SourceDir + 'amd-fsr' + PathDelim + 'amd_fidelityfx_upscaler_dx12.amd.dll') then
                 SafeCopyFile(SourceDir + 'amd-fsr' + PathDelim + 'amd_fidelityfx_upscaler_dx12.amd.dll', IncludeTrailingPathDelimiter(GameDir) + 'HelixSR' + PathDelim + 'amd_fidelityfx_upscaler_dx12.amd.dll');
-              if FileExists(ConfigDir + 'HelixSR' + PathDelim + 'helixsr.ini') then
-                SafeCopyFile(ConfigDir + 'HelixSR' + PathDelim + 'helixsr.ini', IncludeTrailingPathDelimiter(GameDir) + 'HelixSR' + PathDelim + 'helixsr.ini')
-              else if FileExists(ConfigDir + 'helixsr.ini') then
-                SafeCopyFile(ConfigDir + 'helixsr.ini', IncludeTrailingPathDelimiter(GameDir) + 'HelixSR' + PathDelim + 'helixsr.ini')
-              else if FileExists(SourceDir + 'HelixSR-fsrfg' + PathDelim + 'helixsr.ini') then
-                SafeCopyFile(SourceDir + 'HelixSR-fsrfg' + PathDelim + 'helixsr.ini', IncludeTrailingPathDelimiter(GameDir) + 'HelixSR' + PathDelim + 'helixsr.ini')
-              else if FileExists(SourceDir + 'helixsr.ini') then
-                SafeCopyFile(SourceDir + 'helixsr.ini', IncludeTrailingPathDelimiter(GameDir) + 'HelixSR' + PathDelim + 'helixsr.ini');
+              SyncHelixSrIni(ConfigDir, GameDir, SourceDir, False, PreserveIni, UnmanagedIni);
 
               // Initialize OptiScaler.ini from helixsr-scaler template if present and config not yet initialized
               if FileExists(SourceDir + 'helixsr-scaler' + PathDelim + 'OptiScaler.ini') then
@@ -6698,14 +6857,8 @@ begin
             if DirectoryExists(SourceDir + 'optiscaler' + PathDelim + 'control' + PathDelim + 'layer') then
               CopyDirectory(SourceDir + 'optiscaler' + PathDelim + 'control' + PathDelim + 'layer', IncludeTrailingPathDelimiter(GameDir) + 'dlssnr-amd' + PathDelim + 'control' + PathDelim + 'layer');
 
-            // dlssnr-amd.ini configuration
-            if FileExists(IncludeTrailingPathDelimiter(ConfigDir) + 'dlssnr-amd.ini') then
-              SafeCopyFile(IncludeTrailingPathDelimiter(ConfigDir) + 'dlssnr-amd.ini', IncludeTrailingPathDelimiter(GameDir) + 'dlssnr-amd.ini')
-            else if FileExists(SourceDir + 'ini' + PathDelim + 'dlssnr-amd-optiscaler.ini') then
-              SafeCopyFile(SourceDir + 'ini' + PathDelim + 'dlssnr-amd-optiscaler.ini', IncludeTrailingPathDelimiter(GameDir) + 'dlssnr-amd.ini');
-            if FileExists(IncludeTrailingPathDelimiter(GameDir) + 'dlssnr-amd.ini') then
-              SafeCopyFile(IncludeTrailingPathDelimiter(GameDir) + 'dlssnr-amd.ini',
-                           IncludeTrailingPathDelimiter(GameDir) + 'dlssnr-amd' + PathDelim + 'dlssnr-amd.default.ini');
+            // dlssnr-amd.ini configuration (non-destructive timestamp-aware merge)
+            SyncDlssNrOptiScalerIni(GameDir, SourceDir, ConfigDir, PreserveIni, UnmanagedIni);
 
             // FakeNVAPI for DLSS-NR (NVAPI spoofing on AMD/Intel GPUs)
             if FileExists(ConfigDir + 'fakenvapi.dll') then
@@ -6723,19 +6876,21 @@ begin
               SafeCopyFile(OptiBaseDir + 'fakenvapi.ini', IncludeTrailingPathDelimiter(GameDir) + 'fakenvapi.ini');
 
             // OptiScaler.ini handling + enable the DLSS-NR backend
+            GameOptiIni := IncludeTrailingPathDelimiter(GameDir) + 'OptiScaler.ini';
+            ConfigOptiIni := IncludeTrailingPathDelimiter(ConfigDir) + 'OptiScaler.ini';
             IsNrIni := False;
-            if FileExists(IncludeTrailingPathDelimiter(GameDir) + 'OptiScaler.ini') then
+            if FileExists(GameOptiIni) then
             begin
-              OptiIni := TIniFile.Create(IncludeTrailingPathDelimiter(GameDir) + 'OptiScaler.ini');
+              OptiIni := TIniFile.Create(GameOptiIni);
               try
                 IsNrIni := OptiIni.ValueExists('DlssNr', 'RunBeforeSR');
               finally
                 OptiIni.Free;
               end;
             end;
-            if not IsNrIni and FileExists(IncludeTrailingPathDelimiter(ConfigDir) + 'OptiScaler.ini') then
+            if not IsNrIni and FileExists(ConfigOptiIni) then
             begin
-              OptiIni := TIniFile.Create(IncludeTrailingPathDelimiter(ConfigDir) + 'OptiScaler.ini');
+              OptiIni := TIniFile.Create(ConfigOptiIni);
               try
                 IsNrIni := OptiIni.ValueExists('DlssNr', 'RunBeforeSR');
               finally
@@ -6743,23 +6898,38 @@ begin
               end;
             end;
 
+            // Decide whether to apply user-facing [DlssNr] keys from bgmod.conf
+            // BEFORE SyncOptiScalerIni aligns timestamps.
+            if (not FileExists(GameOptiIni)) or (not IsNrIni) then
+              ShouldApplyDlssNrOptiKeys := True
+            else if UnmanagedIni then
+              ShouldApplyDlssNrOptiKeys := False
+            else if not PreserveIni then
+              ShouldApplyDlssNrOptiKeys := True
+            else if FileExists(ConfigOptiIni) and
+                    FileAge(ConfigOptiIni, AgeOptiConfig) and
+                    FileAge(GameOptiIni, AgeOptiGame) then
+              ShouldApplyDlssNrOptiKeys := AgeOptiConfig > AgeOptiGame
+            else
+              ShouldApplyDlssNrOptiKeys := False;
+
             if not IsNrIni then
             begin
               if FileExists(SourceDir + 'optiscaler' + PathDelim + 'release' + PathDelim + 'OptiScaler.ini') then
-                SafeCopyFile(SourceDir + 'optiscaler' + PathDelim + 'release' + PathDelim + 'OptiScaler.ini', IncludeTrailingPathDelimiter(GameDir) + 'OptiScaler.ini')
+                SafeCopyFile(SourceDir + 'optiscaler' + PathDelim + 'release' + PathDelim + 'OptiScaler.ini', GameOptiIni)
               else if FileExists(SourceDir + 'optiscaler' + PathDelim + 'OptiScaler.ini') then
-                SafeCopyFile(SourceDir + 'optiscaler' + PathDelim + 'OptiScaler.ini', IncludeTrailingPathDelimiter(GameDir) + 'OptiScaler.ini')
+                SafeCopyFile(SourceDir + 'optiscaler' + PathDelim + 'OptiScaler.ini', GameOptiIni)
               else if FileExists(SourceDir + 'OptiScaler.ini') then
-                SafeCopyFile(SourceDir + 'OptiScaler.ini', IncludeTrailingPathDelimiter(GameDir) + 'OptiScaler.ini');
+                SafeCopyFile(SourceDir + 'OptiScaler.ini', GameOptiIni);
             end;
             SyncOptiScalerIni(ConfigDir, GameDir, PreserveIni, UnmanagedIni, UpscalerType, CentralLogDir);
-            if FileExists(IncludeTrailingPathDelimiter(GameDir) + 'OptiScaler.ini') then
+            if FileExists(GameOptiIni) then
             begin
-              OptiIni := TIniFile.Create(IncludeTrailingPathDelimiter(GameDir) + 'OptiScaler.ini');
+              OptiIni := TIniFile.Create(GameOptiIni);
               try
                 OptiIni.WriteString('DlssNr', 'Enabled', 'true');
                 OptiIni.WriteString('DlssNr', 'WhitePointSource', '1');
-                if FileExists(IncludeTrailingPathDelimiter(ConfigDir) + 'bgmod.conf') then
+                if ShouldApplyDlssNrOptiKeys and FileExists(IncludeTrailingPathDelimiter(ConfigDir) + 'bgmod.conf') then
                 begin
                   Ini := TIniFile.Create(IncludeTrailingPathDelimiter(ConfigDir) + 'bgmod.conf');
                   try

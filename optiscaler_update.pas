@@ -4793,6 +4793,7 @@ begin
     if FileExists(VarsPath) then
       VarsList.LoadFromFile(VarsPath);
     VarsList.Values['OPTISCALER_HELIXSR_VERSION'] := Tag;
+    VarsList.Values['upscalertype'] := '3';
     VarsList.SaveToFile(VarsPath);
   finally
     VarsList.Free;
@@ -10152,6 +10153,11 @@ begin
         VarsList[LineIdx] := 'OPTISCALER_DLSSNR_VERSION=' + Tag
       else
         VarsList.Add('OPTISCALER_DLSSNR_VERSION=' + Tag);
+      LineIdx := VarsList.IndexOfName('upscalertype');
+      if LineIdx >= 0 then
+        VarsList[LineIdx] := 'upscalertype=4'
+      else
+        VarsList.Add('upscalertype=4');
       VarsList.SaveToFile(VarsPath);
     finally
       VarsList.Free;
@@ -10372,6 +10378,7 @@ begin
     VarsList := TStringList.Create;
     try
       VarsList.Add('OPTISCALER_DLSSNR_VERSION=' + Tag);
+      VarsList.Add('upscalertype=4');
       VarsList.SaveToFile(TargetDir + 'goverlay.vars');
     finally
       VarsList.Free;
