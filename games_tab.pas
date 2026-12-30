@@ -24,6 +24,17 @@ const
 type
   TGameLibraryFilter = (glfAll, glfSteam, glfHeroic, glfFaugus, glfLocal, glfCustomized);
 
+  TFilterAnimKind = (fakExit, fakMove, fakEnter);
+
+  TFilterAnimItem = record
+    Card: TPanel;
+    Kind: TFilterAnimKind;
+    FromLeft, FromTop: Integer;
+    ToLeft, ToTop: Integer;
+    DelayMs: Integer;
+    Done: Boolean;
+  end;
+
   TNonSteamCoverItem = record
     GameName:  string;
     SubPath:   string;
@@ -133,10 +144,19 @@ type
     FFlyStartTick: QWord;
     FFlyFromRect, FFlyToRect: TRect;
     FFlyActive: Boolean;
+    // Library filter pill reflow animation (exit / move / enter)
+    FFilterAnimTimer: TTimer;
+    FFilterAnimStartTick: QWord;
+    FFilterAnimItems: array of TFilterAnimItem;
+    FFilterAnimTargetPanelH: Integer;
+    FFilterAnimActive: Boolean;
     procedure InitGlobalCard;
     procedure GlobalCardClick(Sender: TObject);
     procedure StartGlobalCardFlyAnimation(const AFromRect: TRect);
     procedure FlyTimerTick(Sender: TObject);
+    procedure SetCardVisualBounds(ACard: TPanel; ALeft, ATop, AWidth, AHeight: Integer);
+    procedure CancelFilterAnimation;
+    procedure FilterAnimTimerTick(Sender: TObject);
     function  GetLibraryBgColor: TColor;
     procedure InitLibraryHeroAndFilters;
     procedure RebuildLibraryHeroComposite(W, H: Integer);
@@ -213,7 +233,7 @@ type
     procedure StartCardFlyAnimation(const AFromRect: TRect);
     procedure CancelCardFlyAnimation;
     procedure UpdateLibraryHeaderAndFilters;
-    procedure ApplyLibraryFilter;
+    procedure ApplyLibraryFilter(AAnimate: Boolean = False);
     procedure ApplyTheme;
     function  CloneGlobalConfigToGame(const AGameName: string; const AGamePath: string = ''): Boolean;
     procedure GameCardCloneGlobalClick(Sender: TObject);
@@ -393,10 +413,17 @@ begin
   FFlyCardImg := nil;
   FFlyTimer := nil;
   FFlyActive := False;
+  FFilterAnimTimer := nil;
+  FFilterAnimStartTick := 0;
+  SetLength(FFilterAnimItems, 0);
+  FFilterAnimTargetPanelH := 0;
+  FFilterAnimActive := False;
 end;
 
 destructor TGamesTabHelper.Destroy;
 begin
+  CancelFilterAnimation;
+  FreeAndNil(FFilterAnimTimer);
   CancelCardFlyAnimation;
   FreeAndNil(FFlyTimer);
   FreeAndNil(FGlobalCardBmp);
@@ -691,7 +718,7 @@ begin
   NewFilter := TGameLibraryFilter((Sender as TControl).Tag);
   if NewFilter = FActiveFilter then Exit;
   FActiveFilter := NewFilter;
-  ApplyLibraryFilter;
+  ApplyLibraryFilter(True);
 end;
 
 function TGamesTabHelper.MatchesLibraryFilter(AIndex: Integer; AFilter: TGameLibraryFilter): Boolean;
@@ -833,23 +860,383 @@ begin
     LayoutLibraryHeroAndFilters(FForm.FGamesScrollBox.Width);
 end;
 
-procedure TGamesTabHelper.ApplyLibraryFilter;
+procedure TGamesTabHelper.SetCardVisualBounds(ACard: TPanel; ALeft, ATop, AWidth, AHeight: Integer);
+begin
+  if not Assigned(ACard) then Exit;
+  ACard.SetBounds(ALeft, ATop, AWidth, AHeight);
+  if (ACard = FGlobalCardPanel) and Assigned(FGlobalCardImg) then
+    FGlobalCardImg.SetBounds(0, 0, AWidth, AHeight)
+  else if (ACard.ControlCount > 0) and (ACard.Controls[0] is TImage) then
+    TImage(ACard.Controls[0]).SetBounds(0, 0, AWidth, AHeight);
+end;
+
+procedure TGamesTabHelper.CancelFilterAnimation;
 var
   i: Integer;
-  Card: TPanel;
 begin
-  if Assigned(FForm.FCardPanels) then
-    for i := 0 to FForm.FCardPanels.Count - 1 do
-    begin
-      Card := TPanel(FForm.FCardPanels[i]);
-      if Assigned(Card) then
-        Card.Visible := MatchesLibraryFilter(i, FActiveFilter);
+  if Assigned(FFilterAnimTimer) then
+    FFilterAnimTimer.Enabled := False;
+
+  if (Length(FFilterAnimItems) > 0) and Assigned(FForm) and Assigned(FForm.FGamesPanel) then
+  begin
+    FForm.FInReflow := True;
+    FForm.FGamesPanel.DisableAlign;
+    FForm.FGamesPanel.DisableAutoSizing;
+    {$IFDEF LCLqt6}
+    if FForm.FGamesPanel.HandleAllocated then
+      QWidget_setUpdatesEnabled(TQtWidget(FForm.FGamesPanel.Handle).Widget, False);
+    {$ENDIF}
+    try
+      for i := 0 to High(FFilterAnimItems) do
+      begin
+        if not Assigned(FFilterAnimItems[i].Card) then Continue;
+        if FFilterAnimItems[i].Kind = fakExit then
+        begin
+          FFilterAnimItems[i].Card.Visible := False;
+          SetCardVisualBounds(FFilterAnimItems[i].Card,
+            FFilterAnimItems[i].FromLeft, FFilterAnimItems[i].FromTop, CARD_W, CARD_H);
+        end
+        else
+        begin
+          FFilterAnimItems[i].Card.Visible := True;
+          SetCardVisualBounds(FFilterAnimItems[i].Card,
+            FFilterAnimItems[i].ToLeft, FFilterAnimItems[i].ToTop, CARD_W, CARD_H);
+        end;
+      end;
+      if FFilterAnimTargetPanelH > 0 then
+        FForm.FGamesPanel.Height := FFilterAnimTargetPanelH;
+    finally
+      FForm.FInReflow := False;
+      {$IFDEF LCLqt6}
+      if FForm.FGamesPanel.HandleAllocated then
+        QWidget_setUpdatesEnabled(TQtWidget(FForm.FGamesPanel.Handle).Widget, True);
+      {$ENDIF}
+      FForm.FGamesPanel.EnableAutoSizing;
+      FForm.FGamesPanel.EnableAlign;
     end;
-  if Assigned(FGlobalCardPanel) then
-    FGlobalCardPanel.Visible := (FActiveFilter = glfAll);
-  if Assigned(FForm.FGamesScrollBox) then
-    LayoutLibraryHeroAndFilters(FForm.FGamesScrollBox.Width);
-  ReflowGamesGrid;
+  end;
+
+  SetLength(FFilterAnimItems, 0);
+  FFilterAnimTargetPanelH := 0;
+  FFilterAnimStartTick := 0;
+  FFilterAnimActive := False;
+end;
+
+procedure TGamesTabHelper.FilterAnimTimerTick(Sender: TObject);
+const
+  EXIT_MS  = 175;
+  MOVE_MS  = 280;
+  ENTER_MS = 240;
+var
+  k, L, TopY, W, H: Integer;
+  Elapsed: QWord;
+  T, Ease, Scale: Double;
+  AllDone: Boolean;
+begin
+  if (not FFilterAnimActive) or (not Assigned(FForm)) or (not Assigned(FForm.FGamesPanel)) then
+  begin
+    CancelFilterAnimation;
+    Exit;
+  end;
+
+  Elapsed := GetTickCount64 - FFilterAnimStartTick;
+  AllDone := True;
+
+  FForm.FInReflow := True;
+  FForm.FGamesPanel.DisableAlign;
+  FForm.FGamesPanel.DisableAutoSizing;
+  {$IFDEF LCLqt6}
+  if FForm.FGamesPanel.HandleAllocated then
+    QWidget_setUpdatesEnabled(TQtWidget(FForm.FGamesPanel.Handle).Widget, False);
+  {$ENDIF}
+  try
+    for k := 0 to High(FFilterAnimItems) do
+    begin
+      if FFilterAnimItems[k].Done or (not Assigned(FFilterAnimItems[k].Card)) then
+        Continue;
+
+      case FFilterAnimItems[k].Kind of
+        fakExit:
+          begin
+            T := Elapsed / EXIT_MS;
+            if T >= 1.0 then
+            begin
+              FFilterAnimItems[k].Card.Visible := False;
+              SetCardVisualBounds(FFilterAnimItems[k].Card,
+                FFilterAnimItems[k].FromLeft, FFilterAnimItems[k].FromTop, CARD_W, CARD_H);
+              FFilterAnimItems[k].Done := True;
+            end
+            else
+            begin
+              AllDone := False;
+              Ease := T * T;
+              Scale := 1.0 - 0.72 * Ease;
+              W := Max(8, Round(CARD_W * Scale));
+              H := Max(8, Round(CARD_H * Scale));
+              L := FFilterAnimItems[k].FromLeft + (CARD_W - W) div 2;
+              TopY := FFilterAnimItems[k].FromTop + (CARD_H - H) div 2 + Round(12 * Ease);
+              SetCardVisualBounds(FFilterAnimItems[k].Card, L, TopY, W, H);
+            end;
+          end;
+
+        fakMove:
+          begin
+            T := Elapsed / MOVE_MS;
+            if T >= 1.0 then
+            begin
+              SetCardVisualBounds(FFilterAnimItems[k].Card,
+                FFilterAnimItems[k].ToLeft, FFilterAnimItems[k].ToTop, CARD_W, CARD_H);
+              FFilterAnimItems[k].Done := True;
+            end
+            else
+            begin
+              AllDone := False;
+              Ease := 1.0 - Power(1.0 - T, 3);
+              L := Round(FFilterAnimItems[k].FromLeft + (FFilterAnimItems[k].ToLeft - FFilterAnimItems[k].FromLeft) * Ease);
+              TopY := Round(FFilterAnimItems[k].FromTop + (FFilterAnimItems[k].ToTop - FFilterAnimItems[k].FromTop) * Ease);
+              SetCardVisualBounds(FFilterAnimItems[k].Card, L, TopY, CARD_W, CARD_H);
+            end;
+          end;
+
+        fakEnter:
+          begin
+            if Elapsed < QWord(FFilterAnimItems[k].DelayMs) then
+            begin
+              AllDone := False;
+              Continue;
+            end;
+            T := (Elapsed - QWord(FFilterAnimItems[k].DelayMs)) / ENTER_MS;
+            if T >= 1.0 then
+            begin
+              FFilterAnimItems[k].Card.Visible := True;
+              SetCardVisualBounds(FFilterAnimItems[k].Card,
+                FFilterAnimItems[k].ToLeft, FFilterAnimItems[k].ToTop, CARD_W, CARD_H);
+              FFilterAnimItems[k].Done := True;
+            end
+            else
+            begin
+              AllDone := False;
+              Ease := 1.0 - Power(1.0 - T, 3);
+              Scale := 0.55 + 0.45 * Ease;
+              W := Max(8, Round(CARD_W * Scale));
+              H := Max(8, Round(CARD_H * Scale));
+              L := FFilterAnimItems[k].ToLeft + (CARD_W - W) div 2;
+              TopY := FFilterAnimItems[k].ToTop + (CARD_H - H) div 2 + Round(18 * (1.0 - Ease));
+              if not FFilterAnimItems[k].Card.Visible then
+                FFilterAnimItems[k].Card.Visible := True;
+              SetCardVisualBounds(FFilterAnimItems[k].Card, L, TopY, W, H);
+            end;
+          end;
+      end;
+    end;
+  finally
+    FForm.FInReflow := False;
+    {$IFDEF LCLqt6}
+    if FForm.FGamesPanel.HandleAllocated then
+      QWidget_setUpdatesEnabled(TQtWidget(FForm.FGamesPanel.Handle).Widget, True);
+    {$ENDIF}
+    FForm.FGamesPanel.EnableAutoSizing;
+    FForm.FGamesPanel.EnableAlign;
+  end;
+
+  if AllDone then
+    CancelFilterAnimation;
+end;
+
+procedure TGamesTabHelper.ApplyLibraryFilter(AAnimate: Boolean = False);
+var
+  i, CardCount, CardsPerRow, RowMargin, TotalRows, GridTop, ViewTop, ViewBottom: Integer;
+  NewPanelH, EnterIdx, AnimCount: Integer;
+  Card: TPanel;
+  UseAnim: Boolean;
+
+  procedure AppendAnimItem(ACard: TPanel; AKind: TFilterAnimKind;
+    AFromLeft, AFromTop, AToLeft, AToTop, ADelayMs: Integer);
+  begin
+    SetLength(FFilterAnimItems, AnimCount + 1);
+    FFilterAnimItems[AnimCount].Card := ACard;
+    FFilterAnimItems[AnimCount].Kind := AKind;
+    FFilterAnimItems[AnimCount].FromLeft := AFromLeft;
+    FFilterAnimItems[AnimCount].FromTop := AFromTop;
+    FFilterAnimItems[AnimCount].ToLeft := AToLeft;
+    FFilterAnimItems[AnimCount].ToTop := AToTop;
+    FFilterAnimItems[AnimCount].DelayMs := ADelayMs;
+    FFilterAnimItems[AnimCount].Done := False;
+    Inc(AnimCount);
+  end;
+
+  procedure ProcessCard(ACard: TPanel; AWillBeVisible: Boolean);
+  var
+    OldLeft, OldTop, NewLeft, NewTop, InitW, InitH, InitL, InitT, DelayMs: Integer;
+    WasVis, InView: Boolean;
+  begin
+    if not Assigned(ACard) then Exit;
+    OldLeft := ACard.Left;
+    OldTop := ACard.Top;
+    WasVis := ACard.Visible;
+    NewLeft := OldLeft;
+    NewTop := OldTop;
+
+    if AWillBeVisible then
+    begin
+      NewLeft := RowMargin + (CardCount mod CardsPerRow) * (CARD_W + RowMargin);
+      NewTop := GridTop + (CardCount div CardsPerRow) * (CARD_H + RowMargin);
+      Inc(CardCount);
+    end;
+
+    InView := (WasVis and (OldTop + CARD_H >= ViewTop) and (OldTop <= ViewBottom)) or
+              (AWillBeVisible and (NewTop + CARD_H >= ViewTop) and (NewTop <= ViewBottom));
+
+    if WasVis and (not AWillBeVisible) then
+    begin
+      if InView then
+      begin
+        ACard.SendToBack;
+        AppendAnimItem(ACard, fakExit, OldLeft, OldTop, OldLeft, OldTop, 0);
+      end
+      else
+        ACard.Visible := False;
+    end
+    else if WasVis and AWillBeVisible then
+    begin
+      if (OldLeft <> NewLeft) or (OldTop <> NewTop) then
+      begin
+        if InView then
+        begin
+          ACard.BringToFront;
+          AppendAnimItem(ACard, fakMove, OldLeft, OldTop, NewLeft, NewTop, 0);
+        end
+        else
+          SetCardVisualBounds(ACard, NewLeft, NewTop, CARD_W, CARD_H);
+      end;
+    end
+    else if (not WasVis) and AWillBeVisible then
+    begin
+      if InView then
+      begin
+        DelayMs := Min(8, EnterIdx) * 16;
+        Inc(EnterIdx);
+        InitW := Max(8, Round(CARD_W * 0.55));
+        InitH := Max(8, Round(CARD_H * 0.55));
+        InitL := NewLeft + (CARD_W - InitW) div 2;
+        InitT := NewTop + (CARD_H - InitH) div 2 + 18;
+        SetCardVisualBounds(ACard, InitL, InitT, InitW, InitH);
+        ACard.Visible := (DelayMs = 0);
+        ACard.BringToFront;
+        AppendAnimItem(ACard, fakEnter, InitL, InitT, NewLeft, NewTop, DelayMs);
+      end
+      else
+      begin
+        ACard.Visible := True;
+        SetCardVisualBounds(ACard, NewLeft, NewTop, CARD_W, CARD_H);
+      end;
+    end;
+  end;
+
+begin
+  CancelFilterAnimation;
+
+  UseAnim := AAnimate and
+             (GetEnvironmentVariable('GOVERLAY_TEST') <> '1') and
+             Assigned(FForm.FGamesScrollBox) and
+             Assigned(FForm.FGamesPanel) and
+             Assigned(FForm.gamesTabSheet) and
+             FForm.gamesTabSheet.TabVisible;
+
+  if not UseAnim then
+  begin
+    if Assigned(FForm.FCardPanels) then
+      for i := 0 to FForm.FCardPanels.Count - 1 do
+      begin
+        Card := TPanel(FForm.FCardPanels[i]);
+        if Assigned(Card) then
+          Card.Visible := MatchesLibraryFilter(i, FActiveFilter);
+      end;
+    if Assigned(FGlobalCardPanel) then
+      FGlobalCardPanel.Visible := (FActiveFilter = glfAll);
+    if Assigned(FForm.FGamesScrollBox) then
+      LayoutLibraryHeroAndFilters(FForm.FGamesScrollBox.Width);
+    ReflowGamesGrid;
+    Exit;
+  end;
+
+  FForm.FHoveredCard := nil;
+  FForm.FHoverBrightness := 0;
+  FForm.FHoverDir := 0;
+  if Assigned(FForm.FHoverTimer) then
+    FForm.FHoverTimer.Enabled := False;
+
+  LayoutLibraryHeroAndFilters(FForm.FGamesScrollBox.Width);
+
+  CardsPerRow := Max(1, FForm.FGamesScrollBox.Width div (CARD_W + CARD_MARGIN));
+  RowMargin := (FForm.FGamesScrollBox.Width - CardsPerRow * CARD_W) div (CardsPerRow + 1);
+  if RowMargin < 4 then RowMargin := 4;
+  GridTop := GetGridTopOffset + RowMargin;
+  ViewTop := FForm.FGamesScrollBox.VertScrollBar.Position - CARD_H;
+  ViewBottom := FForm.FGamesScrollBox.VertScrollBar.Position + FForm.FGamesScrollBox.ClientHeight + CARD_H;
+  CardCount := 0;
+  EnterIdx := 0;
+  AnimCount := 0;
+  SetLength(FFilterAnimItems, 0);
+
+  FForm.FInReflow := True;
+  FForm.FGamesPanel.DisableAlign;
+  FForm.FGamesPanel.DisableAutoSizing;
+  {$IFDEF LCLqt6}
+  if FForm.FGamesPanel.HandleAllocated then
+    QWidget_setUpdatesEnabled(TQtWidget(FForm.FGamesPanel.Handle).Widget, False);
+  {$ENDIF}
+  try
+    if Assigned(FGlobalCardPanel) then
+      ProcessCard(FGlobalCardPanel, FActiveFilter = glfAll);
+
+    if Assigned(FForm.FCardPanels) then
+      for i := 0 to FForm.FCardPanels.Count - 1 do
+      begin
+        if not (TObject(FForm.FCardPanels[i]) is TPanel) then Continue;
+        ProcessCard(TPanel(FForm.FCardPanels[i]), MatchesLibraryFilter(i, FActiveFilter));
+      end;
+
+    FForm.FGamesPanel.Width := FForm.FGamesScrollBox.Width;
+    if CardCount > 0 then
+    begin
+      TotalRows := (CardCount + CardsPerRow - 1) div CardsPerRow;
+      NewPanelH := Max(FForm.FGamesScrollBox.ClientHeight,
+        GridTop + TotalRows * (CARD_H + RowMargin));
+    end
+    else
+      NewPanelH := Max(FForm.FGamesScrollBox.ClientHeight, GetGridTopOffset + 120);
+
+    FFilterAnimTargetPanelH := NewPanelH;
+    if Length(FFilterAnimItems) > 0 then
+      FFilterAnimActive := True;
+    FForm.FGamesPanel.Height := Max(FForm.FGamesPanel.Height, NewPanelH);
+  finally
+    FForm.FInReflow := False;
+    {$IFDEF LCLqt6}
+    if FForm.FGamesPanel.HandleAllocated then
+      QWidget_setUpdatesEnabled(TQtWidget(FForm.FGamesPanel.Handle).Widget, True);
+    {$ENDIF}
+    FForm.FGamesPanel.EnableAutoSizing;
+    FForm.FGamesPanel.EnableAlign;
+  end;
+
+  if Length(FFilterAnimItems) = 0 then
+  begin
+    FForm.FGamesPanel.Height := NewPanelH;
+    FFilterAnimTargetPanelH := 0;
+    Exit;
+  end;
+
+  if not Assigned(FFilterAnimTimer) then
+  begin
+    FFilterAnimTimer := TTimer.Create(nil);
+    FFilterAnimTimer.Interval := 16;
+    FFilterAnimTimer.OnTimer := @FilterAnimTimerTick;
+  end;
+  FFilterAnimStartTick := GetTickCount64;
+  FFilterAnimActive := True;
+  FFilterAnimTimer.Enabled := True;
 end;
 
 procedure TGamesTabHelper.ApplyTheme;
@@ -3272,6 +3659,7 @@ end;
 
 procedure TGamesTabHelper.CancelPendingGameLoads;
 begin
+  CancelFilterAnimation;
   Inc(FCardBuildGen);
   FIsBuildingCards := False;
   FreeAndNil(FBuildPendingIDs);
@@ -3297,6 +3685,7 @@ begin
     if not Assigned(FGamesScrollBox) or not Assigned(FGamesPanel) then
       Exit;
 
+    CancelFilterAnimation;
     Inc(FCardBuildGen);
     FIsBuildingCards := False;
     FreeAndNil(FBuildPendingIDs);
@@ -4278,6 +4667,7 @@ var
   StartPt: TPoint;
   StartRect: TRect;
 begin
+  CancelFilterAnimation;
   if not Assigned(FForm) or not Assigned(FGlobalCardPanel) then Exit;
   StartPt := FForm.ScreenToClient(FGlobalCardPanel.ClientToScreen(Point(0, 0)));
   StartRect := Bounds(StartPt.X, StartPt.Y, FGlobalCardPanel.Width, FGlobalCardPanel.Height);
@@ -4409,6 +4799,8 @@ begin
   else if Sender is TImage then Panel := TPanel(TImage(Sender).Parent)
   else if Sender is TLabel then Panel := TPanel(TLabel(Sender).Parent)
   else Exit;
+
+  CancelFilterAnimation;
 
   // Capture the card's current position in form coordinates before ShowGameHub
   // hides the library grid.
@@ -4725,6 +5117,7 @@ var
 begin
   with FForm do
   begin
+  if FFilterAnimActive then Exit;
   DbgLog('GameCardMouseEnter: ' + TControl(Sender).Name);
   Panel := GetCardPanel(TControl(Sender));
   if Panel = nil then Exit;
@@ -6021,11 +6414,18 @@ procedure TGamesTabHelper.GamesScrollBoxResize(Sender: TObject);
 begin
   with FForm do
   begin
+  if FInReflow then Exit;
   if Assigned(FTabAnimator) and FTabAnimator.Active then
   begin
     if Abs(FGamesScrollBox.Width - FGamesPanel.Width) <= 24 then
       Exit;
     FTabAnimator.CancelAndSnap;
+  end;
+  if FFilterAnimActive then
+  begin
+    if Abs(FGamesScrollBox.Width - FGamesPanel.Width) <= 24 then
+      Exit;
+    CancelFilterAnimation;
   end;
   if FGamesLoaded then
     ReflowGamesGrid;
@@ -6160,6 +6560,8 @@ begin
   begin
   if not Assigned(FGamesScrollBox) or not Assigned(FGamesPanel) then
     Exit;
+
+  CancelFilterAnimation;
 
   // Skip reflow while games tab is not visible — avoids N×SetBounds on every tab switch
   if not gamesTabSheet.TabVisible then
