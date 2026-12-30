@@ -684,9 +684,14 @@ begin
                 (Ini.ReadString('Config', 'GOVERLAY_RESHADE', '0') = '1') or
                 (Ini.ReadString('Config', 'GOVERLAY_VKSUMI', '0') = '1')
     else if AToolIdx = 2 then
-      Result := (Ini.ReadString('Config', 'GOVERLAY_OPTISCALER', DefaultVal) = '1') or
-                (Ini.ReadString('Config', 'GOVERLAY_LOSSLESS', '0') = '1') or
-                (Ini.ReadString('Config', 'GOVERLAY_VKNEMU', '0') = '1')
+    begin
+      InterpMethod := LowerCase(Trim(Ini.ReadString('Config', 'INTERPOLATION_METHOD', 'none')));
+      Result := ((Ini.ReadString('Config', 'GOVERLAY_OPTISCALER', DefaultVal) = '1') and
+                 (Ini.ReadInteger('Config', 'UPSCALER_TYPE', 2) <> 2)) or
+                ((Ini.ReadString('Config', 'GOVERLAY_LOSSLESS', '0') = '1') and
+                 (InterpMethod <> '') and (InterpMethod <> 'none')) or
+                (Ini.ReadString('Config', 'GOVERLAY_VKNEMU', '0') = '1');
+    end
     else
       Result := Ini.ReadString('Config', FLAGS[AToolIdx], DefaultVal) = '1';
   finally

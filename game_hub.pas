@@ -813,8 +813,7 @@ end;
 function TGameHubHelper.ReadToolFlag(AKey: THubToolKey): Boolean;
 var
   Ini: TIniFile;
-  Path: string;
-  DefaultVal: string;
+  Path, DefaultVal, InterpMethod: string;
 begin
   Result := False;
   Path := GetBgmodConfPath;
@@ -836,8 +835,14 @@ begin
   try
     case AKey of
       htkMangoHud: Result := Ini.ReadString('Config', 'GOVERLAY_MANGOHUD', DefaultVal) = '1';
-      htkUpscaler: Result := Ini.ReadString('Config', 'GOVERLAY_OPTISCALER', DefaultVal) = '1';
-      htkFrameGen: Result := Ini.ReadString('Config', 'GOVERLAY_LOSSLESS', '0') = '1';
+      htkUpscaler: Result := (Ini.ReadString('Config', 'GOVERLAY_OPTISCALER', DefaultVal) = '1') and
+                             (Ini.ReadInteger('Config', 'UPSCALER_TYPE', 2) <> 2);
+      htkFrameGen:
+        begin
+          InterpMethod := LowerCase(Trim(Ini.ReadString('Config', 'INTERPOLATION_METHOD', 'none')));
+          Result := (Ini.ReadString('Config', 'GOVERLAY_LOSSLESS', '0') = '1') and
+                    (InterpMethod <> '') and (InterpMethod <> 'none');
+        end;
       htkVkNemu:   Result := Ini.ReadString('Config', 'GOVERLAY_VKNEMU', '0') = '1';
       htkPostProc: Result := (Ini.ReadString('Config', 'GOVERLAY_RESHADE', '0') = '1') or
                              (Ini.ReadString('Config', 'GOVERLAY_VKBASALT', '0') = '1') or
@@ -855,9 +860,14 @@ procedure TGameHubHelper.ReadToolSummary(AKey: THubToolKey; AEnabled: Boolean;
 var
   Ini: TIniFile;
   BgPath, CfgDir, Method, DllName, Extra: string;
-  UpscalerType, IdleFps, EnvCount: Integer;
+  UpscalerType, IdleFps, MaxFps, TimeoutVal, DelayVal, R, CommaPos, EnvCount: Integer;
   EnvList: TStringList;
+  WakeMode, ProfileName, MangoConfPath, LineStr, FpsStr: string;
+  ThemeName, PresetName, OptiIniPath, PrefUpscaler, TomlPath, MultStr: string;
+  MultVal: Integer;
+  Unfocused, IsAdaptive: Boolean;
   i: Integer;
+  FS: TFormatSettings;
 begin
   ASummary := rsHubDisabled;
   ABadge := '';
@@ -874,29 +884,141 @@ begin
           if TConfigManager.GetMangoHudEngine(False) = mheNext then
           begin
             ABadge := 'Next';
-            ASummary := 'Engine Next (YAML)';
+            ThemeName := '';
+            PresetName := '';
+            MangoConfPath := TConfigManager.GetMangoHudNextStatePath;
+            if FileExists(MangoConfPath) then
+            begin
+              Ini := TIniFile.Create(MangoConfPath);
+              try
+                ThemeName  := Trim(Ini.ReadString('Meta', 'ActiveTheme', ''));
+                PresetName := Trim(Ini.ReadString('Meta', 'ActivePreset', ''));
+              finally
+                Ini.Free;
+              end;
+            end;
+            if ThemeName <> '' then
+              ASummary := 'Theme: ' + ThemeName + ' • Next'
+            else if PresetName <> '' then
+            begin
+              PresetName := UpperCase(Copy(PresetName, 1, 1)) + Copy(PresetName, 2, Length(PresetName));
+              ASummary := 'Preset: ' + PresetName + ' • Next';
+            end
+            else
+              ASummary := 'Engine Next (YAML)';
           end
           else
           begin
             ABadge := 'Classic';
-            ASummary := 'Engine Classic (MangoHud.conf)';
+            PresetName := 'Default';
+            MangoConfPath := IncludeTrailingPathDelimiter(CfgDir) + 'MangoHud.conf';
+            if FileExists(MangoConfPath) then
+            begin
+              EnvList := TStringList.Create;
+              try
+                EnvList.LoadFromFile(MangoConfPath);
+                for i := 0 to EnvList.Count - 1 do
+                begin
+                  LineStr := LowerCase(Trim(EnvList[i]));
+                  if LineStr = 'fps_only=1' then
+                  begin
+                    PresetName := 'FPS Only';
+                    Break;
+                  end
+                  else if LineStr = 'legacy_layout=0' then
+                    PresetName := 'Horizontal'
+                  else if LineStr = 'full' then
+                    PresetName := 'Full';
+                end;
+              finally
+                EnvList.Free;
+              end;
+            end;
+            ASummary := 'Preset: ' + PresetName + ' • Classic';
           end;
         end;
 
       htkVkNemu:
         begin
           IdleFps := 30;
+          TimeoutVal := 2;
+          DelayVal := 0;
+          WakeMode := 'all';
+          Unfocused := True;
           if FileExists(BgPath) then
           begin
             Ini := TIniFile.Create(BgPath);
             try
-              IdleFps := Ini.ReadInteger('Config', 'VKNEMU_IDLE_FPS', 30);
+              IdleFps    := Ini.ReadInteger('Config', 'VKNEMU_IDLE_FPS', 30);
+              TimeoutVal := Ini.ReadInteger('Config', 'VKNEMU_TIMEOUT', 2);
+              DelayVal   := Ini.ReadInteger('Config', 'VKNEMU_DELAY', 0);
+              WakeMode   := LowerCase(Trim(Ini.ReadString('Config', 'VKNEMU_INPUT', 'all')));
+              Unfocused  := Ini.ReadBool('Config', 'VKNEMU_UNFOCUSED', True);
             finally
               Ini.Free;
             end;
           end;
-          ABadge := Format('%d FPS', [IdleFps]);
-          ASummary := Format('Idle limiter: %d FPS', [IdleFps]);
+
+          MaxFps := 0;
+          if TConfigManager.GetMangoHudEngine(False) = mheNext then
+          begin
+            MangoConfPath := TConfigManager.GetMangoHudNextStatePath;
+            if FileExists(MangoConfPath) then
+            begin
+              Ini := TIniFile.Create(MangoConfPath);
+              try
+                FS := DefaultFormatSettings;
+                FS.DecimalSeparator := '.';
+                FpsStr := StringReplace(Trim(Ini.ReadString('Options', 'FpsLimit', '0')), ',', '.', [rfReplaceAll]);
+                MaxFps := Max(0, Min(300, Round(StrToFloatDef(FpsStr, 0.0, FS))));
+              finally
+                Ini.Free;
+              end;
+            end;
+          end
+          else
+          begin
+            MangoConfPath := IncludeTrailingPathDelimiter(CfgDir) + 'MangoHud.conf';
+            if FileExists(MangoConfPath) then
+            begin
+              EnvList := TStringList.Create;
+              try
+                EnvList.LoadFromFile(MangoConfPath);
+                for i := 0 to EnvList.Count - 1 do
+                begin
+                  LineStr := Trim(EnvList[i]);
+                  if Pos('fps_limit=', LowerCase(LineStr)) = 1 then
+                  begin
+                    FpsStr := Trim(Copy(LineStr, Length('fps_limit=') + 1, Length(LineStr)));
+                    CommaPos := Pos(',', FpsStr);
+                    if CommaPos > 0 then
+                      FpsStr := Trim(Copy(FpsStr, 1, CommaPos - 1));
+                    MaxFps := Max(0, Min(300, StrToIntDef(FpsStr, 0)));
+                    Break;
+                  end;
+                end;
+              finally
+                EnvList.Free;
+              end;
+            end;
+          end;
+
+          R := FForm.GetPrimaryMonitorRefreshHz;
+          if (IdleFps = Max(30, Round(R / 2))) and (MaxFps = R) and
+             (TimeoutVal = 5) and (DelayVal = 0) and (WakeMode = 'all') and Unfocused then
+            ProfileName := 'Gaming'
+          else if (IdleFps = Max(30, R - 3)) and (MaxFps = Max(30, R - 3)) and
+                  (TimeoutVal = 15) and (DelayVal = 0) and (WakeMode = 'all') and Unfocused then
+            ProfileName := 'eSports'
+          else if (IdleFps = 20) and (MaxFps = 40) and
+                  (TimeoutVal = 3) and (DelayVal = 0) and (WakeMode = 'all') and Unfocused then
+            ProfileName := 'Mobile'
+          else
+            ProfileName := 'Custom';
+
+          ABadge := ProfileName;
+          ASummary := Format('Min: %d FPS • Max: %s',
+            [IdleFps, IfThen(MaxFps > 0, Format('%d FPS', [MaxFps]), 'Unlimited')]);
         end;
 
       htkUpscaler:
@@ -908,17 +1030,45 @@ begin
             Ini := TIniFile.Create(BgPath);
             try
               UpscalerType := Ini.ReadInteger('Config', 'UPSCALER_TYPE', 0);
-              DllName := Trim(Ini.ReadString('Config', 'PROXY_DLL', ''));
+              DllName := Trim(Ini.ReadString('Config', 'DLL', ''));
+              if DllName = '' then
+                DllName := Trim(Ini.ReadString('Config', 'PROXY_DLL', ''));
             finally
               Ini.Free;
             end;
           end;
+
+          PrefUpscaler := '';
+          OptiIniPath := IncludeTrailingPathDelimiter(CfgDir) + 'OptiScaler.ini';
+          if FileExists(OptiIniPath) then
+          begin
+            Ini := TIniFile.Create(OptiIniPath);
+            try
+              PrefUpscaler := LowerCase(Trim(Ini.ReadString('Upscalers', 'Dx12Upscaler', '')));
+              if PrefUpscaler = '' then
+                PrefUpscaler := LowerCase(Trim(Ini.ReadString('Upscalers', 'Dx11Upscaler', '')));
+              if PrefUpscaler = '' then
+                PrefUpscaler := LowerCase(Trim(Ini.ReadString('Upscalers', 'VulkanUpscaler', '')));
+            finally
+              Ini.Free;
+            end;
+          end;
+          if PrefUpscaler = 'auto' then PrefUpscaler := 'Auto'
+          else if PrefUpscaler = 'xess' then PrefUpscaler := 'XeSS'
+          else if PrefUpscaler = 'fsr21' then PrefUpscaler := 'FSR 2.1'
+          else if PrefUpscaler = 'fsr22' then PrefUpscaler := 'FSR 2.2'
+          else if PrefUpscaler = 'fsr31' then PrefUpscaler := 'FSR 3.1'
+          else if PrefUpscaler = 'dlss' then PrefUpscaler := 'DLSS';
+
           case UpscalerType of
             0: begin ABadge := 'OptiScaler'; ASummary := 'OptiScaler'; end;
             1: begin ABadge := 'DLSS Enabler'; ASummary := 'DLSS Enabler'; end;
             3: begin ABadge := 'HelixSR'; ASummary := 'HelixSR'; end;
+            4: begin ABadge := 'DLSS-NR'; ASummary := 'DLSS-NR'; end;
             else begin ABadge := 'Active'; ASummary := 'Upscaler enabled'; end;
           end;
+          if (UpscalerType <> 4) and (PrefUpscaler <> '') then
+            ASummary := ASummary + ' • ' + PrefUpscaler;
           if DllName <> '' then
             ASummary := ASummary + ' • ' + DllName;
         end;
@@ -935,20 +1085,60 @@ begin
               Ini.Free;
             end;
           end;
+
+          MultStr := '';
           if Method = 'afmf' then
           begin
+            MultStr := '2x';
             ABadge := 'AFMF';
-            ASummary := 'AMD Fluid Motion Frames';
-          end
-          else if Method = 'mako' then
-          begin
-            ABadge := 'MAKO';
-            ASummary := 'MAKO Frame Generation';
+            ASummary := 'AMD Fluid Motion Frames • ' + MultStr;
           end
           else
           begin
-            ABadge := 'LSFG-VK';
-            ASummary := 'Lossless Scaling (LSFG-VK)';
+            MultVal := 2;
+            IsAdaptive := False;
+            TomlPath := IncludeTrailingPathDelimiter(CfgDir) + 'conf.toml';
+            if not FileExists(TomlPath) then
+              TomlPath := IncludeTrailingPathDelimiter(GetEnvironmentVariable('HOME')) + '.config/lsfg-vk/conf.toml';
+            if FileExists(TomlPath) then
+            begin
+              EnvList := TStringList.Create;
+              try
+                EnvList.LoadFromFile(TomlPath);
+                for i := 0 to EnvList.Count - 1 do
+                begin
+                  LineStr := LowerCase(Trim(EnvList[i]));
+                  if Pos('mode', LineStr) = 1 then
+                  begin
+                    if Pos('adaptive', LineStr) > 0 then
+                      IsAdaptive := True;
+                  end
+                  else if Pos('multiplier', LineStr) = 1 then
+                  begin
+                    CommaPos := Pos('=', LineStr);
+                    if CommaPos > 0 then
+                      MultVal := Max(1, StrToIntDef(Trim(Copy(LineStr, CommaPos + 1, Length(LineStr))), 2));
+                  end;
+                end;
+              finally
+                EnvList.Free;
+              end;
+            end;
+            if IsAdaptive then
+              MultStr := 'Adaptive'
+            else
+              MultStr := Format('%dx', [MultVal]);
+
+            if Method = 'mako' then
+            begin
+              ABadge := 'MAKO';
+              ASummary := 'MAKO Frame Generation • ' + MultStr;
+            end
+            else
+            begin
+              ABadge := 'LSFG-VK';
+              ASummary := 'Lossless Scaling (LSFG-VK) • ' + MultStr;
+            end;
           end;
         end;
 
@@ -1053,7 +1243,7 @@ end;
 
 procedure TGameHubHelper.WriteToolFlag(AKey: THubToolKey; AEnabled: Boolean);
 var
-  TargetName, BgPath, GlobalConf: string;
+  TargetName, BgPath, GlobalConf, CurMethod: string;
   Ini: TIniFile;
   WasLoading: Boolean;
 begin
@@ -1081,8 +1271,44 @@ begin
   try
     case AKey of
       htkMangoHud: Ini.WriteString('Config', 'GOVERLAY_MANGOHUD', IfThen(AEnabled, '1', '0'));
-      htkUpscaler: Ini.WriteString('Config', 'GOVERLAY_OPTISCALER', IfThen(AEnabled, '1', '0'));
-      htkFrameGen: Ini.WriteString('Config', 'GOVERLAY_LOSSLESS', IfThen(AEnabled, '1', '0'));
+      htkUpscaler:
+        begin
+          if AEnabled then
+          begin
+            Ini.WriteString('Config', 'GOVERLAY_OPTISCALER', '1');
+            // Always select the first method (OptiScaler) when enabling from None
+            if Ini.ReadInteger('Config', 'UPSCALER_TYPE', 2) = 2 then
+              Ini.WriteInteger('Config', 'UPSCALER_TYPE', 0);
+            // Resolve conflict if AFMF is active
+            CurMethod := LowerCase(Trim(Ini.ReadString('Config', 'INTERPOLATION_METHOD', 'none')));
+            if CurMethod = 'afmf' then
+            begin
+              Ini.WriteString('Config', 'INTERPOLATION_METHOD', 'none');
+              Ini.WriteString('Config', 'GOVERLAY_LOSSLESS', '0');
+            end;
+          end
+          else
+          begin
+            Ini.WriteString('Config', 'GOVERLAY_OPTISCALER', '0');
+            Ini.WriteInteger('Config', 'UPSCALER_TYPE', 2); // None
+          end;
+        end;
+      htkFrameGen:
+        begin
+          if AEnabled then
+          begin
+            Ini.WriteString('Config', 'GOVERLAY_LOSSLESS', '1');
+            // Always select the first method (LSFG-VK) when enabling from None
+            CurMethod := LowerCase(Trim(Ini.ReadString('Config', 'INTERPOLATION_METHOD', 'none')));
+            if (CurMethod = '') or (CurMethod = 'none') then
+              Ini.WriteString('Config', 'INTERPOLATION_METHOD', 'lsfg-vk');
+          end
+          else
+          begin
+            Ini.WriteString('Config', 'GOVERLAY_LOSSLESS', '0');
+            Ini.WriteString('Config', 'INTERPOLATION_METHOD', 'none');
+          end;
+        end;
       htkVkNemu:   Ini.WriteString('Config', 'GOVERLAY_VKNEMU', IfThen(AEnabled, '1', '0'));
       htkPostProc:
         begin

@@ -4063,7 +4063,7 @@ begin
     Settings.DlssNrModelDllPath := FDlssNrModelDllPath;
 
     try
-      if not SaveOptiScalerConfigCore(Settings, ENV_GAMEMODERUN, LAUNCH_COMMAND_SUFFIX, GetPerformanceCheckBox(0).Checked, FActiveGameIsNonSteam, FActiveGameIsNonSteam, ErrMsg, LaunchCommand, FRuntimeProfile, FNavToolEnabled[2]) then
+      if not SaveOptiScalerConfigCore(Settings, ENV_GAMEMODERUN, LAUNCH_COMMAND_SUFFIX, GetPerformanceCheckBox(0).Checked, FActiveGameIsNonSteam, FActiveGameIsNonSteam, ErrMsg, LaunchCommand, FRuntimeProfile, Settings.UpscalerTypeItemIndex <> 2) then
       begin
         if ErrMsg <> '' then
           ShowMessage(ErrMsg);
@@ -4076,6 +4076,8 @@ begin
         Exit;
       end;
     end;
+    if not FLoadingConfig then
+      LoadGameToggleStates;
 
     // Sync assets (DLLs, plugins, configs) when saving profile if needed.
     // For global mode, asset directories are initialized at startup and during updates;

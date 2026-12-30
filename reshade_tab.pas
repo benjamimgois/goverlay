@@ -2755,6 +2755,8 @@ begin
       Tgoverlayform(FForm).SaveVkBasaltConfig
     else if (FSelectedMethod = rmVkPost) and Assigned(FVkPostHelper) then
       FVkPostHelper.SaveConfig;
+    if Assigned(FForm) and (FForm is Tgoverlayform) and (not Tgoverlayform(FForm).FLoadingConfig) then
+      Tgoverlayform(FForm).LoadGameToggleStates;
   end;
 end;
 

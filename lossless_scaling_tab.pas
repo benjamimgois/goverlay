@@ -7590,12 +7590,9 @@ var
   CfgPath, CfgDir, DllPath, MethodStr: string;
   IsEnabled, ToolEnabled: Boolean;
 begin
-  ToolEnabled := True;
+  ToolEnabled := (FInterpolationMethod <> imNone);
   if Assigned(FForm) and (FForm is Tgoverlayform) then
-  begin
     Tgoverlayform(FForm).EnsureActiveGameProfilePromoted;
-    ToolEnabled := Tgoverlayform(FForm).FNavToolEnabled[2];
-  end;
   UpdateControlsEnabled;
   CfgPath := GetConfigFile;
   CfgDir := ExtractFilePath(CfgPath);
@@ -7842,6 +7839,8 @@ begin
   finally
     Ini.Free;
   end;
+  if Assigned(FForm) and (FForm is Tgoverlayform) and (not Tgoverlayform(FForm).FLoadingConfig) then
+    Tgoverlayform(FForm).LoadGameToggleStates;
 end;
 
 end.
