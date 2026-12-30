@@ -54,14 +54,43 @@ type
     ToggleMode: string; // 'press' or 'hold'
     EnableOnLaunch: Boolean;
     ReloadOnConfigChange: Boolean;
+    ReloadOnShaderChange: Boolean;
     ReloadKey: string;
+    MenuKey: string;
     SplitKey: string;
     SplitPosition: Double;
     SplitViewOnLaunch: Boolean;
     ScreenshotKey: string;
     ScreenshotDir: string;
     ScreenshotOriginal: Boolean;
-    // OSD & Bypass
+    ScreenshotHdr: Boolean;
+    ScreenshotHdrFormat: string; // 'avif' or 'png'
+    ScreenshotClipboard: Boolean;
+    // Controller Buttons
+    ToggleButton: string;
+    MenuButton: string;
+    ScreenshotButton: string;
+    SplitButton: string;
+    PresetButton: string;
+    ReloadButton: string;
+    TimingsButton: string;
+    // Performance, Latency, Upscaling, Frame Gen, BFI/CRT
+    FpsLimit: Integer;
+    FpsLimitMethod: string; // 'late' or 'early'
+    MaxFrameLatency: Integer; // 0..3
+    Upscale: string; // 'off', 'fsr', 'nis', 'temporal', 'sharp', 'integer', 'bilinear'
+    RenderScale: Double; // 0.25..1.0
+    RenderResolution: string;
+    UpscaleSharpness: Double; // 0.0..1.0
+    FrameGeneration: string; // 'off', 'on', '3', '4', 'adaptive'
+    FrameGenerationMax: Integer; // 2..4
+    RefreshRate: Integer; // 0 = auto
+    BfiEnabled: Boolean;
+    BfiFrames: Integer;
+    CrtBeamEnabled: Boolean;
+    CrtBeamFrames: Integer;
+    CrtBeamGamma: Double;
+    // OSD & Bypass & Stability
     OsdEnabled: Boolean;
     OsdDuration: Double;
     OsdPosition: string; // 'top-left', 'top-right', 'bottom-left', 'bottom-right'
@@ -69,10 +98,18 @@ type
     OsdOnLaunch: Boolean;
     ShowTimings: Boolean;
     TimingsKey: string;
+    Language: string; // 'auto', 'en', 'es', 'pt', 'fr', 'de', 'it'
     RemoteControl: Boolean;
     ShaderCache: Boolean;
+    CrashGuard: Boolean;
     BypassApps: string;
     Bypass: Boolean;
+    DesktopEffects: string;
+    // Display HDR & Color Profile
+    HdrScreenPeak: Integer; // 100..10000
+    HdrScreenPaperWhite: Integer; // 80..500
+    ScreenProfile: string;
+    ScreenProfileCurves: Boolean;
     // CAS
     CasEnabled: Boolean;
     CasSharpness: Double;
@@ -83,6 +120,9 @@ type
     RcasEnabled: Boolean;
     RcasSharpness: Double;
     RcasDenoise: Boolean;
+    // NIS
+    NisEnabled: Boolean;
+    NisSharpness: Double;
     // DLS
     DlsEnabled: Boolean;
     DlsSharpness: Double;
@@ -100,8 +140,18 @@ type
     SmaaMaxSearchSteps: Integer;
     SmaaMaxSearchStepsDiag: Integer;
     SmaaCornerRounding: Integer;
+    // CMAA2
+    Cmaa2Enabled: Boolean;
+    Cmaa2Quality: string; // 'low', 'medium', 'high', 'ultra'
+    Cmaa2ExtraSharpness: Boolean;
+    // TAA
+    TaaEnabled: Boolean;
+    TaaBlend: Double;
+    TaaMotionEstimation: Boolean;
+    TaaSharpen: Double;
     // Depth
     DepthCapture: Boolean;
+    DepthCaptureLive: Boolean;
     DepthInputIsUpsideDown: Boolean;
     DepthInputIsReverse: Boolean;
     DepthInputIsLogarithmic: Boolean;
@@ -109,6 +159,8 @@ type
     DepthLinearizationFarPlane: Double;
     // Deband
     DebandEnabled: Boolean;
+    DebandThreshold: Double;
+    DebandWeber: Double;
     DebandAvgdiff: Double;
     DebandMaxdiff: Double;
     DebandMiddiff: Double;
@@ -122,6 +174,26 @@ type
     ColorSaturation: Double;
     ColorVibrance: Double;
     ColorTemperature: Double;
+    ColorTint: Double;
+    // Colorblind
+    ColorblindEnabled: Boolean;
+    ColorblindType: string; // 'protanopia', 'deuteranopia', 'tritanopia', 'achromatopsia'
+    ColorblindMode: string; // 'correct', 'simulate'
+    ColorblindStrength: Double;
+    // Auto HDR
+    AutoHdrEnabled: Boolean;
+    AutoHdrPeakBrightness: Integer;
+    AutoHdrPaperWhite: Integer;
+    AutoHdrHighlights: Double;
+    AutoHdrGamma: Double;
+    AutoHdrFormat: string; // 'hdr10', 'scrgb'
+    // HDR Tone Mapping
+    HdrTonemapEnabled: Boolean;
+    HdrPeakBrightness: Integer;
+    HdrGamePeak: Integer;
+    HdrBlackLevel: Double;
+    HdrSaturation: Double;
+    HdrBrightness: Double;
     // Grain
     GrainEnabled: Boolean;
     GrainIntensity: Double;
@@ -135,10 +207,15 @@ type
     // LUT
     LutEnabled: Boolean;
     LutFile: string;
-    // ReShade FX & Pipeline & Presets
+    LutInterpolation: string; // 'tetrahedral', 'trilinear'
+    LutDither: Boolean;
+    LutStrength: Double;
+    // ReShade FX, RetroArch & Pipeline & Presets
     ReshadeIncludePath: string;
     ReshadeTexturePath: string;
     ReshadeDefines: string;
+    RetroarchShaderPath: string;
+    RetroarchLibrary: string;
     ReshadeEffects: TStrings;
     ReshadeUniforms: TStrings;
     PipelineEffects: TStrings;
@@ -1185,7 +1262,10 @@ begin
             SameText(AName, 'deband') or SameText(AName, 'color') or
             SameText(AName, 'lut') or SameText(AName, 'none') or
             SameText(AName, 'rcas') or SameText(AName, 'grain') or
-            SameText(AName, 'vignette');
+            SameText(AName, 'vignette') or SameText(AName, 'nis') or
+            SameText(AName, 'cmaa2') or SameText(AName, 'taa') or
+            SameText(AName, 'colorblind') or SameText(AName, 'autohdr') or
+            SameText(AName, 'hdrtonemap') or SameText(AName, 'screenprofile');
 end;
 
 function VkPostFxEffectKey(const ABaseName: string): string;
@@ -1210,9 +1290,31 @@ begin
   S.ToggleMode := 'press';
   S.EnableOnLaunch := True;
   S.ReloadOnConfigChange := True;
+  S.ReloadOnShaderChange := True;
+  S.MenuKey := 'End';
   S.SplitPosition := 0.5;
   S.SplitViewOnLaunch := False;
   S.ScreenshotOriginal := False;
+  S.ScreenshotHdr := True;
+  S.ScreenshotHdrFormat := 'avif';
+  S.ScreenshotClipboard := False;
+  // Performance, Upscaling, Frame Gen, BFI/CRT
+  S.FpsLimit := 0;
+  S.FpsLimitMethod := 'late';
+  S.MaxFrameLatency := 0;
+  S.Upscale := 'off';
+  S.RenderScale := 0.75;
+  S.RenderResolution := '';
+  S.UpscaleSharpness := 0.8;
+  S.FrameGeneration := 'off';
+  S.FrameGenerationMax := 4;
+  S.RefreshRate := 0;
+  S.BfiEnabled := False;
+  S.BfiFrames := 1;
+  S.CrtBeamEnabled := False;
+  S.CrtBeamFrames := 2;
+  S.CrtBeamGamma := 2.2;
+  // OSD & Bypass & Stability
   S.OsdEnabled := True;
   S.OsdDuration := 2.5;
   S.OsdPosition := 'top-left';
@@ -1220,9 +1322,17 @@ begin
   S.OsdOnLaunch := False;
   S.ShowTimings := False;
   S.TimingsKey := '';
+  S.Language := 'auto';
   S.RemoteControl := True;
   S.ShaderCache := True;
+  S.CrashGuard := True;
   S.Bypass := False;
+  S.DesktopEffects := '';
+  // Display HDR & Color Profile
+  S.HdrScreenPeak := 1000;
+  S.HdrScreenPaperWhite := 200;
+  S.ScreenProfile := '';
+  S.ScreenProfileCurves := True;
   // CAS
   S.CasEnabled := True;
   S.CasSharpness := 0.5;
@@ -1233,6 +1343,9 @@ begin
   S.RcasEnabled := False;
   S.RcasSharpness := 0.8;
   S.RcasDenoise := False;
+  // NIS
+  S.NisEnabled := False;
+  S.NisSharpness := 0.5;
   // DLS
   S.DlsEnabled := False;
   S.DlsSharpness := 0.5;
@@ -1250,8 +1363,18 @@ begin
   S.SmaaMaxSearchSteps := 112;
   S.SmaaMaxSearchStepsDiag := 20;
   S.SmaaCornerRounding := 25;
+  // CMAA2
+  S.Cmaa2Enabled := False;
+  S.Cmaa2Quality := 'high';
+  S.Cmaa2ExtraSharpness := False;
+  // TAA
+  S.TaaEnabled := False;
+  S.TaaBlend := 0.85;
+  S.TaaMotionEstimation := True;
+  S.TaaSharpen := 0.25;
   // Depth
   S.DepthCapture := False;
+  S.DepthCaptureLive := True;
   S.DepthInputIsUpsideDown := False;
   S.DepthInputIsReverse := False;
   S.DepthInputIsLogarithmic := False;
@@ -1259,6 +1382,8 @@ begin
   S.DepthLinearizationFarPlane := 1000.0;
   // Deband
   S.DebandEnabled := False;
+  S.DebandThreshold := 2.0;
+  S.DebandWeber := 0.05;
   S.DebandAvgdiff := 3.4;
   S.DebandMaxdiff := 6.8;
   S.DebandMiddiff := 3.3;
@@ -1272,6 +1397,26 @@ begin
   S.ColorSaturation := 1.0;
   S.ColorVibrance := 0.0;
   S.ColorTemperature := 0.0;
+  S.ColorTint := 0.0;
+  // Colorblind
+  S.ColorblindEnabled := False;
+  S.ColorblindType := 'deuteranopia';
+  S.ColorblindMode := 'correct';
+  S.ColorblindStrength := 1.0;
+  // Auto HDR
+  S.AutoHdrEnabled := False;
+  S.AutoHdrPeakBrightness := 1000;
+  S.AutoHdrPaperWhite := 200;
+  S.AutoHdrHighlights := 2.75;
+  S.AutoHdrGamma := 2.2;
+  S.AutoHdrFormat := 'hdr10';
+  // HDR Tone Mapping
+  S.HdrTonemapEnabled := False;
+  S.HdrPeakBrightness := 1000;
+  S.HdrGamePeak := 10000;
+  S.HdrBlackLevel := 0.0;
+  S.HdrSaturation := 1.0;
+  S.HdrBrightness := 1.0;
   // Grain
   S.GrainEnabled := False;
   S.GrainIntensity := 0.25;
@@ -1285,7 +1430,12 @@ begin
   // LUT
   S.LutEnabled := False;
   S.LutFile := '';
+  S.LutInterpolation := 'tetrahedral';
+  S.LutDither := True;
+  S.LutStrength := 1.0;
   S.ReshadeDefines := '';
+  S.RetroarchShaderPath := '';
+  S.RetroarchLibrary := '';
 end;
 
 function VkPostBoolStr(AValue: Boolean): string;
@@ -1383,6 +1533,11 @@ begin
         if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
         EffectsLine := EffectsLine + 'rcas';
       end;
+      if Settings.NisEnabled then
+      begin
+        if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
+        EffectsLine := EffectsLine + 'nis';
+      end;
       if Settings.DlsEnabled then
       begin
         if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
@@ -1398,6 +1553,16 @@ begin
         if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
         EffectsLine := EffectsLine + 'smaa';
       end;
+      if Settings.Cmaa2Enabled then
+      begin
+        if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
+        EffectsLine := EffectsLine + 'cmaa2';
+      end;
+      if Settings.TaaEnabled then
+      begin
+        if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
+        EffectsLine := EffectsLine + 'taa';
+      end;
       if Settings.DebandEnabled then
       begin
         if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
@@ -1407,6 +1572,11 @@ begin
       begin
         if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
         EffectsLine := EffectsLine + 'color';
+      end;
+      if Settings.ColorblindEnabled then
+      begin
+        if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
+        EffectsLine := EffectsLine + 'colorblind';
       end;
       if Settings.GrainEnabled then
       begin
@@ -1422,6 +1592,16 @@ begin
       begin
         if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
         EffectsLine := EffectsLine + 'lut';
+      end;
+      if Settings.HdrTonemapEnabled then
+      begin
+        if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
+        EffectsLine := EffectsLine + 'hdrtonemap';
+      end;
+      if Settings.AutoHdrEnabled then
+      begin
+        if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
+        EffectsLine := EffectsLine + 'autohdr';
       end;
       if Assigned(Settings.ReshadeEffects) then
       begin
@@ -1464,8 +1644,11 @@ begin
       Lines.Add('reloadOnConfigChange = True')
     else
       Lines.Add('reloadOnConfigChange = False');
+    Lines.Add('reloadOnShaderChange = ' + VkPostBoolStr(Settings.ReloadOnShaderChange));
     if Trim(Settings.ReloadKey) <> '' then
       Lines.Add('reloadKey = ' + Trim(Settings.ReloadKey));
+    if Trim(Settings.MenuKey) <> '' then
+      Lines.Add('menuKey = ' + Trim(Settings.MenuKey));
     if Trim(Settings.PresetKey) <> '' then
       Lines.Add('presetKey = ' + Trim(Settings.PresetKey));
     if Trim(Settings.DefaultPreset) <> '' then
@@ -1479,9 +1662,66 @@ begin
     if Trim(Settings.ScreenshotDir) <> '' then
       Lines.Add('screenshotDir = "' + Trim(Settings.ScreenshotDir) + '"');
     Lines.Add('screenshotOriginal = ' + VkPostBoolStr(Settings.ScreenshotOriginal));
+    Lines.Add('screenshotHdr = ' + VkPostBoolStr(Settings.ScreenshotHdr));
+    if SameText(Trim(Settings.ScreenshotHdrFormat), 'png') then
+      Lines.Add('screenshotHdrFormat = png')
+    else
+      Lines.Add('screenshotHdrFormat = avif');
+    Lines.Add('screenshotClipboard = ' + VkPostBoolStr(Settings.ScreenshotClipboard));
+    if Trim(Settings.ToggleButton) <> '' then
+      Lines.Add('toggleButton = ' + Trim(Settings.ToggleButton));
+    if Trim(Settings.MenuButton) <> '' then
+      Lines.Add('menuButton = ' + Trim(Settings.MenuButton));
+    if Trim(Settings.ScreenshotButton) <> '' then
+      Lines.Add('screenshotButton = ' + Trim(Settings.ScreenshotButton));
+    if Trim(Settings.SplitButton) <> '' then
+      Lines.Add('splitButton = ' + Trim(Settings.SplitButton));
+    if Trim(Settings.PresetButton) <> '' then
+      Lines.Add('presetButton = ' + Trim(Settings.PresetButton));
+    if Trim(Settings.ReloadButton) <> '' then
+      Lines.Add('reloadButton = ' + Trim(Settings.ReloadButton));
+    if Trim(Settings.TimingsButton) <> '' then
+      Lines.Add('timingsButton = ' + Trim(Settings.TimingsButton));
     Lines.Add('');
 
-    // OSD & Bypass
+    // Performance, Latency, Upscaling, Frame Generation, BFI & CRT Beam
+    if Settings.FpsLimit > 0 then
+      Lines.Add('fpsLimit = ' + IntToStr(Settings.FpsLimit));
+    if SameText(Trim(Settings.FpsLimitMethod), 'early') then
+      Lines.Add('fpsLimitMethod = early')
+    else if Settings.FpsLimit > 0 then
+      Lines.Add('fpsLimitMethod = late');
+    if Settings.MaxFrameLatency > 0 then
+      Lines.Add('maxFrameLatency = ' + IntToStr(Settings.MaxFrameLatency));
+    if (Trim(Settings.Upscale) <> '') and (not SameText(Trim(Settings.Upscale), 'off')) then
+    begin
+      Lines.Add('upscale = ' + LowerCase(Trim(Settings.Upscale)));
+      Lines.Add('renderScale = ' + FloatToStrF(Settings.RenderScale, ffFixed, 4, 2, FS));
+      if Trim(Settings.RenderResolution) <> '' then
+        Lines.Add('renderResolution = ' + Trim(Settings.RenderResolution));
+      Lines.Add('upscaleSharpness = ' + FloatToStrF(Settings.UpscaleSharpness, ffFixed, 4, 2, FS));
+    end;
+    if (Trim(Settings.FrameGeneration) <> '') and (not SameText(Trim(Settings.FrameGeneration), 'off')) then
+    begin
+      Lines.Add('frameGeneration = ' + LowerCase(Trim(Settings.FrameGeneration)));
+      Lines.Add('frameGenerationMax = ' + IntToStr(Settings.FrameGenerationMax));
+      if Settings.RefreshRate > 0 then
+        Lines.Add('refreshRate = ' + IntToStr(Settings.RefreshRate));
+    end;
+    if Settings.BfiEnabled then
+    begin
+      Lines.Add('bfi = on');
+      Lines.Add('bfiFrames = ' + IntToStr(Settings.BfiFrames));
+    end;
+    if Settings.CrtBeamEnabled then
+    begin
+      Lines.Add('crtBeam = on');
+      Lines.Add('crtBeamFrames = ' + IntToStr(Settings.CrtBeamFrames));
+      Lines.Add('crtBeamGamma = ' + FloatToStrF(Settings.CrtBeamGamma, ffFixed, 4, 2, FS));
+    end;
+    Lines.Add('');
+
+    // OSD, Language, Bypass & Stability
     Lines.Add('osd = ' + VkPostBoolStr(Settings.OsdEnabled));
     Lines.Add('osdDuration = ' + FloatToStrF(Settings.OsdDuration, ffFixed, 4, 1, FS));
     if Trim(Settings.OsdPosition) <> '' then
@@ -1493,15 +1733,31 @@ begin
     Lines.Add('showTimings = ' + VkPostBoolStr(Settings.ShowTimings));
     if Trim(Settings.TimingsKey) <> '' then
       Lines.Add('timingsKey = ' + Trim(Settings.TimingsKey));
+    if (Trim(Settings.Language) <> '') and (not SameText(Trim(Settings.Language), 'auto')) then
+      Lines.Add('language = ' + LowerCase(Trim(Settings.Language)));
     Lines.Add('remoteControl = ' + VkPostBoolStr(Settings.RemoteControl));
+    Lines.Add('crashGuard = ' + VkPostBoolStr(Settings.CrashGuard));
     if Trim(Settings.BypassApps) <> '' then
       Lines.Add('bypassApps = ' + Trim(Settings.BypassApps));
     if Settings.Bypass then
       Lines.Add('bypass = on');
+    if Trim(Settings.DesktopEffects) <> '' then
+      Lines.Add('desktopEffects = ' + Trim(Settings.DesktopEffects));
+    Lines.Add('');
+
+    // Display HDR & Color Profile
+    Lines.Add('hdrScreenPeak = ' + IntToStr(Settings.HdrScreenPeak));
+    Lines.Add('hdrScreenPaperWhite = ' + IntToStr(Settings.HdrScreenPaperWhite));
+    if Trim(Settings.ScreenProfile) <> '' then
+    begin
+      Lines.Add('screenProfile = "' + Trim(Settings.ScreenProfile) + '"');
+      Lines.Add('screenProfileCurves = ' + VkPostBoolStr(Settings.ScreenProfileCurves));
+    end;
     Lines.Add('');
 
     // Depth Capture
     Lines.Add('depthCapture = ' + VkPostBoolStr(Settings.DepthCapture));
+    Lines.Add('depthCaptureLive = ' + VkPostBoolStr(Settings.DepthCaptureLive));
     Lines.Add('depthInputIsUpsideDown = ' + VkPostBoolIntStr(Settings.DepthInputIsUpsideDown));
     Lines.Add('depthInputIsReverse = ' + VkPostBoolIntStr(Settings.DepthInputIsReverse));
     Lines.Add('depthInputIsLogarithmic = ' + VkPostBoolIntStr(Settings.DepthInputIsLogarithmic));
@@ -1519,6 +1775,10 @@ begin
     // RCAS
     Lines.Add('rcasSharpness = ' + FloatToStrF(Settings.RcasSharpness, ffFixed, 4, 2, FS));
     Lines.Add('rcasDenoise = ' + VkPostBoolStr(Settings.RcasDenoise));
+    Lines.Add('');
+
+    // NIS
+    Lines.Add('nisSharpness = ' + FloatToStrF(Settings.NisSharpness, ffFixed, 4, 2, FS));
     Lines.Add('');
 
     // DLS
@@ -1544,7 +1804,23 @@ begin
     Lines.Add('smaaCornerRounding = ' + IntToStr(Settings.SmaaCornerRounding));
     Lines.Add('');
 
+    // CMAA2
+    if Trim(Settings.Cmaa2Quality) <> '' then
+      Lines.Add('cmaa2Quality = ' + LowerCase(Trim(Settings.Cmaa2Quality)))
+    else
+      Lines.Add('cmaa2Quality = high');
+    Lines.Add('cmaa2ExtraSharpness = ' + VkPostBoolStr(Settings.Cmaa2ExtraSharpness));
+    Lines.Add('');
+
+    // TAA
+    Lines.Add('taaBlend = ' + FloatToStrF(Settings.TaaBlend, ffFixed, 4, 2, FS));
+    Lines.Add('taaMotionEstimation = ' + VkPostBoolStr(Settings.TaaMotionEstimation));
+    Lines.Add('taaSharpen = ' + FloatToStrF(Settings.TaaSharpen, ffFixed, 4, 2, FS));
+    Lines.Add('');
+
     // Deband
+    Lines.Add('debandThreshold = ' + FloatToStrF(Settings.DebandThreshold, ffFixed, 4, 1, FS));
+    Lines.Add('debandWeber = ' + FloatToStrF(Settings.DebandWeber, ffFixed, 4, 2, FS));
     Lines.Add('debandAvgdiff = ' + FloatToStrF(Settings.DebandAvgdiff, ffFixed, 4, 1, FS));
     Lines.Add('debandMaxdiff = ' + FloatToStrF(Settings.DebandMaxdiff, ffFixed, 4, 1, FS));
     Lines.Add('debandMiddiff = ' + FloatToStrF(Settings.DebandMiddiff, ffFixed, 4, 1, FS));
@@ -1559,6 +1835,38 @@ begin
     Lines.Add('colorSaturation = ' + FloatToStrF(Settings.ColorSaturation, ffFixed, 4, 2, FS));
     Lines.Add('colorVibrance = ' + FloatToStrF(Settings.ColorVibrance, ffFixed, 4, 2, FS));
     Lines.Add('colorTemperature = ' + FloatToStrF(Settings.ColorTemperature, ffFixed, 4, 2, FS));
+    Lines.Add('colorTint = ' + FloatToStrF(Settings.ColorTint, ffFixed, 4, 2, FS));
+    Lines.Add('');
+
+    // Colorblind
+    if Trim(Settings.ColorblindType) <> '' then
+      Lines.Add('colorblindType = ' + LowerCase(Trim(Settings.ColorblindType)))
+    else
+      Lines.Add('colorblindType = deuteranopia');
+    if SameText(Trim(Settings.ColorblindMode), 'simulate') then
+      Lines.Add('colorblindMode = simulate')
+    else
+      Lines.Add('colorblindMode = correct');
+    Lines.Add('colorblindStrength = ' + FloatToStrF(Settings.ColorblindStrength, ffFixed, 4, 2, FS));
+    Lines.Add('');
+
+    // Auto HDR
+    Lines.Add('autoHdrPeakBrightness = ' + IntToStr(Settings.AutoHdrPeakBrightness));
+    Lines.Add('autoHdrPaperWhite = ' + IntToStr(Settings.AutoHdrPaperWhite));
+    Lines.Add('autoHdrHighlights = ' + FloatToStrF(Settings.AutoHdrHighlights, ffFixed, 4, 2, FS));
+    Lines.Add('autoHdrGamma = ' + FloatToStrF(Settings.AutoHdrGamma, ffFixed, 4, 2, FS));
+    if SameText(Trim(Settings.AutoHdrFormat), 'scrgb') then
+      Lines.Add('autoHdrFormat = scrgb')
+    else
+      Lines.Add('autoHdrFormat = hdr10');
+    Lines.Add('');
+
+    // HDR Tone Mapping
+    Lines.Add('hdrPeakBrightness = ' + IntToStr(Settings.HdrPeakBrightness));
+    Lines.Add('hdrGamePeak = ' + IntToStr(Settings.HdrGamePeak));
+    Lines.Add('hdrBlackLevel = ' + FloatToStrF(Settings.HdrBlackLevel, ffFixed, 4, 2, FS));
+    Lines.Add('hdrSaturation = ' + FloatToStrF(Settings.HdrSaturation, ffFixed, 4, 2, FS));
+    Lines.Add('hdrBrightness = ' + FloatToStrF(Settings.HdrBrightness, ffFixed, 4, 2, FS));
     Lines.Add('');
 
     // Grain
@@ -1575,13 +1883,23 @@ begin
 
     // LUT
     Lines.Add('lutFile = "' + Trim(Settings.LutFile) + '"');
+    if SameText(Trim(Settings.LutInterpolation), 'trilinear') then
+      Lines.Add('lutInterpolation = trilinear')
+    else
+      Lines.Add('lutInterpolation = tetrahedral');
+    Lines.Add('lutDither = ' + VkPostBoolStr(Settings.LutDither));
+    Lines.Add('lutStrength = ' + FloatToStrF(Settings.LutStrength, ffFixed, 4, 2, FS));
     Lines.Add('');
 
-    // ReShade FX search paths and shaders
+    // ReShade FX & RetroArch search paths and shaders
     Lines.Add('reshadeIncludePath = "' + IncPath + '"');
     Lines.Add('reshadeTexturePath = "' + TexPath + '"');
     if Trim(Settings.ReshadeDefines) <> '' then
       Lines.Add('reshadeDefines = ' + Trim(Settings.ReshadeDefines));
+    if Trim(Settings.RetroarchShaderPath) <> '' then
+      Lines.Add('retroarchShaderPath = "' + Trim(Settings.RetroarchShaderPath) + '"');
+    if Trim(Settings.RetroarchLibrary) <> '' then
+      Lines.Add('retroarchLibrary = "' + Trim(Settings.RetroarchLibrary) + '"');
     Lines.Add('shaderCache = ' + VkPostBoolStr(Settings.ShaderCache));
     if Assigned(Settings.ReshadeEffects) then
     begin
@@ -1700,11 +2018,17 @@ begin
     // Reset built-in enabled flags so the effects= line dictates them
     Settings.CasEnabled := False;
     Settings.RcasEnabled := False;
+    Settings.NisEnabled := False;
     Settings.DlsEnabled := False;
     Settings.FxaaEnabled := False;
     Settings.SmaaEnabled := False;
+    Settings.Cmaa2Enabled := False;
+    Settings.TaaEnabled := False;
     Settings.DebandEnabled := False;
     Settings.ColorEnabled := False;
+    Settings.ColorblindEnabled := False;
+    Settings.AutoHdrEnabled := False;
+    Settings.HdrTonemapEnabled := False;
     Settings.GrainEnabled := False;
     Settings.VignetteEnabled := False;
     Settings.LutEnabled := False;
@@ -1756,11 +2080,17 @@ begin
             Settings.PipelineEffects.Add(TokTrim);
           if SameText(TokTrim, 'cas') then Settings.CasEnabled := True
           else if SameText(TokTrim, 'rcas') then Settings.RcasEnabled := True
+          else if SameText(TokTrim, 'nis') then Settings.NisEnabled := True
           else if SameText(TokTrim, 'dls') then Settings.DlsEnabled := True
           else if SameText(TokTrim, 'fxaa') then Settings.FxaaEnabled := True
           else if SameText(TokTrim, 'smaa') then Settings.SmaaEnabled := True
+          else if SameText(TokTrim, 'cmaa2') then Settings.Cmaa2Enabled := True
+          else if SameText(TokTrim, 'taa') then Settings.TaaEnabled := True
           else if SameText(TokTrim, 'deband') then Settings.DebandEnabled := True
           else if SameText(TokTrim, 'color') then Settings.ColorEnabled := True
+          else if SameText(TokTrim, 'colorblind') then Settings.ColorblindEnabled := True
+          else if SameText(TokTrim, 'autohdr') then Settings.AutoHdrEnabled := True
+          else if SameText(TokTrim, 'hdrtonemap') then Settings.HdrTonemapEnabled := True
           else if SameText(TokTrim, 'grain') then Settings.GrainEnabled := True
           else if SameText(TokTrim, 'vignette') then Settings.VignetteEnabled := True
           else if SameText(TokTrim, 'lut') then Settings.LutEnabled := True;
@@ -1770,7 +2100,9 @@ begin
       else if LowerKey = 'togglemode' then Settings.ToggleMode := LowerCase(ValUnq)
       else if LowerKey = 'enableonlaunch' then Settings.EnableOnLaunch := VkPostParseBool(ValUnq, True)
       else if LowerKey = 'reloadonconfigchange' then Settings.ReloadOnConfigChange := VkPostParseBool(ValUnq, True)
+      else if LowerKey = 'reloadonshaderchange' then Settings.ReloadOnShaderChange := VkPostParseBool(ValUnq, True)
       else if LowerKey = 'reloadkey' then Settings.ReloadKey := ValUnq
+      else if LowerKey = 'menukey' then Settings.MenuKey := ValUnq
       else if LowerKey = 'presetkey' then Settings.PresetKey := ValUnq
       else if LowerKey = 'preset' then Settings.DefaultPreset := ValUnq
       else if LowerKey = 'splitkey' then Settings.SplitKey := ValUnq
@@ -1779,6 +2111,31 @@ begin
       else if LowerKey = 'screenshotkey' then Settings.ScreenshotKey := ValUnq
       else if LowerKey = 'screenshotdir' then Settings.ScreenshotDir := ValUnq
       else if LowerKey = 'screenshotoriginal' then Settings.ScreenshotOriginal := VkPostParseBool(ValUnq, False)
+      else if LowerKey = 'screenshothdr' then Settings.ScreenshotHdr := VkPostParseBool(ValUnq, True)
+      else if LowerKey = 'screenshothdrformat' then Settings.ScreenshotHdrFormat := LowerCase(ValUnq)
+      else if LowerKey = 'screenshotclipboard' then Settings.ScreenshotClipboard := VkPostParseBool(ValUnq, False)
+      else if LowerKey = 'togglebutton' then Settings.ToggleButton := ValUnq
+      else if LowerKey = 'menubutton' then Settings.MenuButton := ValUnq
+      else if LowerKey = 'screenshotbutton' then Settings.ScreenshotButton := ValUnq
+      else if LowerKey = 'splitbutton' then Settings.SplitButton := ValUnq
+      else if LowerKey = 'presetbutton' then Settings.PresetButton := ValUnq
+      else if LowerKey = 'reloadbutton' then Settings.ReloadButton := ValUnq
+      else if LowerKey = 'timingsbutton' then Settings.TimingsButton := ValUnq
+      else if LowerKey = 'fpslimit' then Settings.FpsLimit := StrToIntDef(ValUnq, 0)
+      else if LowerKey = 'fpslimitmethod' then Settings.FpsLimitMethod := LowerCase(ValUnq)
+      else if LowerKey = 'maxframelatency' then Settings.MaxFrameLatency := StrToIntDef(ValUnq, 0)
+      else if LowerKey = 'upscale' then Settings.Upscale := LowerCase(ValUnq)
+      else if LowerKey = 'renderscale' then Settings.RenderScale := StrToFloatDef(ValUnq, 0.75, FS)
+      else if LowerKey = 'renderresolution' then Settings.RenderResolution := ValUnq
+      else if LowerKey = 'upscalesharpness' then Settings.UpscaleSharpness := StrToFloatDef(ValUnq, 0.8, FS)
+      else if LowerKey = 'framegeneration' then Settings.FrameGeneration := LowerCase(ValUnq)
+      else if LowerKey = 'framegenerationmax' then Settings.FrameGenerationMax := StrToIntDef(ValUnq, 4)
+      else if LowerKey = 'refreshrate' then Settings.RefreshRate := StrToIntDef(ValUnq, 0)
+      else if LowerKey = 'bfi' then Settings.BfiEnabled := VkPostParseBool(ValUnq, False)
+      else if LowerKey = 'bfiframes' then Settings.BfiFrames := StrToIntDef(ValUnq, 1)
+      else if LowerKey = 'crtbeam' then Settings.CrtBeamEnabled := VkPostParseBool(ValUnq, False)
+      else if LowerKey = 'crtbeamframes' then Settings.CrtBeamFrames := StrToIntDef(ValUnq, 2)
+      else if LowerKey = 'crtbeamgamma' then Settings.CrtBeamGamma := StrToFloatDef(ValUnq, 2.2, FS)
       else if LowerKey = 'osd' then Settings.OsdEnabled := VkPostParseBool(ValUnq, True)
       else if LowerKey = 'osdduration' then Settings.OsdDuration := StrToFloatDef(ValUnq, 2.5, FS)
       else if LowerKey = 'osdposition' then Settings.OsdPosition := LowerCase(ValUnq)
@@ -1786,11 +2143,19 @@ begin
       else if LowerKey = 'osdonlaunch' then Settings.OsdOnLaunch := VkPostParseBool(ValUnq, False)
       else if LowerKey = 'showtimings' then Settings.ShowTimings := VkPostParseBool(ValUnq, False)
       else if LowerKey = 'timingskey' then Settings.TimingsKey := ValUnq
+      else if LowerKey = 'language' then Settings.Language := LowerCase(ValUnq)
       else if LowerKey = 'remotecontrol' then Settings.RemoteControl := VkPostParseBool(ValUnq, True)
       else if LowerKey = 'shadercache' then Settings.ShaderCache := VkPostParseBool(ValUnq, True)
+      else if LowerKey = 'crashguard' then Settings.CrashGuard := VkPostParseBool(ValUnq, True)
       else if LowerKey = 'bypassapps' then Settings.BypassApps := ValUnq
       else if LowerKey = 'bypass' then Settings.Bypass := VkPostParseBool(ValUnq, False)
+      else if LowerKey = 'desktopeffects' then Settings.DesktopEffects := ValUnq
+      else if LowerKey = 'hdrscreenpeak' then Settings.HdrScreenPeak := StrToIntDef(ValUnq, 1000)
+      else if LowerKey = 'hdrscreenpaperwhite' then Settings.HdrScreenPaperWhite := StrToIntDef(ValUnq, 200)
+      else if LowerKey = 'screenprofile' then Settings.ScreenProfile := ValUnq
+      else if LowerKey = 'screenprofilecurves' then Settings.ScreenProfileCurves := VkPostParseBool(ValUnq, True)
       else if LowerKey = 'depthcapture' then Settings.DepthCapture := VkPostParseBool(ValUnq, False)
+      else if LowerKey = 'depthcapturelive' then Settings.DepthCaptureLive := VkPostParseBool(ValUnq, True)
       else if LowerKey = 'depthinputisupsidedown' then Settings.DepthInputIsUpsideDown := VkPostParseBool(ValUnq, False)
       else if LowerKey = 'depthinputisreverse' then Settings.DepthInputIsReverse := VkPostParseBool(ValUnq, False)
       else if LowerKey = 'depthinputislogarithmic' then Settings.DepthInputIsLogarithmic := VkPostParseBool(ValUnq, False)
@@ -1802,6 +2167,7 @@ begin
       else if LowerKey = 'casdenoise' then Settings.CasDenoise := StrToFloatDef(ValUnq, 0.0, FS)
       else if LowerKey = 'rcassharpness' then Settings.RcasSharpness := StrToFloatDef(ValUnq, 0.8, FS)
       else if LowerKey = 'rcasdenoise' then Settings.RcasDenoise := VkPostParseBool(ValUnq, False)
+      else if LowerKey = 'nissharpness' then Settings.NisSharpness := StrToFloatDef(ValUnq, 0.5, FS)
       else if LowerKey = 'dlssharpness' then Settings.DlsSharpness := StrToFloatDef(ValUnq, 0.5, FS)
       else if LowerKey = 'dlsdenoise' then Settings.DlsDenoise := StrToFloatDef(ValUnq, 0.20, FS)
       else if LowerKey = 'fxaaqualitysubpix' then Settings.FxaaQualitySubpix := StrToFloatDef(ValUnq, 0.75, FS)
@@ -1813,6 +2179,13 @@ begin
       else if LowerKey = 'smaamaxsearchsteps' then Settings.SmaaMaxSearchSteps := StrToIntDef(ValUnq, 112)
       else if LowerKey = 'smaamaxsearchstepsdiag' then Settings.SmaaMaxSearchStepsDiag := StrToIntDef(ValUnq, 20)
       else if LowerKey = 'smaacornerrounding' then Settings.SmaaCornerRounding := StrToIntDef(ValUnq, 25)
+      else if LowerKey = 'cmaa2quality' then Settings.Cmaa2Quality := LowerCase(ValUnq)
+      else if LowerKey = 'cmaa2extrasharpness' then Settings.Cmaa2ExtraSharpness := VkPostParseBool(ValUnq, False)
+      else if LowerKey = 'taablend' then Settings.TaaBlend := StrToFloatDef(ValUnq, 0.85, FS)
+      else if LowerKey = 'taamotionestimation' then Settings.TaaMotionEstimation := VkPostParseBool(ValUnq, True)
+      else if LowerKey = 'taasharpen' then Settings.TaaSharpen := StrToFloatDef(ValUnq, 0.25, FS)
+      else if LowerKey = 'debandthreshold' then Settings.DebandThreshold := StrToFloatDef(ValUnq, 2.0, FS)
+      else if LowerKey = 'debandweber' then Settings.DebandWeber := StrToFloatDef(ValUnq, 0.05, FS)
       else if LowerKey = 'debandavgdiff' then Settings.DebandAvgdiff := StrToFloatDef(ValUnq, 3.4, FS)
       else if LowerKey = 'debandmaxdiff' then Settings.DebandMaxdiff := StrToFloatDef(ValUnq, 6.8, FS)
       else if LowerKey = 'debandmiddiff' then Settings.DebandMiddiff := StrToFloatDef(ValUnq, 3.3, FS)
@@ -1824,6 +2197,20 @@ begin
       else if LowerKey = 'colorsaturation' then Settings.ColorSaturation := StrToFloatDef(ValUnq, 1.0, FS)
       else if LowerKey = 'colorvibrance' then Settings.ColorVibrance := StrToFloatDef(ValUnq, 0.0, FS)
       else if LowerKey = 'colortemperature' then Settings.ColorTemperature := StrToFloatDef(ValUnq, 0.0, FS)
+      else if LowerKey = 'colortint' then Settings.ColorTint := StrToFloatDef(ValUnq, 0.0, FS)
+      else if LowerKey = 'colorblindtype' then Settings.ColorblindType := LowerCase(ValUnq)
+      else if LowerKey = 'colorblindmode' then Settings.ColorblindMode := LowerCase(ValUnq)
+      else if LowerKey = 'colorblindstrength' then Settings.ColorblindStrength := StrToFloatDef(ValUnq, 1.0, FS)
+      else if LowerKey = 'autohdrpeakbrightness' then Settings.AutoHdrPeakBrightness := StrToIntDef(ValUnq, 1000)
+      else if LowerKey = 'autohdrpaperwhite' then Settings.AutoHdrPaperWhite := StrToIntDef(ValUnq, 200)
+      else if LowerKey = 'autohdrhighlights' then Settings.AutoHdrHighlights := StrToFloatDef(ValUnq, 2.75, FS)
+      else if LowerKey = 'autohdrgamma' then Settings.AutoHdrGamma := StrToFloatDef(ValUnq, 2.2, FS)
+      else if LowerKey = 'autohdrformat' then Settings.AutoHdrFormat := LowerCase(ValUnq)
+      else if LowerKey = 'hdrpeakbrightness' then Settings.HdrPeakBrightness := StrToIntDef(ValUnq, 1000)
+      else if LowerKey = 'hdrgamepeak' then Settings.HdrGamePeak := StrToIntDef(ValUnq, 10000)
+      else if LowerKey = 'hdrblacklevel' then Settings.HdrBlackLevel := StrToFloatDef(ValUnq, 0.0, FS)
+      else if LowerKey = 'hdrsaturation' then Settings.HdrSaturation := StrToFloatDef(ValUnq, 1.0, FS)
+      else if LowerKey = 'hdrbrightness' then Settings.HdrBrightness := StrToFloatDef(ValUnq, 1.0, FS)
       else if LowerKey = 'grainintensity' then Settings.GrainIntensity := StrToFloatDef(ValUnq, 0.25, FS)
       else if LowerKey = 'grainsize' then Settings.GrainSize := StrToFloatDef(ValUnq, 1.5, FS)
       else if LowerKey = 'graincolored' then Settings.GrainColored := VkPostParseBool(ValUnq, False)
@@ -1831,13 +2218,18 @@ begin
       else if LowerKey = 'vignetteradius' then Settings.VignetteRadius := StrToFloatDef(ValUnq, 0.6, FS)
       else if LowerKey = 'vignettesoftness' then Settings.VignetteSoftness := StrToFloatDef(ValUnq, 0.6, FS)
       else if LowerKey = 'lutfile' then Settings.LutFile := ValUnq
+      else if LowerKey = 'lutinterpolation' then Settings.LutInterpolation := LowerCase(ValUnq)
+      else if LowerKey = 'lutdither' then Settings.LutDither := VkPostParseBool(ValUnq, True)
+      else if LowerKey = 'lutstrength' then Settings.LutStrength := StrToFloatDef(ValUnq, 1.0, FS)
       else if LowerKey = 'reshadeincludepath' then Settings.ReshadeIncludePath := ValUnq
       else if LowerKey = 'reshadetexturepath' then Settings.ReshadeTexturePath := ValUnq
       else if LowerKey = 'reshadedefines' then Settings.ReshadeDefines := ValUnq
+      else if LowerKey = 'retroarchshaderpath' then Settings.RetroarchShaderPath := ValUnq
+      else if LowerKey = 'retroarchlibrary' then Settings.RetroarchLibrary := ValUnq
       else
       begin
-        // Distinguish .fx shaders / .ini ReShade presets from uniform overrides
-        if EndsText('.fx', ValUnq) or EndsText('.ini', ValUnq) then
+        // Distinguish .fx shaders / .ini ReShade presets / .slangp RetroArch presets from uniform overrides
+        if EndsText('.fx', ValUnq) or EndsText('.ini', ValUnq) or EndsText('.slangp', ValUnq) then
         begin
           if Assigned(Settings.ReshadeEffects) then
             Settings.ReshadeEffects.Add(Key + ' = ' + ValUnq);
