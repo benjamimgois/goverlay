@@ -5606,12 +5606,13 @@ var
   HasOtherGoverlayVkLayers: Boolean;
   MakoVrrProc: TProcess;
   AfmfPerfMode, AfmfSearchMode, AfmfFastMotion, AfmfPacing, AfmfGovernor, AfmfPresentMode: string;
+  AfmfMultiplier, AfmfExtraImages: string;
   AfmfMinFps, AfmfHudDetect, AfmfGamescope, AfmfDirectIngest, AfmfDirectOutput, AfmfAsync: string;
   AfmfStaticSad, AfmfLog, AfmfProfile: string;
   VkNemuIdleFps, VkNemuTimeout, VkNemuUnfocused, VkNemuInput, VkNemuDelay: string;
   ProfileName, CurProfile: string;
   HasNonPreviewProfile, InProfileSection: Boolean;
-  LsfgMult: Integer;
+  LsfgMult, AfmfMultInt: Integer;
   TomlLines: TStringList;
   GOverlayMangoHud, GOverlayVkBasalt, GOverlayVkPost, GOverlayVkSumi, GOverlayVkNemu, GOverlayOptiscaler, GOverlayTweaks, GOverlayLossless, PreserveIni, UnmanagedIni: Boolean;
   GOverlayMangoHudBackend: string;
@@ -6160,6 +6161,7 @@ begin
       AfmfFastMotion := Ini.ReadString('Config', 'AFMF_FAST_MOTION_RESPONSE', 'blend');
       AfmfPacing := Ini.ReadString('Config', 'AFMF_PACING', '1');
       AfmfGovernor := Ini.ReadString('Config', 'AFMF_GOVERNOR', '0');
+      AfmfMultiplier := Trim(Ini.ReadString('Config', 'AFMF_MULTIPLIER', '2'));
       AfmfPresentMode := Ini.ReadString('Config', 'AFMF_PRESENT_MODE', 'auto');
       AfmfMinFps := Ini.ReadString('Config', 'AFMF_MIN_FPS', '30');
       AfmfHudDetect := Ini.ReadString('Config', 'AFMF_HUD_DETECT', '1');
@@ -8469,6 +8471,12 @@ begin
       Log('Export: AFMF_ENABLE=1');
       Log('Export: DISABLE_LSFGVK=1');
 
+      AfmfMultInt := StrToIntDef(AfmfMultiplier, 2);
+      if not (AfmfMultInt in [2, 3, 4]) then
+        AfmfMultInt := 2;
+      SetEnvVarInList(EnvStrings, 'AFMF_MULTIPLIER', IntToStr(AfmfMultInt));
+      Log('Export: AFMF_MULTIPLIER=' + IntToStr(AfmfMultInt));
+
       if AfmfPerfMode <> '' then
       begin
         SetEnvVarInList(EnvStrings, 'AFMF_PERFORMANCE_MODE', AfmfPerfMode);
@@ -8519,10 +8527,11 @@ begin
 
       if AfmfGamescope = '1' then
       begin
+        AfmfExtraImages := IntToStr(5 + (AfmfMultInt - 2));
         SetEnvVarInList(EnvStrings, 'AFMF_GAMESCOPE', '1');
-        SetEnvVarInList(EnvStrings, 'AFMF_EXTRA_IMAGES', '5');
+        SetEnvVarInList(EnvStrings, 'AFMF_EXTRA_IMAGES', AfmfExtraImages);
         Log('Export: AFMF_GAMESCOPE=1');
-        Log('Export: AFMF_EXTRA_IMAGES=5');
+        Log('Export: AFMF_EXTRA_IMAGES=' + AfmfExtraImages);
       end;
 
       if AfmfDirectIngest = '1' then

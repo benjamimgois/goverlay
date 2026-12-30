@@ -31,6 +31,7 @@ type
 
     FDragging: Boolean;
     FDragStart: TPoint;
+    FHideOptimizedLayers: Boolean;
 
     procedure HeaderMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure HeaderMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
@@ -41,6 +42,9 @@ type
     procedure FormPaint(Sender: TObject);
   public
     constructor CreateNew(AOwner: TComponent; Dummy: Integer = 0); override;
+    procedure ConfigureForArch(AIsRdna4: Boolean);
+    property OptimizedLayersLabel: TLabel read FOptimizedLayersLabel;
+    property OptimizedLayersComboBox: TComboBox read FOptimizedLayersComboBox;
   end;
 
 function ShowDlssNrAdvancedDialog(AOwner: TComponent; var Settings: TOptiScalerSettings): Boolean;
@@ -58,10 +62,15 @@ const
 function ShowDlssNrAdvancedDialog(AOwner: TComponent; var Settings: TOptiScalerSettings): Boolean;
 var
   Dlg: TDlssNrAdvancedDialog;
+  IsRdna4: Boolean;
 begin
   Result := False;
+  IsRdna4 := (Settings.DlssNrResolvedArch = 1) or
+             ((Settings.DlssNrResolvedArch = 0) and (Settings.DlssNrArchIndex = 1));
   Dlg := TDlssNrAdvancedDialog.CreateNew(AOwner);
   try
+    Dlg.ConfigureForArch(IsRdna4);
+
     // Populate controls from current Settings
     if (Settings.DlssNrPassesModeIndex >= 0) and (Settings.DlssNrPassesModeIndex < Dlg.FPassesModeComboBox.Items.Count) then
       Dlg.FPassesModeComboBox.ItemIndex := Settings.DlssNrPassesModeIndex
@@ -81,7 +90,8 @@ begin
     if Dlg.ShowModal = mrOk then
     begin
       Settings.DlssNrPassesModeIndex := Dlg.FPassesModeComboBox.ItemIndex;
-      Settings.DlssNrOptimizedLayersIndex := Dlg.FOptimizedLayersComboBox.ItemIndex;
+      if not IsRdna4 then
+        Settings.DlssNrOptimizedLayersIndex := Dlg.FOptimizedLayersComboBox.ItemIndex;
       Settings.DlssNrFinishedPictureChecked := Dlg.FFinishedPicToggle.Checked;
       Settings.DlssNrRenoDxChecked := Dlg.FRenoDxToggle.Checked;
       Settings.DlssNrPreprocessChecked := Dlg.FPreprocessToggle.Checked;
@@ -284,6 +294,37 @@ begin
   FSkinProtectionToggle.Hint    := 'Color-based protection filter for human skin and character faces';
   FSkinProtectionToggle.ShowHint:= True;
   FSkinProtectionToggle.SetBounds(24, Y, FORM_W - 48, 24);
+end;
+
+procedure TDlssNrAdvancedDialog.ConfigureForArch(AIsRdna4: Boolean);
+var
+  DeltaY: Integer;
+begin
+  if AIsRdna4 = FHideOptimizedLayers then Exit;
+
+  if AIsRdna4 then
+  begin
+    DeltaY := -60;
+    FOptimizedLayersLabel.Visible := False;
+    FOptimizedLayersComboBox.Visible := False;
+    Height := FORM_H - 60;
+  end
+  else
+  begin
+    DeltaY := 60;
+    FOptimizedLayersLabel.Visible := True;
+    FOptimizedLayersComboBox.Visible := True;
+    Height := FORM_H;
+  end;
+
+  FFinishedPicToggle.Top := FFinishedPicToggle.Top + DeltaY;
+  FRenoDxToggle.Top := FRenoDxToggle.Top + DeltaY;
+  FPreprocessToggle.Top := FPreprocessToggle.Top + DeltaY;
+  FSkinProtectionToggle.Top := FSkinProtectionToggle.Top + DeltaY;
+
+  FContentPanel.Height := Height - 42 - 50;
+  FFooterPanel.Top := Height - 50;
+  FHideOptimizedLayers := AIsRdna4;
 end;
 
 procedure TDlssNrAdvancedDialog.HeaderMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);

@@ -26,6 +26,7 @@ const
   HINT_OPTISCALER_FORCE_XELL = 'Enables Intel XeLL low-latency mode without XeFG on non-Intel GPUs (OptiScaler v10). Requires updated libxell + libxess_fg.';
   HINT_HELIXSR_DEEP_REUSE = 'Controls HelixSR DeepReuse cadence (exact = default/safest, 1:2 or 1:4 = faster with slight motion softening).';
   HINT_HELIXSR_PAUSE_FG_MENU = 'Automatically pauses HelixSR Frame Generation while the HelixSR Scaler menu is open.';
+  HINT_AFMF_MULTIPLIER     = 'Frames presented on screen per real game frame (AFMF_MULTIPLIER=2|3|4, requires afmf-linux 2.1.0+). 3x and 4x generate two or three frames per real frame at extra GPU and swapchain cost.';
   HINT_DLSSNR_FRAME_REUSE = 'Runs DLSS-NR neural network every second frame and reconstructs intermediate frames using motion vectors (DLSS-NR 0.1.0+). Reduces GPU cost at the expense of added latency.';
 
 // Procedure to apply all hints to form components

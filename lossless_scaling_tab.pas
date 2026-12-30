@@ -120,6 +120,8 @@ type
     FAfmfPacingTitleLbl: TLabel;
     FAfmfPacingCheckBox: TCheckBox;
     FAfmfPacingToggle: TToggleSwitch;
+    FAfmfMultiplierTitleLbl: TLabel;
+    FAfmfMultiplierComboBox: TComboBox;
     FAfmfPresentModeTitleLbl: TLabel;
     FAfmfPresentModeComboBox: TComboBox;
     FAfmfGovernorCheckBox: TCheckBox;
@@ -545,6 +547,7 @@ type
     property AfmfPacingCard: TPanel read FAfmfPacingCard;
     property AfmfOptCard: TPanel read FAfmfOptCard;
     property AfmfDiagCard: TPanel read FAfmfDiagCard;
+    property AfmfMultiplierComboBox: TComboBox read FAfmfMultiplierComboBox;
     property LsfgStatusLabel: TLabel read FLsLsfgStatusLabel;
     property AfmfStatusLabel: TLabel read FLsAfmfStatusLabel;
     property AfmfInstallBtn: TBitBtn read FLsAfmfInstallBtn;
@@ -2716,6 +2719,8 @@ begin
     QWidget_setStyleSheet(TQtWidget(FAfmfSearchModeComboBox.Handle).Widget, @SS);
   if Assigned(FAfmfFastMotionComboBox) and FAfmfFastMotionComboBox.HandleAllocated then
     QWidget_setStyleSheet(TQtWidget(FAfmfFastMotionComboBox.Handle).Widget, @SS);
+  if Assigned(FAfmfMultiplierComboBox) and FAfmfMultiplierComboBox.HandleAllocated then
+    QWidget_setStyleSheet(TQtWidget(FAfmfMultiplierComboBox.Handle).Widget, @SS);
   if Assigned(FAfmfPresentModeComboBox) and FAfmfPresentModeComboBox.HandleAllocated then
     QWidget_setStyleSheet(TQtWidget(FAfmfPresentModeComboBox.Handle).Widget, @SS);
   if Assigned(FAfmfLogComboBox) and FAfmfLogComboBox.HandleAllocated then
@@ -2753,6 +2758,7 @@ begin
   if Assigned(FAfmfPerfModeTitleLbl) then FAfmfPerfModeTitleLbl.Font.Color := TextColor;
   if Assigned(FAfmfSearchModeTitleLbl) then FAfmfSearchModeTitleLbl.Font.Color := TextColor;
   if Assigned(FAfmfFastMotionTitleLbl) then FAfmfFastMotionTitleLbl.Font.Color := TextColor;
+  if Assigned(FAfmfMultiplierTitleLbl) then FAfmfMultiplierTitleLbl.Font.Color := TextColor;
   if Assigned(FAfmfPresentModeTitleLbl) then FAfmfPresentModeTitleLbl.Font.Color := TextColor;
   if Assigned(FAfmfMinFpsTitleLbl) then FAfmfMinFpsTitleLbl.Font.Color := TextColor;
   if Assigned(FAfmfStaticSadTitleLbl) then FAfmfStaticSadTitleLbl.Font.Color := TextColor;
@@ -4029,6 +4035,25 @@ begin
   FAfmfGovernorToggle.Height := 20;
   FAfmfGovernorToggle.Width := FAfmfGovernorToggle.GetOptimalWidth;
 
+  FAfmfMultiplierTitleLbl := TLabel.Create(FAfmfPacingCard);
+  FAfmfMultiplierTitleLbl.Parent := FAfmfPacingCard;
+  FAfmfMultiplierTitleLbl.Caption := 'Frame Multiplier';
+  FAfmfMultiplierTitleLbl.Hint := HINT_AFMF_MULTIPLIER;
+  FAfmfMultiplierTitleLbl.ShowHint := True;
+  StyleLabel(FAfmfMultiplierTitleLbl, lrControlLabel);
+
+  FAfmfMultiplierComboBox := TComboBox.Create(FAfmfPacingCard);
+  FAfmfMultiplierComboBox.Parent := FAfmfPacingCard;
+  FAfmfMultiplierComboBox.Style := csDropDownList;
+  FAfmfMultiplierComboBox.Items.Add('2x (Default)');
+  FAfmfMultiplierComboBox.Items.Add('3x');
+  FAfmfMultiplierComboBox.Items.Add('4x');
+  FAfmfMultiplierComboBox.ItemIndex := 0;
+  FAfmfMultiplierComboBox.Hint := HINT_AFMF_MULTIPLIER;
+  FAfmfMultiplierComboBox.ShowHint := True;
+  FAfmfMultiplierComboBox.OnChange := @AfmfControlChange;
+  StyleInputControl(FAfmfMultiplierComboBox);
+
   FAfmfPresentModeTitleLbl := TLabel.Create(FAfmfPacingCard);
   FAfmfPresentModeTitleLbl.Parent := FAfmfPacingCard;
   FAfmfPresentModeTitleLbl.Caption := 'Present Mode';
@@ -4450,7 +4475,7 @@ var
   HalfW, SpatialColW, SpatialRightX, Col5W, ExtrasCol3W, ExtrasCol4W, ExtrasTop: Integer;
   CardInnerW, MethodW, SliderW, ExtrasH: Integer;
   OverlayToggleW, OverlayCol3X, SpatialCol4X: Integer;
-  AfmfRow1H, AfmfRow2H, AfmfGridW, AfmfColW, AfmfCol2X: Integer;
+  AfmfRow1H, AfmfRow2H, AfmfGridW, AfmfColW, AfmfCol2X, AfmfHalfW: Integer;
   IsAdaptive, IsBarStyle, ShowHeadroomWarn: Boolean;
   WarnOffsetY: Integer;
 begin
@@ -5058,8 +5083,12 @@ begin
     FAfmfPacingToggle.SetBounds(PAD, 36, (AfmfColW - 2 * PAD) div 2 - 6, 24);
     FAfmfGovernorToggle.SetBounds(PAD + (AfmfColW - 2 * PAD) div 2 + 6, 36, (AfmfColW - 2 * PAD) div 2 - 6, 24);
 
-    FAfmfPresentModeTitleLbl.SetBounds(PAD, 72, AfmfColW - 2 * PAD, 16);
-    FAfmfPresentModeComboBox.SetBounds(PAD, 90, AfmfColW - 2 * PAD, ROW_H);
+    AfmfHalfW := (AfmfColW - 2 * PAD - 12) div 2;
+    FAfmfMultiplierTitleLbl.SetBounds(PAD, 72, AfmfHalfW, 16);
+    FAfmfMultiplierComboBox.SetBounds(PAD, 90, AfmfHalfW, ROW_H);
+
+    FAfmfPresentModeTitleLbl.SetBounds(PAD + AfmfHalfW + 12, 72, AfmfColW - 2 * PAD - AfmfHalfW - 12, 16);
+    FAfmfPresentModeComboBox.SetBounds(PAD + AfmfHalfW + 12, 90, AfmfColW - 2 * PAD - AfmfHalfW - 12, ROW_H);
 
     FAfmfMinFpsTitleLbl.SetBounds(PAD, 126, AfmfColW - 2 * PAD, 16);
     FAfmfMinFpsTrackBar.SetBounds(PAD, 146, AfmfColW - 2 * PAD - 75, ROW_H);
@@ -6983,6 +7012,7 @@ function TLosslessScalingTabHelper.GetActiveEnvVars: string;
 var
   TomlP, DllP: string;
   EffectiveMethod: TInterpolationMethod;
+  AfmfMult: Integer;
 begin
   Result := '';
   EffectiveMethod := FInterpolationMethod;
@@ -6996,7 +7026,15 @@ begin
 
   if EffectiveMethod = imAfmf then
   begin
-    Result := 'AFMF_ENABLE=1 DISABLE_LSFGVK=1';
+    AfmfMult := 2;
+    if Assigned(FAfmfMultiplierComboBox) then
+    begin
+      case FAfmfMultiplierComboBox.ItemIndex of
+        1: AfmfMult := 3;
+        2: AfmfMult := 4;
+      end;
+    end;
+    Result := 'AFMF_ENABLE=1 DISABLE_LSFGVK=1 AFMF_MULTIPLIER=' + IntToStr(AfmfMult);
     
     // Performance Mode
     if Assigned(FAfmfPerfModeComboBox) then
@@ -7057,7 +7095,7 @@ begin
 
     // Gamescope
     if Assigned(FAfmfGamescopeCheckBox) and FAfmfGamescopeCheckBox.Checked then
-      Result := Result + ' AFMF_GAMESCOPE=1 AFMF_EXTRA_IMAGES=5';
+      Result := Result + ' AFMF_GAMESCOPE=1 AFMF_EXTRA_IMAGES=' + IntToStr(5 + (AfmfMult - 2));
 
     // Direct Ingest
     if Assigned(FAfmfDirectIngestCheckBox) and FAfmfDirectIngestCheckBox.Checked then
@@ -7283,6 +7321,14 @@ begin
         // Pacing & Governor
         FAfmfPacingCheckBox.Checked := (Ini.ReadString('Config', 'AFMF_PACING', '1') = '1');
         FAfmfGovernorCheckBox.Checked := (Ini.ReadString('Config', 'AFMF_GOVERNOR', '0') = '1');
+
+        // Frame Multiplier
+        case Ini.ReadInteger('Config', AFMF_KEY_MULTIPLIER, 2) of
+          3: FAfmfMultiplierComboBox.ItemIndex := 1;
+          4: FAfmfMultiplierComboBox.ItemIndex := 2;
+        else
+          FAfmfMultiplierComboBox.ItemIndex := 0;
+        end;
 
         // Present Mode
         MethodStr := LowerCase(Trim(Ini.ReadString('Config', 'AFMF_PRESENT_MODE', 'auto')));
@@ -7589,6 +7635,7 @@ var
   Ini: TIniFile;
   CfgPath, CfgDir, DllPath, MethodStr: string;
   IsEnabled, ToolEnabled: Boolean;
+  AfmfMult: Integer;
 begin
   ToolEnabled := (FInterpolationMethod <> imNone);
   if Assigned(FForm) and (FForm is Tgoverlayform) then
@@ -7675,6 +7722,15 @@ begin
       else
         Ini.WriteString('Config', 'AFMF_GOVERNOR', '0');
 
+      // Frame Multiplier
+      case FAfmfMultiplierComboBox.ItemIndex of
+        1: AfmfMult := 3;
+        2: AfmfMult := 4;
+      else
+        AfmfMult := 2;
+      end;
+      Ini.WriteInteger('Config', AFMF_KEY_MULTIPLIER, AfmfMult);
+
       // Present Mode
       if FAfmfPresentModeComboBox.ItemIndex = 1 then
         Ini.WriteString('Config', 'AFMF_PRESENT_MODE', 'keep')
@@ -7732,6 +7788,7 @@ begin
       Ini.DeleteKey('Config', 'AFMF_FAST_MOTION_RESPONSE');
       Ini.DeleteKey('Config', 'AFMF_PACING');
       Ini.DeleteKey('Config', 'AFMF_GOVERNOR');
+      Ini.DeleteKey('Config', AFMF_KEY_MULTIPLIER);
       Ini.DeleteKey('Config', 'AFMF_PRESENT_MODE');
       Ini.DeleteKey('Config', 'AFMF_MIN_FPS');
       Ini.DeleteKey('Config', 'AFMF_HUD_DETECT');

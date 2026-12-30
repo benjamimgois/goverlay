@@ -171,6 +171,8 @@ type
     procedure TestUniversalRuntimeUpdateDowngradesSuppressed;
     procedure TestLsfgVkUpdateNotificationPersistenceAndHomeSync;
     procedure TestAfmfUpdateNotificationPersistenceAndHomeSync;
+    procedure TestAfmfMultiplierPersistenceAndEnv;
+    procedure TestDlssNrAdvancedDialogHidesOptimizedLayersOnRdna4;
     procedure TestLsfgVkBuildsHtmlParsingIgnoresGitVersion;
     procedure TestMangoHudPresetsToggleSynchronization;
     procedure TestMangoHudMetricGraphs;
@@ -248,7 +250,7 @@ type
 implementation
 
 uses
-  overlayunit, games_tab, game_discovery, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, mangohud_next_themes, mangohud_next_yaml_editor, mangohud_next_designer_canvas, mangohud_next_designer_model, mangohud_next_discovery, optiscaler_tab, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys, profile_pill, Spin;
+  overlayunit, games_tab, game_discovery, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, mangohud_next_themes, mangohud_next_yaml_editor, mangohud_next_designer_canvas, mangohud_next_designer_model, mangohud_next_discovery, optiscaler_tab, dlssnr_advanced_dialog, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys, profile_pill, Spin;
 
 const
   // State the MangoHud toggle buttons already carry: the click handlers switch
@@ -9340,6 +9342,79 @@ begin
     // Reset state
     Helper.SetAfmfUpdateState('', False);
     if FileExists(LayerFile) then DeleteFile(LayerFile);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestAfmfMultiplierPersistenceAndEnv;
+var
+  Helper: TLosslessScalingTabHelper;
+  EnvVars: string;
+begin
+  goverlayform.optiscalerLabel.OnClick(goverlayform.optiscalerLabel);
+  goverlayform.goverlayPageControl.ActivePage := goverlayform.losslessScalingTabSheet;
+  Helper := TLosslessScalingTabHelper(goverlayform.FLosslessScalingHelper);
+  AssertNotNull('Helper exists', Helper);
+  AssertNotNull('AfmfMultiplierComboBox exists', Helper.AfmfMultiplierComboBox);
+
+  Helper.SetInterpolationMethod(imAfmf);
+  AssertEquals('Default AFMF multiplier is 2x (index 0)', 0, Helper.AfmfMultiplierComboBox.ItemIndex);
+
+  // Select 3x + Gamescope and verify persistence and env output
+  Helper.AfmfMultiplierComboBox.ItemIndex := 1;
+  Helper.SaveLosslessConfig;
+  AssertEquals('bgmod.conf stores AFMF_MULTIPLIER=3', '3', ReadBgmodConf('Config', AFMF_KEY_MULTIPLIER));
+  EnvVars := Helper.GetActiveEnvVars;
+  AssertTrue('Env contains AFMF_MULTIPLIER=3', Pos('AFMF_MULTIPLIER=3', EnvVars) > 0);
+
+  // Enable Gamescope via bgmod.conf + reload and verify AFMF_EXTRA_IMAGES scales with multiplier
+  with TIniFile.Create(BgmodConfPath) do
+  try
+    WriteString('Config', 'AFMF_GAMESCOPE', '1');
+    WriteInteger('Config', AFMF_KEY_MULTIPLIER, 3);
+  finally
+    Free;
+  end;
+  Helper.LoadLosslessConfig;
+  AssertEquals('Reloaded AFMF multiplier is 3x (index 1)', 1, Helper.AfmfMultiplierComboBox.ItemIndex);
+  EnvVars := Helper.GetActiveEnvVars;
+  AssertTrue('Gamescope + 3x exports AFMF_EXTRA_IMAGES=6', Pos('AFMF_EXTRA_IMAGES=6', EnvVars) > 0);
+
+  // Select 4x + Gamescope, save, reload, verify env output
+  Helper.AfmfMultiplierComboBox.ItemIndex := 2;
+  Helper.SaveLosslessConfig;
+  Helper.AfmfMultiplierComboBox.ItemIndex := 0;
+  Helper.LoadLosslessConfig;
+  AssertEquals('Reloaded AFMF multiplier is 4x (index 2)', 2, Helper.AfmfMultiplierComboBox.ItemIndex);
+  EnvVars := Helper.GetActiveEnvVars;
+  AssertTrue('Env contains AFMF_MULTIPLIER=4', Pos('AFMF_MULTIPLIER=4', EnvVars) > 0);
+  AssertTrue('Gamescope + 4x exports AFMF_EXTRA_IMAGES=7', Pos('AFMF_EXTRA_IMAGES=7', EnvVars) > 0);
+
+  // Switching away from AFMF prunes AFMF_MULTIPLIER
+  Helper.SetInterpolationMethod(imNone);
+  Helper.SaveLosslessConfig;
+  AssertEquals('AFMF_MULTIPLIER pruned when leaving AFMF', '', ReadBgmodConf('Config', AFMF_KEY_MULTIPLIER));
+end;
+
+procedure TGoverlayGuiTests.TestDlssNrAdvancedDialogHidesOptimizedLayersOnRdna4;
+var
+  Dlg: TDlssNrAdvancedDialog;
+begin
+  Dlg := TDlssNrAdvancedDialog.CreateNew(nil);
+  try
+    AssertTrue('OptimizedLayers visible by default', Dlg.OptimizedLayersComboBox.Visible);
+    AssertEquals('Default dialog height is 430', 430, Dlg.Height);
+
+    Dlg.ConfigureForArch(True);
+    AssertFalse('RDNA4 hides OptimizedLayers label', Dlg.OptimizedLayersLabel.Visible);
+    AssertFalse('RDNA4 hides OptimizedLayers combo', Dlg.OptimizedLayersComboBox.Visible);
+    AssertEquals('RDNA4 shrinks dialog height to 370', 370, Dlg.Height);
+
+    Dlg.ConfigureForArch(False);
+    AssertTrue('RDNA3 restores OptimizedLayers label', Dlg.OptimizedLayersLabel.Visible);
+    AssertTrue('RDNA3 restores OptimizedLayers combo', Dlg.OptimizedLayersComboBox.Visible);
+    AssertEquals('RDNA3 restores dialog height to 430', 430, Dlg.Height);
+  finally
+    Dlg.Free;
   end;
 end;
 

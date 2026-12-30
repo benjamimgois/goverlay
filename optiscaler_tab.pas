@@ -510,6 +510,20 @@ var
 begin
   if not Assigned(FForm) then Exit;
   AdvSettings := Default(TOptiScalerSettings);
+  if Assigned(FDlssNrArchComboBox) and (FDlssNrArchComboBox.ItemIndex >= 0) then
+    AdvSettings.DlssNrArchIndex := FDlssNrArchComboBox.ItemIndex
+  else
+    AdvSettings.DlssNrArchIndex := 0;
+  if AdvSettings.DlssNrArchIndex = 1 then
+    AdvSettings.DlssNrResolvedArch := 1
+  else if AdvSettings.DlssNrArchIndex = 2 then
+    AdvSettings.DlssNrResolvedArch := 2
+  else if DetectRDNAArchitecture = rdna4 then
+    AdvSettings.DlssNrResolvedArch := 1
+  else if DetectRDNAArchitecture = rdna3 then
+    AdvSettings.DlssNrResolvedArch := 2
+  else
+    AdvSettings.DlssNrResolvedArch := 0;
   AdvSettings.DlssNrRouteIndex := FDlssNrRouteIndex;
   AdvSettings.DlssNrPassesModeIndex := FDlssNrPassesModeIndex;
   AdvSettings.DlssNrOptimizedLayersIndex := FDlssNrOptimizedLayersIndex;

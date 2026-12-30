@@ -91,10 +91,15 @@
     {
       "id": "lsfg-vk",
       "name": "LSFG-VK",
-      "repo": "PancakeTAS/lsfg-vk",
+      "repo": "lsfg-vk/lsfg-vk",
+      "repo_url": "https://git.lsfg-vk.dev/lsfg-vk/lsfg-vk",
       "category": "framegen",
+      "audit_mode": "builds_index",
+      "builds_url": "https://builds.lsfg-vk.dev/",
+      "tarball_regex": "lsfg-vk-(\\d+\\.\\d+\\.\\d+)\\.tar\\.xz",
+      "fallback_constant": "URL_LSFGVK_TARBALL",
       "config_file": "lsfg.toml",
-      "upstream_sample_config": "README.md",
+      "upstream_sample_config": null,
       "goverlay_files": [
         "lossless_scaling_tab.pas",
         "lsfg_migration_dialog.pas",
@@ -146,6 +151,55 @@
       "description": "Vulkan post-processing layer to enhance the visual graphics of games."
     },
     {
+      "id": "dlssnr-rdna3",
+      "name": "DLSS-NR (RDNA3)",
+      "repo": "saaaaaaaaaaaaaaaaaas/DLSSNR-RDNA3",
+      "category": "upscaling",
+      "config_file": null,
+      "upstream_sample_config": null,
+      "goverlay_files": [
+        "optiscaler_tab.pas",
+        "optiscaler_update.pas",
+        "dlssnr_advanced_dialog.pas",
+        "constants.pas",
+        "bgmod.lpr"
+      ],
+      "description": "DLSS Neural Rendering runtime port for AMD RDNA3 on Linux/Proton."
+    },
+    {
+      "id": "dlssnr-rdna4",
+      "name": "DLSS-NR (RDNA4)",
+      "repo": "mochizuki0323/DLSSNR-AMD",
+      "repo_url": "https://gitlab.com/mochizuki0323/DLSSNR-AMD",
+      "category": "upscaling",
+      "audit_mode": "gitlab_releases",
+      "fallback_constant": "FALLBACK_DLSSNR_RDNA4_VERSION",
+      "config_file": null,
+      "upstream_sample_config": null,
+      "goverlay_files": [
+        "optiscaler_tab.pas",
+        "optiscaler_update.pas",
+        "dlssnr_advanced_dialog.pas",
+        "constants.pas",
+        "bgmod.lpr"
+      ],
+      "description": "DLSS Neural Rendering upstream runtime for AMD RDNA4 on Linux/Proton (GitLab)."
+    },
+    {
+      "id": "streamline",
+      "name": "Streamline",
+      "repo": "NVIDIA-RTX/Streamline",
+      "category": "upscaling",
+      "config_file": null,
+      "upstream_sample_config": null,
+      "goverlay_files": [
+        "optiscaler_update.pas",
+        "optiscaler_tab.pas",
+        "bgmod.lpr"
+      ],
+      "description": "NVIDIA Streamline SDK used by OptiScaler for DLSS/Reflex/DLSS-G integration."
+    },
+    {
       "id": "vksumi",
       "name": "vkSumi",
       "repo": "reakjra/vkSumi",
@@ -154,9 +208,25 @@
       "upstream_sample_config": "README.md",
       "goverlay_files": [
         "vkbasalt_tab.pas",
+        "overlay_config.pas",
         "constants.pas"
       ],
       "description": "Vulkan layer for tone mapping, gamut mapping, and HDR processing."
+    },
+    {
+      "id": "vkpost",
+      "name": "vkPost",
+      "repo": "KowabungaOfficial/vkPost",
+      "category": "postprocessing",
+      "config_file": "vkPost.conf",
+      "upstream_sample_config": "config/vkPost.conf",
+      "goverlay_files": [
+        "vkpost_tab.pas",
+        "overlay_config.pas",
+        "optiscaler_update.pas",
+        "constants.pas"
+      ],
+      "description": "Vulkan and OpenGL post-processing layer with built-in effects, ReShade shaders, Auto HDR, upscaling, and frame generation."
     },
     {
       "id": "vknemu",

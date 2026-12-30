@@ -1250,6 +1250,10 @@ const
     '{"tag_name":"v0.1.1-z1e.6","assets":[' +
     '{"browser_download_url":"https://github.com/saaaaaaaaaaaaaaaaaas/DLSSNR-RDNA3/releases/download/v0.1.1-z1e.6/DLSS-NR-AMD-Vulcan-Linux-0.1.1-alpha-hotfix-z1e.6-RDNA-3.tar.gz.sha256"},' +
     '{"browser_download_url":"https://github.com/saaaaaaaaaaaaaaaaaas/DLSSNR-RDNA3/releases/download/v0.1.1-z1e.6/DLSS-NR-AMD-Vulcan-Linux-0.1.1-alpha-hotfix-z1e.6-RDNA-3.tar.gz"}]}';
+  GitHubRdna3_012Json =
+    '{"tag_name":"v0.1.2-z1e.1.2","assets":[' +
+    '{"browser_download_url":"https://github.com/saaaaaaaaaaaaaaaaaas/DLSSNR-RDNA3/releases/download/v0.1.2-z1e.1.2/DLSS-NR-AMD-Vulcan-Linux-0.1.2-alpha-hotfix-z1e.1.2-RDNA-3.tar.gz.sha256"},' +
+    '{"browser_download_url":"https://github.com/saaaaaaaaaaaaaaaaaas/DLSSNR-RDNA3/releases/download/v0.1.2-z1e.1.2/DLSS-NR-AMD-Vulcan-Linux-0.1.2-alpha-hotfix-z1e.1.2-RDNA-3.tar.gz"}]}';
   // Release with i686 listed before x86_64: must skip i686 and pick x86_64.
   GitHubRdna3MixedJson =
     '[{"tag_name":"v0.0.9-linux-rdna3","assets":[' +
@@ -1260,6 +1264,11 @@ const
     '{"name":"lang-CJK","direct_asset_url":"https://gitlab.com/mochizuki0323/DLSSNR-AMD/-/releases/v0.1.1-alpha-hotfix/downloads/DLSSNR-AMD-lang-CJK-0.1.1-alpha-hotfix.zip"},' +
     '{"name":"i686","direct_asset_url":"https://gitlab.com/mochizuki0323/DLSSNR-AMD/-/releases/v0.1.1-alpha-hotfix/downloads/DLSSNR-AMD-Vulkan-Linux-0.1.1-alpha-hotfix-i686.tar.gz"},' +
     '{"name":"x86_64","direct_asset_url":"https://gitlab.com/mochizuki0323/DLSSNR-AMD/-/releases/v0.1.1-alpha-hotfix/downloads/DLSSNR-AMD-Vulkan-Linux-0.1.1-alpha-hotfix-x86_64.tar.gz"}]}}';
+  GitLabRdna4_012Json =
+    '{"tag_name":"v0.1.2-alpha-hotfix","assets":{"sources":[{"format":"tar.gz","url":"https://gitlab.com/mochizuki0323/DLSSNR-AMD/-/archive/v0.1.2-alpha-hotfix/DLSSNR-AMD-v0.1.2-alpha-hotfix.tar.gz"}],"links":[' +
+    '{"name":"lang-CJK","direct_asset_url":"https://gitlab.com/mochizuki0323/DLSSNR-AMD/-/releases/v0.1.2-alpha-hotfix/downloads/DLSSNR-AMD-lang-CJK-0.1.2-alpha-hotfix.zip"},' +
+    '{"name":"i686","direct_asset_url":"https://gitlab.com/mochizuki0323/DLSSNR-AMD/-/releases/v0.1.2-alpha-hotfix/downloads/DLSSNR-AMD-Vulkan-Linux-0.1.2-alpha-hotfix-i686.tar.gz"},' +
+    '{"name":"x86_64","direct_asset_url":"https://gitlab.com/mochizuki0323/DLSSNR-AMD/-/releases/v0.1.2-alpha-hotfix/downloads/DLSSNR-AMD-Vulkan-Linux-0.1.2-alpha-hotfix-x86_64.tar.gz"}]}}';
 var
   Tag, Url: string;
 begin
@@ -1268,6 +1277,12 @@ begin
   AssertEquals('RDNA3 v0.1.1-z1e.6: exact archive URL',
     'https://github.com/saaaaaaaaaaaaaaaaaas/DLSSNR-RDNA3/releases/download/v0.1.1-z1e.6/DLSS-NR-AMD-Vulcan-Linux-0.1.1-alpha-hotfix-z1e.6-RDNA-3.tar.gz', Url);
   AssertEquals('RDNA3 v0.1.1-z1e.6: tag', 'v0.1.1-z1e.6', Tag);
+
+  AssertTrue('RDNA3 v0.1.2-z1e.1.2: finds .tar.gz and skips .sha256',
+    ParseDlssNrLatestRelease(GitHubRdna3_012Json, 'rdna3', Tag, Url));
+  AssertEquals('RDNA3 v0.1.2-z1e.1.2: exact archive URL',
+    'https://github.com/saaaaaaaaaaaaaaaaaas/DLSSNR-RDNA3/releases/download/v0.1.2-z1e.1.2/DLSS-NR-AMD-Vulcan-Linux-0.1.2-alpha-hotfix-z1e.1.2-RDNA-3.tar.gz', Url);
+  AssertEquals('RDNA3 v0.1.2-z1e.1.2: tag', 'v0.1.2-z1e.1.2', Tag);
 
   AssertTrue('RDNA3 mixed: skips i686 and picks x86_64',
     ParseDlssNrLatestRelease(GitHubRdna3MixedJson, 'rdna3', Tag, Url));
@@ -1280,10 +1295,21 @@ begin
     'https://gitlab.com/mochizuki0323/DLSSNR-AMD/-/releases/v0.1.1-alpha-hotfix/downloads/DLSSNR-AMD-Vulkan-Linux-0.1.1-alpha-hotfix-x86_64.tar.gz', Url);
   AssertEquals('RDNA4 v0.1.1-alpha-hotfix: tag', 'v0.1.1-alpha-hotfix', Tag);
 
+  AssertTrue('RDNA4 v0.1.2-alpha-hotfix: finds x86_64.tar.gz',
+    ParseDlssNrLatestRelease(GitLabRdna4_012Json, 'rdna4', Tag, Url));
+  AssertEquals('RDNA4 v0.1.2-alpha-hotfix: exact archive URL',
+    'https://gitlab.com/mochizuki0323/DLSSNR-AMD/-/releases/v0.1.2-alpha-hotfix/downloads/DLSSNR-AMD-Vulkan-Linux-0.1.2-alpha-hotfix-x86_64.tar.gz', Url);
+  AssertEquals('RDNA4 v0.1.2-alpha-hotfix: tag', 'v0.1.2-alpha-hotfix', Tag);
+
   AssertFalse('RDNA4 rejects RDNA-3 package',
     ParseDlssNrLatestRelease(StringReplace(GitHubRdna3Json, 'browser_download_url', 'direct_asset_url', [rfReplaceAll]), 'rdna4', Tag, Url));
   AssertFalse('RDNA4 rejects rdna3 package',
     ParseDlssNrLatestRelease(StringReplace(GitHubRdna3MixedJson, 'browser_download_url', 'direct_asset_url', [rfReplaceAll]), 'rdna4', Tag, Url));
+
+  // Verify updated fallback baseline constants
+  AssertEquals('FALLBACK_DLSSNR_RDNA3_VERSION updated', '0.1.2-z1e.1.2', FALLBACK_DLSSNR_RDNA3_VERSION);
+  AssertEquals('FALLBACK_DLSSNR_RDNA4_VERSION updated', '0.1.2-alpha-hotfix', FALLBACK_DLSSNR_RDNA4_VERSION);
+  AssertTrue('URL_AFMF_TARBALL points to v2.1.0', Pos('v2.1.0', URL_AFMF_TARBALL) > 0);
 end;
 
 procedure TOptiScalerIniTests.TestIsDlssNrUpdateAvailable;

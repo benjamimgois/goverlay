@@ -4263,15 +4263,15 @@ begin
 
   if TagName = '' then
   begin
-    if AIsStable then TagName := '4.9.0' else TagName := '4.10.0';
+    if AIsStable then TagName := '4.10.2.0' else TagName := '4.11.0.12';
   end;
 
   if DownloadUrl = '' then
   begin
     if AIsStable then
-      DownloadUrl := 'https://github.com/benjamimgois/OptiScaler-builds/releases/download/dlssenabler-stable-4.9.0/DLSS-Enabler-4.9.0-STABLE.zip'
+      DownloadUrl := 'https://github.com/benjamimgois/OptiScaler-builds/releases/download/dlssenabler-stable-4.10.2.0/DLSS-Enabler-4.10.2.0-STABLE.zip'
     else
-      DownloadUrl := 'https://github.com/benjamimgois/OptiScaler-builds/releases/download/dlssenabler-edge-4.10.0/DLSS-Enabler-4.10.0-EDGE.zip';
+      DownloadUrl := 'https://github.com/benjamimgois/OptiScaler-builds/releases/download/dlssenabler-edge-4.11.0.12/DLSS-Enabler-4.11.0.12-EDGE.zip';
   end;
 
   ZipFile := DestDir + 'dlssenabler.zip';
@@ -7823,13 +7823,13 @@ begin
     if DownloadUrl = '' then
     begin
       // Never downgrade an existing install: if the MAKO layer is already
-      // present, keep it instead of forcing the baseline render-v5.5.0.
+      // present, keep it instead of forcing the baseline render-v5.9.0.
       if IsMakoInstalled then
       begin
         WriteLn('[AUTO-INSTALL] MAKO remote discovery failed; keeping installed runtime');
         Exit(False);
       end;
-      DownloadUrl := 'https://github.com/eugeniosegala/MAKO/releases/download/render-v5.5.0/MAKO-Renderer-v5.5.0-linux.tar.xz';
+      DownloadUrl := 'https://github.com/eugeniosegala/MAKO/releases/download/render-v5.9.0/MAKO-Renderer-v5.9.0-linux.tar.xz';
     end;
 
     WriteLn('[AUTO-INSTALL] MAKO Download URL: ', DownloadUrl);

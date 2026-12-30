@@ -73,7 +73,7 @@ const
   // AFMF Linux
   URL_AFMF_REPO = 'https://github.com/serialexperimentslainnnn/afmf-linux';
   URL_AFMF_API_RELEASES = 'https://api.github.com/repos/serialexperimentslainnnn/afmf-linux/releases/latest';
-  URL_AFMF_TARBALL = 'https://github.com/serialexperimentslainnnn/afmf-linux/releases/download/v1.3.2/afmf-linux-1.3.2-x86_64.tar.xz';
+  URL_AFMF_TARBALL = 'https://github.com/serialexperimentslainnnn/afmf-linux/releases/download/v2.1.0/afmf-linux-2.1.0-x86_64.tar.xz';
 
   // ReplaySorcery Repository
   URL_REPLAYSORCERY_REPO = 'https://github.com/matanui159/ReplaySorcery';
@@ -96,10 +96,10 @@ const
   // DLSS-NR Repositories
   URL_DLSSNR_RDNA3_REPO = 'https://github.com/saaaaaaaaaaaaaaaaaas/DLSSNR-RDNA3';
   URL_DLSSNR_RDNA4_REPO = 'https://gitlab.com/mochizuki0323/DLSSNR-AMD';
-  FALLBACK_DLSSNR_RDNA3_VERSION = '0.1.1-z1e.6';
-  FALLBACK_DLSSNR_RDNA3_ARCHIVE = 'DLSS-NR-AMD-Vulcan-Linux-0.1.1-alpha-hotfix-z1e.6-RDNA-3.tar.gz';
+  FALLBACK_DLSSNR_RDNA3_VERSION = '0.1.2-z1e.1.2';
+  FALLBACK_DLSSNR_RDNA3_ARCHIVE = 'DLSS-NR-AMD-Vulcan-Linux-0.1.2-alpha-hotfix-z1e.1.2-RDNA-3.tar.gz';
   FALLBACK_DLSSNR_RDNA3_32_VERSION = '0.0.9-linux-rdna3';
-  FALLBACK_DLSSNR_RDNA4_VERSION = '0.1.1-alpha-hotfix';
+  FALLBACK_DLSSNR_RDNA4_VERSION = '0.1.2-alpha-hotfix';
 
   // OptiScaler / Decky Framegen / fgmod / DLSS-Enabler
   URL_OPTISCALER_REPO = 'https://github.com/optiscaler/OptiScaler';

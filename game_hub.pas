@@ -1076,11 +1076,18 @@ begin
       htkFrameGen:
         begin
           Method := 'lsfg-vk';
+          MultVal := 2;
           if FileExists(BgPath) then
           begin
             Ini := TIniFile.Create(BgPath);
             try
               Method := LowerCase(Trim(Ini.ReadString('Config', 'INTERPOLATION_METHOD', 'lsfg-vk')));
+              if Method = 'afmf' then
+              begin
+                MultVal := Ini.ReadInteger('Config', 'AFMF_MULTIPLIER', 2);
+                if not (MultVal in [2, 3, 4]) then
+                  MultVal := 2;
+              end;
             finally
               Ini.Free;
             end;
@@ -1089,7 +1096,7 @@ begin
           MultStr := '';
           if Method = 'afmf' then
           begin
-            MultStr := '2x';
+            MultStr := IntToStr(MultVal) + 'x';
             ABadge := 'AFMF';
             ASummary := 'AMD Fluid Motion Frames • ' + MultStr;
           end

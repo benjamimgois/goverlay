@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Any, Tuple
@@ -739,6 +740,59 @@ def audit_tool(
             "relevant_commits": relevant_commits,
             "blockers": all_blockers,
         }
+    elif audit_mode == "gitlab_releases":
+        encoded_repo = urllib.parse.quote(repo, safe="")
+        api_url = f"https://gitlab.com/api/v4/projects/{encoded_repo}/releases?per_page=1"
+        gl_status, gl_body, _ = fetch_url_with_status(api_url)
+        flags = []
+        rel_info = {
+            "type": "gitlab_release",
+            "tag": "unknown",
+            "name": "unknown",
+            "published_at": None,
+            "html_url": tool.get("repo_url") or f"https://gitlab.com/{repo}",
+            "body": "",
+        }
+        if gl_status == 200 and gl_body:
+            try:
+                gl_data = json.loads(gl_body)
+                if isinstance(gl_data, list) and gl_data:
+                    entry = gl_data[0]
+                    tag_name = entry.get("tag_name") or "unknown"
+                    desc = entry.get("description") or ""
+                    links_obj = entry.get("_links") or {}
+                    html_url = links_obj.get("self") or f"https://gitlab.com/{repo}/-/releases/{tag_name}"
+                    rel_info = {
+                        "type": "gitlab_release",
+                        "tag": tag_name,
+                        "name": entry.get("name") or tag_name,
+                        "published_at": entry.get("released_at"),
+                        "html_url": html_url,
+                        "body": desc,
+                    }
+                    flags = analyze_release_body(desc)
+            except json.JSONDecodeError:
+                pass
+    elif audit_mode == "builds_index":
+        builds_url = tool.get("builds_url", "")
+        tarball_regex = tool.get("tarball_regex", "")
+        flags = []
+        remote_ver = "unknown"
+        if builds_url and tarball_regex:
+            idx_status, idx_body, _ = fetch_url_with_status(builds_url)
+            if idx_status == 200 and idx_body:
+                matches = re.findall(tarball_regex, idx_body)
+                if matches:
+                    best_ver = max(set(matches), key=parse_version_tuple)
+                    remote_ver = best_ver
+        rel_info = {
+            "type": "builds_index",
+            "tag": remote_ver,
+            "name": remote_ver,
+            "published_at": None,
+            "html_url": builds_url or tool.get("repo_url") or "",
+            "body": "",
+        }
     else:
         rel_info = get_latest_release_or_tag(repo)
         flags = analyze_release_body(rel_info.get("body", ""))
@@ -763,6 +817,39 @@ def audit_tool(
     status = "UP_TO_DATE"
     if audit_mode == "discord_manifest":
         status = "MANUAL_DISCORD_CHECK_REQUIRED"
+    elif audit_mode == "gitlab_releases":
+        fallback_const = tool.get("fallback_constant")
+        local_ver = read_goverlay_constant(fallback_const, "constants.pas") if fallback_const else None
+        remote_tag = (rel_info.get("tag") or "").lstrip("vV")
+        if any("BLOCKING" in f or "Breaking" in f or "Deprecation" in f or "rename" in f for f in flags):
+            status = "ATTENTION_REQUIRED"
+        elif local_ver and remote_tag and remote_tag != "unknown":
+            local_clean = local_ver.lstrip("vV")
+            remote_tuple = parse_version_tuple(remote_tag)
+            local_tuple = parse_version_tuple(local_clean)
+            if remote_tuple > local_tuple or (remote_tuple == local_tuple and remote_tag != local_clean):
+                status = "UPSTREAM_RELEASE_FOUND"
+            else:
+                status = "UP_TO_DATE"
+        elif rel_info.get("type") == "gitlab_release" and remote_tag != "unknown":
+            status = "UPSTREAM_RELEASE_FOUND"
+    elif audit_mode == "builds_index":
+        fallback_const = tool.get("fallback_constant")
+        tarball_regex = tool.get("tarball_regex", "")
+        local_raw = read_goverlay_constant(fallback_const, "constants.pas") if fallback_const else None
+        local_ver = None
+        if local_raw and tarball_regex:
+            lm = re.search(tarball_regex, local_raw)
+            if lm:
+                local_ver = lm.group(1)
+        remote_ver = rel_info.get("tag") or "unknown"
+        if local_ver and remote_ver != "unknown":
+            if parse_version_tuple(remote_ver) > parse_version_tuple(local_ver):
+                status = "UPSTREAM_RELEASE_FOUND"
+            else:
+                status = "UP_TO_DATE"
+        elif remote_ver != "unknown":
+            status = "UPSTREAM_RELEASE_FOUND"
     elif audit_mode == "reshade_installer":
         if all_blockers:
             status = "ATTENTION_REQUIRED"
@@ -781,6 +868,9 @@ def audit_tool(
         "id": tool_id,
         "name": name,
         "repo": repo,
+        "repo_url": tool.get("repo_url") or (
+            f"https://gitlab.com/{repo}" if audit_mode == "gitlab_releases" else f"https://github.com/{repo}"
+        ),
         "audit_mode": audit_mode,
         "release": rel_info,
         "analysis_flags": flags,
@@ -898,7 +988,10 @@ def render_markdown(results: List[Dict[str, Any]]) -> str:
 
         rel_tag = r["release"].get("tag", "N/A")
         date = r["release"].get("published_at", "")[:10] if r["release"].get("published_at") else "N/A"
-        repo_link = f"[{r['repo']}](https://github.com/{r['repo']})"
+        repo_url = r.get("repo_url") or (
+            f"https://gitlab.com/{r['repo']}" if r.get("audit_mode") == "gitlab_releases" else f"https://github.com/{r['repo']}"
+        )
+        repo_link = f"[{r['repo']}]({repo_url})"
         missing_count = len(r['missing_keys'])
         md.append(f"| **{r['name']}** | {repo_link} | `{rel_tag}` | {date} | {badge} | {missing_count} |")
 
