@@ -101,6 +101,26 @@ procedure LinkSteamShortcutsToHeroic(var AGames: TGameDiscoveryArray);
 // Score a Steam Store search candidate title against a query title (-1000 = reject, >= 500 = match).
 function ScoreSteamSearchMatch(const AQuery, ACandidate: string): Integer;
 
+// Compute lowercase hexadecimal SHA-256 digest of AText (FIPS 180-4, pure Pascal).
+function ComputeSha256Hex(const AText: string): string;
+
+// Resolve Heroic hero artwork (art_background preferred over art_cover) from
+// Heroic JSON libraries and its images-cache/<sha256(url)> store.
+// Returns True if a local cached path or remote artwork URL was found.
+function FindHeroicHeroInfo(const AGameName, ASubPath: string;
+  out ALocalCachePath, ARemoteUrl: string): Boolean;
+
+// Resolve a local hero/banner image for a non-Steam game following the cascade:
+//   1. Goverlay hero cache (AHeroCacheDir)
+//   2. Heroic images-cache (SHA-256 of art_background / art_cover; also returns ARemoteUrl)
+//   3. Faugus Launcher banners/ (and games.json AppID)
+//   4. Lutris banners/
+//   5. Steam non-Steam shortcut grid (*_hero.{png,jpg})
+//   6. Game install folder (hero / banner / background)
+// Returns True when AHeroPath points to an existing local file.
+function ResolveNonSteamLocalHero(const AGameName, ASubPath, AHeroCacheDir: string;
+  out AHeroPath, ARemoteUrl: string; const AShortcutId: string = ''): Boolean;
+
 implementation
 
 function NormalizeDiscoveryPath(const APath: string): string;
@@ -1404,6 +1424,449 @@ begin
         AGames[High(AGames)] := Item;
       end;
     end;
+  end;
+end;
+
+function ComputeSha256Hex(const AText: string): string;
+const
+  K: array[0..63] of LongWord = (
+    $428a2f98, $71374491, $b5c0fbcf, $e9b5dba5, $3956c25b, $59f111f1, $923f82a4, $ab1c5ed5,
+    $d807aa98, $12835b01, $243185be, $550c7dc3, $72be5d74, $80deb1fe, $9bdc06a7, $c19bf174,
+    $e49b69c1, $efbe4786, $0fc19dc6, $240ca1cc, $2de92c6f, $4a7484aa, $5cb0a9dc, $76f988da,
+    $983e5152, $a831c66d, $b00327c8, $bf597fc7, $c6e00bf3, $d5a79147, $06ca6351, $14292967,
+    $27b70a85, $2e1b2138, $4d2c6dfc, $53380d13, $650a7354, $766a0abb, $81c2c92e, $92722c85,
+    $a2bfe8a1, $a81a664b, $c24b8b70, $c76c51a3, $d192e819, $d6990624, $f40e3585, $106aa070,
+    $19a4c116, $1e376c08, $2748774c, $34b0bcb5, $391c0cb3, $4ed8aa4a, $5b9cca4f, $682e6ff3,
+    $748f82ee, $78a5636f, $84c87814, $8cc70208, $90befffa, $a4506ceb, $bef9a3f7, $c67178f2
+  );
+  function ROR(X: LongWord; N: Integer): LongWord; inline;
+  begin
+    Result := (X shr N) or (X shl (32 - N));
+  end;
+var
+  Msg: array of Byte;
+  OrigLen, PaddedLen, BitLen: QWord;
+  H0, H1, H2, H3, H4, H5, H6, H7: LongWord;
+  A, B, C, D, E, F, G, H, S0, S1, Ch, Maj, Temp1, Temp2: LongWord;
+  W: array[0..63] of LongWord;
+  ChunkOff, i: Integer;
+begin
+{$PUSH}{$Q-}{$R-}
+  OrigLen := Length(AText);
+  PaddedLen := OrigLen + 1;
+  while (PaddedLen mod 64) <> 56 do
+    Inc(PaddedLen);
+  PaddedLen := PaddedLen + 8;
+
+  SetLength(Msg, PaddedLen);
+  FillChar(Msg[0], PaddedLen, 0);
+  if OrigLen > 0 then
+    Move(AText[1], Msg[0], OrigLen);
+  Msg[OrigLen] := $80;
+
+  BitLen := OrigLen * 8;
+  for i := 0 to 7 do
+    Msg[PaddedLen - 1 - i] := Byte((BitLen shr (i * 8)) and $FF);
+
+  H0 := $6a09e667;
+  H1 := $bb67ae85;
+  H2 := $3c6ef372;
+  H3 := $a54ff53a;
+  H4 := $510e527f;
+  H5 := $9b05688c;
+  H6 := $1f83d9ab;
+  H7 := $5be0cd19;
+
+  ChunkOff := 0;
+  while ChunkOff < Integer(PaddedLen) do
+  begin
+    for i := 0 to 15 do
+      W[i] := (LongWord(Msg[ChunkOff + i * 4]) shl 24) or
+              (LongWord(Msg[ChunkOff + i * 4 + 1]) shl 16) or
+              (LongWord(Msg[ChunkOff + i * 4 + 2]) shl 8) or
+              LongWord(Msg[ChunkOff + i * 4 + 3]);
+    for i := 16 to 63 do
+    begin
+      S0 := ROR(W[i - 15], 7) xor ROR(W[i - 15], 18) xor (W[i - 15] shr 3);
+      S1 := ROR(W[i - 2], 17) xor ROR(W[i - 2], 19) xor (W[i - 2] shr 10);
+      W[i] := W[i - 16] + S0 + W[i - 7] + S1;
+    end;
+
+    A := H0; B := H1; C := H2; D := H3;
+    E := H4; F := H5; G := H6; H := H7;
+
+    for i := 0 to 63 do
+    begin
+      S1 := ROR(E, 6) xor ROR(E, 11) xor ROR(E, 25);
+      Ch := (E and F) xor ((not E) and G);
+      Temp1 := H + S1 + Ch + K[i] + W[i];
+      S0 := ROR(A, 2) xor ROR(A, 13) xor ROR(A, 22);
+      Maj := (A and B) xor (A and C) xor (B and C);
+      Temp2 := S0 + Maj;
+
+      H := G;
+      G := F;
+      F := E;
+      E := D + Temp1;
+      D := C;
+      C := B;
+      B := A;
+      A := Temp1 + Temp2;
+    end;
+
+    H0 := H0 + A; H1 := H1 + B; H2 := H2 + C; H3 := H3 + D;
+    H4 := H4 + E; H5 := H5 + F; H6 := H6 + G; H7 := H7 + H;
+
+    Inc(ChunkOff, 64);
+  end;
+
+  Result := LowerCase(
+    IntToHex(H0, 8) + IntToHex(H1, 8) + IntToHex(H2, 8) + IntToHex(H3, 8) +
+    IntToHex(H4, 8) + IntToHex(H5, 8) + IntToHex(H6, 8) + IntToHex(H7, 8));
+{$POP}
+end;
+
+function HeroHomeDir: string;
+begin
+  Result := GetEnvironmentVariable('HOME');
+  if Result = '' then
+    Result := GetUserDir;
+  Result := IncludeTrailingPathDelimiter(Result);
+end;
+
+function SanitizeHeroKey(const AName: string): string;
+const
+  BAD_CHARS: set of Char = ['/', '\', ':', '*', '?', '"', '<', '>', '|'];
+var
+  i: Integer;
+begin
+  Result := Trim(AName);
+  for i := 1 to Length(Result) do
+    if Result[i] in BAD_CHARS then
+      Result[i] := '_';
+end;
+
+function MakeHeroSlug(const AName: string): string;
+var
+  S: string;
+  i: Integer;
+  LastDash: Boolean;
+begin
+  S := LowerCase(Trim(AName));
+  Result := '';
+  LastDash := True;
+  for i := 1 to Length(S) do
+  begin
+    if S[i] in ['a'..'z', '0'..'9'] then
+    begin
+      Result := Result + S[i];
+      LastDash := False;
+    end
+    else if not LastDash then
+    begin
+      Result := Result + '-';
+      LastDash := True;
+    end;
+  end;
+  if (Result <> '') and (Result[Length(Result)] = '-') then
+    SetLength(Result, Length(Result) - 1);
+end;
+
+function GetFileSizeBytes(const APath: string): Int64;
+var
+  Info: TSearchRec;
+begin
+  Result := 0;
+  if (APath <> '') and (FindFirst(APath, faAnyFile and (not faDirectory), Info) = 0) then
+  begin
+    Result := Info.Size;
+    FindClose(Info);
+  end;
+end;
+
+function TryHeroFile(const APath: string; out AOutPath: string): Boolean;
+begin
+  Result := False;
+  AOutPath := '';
+  if (APath <> '') and FileExists(APath) and (GetFileSizeBytes(APath) > 0) then
+  begin
+    AOutPath := APath;
+    Result := True;
+  end;
+end;
+
+function FindHeroicHeroInfo(const AGameName, ASubPath: string;
+  out ALocalCachePath, ARemoteUrl: string): Boolean;
+var
+  HomeDir, HeroicDir, NormSubPath, SubBase: string;
+  HeroicDirs: array[0..1] of string;
+  JsonFiles: array[0..3] of string;
+  ArrayKeys: array[0..3] of string;
+  d, f, i: Integer;
+  FullJson, ArtBg, ArtCover, CacheCandidate: string;
+  Title, InstallPath, FolderName: string;
+  JsonData: TJSONData;
+  Arr: TJSONArray;
+  Obj, InstallObj: TJSONObject;
+  Matched: Boolean;
+begin
+  ALocalCachePath := '';
+  ARemoteUrl := '';
+  Result := False;
+  if (Trim(AGameName) = '') and (Trim(ASubPath) = '') then Exit;
+
+  HomeDir := HeroHomeDir;
+  HeroicDirs[0] := HomeDir + '.config/heroic/';
+  HeroicDirs[1] := HomeDir + '.var/app/com.heroicgameslauncher.hgl/config/heroic/';
+
+  JsonFiles[0] := 'store_cache/legendary_library.json'; ArrayKeys[0] := 'library';
+  JsonFiles[1] := 'store_cache/gog_library.json';       ArrayKeys[1] := 'games';
+  JsonFiles[2] := 'store_cache/nile_library.json';      ArrayKeys[2] := 'library';
+  JsonFiles[3] := 'sideload_apps/library.json';         ArrayKeys[3] := 'games';
+
+  NormSubPath := NormalizeDiscoveryPath(ASubPath);
+  if NormSubPath <> '' then
+    SubBase := ExtractFileName(ExcludeTrailingPathDelimiter(NormSubPath))
+  else
+    SubBase := '';
+
+  for d := Low(HeroicDirs) to High(HeroicDirs) do
+  begin
+    HeroicDir := IncludeTrailingPathDelimiter(HeroicDirs[d]);
+    if not DirectoryExists(HeroicDir) then Continue;
+
+    for f := Low(JsonFiles) to High(JsonFiles) do
+    begin
+      FullJson := HeroicDir + JsonFiles[f];
+      if not FileExists(FullJson) then Continue;
+
+      JsonData := LoadJsonFileSafe(FullJson);
+      if JsonData = nil then Continue;
+      try
+        Arr := nil;
+        if JsonData is TJSONArray then
+          Arr := TJSONArray(JsonData)
+        else if (JsonData is TJSONObject) and
+                (TJSONObject(JsonData).Find(ArrayKeys[f]) is TJSONArray) then
+          Arr := TJSONArray(TJSONObject(JsonData).Find(ArrayKeys[f]));
+
+        if Arr = nil then Continue;
+
+        for i := 0 to Arr.Count - 1 do
+        begin
+          if not (Arr.Items[i] is TJSONObject) then Continue;
+          Obj := TJSONObject(Arr.Items[i]);
+
+          Title := Trim(Obj.Get('title', ''));
+          FolderName := Trim(Obj.Get('folder_name', ''));
+          InstallPath := '';
+          if Obj.Find('install') is TJSONObject then
+          begin
+            InstallObj := TJSONObject(Obj.Find('install'));
+            InstallPath := NormalizeDiscoveryPath(InstallObj.Get('install_path', ''));
+          end;
+
+          Matched := ((Trim(AGameName) <> '') and SameText(Title, Trim(AGameName))) or
+                     ((NormSubPath <> '') and (InstallPath <> '') and (InstallPath = NormSubPath)) or
+                     ((SubBase <> '') and (FolderName <> '') and SameText(SubBase, FolderName));
+          if not Matched then Continue;
+
+          ArtBg := Trim(Obj.Get('art_background', ''));
+          ArtCover := Trim(Obj.Get('art_cover', ''));
+
+          // Prefer art_background (true widescreen hero) over art_cover
+          if ArtBg <> '' then
+          begin
+            CacheCandidate := HeroicDir + 'images-cache/' + ComputeSha256Hex(ArtBg);
+            if FileExists(CacheCandidate) and (GetFileSizeBytes(CacheCandidate) > 0) then
+            begin
+              ALocalCachePath := CacheCandidate;
+              ARemoteUrl := ArtBg;
+              Exit(True);
+            end;
+          end;
+
+          if ArtCover <> '' then
+          begin
+            CacheCandidate := HeroicDir + 'images-cache/' + ComputeSha256Hex(ArtCover);
+            if FileExists(CacheCandidate) and (GetFileSizeBytes(CacheCandidate) > 0) then
+            begin
+              ALocalCachePath := CacheCandidate;
+              ARemoteUrl := ArtCover;
+              Exit(True);
+            end;
+          end;
+
+          if (ARemoteUrl = '') and (ArtBg <> '') then
+            ARemoteUrl := ArtBg
+          else if (ARemoteUrl = '') and (ArtCover <> '') then
+            ARemoteUrl := ArtCover;
+
+          if ARemoteUrl <> '' then
+            Result := True;
+        end;
+      finally
+        JsonData.Free;
+      end;
+    end;
+  end;
+end;
+
+function ResolveNonSteamLocalHero(const AGameName, ASubPath, AHeroCacheDir: string;
+  out AHeroPath, ARemoteUrl: string; const AShortcutId: string = ''): Boolean;
+var
+  HomeDir, SanitizedName, Slug, NormSubPath, Resolved: string;
+  HeroicLocal, HeroicRemote: string;
+  FaugusDirs: array[0..3] of string;
+  LutrisDirs: array[0..1] of string;
+  SteamRoots: array[0..2] of string;
+  Exts: array[0..3] of string;
+  FolderBases: array[0..2] of string;
+  FaugusGames: TGameDiscoveryArray;
+  DirPath, GridDir: string;
+  i, j, fg: Integer;
+  SR: TSearchRec;
+
+  function CheckExts(const ABase: string): Boolean;
+  var
+    e: Integer;
+  begin
+    Result := False;
+    for e := Low(Exts) to High(Exts) do
+      if TryHeroFile(ABase + Exts[e], Resolved) then
+      begin
+        AHeroPath := Resolved;
+        Result := True;
+        Exit;
+      end;
+  end;
+
+begin
+  AHeroPath := '';
+  ARemoteUrl := '';
+  Result := False;
+  if (Trim(AGameName) = '') and (Trim(ASubPath) = '') then Exit;
+
+  HomeDir := HeroHomeDir;
+  SanitizedName := SanitizeHeroKey(AGameName);
+  Slug := MakeHeroSlug(AGameName);
+  NormSubPath := NormalizeDiscoveryPath(ASubPath);
+
+  Exts[0] := '.jpg';
+  Exts[1] := '.png';
+  Exts[2] := '.jpeg';
+  Exts[3] := '.webp';
+
+  // 1. Goverlay hero cache
+  if (AHeroCacheDir <> '') and DirectoryExists(AHeroCacheDir) then
+  begin
+    DirPath := IncludeTrailingPathDelimiter(AHeroCacheDir);
+    if (SanitizedName <> '') and CheckExts(DirPath + SanitizedName) then Exit(True);
+    if (Trim(AGameName) <> '') and (SanitizedName <> Trim(AGameName)) and
+       CheckExts(DirPath + Trim(AGameName)) then Exit(True);
+  end;
+
+  // 2. Heroic Games Launcher (images-cache/<sha256(art_background | art_cover)>)
+  HeroicLocal := '';
+  HeroicRemote := '';
+  if FindHeroicHeroInfo(AGameName, ASubPath, HeroicLocal, HeroicRemote) then
+  begin
+    ARemoteUrl := HeroicRemote;
+    if HeroicLocal <> '' then
+    begin
+      AHeroPath := HeroicLocal;
+      Exit(True);
+    end;
+  end;
+
+  // 3. Faugus Launcher banners (native and Flatpak)
+  FaugusDirs[0] := HomeDir + '.local/share/faugus-launcher/';
+  FaugusDirs[1] := HomeDir + '.config/faugus-launcher/';
+  FaugusDirs[2] := HomeDir + '.var/app/io.github.Faugus.faugus-launcher/data/faugus-launcher/';
+  FaugusDirs[3] := HomeDir + '.var/app/io.github.Faugus.faugus-launcher/config/faugus-launcher/';
+  for i := Low(FaugusDirs) to High(FaugusDirs) do
+  begin
+    DirPath := IncludeTrailingPathDelimiter(FaugusDirs[i]);
+    if not DirectoryExists(DirPath) then Continue;
+
+    if (Trim(AGameName) <> '') and CheckExts(DirPath + 'banners/' + Trim(AGameName)) then Exit(True);
+    if (SanitizedName <> '') and CheckExts(DirPath + 'banners/' + SanitizedName) then Exit(True);
+    if (Slug <> '') and CheckExts(DirPath + 'banners/' + Slug) then Exit(True);
+
+    if FileExists(DirPath + 'games.json') then
+    begin
+      SetLength(FaugusGames, 0);
+      ParseFaugusGamesJson(DirPath + 'games.json', FaugusGames);
+      for fg := 0 to High(FaugusGames) do
+      begin
+        if SameText(FaugusGames[fg].Name, Trim(AGameName)) or
+           ((NormSubPath <> '') and (FaugusGames[fg].SubPath = NormSubPath)) then
+        begin
+          if FaugusGames[fg].AppID <> '' then
+          begin
+            for j := Low(FaugusDirs) to High(FaugusDirs) do
+              if CheckExts(IncludeTrailingPathDelimiter(FaugusDirs[j]) + 'banners/' + FaugusGames[fg].AppID) then
+                Exit(True);
+          end;
+        end;
+      end;
+    end;
+  end;
+
+  // 4. Lutris banners (native and Flatpak)
+  LutrisDirs[0] := HomeDir + '.local/share/lutris/';
+  LutrisDirs[1] := HomeDir + '.var/app/net.lutris.Lutris/data/lutris/';
+  for i := Low(LutrisDirs) to High(LutrisDirs) do
+  begin
+    DirPath := IncludeTrailingPathDelimiter(LutrisDirs[i]);
+    if not DirectoryExists(DirPath) then Continue;
+    if (Slug <> '') and CheckExts(DirPath + 'banners/' + Slug) then Exit(True);
+    if (SanitizedName <> '') and CheckExts(DirPath + 'banners/' + SanitizedName) then Exit(True);
+  end;
+
+  // 5. Steam non-Steam shortcut custom grid (*_hero.{png,jpg})
+  if Trim(AShortcutId) <> '' then
+  begin
+    SteamRoots[0] := HomeDir + '.local/share/Steam/userdata/';
+    SteamRoots[1] := HomeDir + '.steam/steam/userdata/';
+    SteamRoots[2] := HomeDir + '.var/app/com.valvesoftware.Steam/.local/share/Steam/userdata/';
+    for i := Low(SteamRoots) to High(SteamRoots) do
+    begin
+      DirPath := IncludeTrailingPathDelimiter(SteamRoots[i]);
+      if not DirectoryExists(DirPath) then Continue;
+      if FindFirst(DirPath + '*', faDirectory, SR) = 0 then
+      begin
+        try
+          repeat
+            if (SR.Name <> '.') and (SR.Name <> '..') and
+               ((SR.Attr and faDirectory) = faDirectory) then
+            begin
+              GridDir := DirPath + SR.Name + '/config/grid/';
+              if TryHeroFile(GridDir + AShortcutId + '_hero.png', Resolved) or
+                 TryHeroFile(GridDir + AShortcutId + '_hero.jpg', Resolved) then
+              begin
+                AHeroPath := Resolved;
+                Exit(True);
+              end;
+            end;
+          until FindNext(SR) <> 0;
+        finally
+          FindClose(SR);
+        end;
+      end;
+    end;
+  end;
+
+  // 6. Game install folder (hero / banner / background)
+  if (ASubPath <> '') and DirectoryExists(ASubPath) then
+  begin
+    DirPath := IncludeTrailingPathDelimiter(ASubPath);
+    FolderBases[0] := 'hero';
+    FolderBases[1] := 'banner';
+    FolderBases[2] := 'background';
+    for i := Low(FolderBases) to High(FolderBases) do
+      if CheckExts(DirPath + FolderBases[i]) then
+        Exit(True);
   end;
 end;
 

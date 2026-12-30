@@ -42,7 +42,10 @@ type
   THeroDownloadThread = class(TThread)
   private
     FHelper: TGameHubHelper;
+    FForm: Tgoverlayform;
     FAppId: string;
+    FGameName: string;
+    FRemoteUrl: string;
     FCachePath: string;
     FGen: PtrInt;
     FSuccess: Boolean;
@@ -50,7 +53,8 @@ type
   protected
     procedure Execute; override;
   public
-    constructor Create(AHelper: TGameHubHelper; const AAppId, ACachePath: string; AGen: PtrInt);
+    constructor Create(AHelper: TGameHubHelper; AForm: Tgoverlayform;
+      const AAppId, AGameName, ARemoteUrl, ACachePath: string; AGen: PtrInt);
   end;
 
   TGameHubHelper = class
@@ -127,7 +131,7 @@ type
     function  LoadBitmapFromFile(const AFilePath: string): TBitmap;
     procedure InvalidateHeroComposite;
     procedure RebuildHeroComposite(W, H: Integer);
-    procedure StartHeroLoadForGame(const AAppId: string; ACover: TBitmap);
+    procedure StartHeroLoadForGame(const AAppId, AGameName, AGamePath: string; ACover: TBitmap);
     procedure HeroDownloadFinished(const ACachePath: string; AGen: PtrInt; ASuccess: Boolean);
     procedure HeroPaintBoxPaint(Sender: TObject);
     procedure LoadCoverFromCard(ACard: TPanel);
@@ -186,7 +190,7 @@ uses
   {$IFDEF LCLqt6}
   qt6, qtwidgets,
   {$ENDIF}
-  games_tab;
+  games_tab, game_discovery;
 
 const
   HUB_HERO_H = 200;
@@ -198,12 +202,16 @@ const
 { THeroDownloadThread }
 
 constructor THeroDownloadThread.Create(AHelper: TGameHubHelper;
-  const AAppId, ACachePath: string; AGen: PtrInt);
+  AForm: Tgoverlayform; const AAppId, AGameName, ARemoteUrl, ACachePath: string;
+  AGen: PtrInt);
 begin
   inherited Create(True);
   FreeOnTerminate := False;
   FHelper := AHelper;
+  FForm := AForm;
   FAppId := AAppId;
+  FGameName := AGameName;
+  FRemoteUrl := ARemoteUrl;
   FCachePath := ACachePath;
   FGen := AGen;
   FSuccess := False;
@@ -212,43 +220,64 @@ end;
 
 procedure THeroDownloadThread.Execute;
 var
-  Urls: array[0..1] of string;
+  Urls: TStringList;
+  EffectiveAppId: string;
   i: Integer;
   TmpFile, OutStr: string;
   Info: TSearchRec;
 begin
-  if (FAppId = '') or (FCachePath = '') then Exit;
-  ForceDirectories(ExtractFilePath(FCachePath));
-  Urls[0] := 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/' + FAppId + '/library_hero.jpg';
-  Urls[1] := 'https://cdn.cloudflare.steamstatic.com/steam/apps/' + FAppId + '/library_hero.jpg';
-  TmpFile := FCachePath + '.tmp';
+  if (GetEnvironmentVariable('GOVERLAY_TEST') = '1') or (FCachePath = '') then
+    Exit;
 
-  for i := 0 to High(Urls) do
-  begin
-    if Terminated then Exit;
-    if FileExists(TmpFile) then DeleteFile(TmpFile);
-    OutStr := '';
-    if RunCommand('curl', ['-fsSL', '--max-time', '8', '-o', TmpFile, Urls[i]], OutStr) and
-       FileExists(TmpFile) then
+  Urls := TStringList.Create;
+  try
+    if FRemoteUrl <> '' then
+      Urls.Add(FRemoteUrl);
+
+    EffectiveAppId := FAppId;
+    if (EffectiveAppId = '') and (FGameName <> '') and Assigned(FForm) and (not Terminated) then
+      FForm.SearchSteamStoreGame(FGameName, EffectiveAppId);
+
+    if EffectiveAppId <> '' then
     begin
-      if FindFirst(TmpFile, faAnyFile, Info) = 0 then
+      Urls.Add('https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/' + EffectiveAppId + '/library_hero.jpg');
+      Urls.Add('https://cdn.cloudflare.steamstatic.com/steam/apps/' + EffectiveAppId + '/library_hero.jpg');
+    end;
+
+    if Urls.Count = 0 then Exit;
+
+    ForceDirectories(ExtractFilePath(FCachePath));
+    TmpFile := FCachePath + '.tmp';
+
+    for i := 0 to Urls.Count - 1 do
+    begin
+      if Terminated then Exit;
+      if FileExists(TmpFile) then DeleteFile(TmpFile);
+      OutStr := '';
+      if RunCommand('curl', ['-fsSL', '--max-time', '8', '-o', TmpFile, Urls[i]], OutStr) and
+         FileExists(TmpFile) then
       begin
-        try
-          if Info.Size > 2048 then
-          begin
-            if FileExists(FCachePath) then DeleteFile(FCachePath);
-            if RenameFile(TmpFile, FCachePath) then
+        if FindFirst(TmpFile, faAnyFile, Info) = 0 then
+        begin
+          try
+            if Info.Size > 2048 then
             begin
-              FSuccess := True;
-              Break;
+              if FileExists(FCachePath) then DeleteFile(FCachePath);
+              if RenameFile(TmpFile, FCachePath) then
+              begin
+                FSuccess := True;
+                Break;
+              end;
             end;
+          finally
+            FindClose(Info);
           end;
-        finally
-          FindClose(Info);
         end;
       end;
+      if FileExists(TmpFile) then DeleteFile(TmpFile);
     end;
-    if FileExists(TmpFile) then DeleteFile(TmpFile);
+  finally
+    Urls.Free;
   end;
 
   if not Terminated then
@@ -424,7 +453,8 @@ begin
   Pic := TPicture.Create;
   try
     try
-      Pic.LoadFromFile(AFilePath);
+      if not LoadPictureByMagic(Pic, AFilePath) then
+        Pic.LoadFromFile(AFilePath);
       if Assigned(Pic.Graphic) and (Pic.Graphic.Width > 0) and (Pic.Graphic.Height > 0) then
       begin
         Result := TBitmap.Create;
@@ -654,9 +684,9 @@ begin
   FHeroCompTheme := CurrentTheme;
 end;
 
-procedure TGameHubHelper.StartHeroLoadForGame(const AAppId: string; ACover: TBitmap);
+procedure TGameHubHelper.StartHeroLoadForGame(const AAppId, AGameName, AGamePath: string; ACover: TBitmap);
 var
-  LocalPath, CachePath: string;
+  LocalPath, RemoteUrl, CachePath, CacheKey: string;
 begin
   Inc(FHeroLoadGen);
   if Assigned(FActiveThread) then
@@ -669,6 +699,7 @@ begin
   FreeAndNil(FHeroBmp);
   InvalidateHeroComposite;
 
+  RemoteUrl := '';
   if AAppId <> '' then
   begin
     LocalPath := FindLocalSteamHero(AAppId);
@@ -692,13 +723,32 @@ begin
         Exit;
       end;
     end;
+  end
+  else if ResolveNonSteamLocalHero(AGameName, AGamePath, GetHeroCacheDir, LocalPath, RemoteUrl, FForm.FActiveGameAppId) then
+  begin
+    FHeroBmp := LoadBitmapFromFile(LocalPath);
+    if Assigned(FHeroBmp) then
+    begin
+      if Assigned(FHeroPaintBox) then FHeroPaintBox.Invalidate;
+      Exit;
+    end;
   end;
 
   FHeroBmp := CreateBlurredCoverHero(ACover);
   if Assigned(FHeroPaintBox) then FHeroPaintBox.Invalidate;
 
+  if GetEnvironmentVariable('GOVERLAY_TEST') = '1' then
+    Exit;
+
   if AAppId <> '' then
-    FActiveThread := THeroDownloadThread.Create(Self, AAppId, GetHeroCacheDir + AAppId + '.jpg', FHeroLoadGen);
+    CacheKey := AAppId
+  else
+    CacheKey := SanitizeFileName(AGameName);
+
+  if (CacheKey <> '') and ((AAppId <> '') or (RemoteUrl <> '') or (AGameName <> '')) then
+    FActiveThread := THeroDownloadThread.Create(
+      Self, FForm, AAppId, AGameName, RemoteUrl,
+      GetHeroCacheDir + CacheKey + '.jpg', FHeroLoadGen);
 end;
 
 procedure TGameHubHelper.HeroDownloadFinished(const ACachePath: string; AGen: PtrInt; ASuccess: Boolean);
@@ -1943,7 +1993,11 @@ begin
   InitHub;
   FIsGlobalMode := False;
   LoadCoverFromCard(ACard);
-  StartHeroLoadForGame(IfThen(FForm.FActiveGameIsNonSteam, '', FForm.FActiveGameAppId), FCoverBmp);
+  StartHeroLoadForGame(
+    IfThen(FForm.FActiveGameIsNonSteam, '', FForm.FActiveGameAppId),
+    FForm.FActiveGameName,
+    FForm.FActiveGamePath,
+    FCoverBmp);
 
   if Assigned(FForm.FGamesScrollBox) then
     FForm.FGamesScrollBox.Visible := False;

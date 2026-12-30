@@ -323,6 +323,7 @@ type
     procedure TestSteamSearchMatchScoring;
     procedure TestCrossSourceDeduplicationPrefersLauncher;
     procedure TestFindMainLinuxExecutable;
+    procedure TestNonSteamHubHeroResolution;
   end;
 
   TGamesIndexAndIdentityTests = class(TTestCase)
@@ -10811,6 +10812,131 @@ begin
   AssertEquals('Faugus source', Ord(gsFaugus), Ord(Games[0].Source));
   AssertEquals('Faugus cover path preserved', CoverFile, Games[0].CoverPath);
   AssertEquals('Faugus SubPath resolved to game dir', GameDir, Games[0].SubPath);
+end;
+
+function libc_setenv(AName, AValue: PChar; AOverwrite: LongInt): LongInt; cdecl; external 'c' name 'setenv';
+
+procedure TNonSteamDiscoveryTests.TestNonSteamHubHeroResolution;
+var
+  TmpHome, OldHome, HeroicCacheDir, HeroicJsonDir, HeroCacheDir: string;
+  FaugusBanners, LutrisBanners, SteamGridDir, GameDir, IndieDir: string;
+  BgUrl, CoverUrl, BgHash, CoverHash: string;
+  LocalPath, RemoteUrl: string;
+  SL: TStringList;
+
+  procedure WriteFakeImage(const APath: string);
+  var
+    FS: TFileStream;
+    Buf: array[0..255] of Byte;
+  begin
+    ForceDirectories(ExtractFileDir(APath));
+    FillChar(Buf, SizeOf(Buf), $AA);
+    Buf[0] := $FF; Buf[1] := $D8; Buf[2] := $FF; Buf[3] := $E0; // JPEG magic
+    FS := TFileStream.Create(APath, fmCreate);
+    try
+      FS.Write(Buf, SizeOf(Buf));
+    finally
+      FS.Free;
+    end;
+  end;
+
+begin
+  // Standard SHA-256 test vectors
+  AssertEquals('SHA-256 empty string',
+    'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    ComputeSha256Hex(''));
+  AssertEquals('SHA-256 abc',
+    'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+    ComputeSha256Hex('abc'));
+
+  OldHome := GetEnvironmentVariable('HOME');
+  TmpHome := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'goverlay_hero_test_' + IntToStr(Random(1000000));
+  ForceDirectories(TmpHome);
+  libc_setenv('HOME', PChar(TmpHome), 1);
+  try
+    HeroicJsonDir := TmpHome + '/.config/heroic/store_cache/';
+    HeroicCacheDir := TmpHome + '/.config/heroic/images-cache/';
+    HeroCacheDir := TmpHome + '/.cache/goverlay/heroes/';
+    FaugusBanners := TmpHome + '/.local/share/faugus-launcher/banners/';
+    LutrisBanners := TmpHome + '/.local/share/lutris/banners/';
+    SteamGridDir := TmpHome + '/.local/share/Steam/userdata/12345/config/grid/';
+    GameDir := TmpHome + '/Games/Brotato/';
+    IndieDir := TmpHome + '/Games/IndieGame/';
+    ForceDirectories(HeroicJsonDir);
+    ForceDirectories(HeroicCacheDir);
+    ForceDirectories(HeroCacheDir);
+    ForceDirectories(FaugusBanners);
+    ForceDirectories(LutrisBanners);
+    ForceDirectories(SteamGridDir);
+    ForceDirectories(GameDir);
+    ForceDirectories(IndieDir);
+
+    BgUrl := 'https://cdn1.epicgames.com/test/brotato-hero.jpg';
+    CoverUrl := 'https://cdn1.epicgames.com/test/brotato-cover.jpg';
+    BgHash := ComputeSha256Hex(BgUrl);
+    CoverHash := ComputeSha256Hex(CoverUrl);
+
+    SL := TStringList.Create;
+    try
+      SL.Text := '{"library":[{"title":"Brotato","folder_name":"Brotato",' +
+                 '"art_background":"' + BgUrl + '",' +
+                 '"art_cover":"' + CoverUrl + '"}]}';
+      SL.SaveToFile(HeroicJsonDir + 'legendary_library.json');
+    finally
+      SL.Free;
+    end;
+
+    // 1. Neither Heroic image cached -> returns remote art_background URL, no local path
+    AssertTrue('FindHeroicHeroInfo returns True with remote URL',
+      FindHeroicHeroInfo('Brotato', GameDir, LocalPath, RemoteUrl));
+    AssertEquals('Empty local path when uncached', '', LocalPath);
+    AssertEquals('Prefers art_background remote URL', BgUrl, RemoteUrl);
+
+    // 2. Only art_cover cached -> uses art_cover
+    WriteFakeImage(HeroicCacheDir + CoverHash);
+    AssertTrue('FindHeroicHeroInfo finds cached art_cover',
+      FindHeroicHeroInfo('Brotato', GameDir, LocalPath, RemoteUrl));
+    AssertEquals('Matches art_cover cache file', HeroicCacheDir + CoverHash, LocalPath);
+
+    // 3. Both cached -> prefers art_background
+    WriteFakeImage(HeroicCacheDir + BgHash);
+    AssertTrue('FindHeroicHeroInfo finds cached art_background',
+      FindHeroicHeroInfo('Brotato', GameDir, LocalPath, RemoteUrl));
+    AssertEquals('Prefers art_background cache file', HeroicCacheDir + BgHash, LocalPath);
+
+    // 4. ResolveNonSteamLocalHero priority cascade
+    WriteFakeImage(IndieDir + 'hero.jpg');
+    AssertTrue('Finds game-folder hero',
+      ResolveNonSteamLocalHero('Indie Game', IndieDir, HeroCacheDir, LocalPath, RemoteUrl));
+    AssertEquals('Game-folder hero path', IndieDir + 'hero.jpg', LocalPath);
+
+    WriteFakeImage(SteamGridDir + '999999_hero.png');
+    AssertTrue('Finds Steam shortcut hero',
+      ResolveNonSteamLocalHero('Indie Game', IndieDir, HeroCacheDir, LocalPath, RemoteUrl, '999999'));
+    AssertEquals('Shortcut hero overrides folder', SteamGridDir + '999999_hero.png', LocalPath);
+
+    WriteFakeImage(LutrisBanners + 'indie-game.jpg');
+    AssertTrue('Finds Lutris banner',
+      ResolveNonSteamLocalHero('Indie Game', IndieDir, HeroCacheDir, LocalPath, RemoteUrl, '999999'));
+    AssertEquals('Lutris banner overrides shortcut', LutrisBanners + 'indie-game.jpg', LocalPath);
+
+    WriteFakeImage(FaugusBanners + 'indie-game.png');
+    AssertTrue('Finds Faugus banner',
+      ResolveNonSteamLocalHero('Indie Game', IndieDir, HeroCacheDir, LocalPath, RemoteUrl, '999999'));
+    AssertEquals('Faugus banner overrides Lutris', FaugusBanners + 'indie-game.png', LocalPath);
+
+    AssertTrue('ResolveNonSteamLocalHero finds Heroic images-cache hero',
+      ResolveNonSteamLocalHero('Brotato', GameDir, HeroCacheDir, LocalPath, RemoteUrl));
+    AssertEquals('Heroic hero path', HeroicCacheDir + BgHash, LocalPath);
+
+    WriteFakeImage(HeroCacheDir + 'Brotato.jpg');
+    AssertTrue('Goverlay cache overrides Heroic',
+      ResolveNonSteamLocalHero('Brotato', GameDir, HeroCacheDir, LocalPath, RemoteUrl));
+    AssertEquals('Goverlay hero cache path', HeroCacheDir + 'Brotato.jpg', LocalPath);
+  finally
+    libc_setenv('HOME', PChar(OldHome), 1);
+    DeleteDirectory(TmpHome, False);
+  end;
 end;
 
 procedure TNonSteamDiscoveryTests.TestFaugusCoversAndBannersFallback;
