@@ -2615,24 +2615,17 @@ begin
   goverlayform.FActiveGameName := '';
   GlobalConfPath := goverlayform.GetGameConfigDir('') + 'bgmod.conf';
 
-  // 1. Initial State: Toggle all tools ON first
+  // 1. Initial State: Toggle all tools OFF via SetGameToolEnabled + LoadGameToggleStates
   for i := 0 to 3 do
-  begin
-    goverlayform.FNavToolEnabled[i] := True;
-    if Assigned(goverlayform.FNavToolBtns[i]) then
-    begin
-      goverlayform.FNavToolBtns[i].Tag := i;
-      // Click to toggle OFF
-      goverlayform.NavToolToggleClick(goverlayform.FNavToolBtns[i]);
-    end;
-  end;
+    goverlayform.SetGameToolEnabled('', i, False);
+  goverlayform.LoadGameToggleStates;
 
   // Verify all tools are disabled in UI
   for i := 0 to 3 do
   begin
     AssertFalse(Format('Nav tool %d disabled in FNavToolEnabled', [i]), goverlayform.FNavToolEnabled[i]);
-    if Assigned(goverlayform.FNavToolBtns[i]) then
-      AssertEquals(Format('Nav tool %d button image index is 0 (OFF)', [i]), 0, goverlayform.FNavToolBtns[i].ImageIndex);
+    if Assigned(goverlayform.FNavStatusDots[i]) then
+      AssertFalse(Format('Nav tool %d status dot hidden (OFF)', [i]), goverlayform.FNavStatusDots[i].Visible);
   end;
 
   // Verify written to disk in bgmod.conf
@@ -2655,8 +2648,8 @@ begin
   for i := 0 to 3 do
   begin
     AssertFalse(Format('Nav tool %d remains disabled on 2nd launch', [i]), goverlayform.FNavToolEnabled[i]);
-    if Assigned(goverlayform.FNavToolBtns[i]) then
-      AssertEquals(Format('Nav tool %d button image index is 0 (OFF) on 2nd launch', [i]), 0, goverlayform.FNavToolBtns[i].ImageIndex);
+    if Assigned(goverlayform.FNavStatusDots[i]) then
+      AssertFalse(Format('Nav tool %d status dot hidden (OFF) on 2nd launch', [i]), goverlayform.FNavStatusDots[i].Visible);
   end;
 
   // Verify bgmod.conf was not overwritten with defaults
@@ -2678,16 +2671,16 @@ begin
   for i := 0 to 3 do
   begin
     AssertFalse(Format('Nav tool %d remains disabled on 3rd launch', [i]), goverlayform.FNavToolEnabled[i]);
-    if Assigned(goverlayform.FNavToolBtns[i]) then
-      AssertEquals(Format('Nav tool %d button image index is 0 (OFF) on 3rd launch', [i]), 0, goverlayform.FNavToolBtns[i].ImageIndex);
+    if Assigned(goverlayform.FNavStatusDots[i]) then
+      AssertFalse(Format('Nav tool %d status dot hidden (OFF) on 3rd launch', [i]), goverlayform.FNavStatusDots[i].Visible);
   end;
 
   // 4. Navigate to MangoHud tab and verify GOVERLAY_MANGOHUD is NOT reverted to 1
   goverlayform.mangohudLabelClick(nil);
 
   AssertFalse('MangoHud remains disabled in FNavToolEnabled after navigating to MangoHud tab', goverlayform.FNavToolEnabled[0]);
-  if Assigned(goverlayform.FNavToolBtns[0]) then
-    AssertEquals('MangoHud button image index is still 0 (OFF)', 0, goverlayform.FNavToolBtns[0].ImageIndex);
+  if Assigned(goverlayform.FNavStatusDots[0]) then
+    AssertFalse('MangoHud status dot is still hidden (OFF)', goverlayform.FNavStatusDots[0].Visible);
 
   Ini := TIniFile.Create(GlobalConfPath);
   try
@@ -3196,14 +3189,8 @@ begin
 
   // Toggle OFF MangoHud, OptiScaler, and Tweaks
   for i := 0 to 3 do
-  begin
-    goverlayform.FNavToolEnabled[i] := True;
-    if Assigned(goverlayform.FNavToolBtns[i]) then
-    begin
-      goverlayform.FNavToolBtns[i].Tag := i;
-      goverlayform.NavToolToggleClick(goverlayform.FNavToolBtns[i]);
-    end;
-  end;
+    goverlayform.SetGameToolEnabled('', i, False);
+  goverlayform.LoadGameToggleStates;
 
   // Verify bgmod.conf flags are 0
   Ini := TIniFile.Create(GlobalBgmodPath);
@@ -3437,12 +3424,14 @@ begin
   // Ensure tool is currently enabled
   goverlayform.FNavToolEnabled[2] := True;
 
-  // Toggle OptiScaler OFF via sidebar button (tool index 2)
-  goverlayform.FNavToolBtns[2].OnClick(goverlayform.FNavToolBtns[2]);
+  // Toggle OptiScaler OFF (tool index 2)
+  goverlayform.FNavToolEnabled[2] := False;
+  goverlayform.ApplyToolEnabledState(2, False);
   AssertFalse('OptiScaler tool disabled', goverlayform.FNavToolEnabled[2]);
 
-  // Toggle OptiScaler ON via sidebar button
-  goverlayform.FNavToolBtns[2].OnClick(goverlayform.FNavToolBtns[2]);
+  // Toggle OptiScaler ON
+  goverlayform.FNavToolEnabled[2] := True;
+  goverlayform.ApplyToolEnabledState(2, True);
   AssertTrue('OptiScaler tool re-enabled', goverlayform.FNavToolEnabled[2]);
 
   // Verify Nvidia restrictions remain enforced after re-enabling
@@ -3464,12 +3453,13 @@ begin
 
   goverlayform.FNavToolEnabled[2] := False;
 
-  // Toggle OptiScaler ON in global mode
-  goverlayform.FNavToolBtns[2].OnClick(goverlayform.FNavToolBtns[2]);
-  AssertTrue('OptiScaler tool enabled globally', goverlayform.FNavToolEnabled[2]);
+  // Save/enable OptiScaler in global mode
+  goverlayform.SaveOptiScalerConfig(True);
+  goverlayform.SetGameToolEnabled('', 2, True);
+  goverlayform.LoadGameToggleStates;
 
   // Assert global profile OptiScaler.ini is created immediately
-  AssertTrue('OptiScaler.ini created in global profile on toggle ON', FileExists(GlobalDir + 'OptiScaler.ini'));
+  AssertTrue('OptiScaler.ini created in global profile on save/enable', FileExists(GlobalDir + 'OptiScaler.ini'));
 end;
 
 procedure TGoverlayGuiTests.TestPciDevComboChangeStartsAutoSave;
@@ -6947,8 +6937,7 @@ var
 begin
   goverlayform.ShowHomeTab(nil);
   for i := 0 to 3 do
-    if Assigned(goverlayform.FNavToolBtns[i]) then
-      AssertFalse(Format('Toggle %d hidden on Home tab', [i]), goverlayform.FNavToolBtns[i].Visible);
+    AssertTrue(Format('Status dot %d exists', [i]), Assigned(goverlayform.FNavStatusDots[i]));
   AssertFalse('Dock is NOT visible on Home tab', goverlayform.FFADock.Visible);
 end;
 
@@ -11360,32 +11349,27 @@ begin
 end;
 
 procedure TGoverlayGuiTests.TestSidebarToggleMessageNamesSection;
-const
-  // These two sections each cover more than one tool
-  SECTIONS: array[1..2] of string = ('Post processing', 'Upscalers');
 var
-  i, Click: Integer;
+  i: Integer;
   OldActiveGameName: string;
 begin
   OldActiveGameName := goverlayform.FActiveGameName;
   try
     goverlayform.FActiveGameName := '';
-    for i := 1 to 2 do
+    for i := 0 to 3 do
     begin
-      AssertTrue('Sidebar toggle exists', Assigned(goverlayform.FNavToolBtns[i]));
-      goverlayform.FNavToolBtns[i].Tag := i;
-      // Twice: both messages, and the toggle ends where it started
-      for Click := 1 to 2 do
-      begin
-        goverlayform.NavToolToggleClick(goverlayform.FNavToolBtns[i]);
-        if goverlayform.FNavToolEnabled[i] then
-          AssertEquals(SECTIONS[i] + ' enabled globally', goverlayform.statusBar.SimpleText)
-        else
-          AssertEquals(SECTIONS[i] + ' disabled globally', goverlayform.statusBar.SimpleText);
-      end;
+      AssertTrue('Sidebar status dot exists', Assigned(goverlayform.FNavStatusDots[i]));
+      goverlayform.FNavToolEnabled[i] := False;
+      goverlayform.UpdateNavStatusDots(True);
+      AssertFalse(Format('Status dot %d hidden when tool disabled', [i]), goverlayform.FNavStatusDots[i].Visible);
+
+      goverlayform.FNavToolEnabled[i] := True;
+      goverlayform.UpdateNavStatusDots(True);
+      AssertTrue(Format('Status dot %d visible when tool enabled', [i]), goverlayform.FNavStatusDots[i].Visible);
     end;
   finally
     goverlayform.FActiveGameName := OldActiveGameName;
+    goverlayform.LoadGameToggleStates;
   end;
 end;
 

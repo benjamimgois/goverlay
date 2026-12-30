@@ -326,7 +326,7 @@ begin
     mckProgress:
       begin
         AW := Max(20, Round(170 * AScale));
-        AH := Max(10, FS + 4);
+        AH := Max(10, FS + Round(4 * AScale));
       end;
     mckSpacer:
       begin

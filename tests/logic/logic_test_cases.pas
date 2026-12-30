@@ -10234,6 +10234,7 @@ begin
   // 1. When all optional modules/libraries are disabled, HasMissingMandatoryLibraries returns False
   TConfigManager.SetModuleEnabled(MODULE_VKNEMU, False);
   TConfigManager.SetModuleEnabled(MODULE_VKBASALT, False);
+  TConfigManager.SetModuleEnabled(MODULE_VKPOST, False);
   TConfigManager.SetModuleEnabled(MODULE_RESHADE, False);
   TConfigManager.SetModuleEnabled(MODULE_VKSUMI, False);
   TConfigManager.SetModuleEnabled(MODULE_OPTISCALER, False);
@@ -10275,7 +10276,7 @@ begin
   try
     AssertTrue('HasMissingMandatoryLibraries returns True when vkBasalt enabled',
       HasMissingMandatoryLibraries(Missing));
-    AssertTrue('vkBasalt shaders reported', Missing.IndexOf('vkBasalt ReShade Shaders') >= 0);
+    AssertTrue('vkBasalt shaders reported', Missing.IndexOf('Shared ReShade Shaders') >= 0);
     AssertFalse('OptiScaler not reported', Missing.IndexOf('OptiScaler.dll') >= 0);
   finally
     Missing.Free;
@@ -10296,6 +10297,7 @@ begin
   // 4. Reset module states for test isolation
   TConfigManager.SetModuleEnabled(MODULE_VKNEMU, True);
   TConfigManager.SetModuleEnabled(MODULE_VKBASALT, True);
+  TConfigManager.SetModuleEnabled(MODULE_VKPOST, True);
   TConfigManager.SetModuleEnabled(MODULE_RESHADE, True);
   TConfigManager.SetModuleEnabled(MODULE_VKSUMI, True);
   TConfigManager.SetModuleEnabled(MODULE_OPTISCALER, True);
@@ -12461,6 +12463,8 @@ begin
       Cfg.OutputMode := 'layer';
       Cfg.CpuSensor := 'k10temp,temp1_input';
       Cfg.RememberFocus := True;
+      Cfg.Blacklist.Clear;
+      Cfg.BlacklistCustomized := True;
       Cfg.Blacklist.Add('vkcube');
       Cfg.Blacklist.Add('game.exe');
       Cfg.ShowRamUsed := True;
