@@ -1339,6 +1339,11 @@ type
     FProtonSonyAutoXInputCheckBox: TCheckBox;  // PROTON_SONY_AUTO_XINPUT=0
     FProtonSonyHidrawXInputCheckBox: TCheckBox;// PROTON_SONY_HIDRAW_XINPUT=1
     FProtonDualSenseNonEvCheckBox: TCheckBox;  // PROTON_DUALSENSE_HAPTICS_PREFER_NON_EVENT=1
+    FProtonSpatialSoundCheckBox: TCheckBox;     // PROTON_SPATIAL_SOUND=1
+    FProtonVistaFileDialogCheckBox: TCheckBox;  // PROTON_USE_VISTA_FILE_DIALOG=1
+    FProtonNgxUpdaterCheckBox: TCheckBox;       // PROTON_ENABLE_NGX_UPDATER=1
+    FProtonDualSenseSpeakerCheckBox: TCheckBox; // PROTON_DUALSENSE_SPEAKER=0
+    FProtonVkd3dDescHeapCheckBox: TCheckBox;    // PROTON_VKD3D_DESCRIPTOR_HEAP=1
     FGamesHelper:      TObject;
     FGameHubHelper:    TObject;
     FBasaltHelper:     TObject;

@@ -56,7 +56,7 @@ const
     (Arg: 'prime-run';                                            Description: '[NVIDIA] Offload rendering to discrete NVIDIA GPU (PRIME)')
   );
 
-  TWEAK_ROW_COUNT = 40;
+  TWEAK_ROW_COUNT = 45;
   TWEAK_ROWS: array[0..TWEAK_ROW_COUNT - 1] of TTweakRow = (
     (CheckBox: nil; Category: TWEAK_CAT_GENERAL;      VarName: 'SteamDeck=1';                                           Description: 'Simulate Steam Deck hardware';                                      Hidden: False),
     (CheckBox: nil; Category: TWEAK_CAT_PERF;         VarName: '#gamemode';                                             Description: 'Use Feral Gamemode set of optimisations';                           Hidden: True),
@@ -97,7 +97,12 @@ const
     (CheckBox: nil; Category: TWEAK_CAT_CONTROLLERS;  VarName: 'PROTON_STEAM_INPUT_XBOX_PROMPTS=1';                     Description: '[GE] Force Xbox prompts on Steam Deck/Controller';                  Hidden: False),
     (CheckBox: nil; Category: TWEAK_CAT_CONTROLLERS;  VarName: 'PROTON_SONY_AUTO_XINPUT=0';                             Description: '[GE] Disable Sony XInput auto-fallback';                            Hidden: False),
     (CheckBox: nil; Category: TWEAK_CAT_CONTROLLERS;  VarName: 'PROTON_SONY_HIDRAW_XINPUT=1';                           Description: '[GE] Force Sony hidraw XInput mode';                                Hidden: False),
-    (CheckBox: nil; Category: TWEAK_CAT_CONTROLLERS;  VarName: 'PROTON_DUALSENSE_HAPTICS_PREFER_NON_EVENT=1';           Description: '[GE] Prefer non-event device for DualSense';                        Hidden: False)
+    (CheckBox: nil; Category: TWEAK_CAT_CONTROLLERS;  VarName: 'PROTON_DUALSENSE_HAPTICS_PREFER_NON_EVENT=1';           Description: '[GE] Prefer non-event device for DualSense';                        Hidden: False),
+    (CheckBox: nil; Category: TWEAK_CAT_GENERAL;      VarName: 'PROTON_SPATIAL_SOUND=1';                                Description: '[proton-cachyos] 3D spatial audio on headphones (Steam Audio)';     Hidden: False),
+    (CheckBox: nil; Category: TWEAK_CAT_GENERAL;      VarName: 'PROTON_USE_VISTA_FILE_DIALOG=1';                        Description: '[GE] Use modern Vista-style Open/Save file dialogs';                Hidden: False),
+    (CheckBox: nil; Category: TWEAK_CAT_GRAPHICS;     VarName: 'PROTON_ENABLE_NGX_UPDATER=1';                           Description: '[proton-cachyos] Enable NVIDIA NGX/DLSS model updater';             Hidden: False),
+    (CheckBox: nil; Category: TWEAK_CAT_CONTROLLERS;  VarName: 'PROTON_DUALSENSE_SPEAKER=0';                            Description: '[GE] Mute DualSense / Edge controller speaker';                     Hidden: False),
+    (CheckBox: nil; Category: TWEAK_CAT_EXPERIMENTAL; VarName: 'PROTON_VKD3D_DESCRIPTOR_HEAP=1';                        Description: '[GE] Force VK_EXT_descriptor_heap on NVIDIA proprietary';           Hidden: False)
   );
 
 type
@@ -385,6 +390,11 @@ begin
             SameText(AKey, 'PROTON_SONY_AUTO_XINPUT') or
             SameText(AKey, 'PROTON_SONY_HIDRAW_XINPUT') or
             SameText(AKey, 'PROTON_DUALSENSE_HAPTICS_PREFER_NON_EVENT') or
+            SameText(AKey, 'PROTON_SPATIAL_SOUND') or
+            SameText(AKey, 'PROTON_USE_VISTA_FILE_DIALOG') or
+            SameText(AKey, 'PROTON_ENABLE_NGX_UPDATER') or
+            SameText(AKey, 'PROTON_DUALSENSE_SPEAKER') or
+            SameText(AKey, 'PROTON_VKD3D_DESCRIPTOR_HEAP') or
             SameText(AKey, 'DXIL_SPIRV_CONFIG') or
             SameText(AKey, 'MANGOHUD_CONFIGFILE');
 end;
@@ -627,6 +637,11 @@ begin
     37: Result := Form.FProtonSonyAutoXInputCheckBox;
     38: Result := Form.FProtonSonyHidrawXInputCheckBox;
     39: Result := Form.FProtonDualSenseNonEvCheckBox;
+    40: Result := Form.FProtonSpatialSoundCheckBox;
+    41: Result := Form.FProtonVistaFileDialogCheckBox;
+    42: Result := Form.FProtonNgxUpdaterCheckBox;
+    43: Result := Form.FProtonDualSenseSpeakerCheckBox;
+    44: Result := Form.FProtonVkd3dDescHeapCheckBox;
   else
     Result := nil;
   end;
@@ -865,6 +880,36 @@ begin
   FForm.FProtonDualSenseNonEvCheckBox.Visible := False;
   FForm.FProtonDualSenseNonEvCheckBox.Name    := 'protonDualSenseNonEvCheckBox';
   FForm.FProtonDualSenseNonEvCheckBox.Caption := 'Enable PROTON_DUALSENSE_HAPTICS_PREFER_NON_EVENT';
+
+  FForm.FProtonSpatialSoundCheckBox := TCheckBox.Create(FForm);
+  FForm.FProtonSpatialSoundCheckBox.Parent  := FForm;
+  FForm.FProtonSpatialSoundCheckBox.Visible := False;
+  FForm.FProtonSpatialSoundCheckBox.Name    := 'protonSpatialSoundCheckBox';
+  FForm.FProtonSpatialSoundCheckBox.Caption := 'Enable PROTON_SPATIAL_SOUND';
+
+  FForm.FProtonVistaFileDialogCheckBox := TCheckBox.Create(FForm);
+  FForm.FProtonVistaFileDialogCheckBox.Parent  := FForm;
+  FForm.FProtonVistaFileDialogCheckBox.Visible := False;
+  FForm.FProtonVistaFileDialogCheckBox.Name    := 'protonVistaFileDialogCheckBox';
+  FForm.FProtonVistaFileDialogCheckBox.Caption := 'Enable PROTON_USE_VISTA_FILE_DIALOG';
+
+  FForm.FProtonNgxUpdaterCheckBox := TCheckBox.Create(FForm);
+  FForm.FProtonNgxUpdaterCheckBox.Parent  := FForm;
+  FForm.FProtonNgxUpdaterCheckBox.Visible := False;
+  FForm.FProtonNgxUpdaterCheckBox.Name    := 'protonNgxUpdaterCheckBox';
+  FForm.FProtonNgxUpdaterCheckBox.Caption := 'Enable PROTON_ENABLE_NGX_UPDATER';
+
+  FForm.FProtonDualSenseSpeakerCheckBox := TCheckBox.Create(FForm);
+  FForm.FProtonDualSenseSpeakerCheckBox.Parent  := FForm;
+  FForm.FProtonDualSenseSpeakerCheckBox.Visible := False;
+  FForm.FProtonDualSenseSpeakerCheckBox.Name    := 'protonDualSenseSpeakerCheckBox';
+  FForm.FProtonDualSenseSpeakerCheckBox.Caption := 'Disable PROTON_DUALSENSE_SPEAKER';
+
+  FForm.FProtonVkd3dDescHeapCheckBox := TCheckBox.Create(FForm);
+  FForm.FProtonVkd3dDescHeapCheckBox.Parent  := FForm;
+  FForm.FProtonVkd3dDescHeapCheckBox.Visible := False;
+  FForm.FProtonVkd3dDescHeapCheckBox.Name    := 'protonVkd3dDescHeapCheckBox';
+  FForm.FProtonVkd3dDescHeapCheckBox.Caption := 'Enable PROTON_VKD3D_DESCRIPTOR_HEAP';
 
   // Hidden grid used as data store for custom variables (visual is PaintBox)
   FForm.FTweaksGrid := TStringGrid.Create(FForm);
@@ -2502,8 +2547,12 @@ begin
            (TWEAK_ROWS[i].VarName = 'PROTON_LOCAL_SHADER_CACHE=1') or
            (TWEAK_ROWS[i].VarName = 'PROTON_DISCORD_BRIDGE=1') or
            (TWEAK_ROWS[i].VarName = 'PROTON_ZLUDA=1') or
+           (TWEAK_ROWS[i].VarName = 'PROTON_SPATIAL_SOUND=1') or
+           (TWEAK_ROWS[i].VarName = 'PROTON_ENABLE_NGX_UPDATER=1') or
            (TWEAK_ROWS[i].VarName = 'game-performance') then
           TweakHint := 'Works only with CachyOS'
+        else if TWEAK_ROWS[i].VarName = 'PROTON_VKD3D_DESCRIPTOR_HEAP=1' then
+          TweakHint := 'Forces VK_EXT_descriptor_heap on NVIDIA proprietary drivers (proton-GE).'
         else if (Pos('[GE]', TWEAK_ROWS[i].Description) = 1) or
            (Pos('[proton-ge]', TWEAK_ROWS[i].Description) = 1) then
           TweakHint := 'Works with proton-GE'
@@ -3681,6 +3730,11 @@ begin
                FForm.FProtonSonyAutoXInputCheckBox.Checked or
                FForm.FProtonSonyHidrawXInputCheckBox.Checked or
                FForm.FProtonDualSenseNonEvCheckBox.Checked or
+               FForm.FProtonSpatialSoundCheckBox.Checked or
+               FForm.FProtonVistaFileDialogCheckBox.Checked or
+               FForm.FProtonNgxUpdaterCheckBox.Checked or
+               FForm.FProtonDualSenseSpeakerCheckBox.Checked or
+               FForm.FProtonVkd3dDescHeapCheckBox.Checked or
                FForm.FFSR4UpgradeCheckBox.Checked or
                FForm.FDLSSUpgradeCheckBox.Checked or
                FForm.FXeSSUpgradeCheckBox.Checked or
@@ -3844,6 +3898,21 @@ begin
 
     if FForm.FProtonDualSenseNonEvCheckBox.Checked then
       Ini.WriteString('Env', 'PROTON_DUALSENSE_HAPTICS_PREFER_NON_EVENT', '1');
+
+    if FForm.FProtonSpatialSoundCheckBox.Checked then
+      Ini.WriteString('Env', 'PROTON_SPATIAL_SOUND', '1');
+
+    if FForm.FProtonVistaFileDialogCheckBox.Checked then
+      Ini.WriteString('Env', 'PROTON_USE_VISTA_FILE_DIALOG', '1');
+
+    if FForm.FProtonNgxUpdaterCheckBox.Checked then
+      Ini.WriteString('Env', 'PROTON_ENABLE_NGX_UPDATER', '1');
+
+    if FForm.FProtonDualSenseSpeakerCheckBox.Checked then
+      Ini.WriteString('Env', 'PROTON_DUALSENSE_SPEAKER', '0');
+
+    if FForm.FProtonVkd3dDescHeapCheckBox.Checked then
+      Ini.WriteString('Env', 'PROTON_VKD3D_DESCRIPTOR_HEAP', '1');
 
     // 4. Custom environment variables and launch arguments from grid
     if Assigned(FForm.FTweaksGrid) then
@@ -4267,7 +4336,17 @@ var
       else if SameText(K, 'PROTON_SONY_HIDRAW_XINPUT') then
         FForm.FProtonSonyHidrawXInputCheckBox.Checked := V = '1'
       else if SameText(K, 'PROTON_DUALSENSE_HAPTICS_PREFER_NON_EVENT') then
-        FForm.FProtonDualSenseNonEvCheckBox.Checked := V = '1';
+        FForm.FProtonDualSenseNonEvCheckBox.Checked := V = '1'
+      else if SameText(K, 'PROTON_SPATIAL_SOUND') then
+        FForm.FProtonSpatialSoundCheckBox.Checked := V = '1'
+      else if SameText(K, 'PROTON_USE_VISTA_FILE_DIALOG') then
+        FForm.FProtonVistaFileDialogCheckBox.Checked := V = '1'
+      else if SameText(K, 'PROTON_ENABLE_NGX_UPDATER') then
+        FForm.FProtonNgxUpdaterCheckBox.Checked := V = '1'
+      else if SameText(K, 'PROTON_DUALSENSE_SPEAKER') then
+        FForm.FProtonDualSenseSpeakerCheckBox.Checked := V = '0'
+      else if SameText(K, 'PROTON_VKD3D_DESCRIPTOR_HEAP') then
+        FForm.FProtonVkd3dDescHeapCheckBox.Checked := V = '1';
     end;
   end;
 
@@ -4317,6 +4396,11 @@ begin
   FForm.FProtonSonyAutoXInputCheckBox.Checked := False;
   FForm.FProtonSonyHidrawXInputCheckBox.Checked := False;
   FForm.FProtonDualSenseNonEvCheckBox.Checked := False;
+  FForm.FProtonSpatialSoundCheckBox.Checked := False;
+  FForm.FProtonVistaFileDialogCheckBox.Checked := False;
+  FForm.FProtonNgxUpdaterCheckBox.Checked := False;
+  FForm.FProtonDualSenseSpeakerCheckBox.Checked := False;
+  FForm.FProtonVkd3dDescHeapCheckBox.Checked := False;
 
   // Reset custom env list
   FForm.customenvEdit.Text := '';

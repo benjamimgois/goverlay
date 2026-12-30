@@ -629,7 +629,12 @@ def audit_tool(
 
         if check_keys:
             goverlay_keys = extract_goverlay_keys(goverlay_files)
+            ignored_vars = {v.upper() for v in tool.get("ignored_env_vars", [])}
+            ignored_substrings = tuple(s.upper() for s in tool.get("ignored_env_substrings", []))
             for item in extract_env_vars_from_releases(releases):
+                upper_key = item["base_key"].upper()
+                if upper_key in ignored_vars or any(sub in upper_key for sub in ignored_substrings):
+                    continue
                 if item["base_key"].lower() not in goverlay_keys:
                     missing_env_vars.append(item)
                     missing_keys.append(item)

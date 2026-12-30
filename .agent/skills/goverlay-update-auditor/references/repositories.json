@@ -311,7 +311,19 @@
         "tweaks_md3.pas",
         "configkeys.pas"
       ],
-      "description": "CachyOS Proton fork with custom patches, FSR4/ZLUDA/low-latency environment variables."
+      "description": "CachyOS Proton fork with custom patches, FSR4/ZLUDA/low-latency environment variables.",
+      "ignored_env_substrings": ["OPTISCALER"],
+      "ignored_env_vars": [
+        "PROTON_FSR4_RDNA3_UPGRADE",
+        "PROTON_FSR3_UPGRADE",
+        "PROTON_FFX3_UPGRADE",
+        "PROTON_FFX4_UPGRADE",
+        "FSR4_UPGRADE",
+        "MLFG_UPGRADE",
+        "PROTON_MLFG_UPGRADE",
+        "PROTON_FSR4_MODEL",
+        "FSR4_MODEL"
+      ]
     },
     {
       "id": "proton-ge-custom",
@@ -325,7 +337,19 @@
         "tweaks_md3.pas",
         "configkeys.pas"
       ],
-      "description": "GloriousEggroll's custom Proton distribution with upstream fixes and protonfixes."
+      "description": "GloriousEggroll's custom Proton distribution with upstream fixes and protonfixes.",
+      "ignored_env_substrings": ["OPTISCALER"],
+      "ignored_env_vars": [
+        "PROTON_FSR4_RDNA3_UPGRADE",
+        "PROTON_FSR3_UPGRADE",
+        "PROTON_FFX3_UPGRADE",
+        "PROTON_FFX4_UPGRADE",
+        "FSR4_UPGRADE",
+        "MLFG_UPGRADE",
+        "PROTON_MLFG_UPGRADE",
+        "PROTON_FSR4_MODEL",
+        "FSR4_MODEL"
+      ]
     },
     {
       "id": "gamemode",

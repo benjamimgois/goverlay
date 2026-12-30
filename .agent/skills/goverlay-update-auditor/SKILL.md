@@ -124,6 +124,7 @@ Classify each finding according to its impact:
   - New toggles in OptiScaler (e.g., `Fsr4ForceEnableInt8`, `Fsr4EnableWatermark`).
   - New scaling/framegen controls in MAKO or LSFG-VK.
   - New Proton/Wine/DXVK/VKD3D environment variables discovered in `proton-cachyos` or `proton-ge-custom` release notes (grouped into `PROTON_*`, `WINE_*`, `DXVK_*`, `VKD3D_*`, and `Other` blocks for selective addition to the Tweaks tab in `tweaks_md3.pas`, `configkeys.pas`, and `hintsunit.pas`).
+  - **Mandatory User Selection Rule**: For any newly discovered environment variables (`tweaks_md3.pas`), ALWAYS present a numbered list grouped by category (with source tag and short description) and wait for the user to manually select which ones to add before editing `tweaks_md3.pas`, `configkeys.pas`, or `overlayunit.pas`. Never add Proton OptiScaler-via-envvars options, since Goverlay has its own OptiScaler implementation.
   - Action:
     1. Define key constant in `configkeys.pas`.
     2. Add parsing and serialization in the respective config loader/saver.
