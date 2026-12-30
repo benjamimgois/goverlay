@@ -1398,8 +1398,9 @@ type
     FFADock:            TFloatingActionDock;      // floating action pill-dock
     FFloatingToast:     TFloatingToast;           // floating warning/error toast overlay
     FFloatingProgress:  TFloatingProgressBanner;  // floating download progress banner
-    FGameThumbBmp:      TBitmap;              // game cover drawn on the sidebar paintbox
-    FGameThumbFlying:   Boolean;              // true while card cover is flying into sidebar slot
+    FGameThumbBmp:       TBitmap;              // game cover drawn on the sidebar paintbox
+    FGlobalCardThumbBmp: TBitmap;              // Global Config card drawn on the sidebar paintbox
+    FGameThumbFlying:    Boolean;              // true while card cover is flying into sidebar slot
     FGlobalThumbPng:    TPortableNetworkGraphic; // global-config icon (white, transparent)
     FGameCardMenu: TPopupMenu;      // right-click context menu for game cards
     FRemoveFoldersMenu: TPopupMenu;  // right-click context menu for Add Non-Steam Folder card
@@ -2474,7 +2475,7 @@ begin
 
   // Draw thumbnail/icon in the gap between the last nav item and the settings button.
   if (Length(FNavItems) > 0) and
-     (Assigned(FGameThumbBmp) or Assigned(FGlobalThumbPng)) then
+     (Assigned(FGameThumbBmp) or Assigned(FGlobalCardThumbBmp) or Assigned(FGlobalThumbPng)) then
   begin
     // Top boundary: just below the last nav item (in paintbox coordinates)
     ThumbY := (FNavItems[High(FNavItems)].Top - goverlayPaintBox.Top)
@@ -2495,6 +2496,16 @@ begin
       begin
         ThumbDst := GetGameThumbRect(FGameThumbBmp.Width, FGameThumbBmp.Height);
         goverlayPaintBox.Canvas.StretchDraw(ThumbDst, FGameThumbBmp);
+      end;
+    end
+    else if (FActiveGameName = '') and
+            ((FNavActive > 0) or (Assigned(FGameHubHelper) and TGameHubHelper(FGameHubHelper).IsHubVisible)) and
+            Assigned(FGlobalCardThumbBmp) and (FGlobalCardThumbBmp.Width > 0) then
+    begin
+      if not FGameThumbFlying then
+      begin
+        ThumbDst := GetGameThumbRect(FGlobalCardThumbBmp.Width, FGlobalCardThumbBmp.Height);
+        goverlayPaintBox.Canvas.StretchDraw(ThumbDst, FGlobalCardThumbBmp);
       end;
     end
     else if Assigned(FGlobalThumbPng) and (FGlobalThumbPng.Width > 0)
@@ -2560,7 +2571,10 @@ begin
     Exit;
   end;
 
-  if (Length(FNavItems) > 0) and (Assigned(FGameThumbBmp) or (Assigned(FGlobalThumbPng) and (FNavActive > 0))) then
+  if (Length(FNavItems) > 0) and
+     (Assigned(FGameThumbBmp) or
+      ((Assigned(FGlobalCardThumbBmp) or Assigned(FGlobalThumbPng)) and
+       ((FNavActive > 0) or (Assigned(FGameHubHelper) and TGameHubHelper(FGameHubHelper).IsHubVisible)))) then
   begin
     ThumbY := (FNavItems[High(FNavItems)].Top - goverlayPaintBox.Top)
               + FNavItems[High(FNavItems)].Height + 12;

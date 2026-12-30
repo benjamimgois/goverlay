@@ -1747,6 +1747,7 @@ begin
   RefreshHub;
   FHubScrollBox.VertScrollBar.Position := 0;
   SyncContainerScrollPos;
+  FForm.goverlayPaintBox.Invalidate;
   TriggerHubEntranceAnimation;
 end;
 
@@ -1762,6 +1763,7 @@ begin
     TGamesTabHelper(FForm.FGamesHelper).UpdateLibraryHeaderAndFilters;
     TGamesTabHelper(FForm.FGamesHelper).ApplyLibraryFilter;
   end;
+  FForm.goverlayPaintBox.Invalidate;
   FForm.UpdateGamesNavItemCaption;
 end;
 
