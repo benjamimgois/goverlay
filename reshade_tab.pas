@@ -6,7 +6,8 @@ interface
 
 uses
   Classes, SysUtils, StrUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, Buttons,
-  ComCtrls, Math, themeunit, constants, hintsunit, apputils, configmanager, pe_utils, vkpost_tab;
+  ComCtrls, Math, themeunit, constants, hintsunit, apputils, configmanager, pe_utils, vkpost_tab,
+  toggle_switch;
 
 type
   TReshadePackInfo = record
@@ -30,6 +31,11 @@ type
     // Card 0: Method
     FMethodCard: TPanel;
     FMethodTitleLbl: TLabel;
+    FMethodToggle: TToggleSwitch;
+    FMethodCards: array[0..2] of TPanel;
+    FLastMethod: TReshadeMethod;
+    FLogoMetrics: array[0..2] of TOpticalLogoMetric;
+    FSyncingMethodToggle: Boolean;
     FNoneRadio: TRadioButton;
     FNoneLogoImg: TImage;
     FNoneSubLbl: TLabel;
@@ -124,6 +130,9 @@ type
     procedure OnMethodReshadeClick(Sender: TObject);
     procedure OnMethodVkBasaltClick(Sender: TObject);
     procedure OnMethodVkPostClick(Sender: TObject);
+    procedure MethodCardPaint(Sender: TObject);
+    procedure MethodHeaderToggleChange(Sender: TObject);
+    procedure SyncMethodToggleUI;
     procedure OnVkPostInstallBtnClick(Sender: TObject);
     function GetVkPostEffectiveCfgPath: string;
     procedure UpdateMethodOpacity;
@@ -158,6 +167,10 @@ type
     property BgPanel: TPanel read FBgPanel;
     property ScrollBox: TScrollBox read FScrollBox;
     property MethodCard: TPanel read FMethodCard;
+    property MethodToggle: TToggleSwitch read FMethodToggle;
+    property ReshadeCard: TPanel read FMethodCards[0];
+    property VkBasaltCard: TPanel read FMethodCards[1];
+    property VkPostCard: TPanel read FMethodCards[2];
     property NoneRadio: TRadioButton read FNoneRadio;
     property ReshadeRadio: TRadioButton read FReshadeRadio;
     property VkBasaltRadio: TRadioButton read FVkBasaltRadio;
@@ -460,6 +473,8 @@ constructor TReshadeTabHelper.Create(AForm: TForm);
 begin
   FForm := AForm;
   FSelectedMethod := rmReshade;
+  FLastMethod := rmReshade;
+  FSyncingMethodToggle := False;
   FPreviousProxyIndex := 0;
   FAutoConfirmProxyResolution := 0;
   FUpdateAvailable := False;
@@ -611,26 +626,69 @@ begin
   FBgPanel.Height := 580;
 
   // ----------------------------------------------------
-  // Card 0: Method (Top: 10, Height: 118)
+  // Card 0: Method (Top: 10, Height: 132) — 3 Selectable Cards + Header Toggle
   // ----------------------------------------------------
-  FMethodCard := MkCard(10, 118);
+  FMethodCard := MkCard(10, 132);
 
   FMethodTitleLbl := TLabel.Create(FMethodCard);
   FMethodTitleLbl.Parent := FMethodCard;
   StyleMainCard(FMethodCard, FMethodTitleLbl, 'Method');
 
-  // Option 1: None
+  FMethodToggle := TToggleSwitch.Create(FMethodCard);
+  FMethodToggle.Parent := FMethodCard;
+  FMethodToggle.Size := tssNormal;
+  FMethodToggle.Checked := True;
+  FMethodToggle.Hint := 'Enable or disable post-processing';
+  FMethodToggle.ShowHint := True;
+  FMethodToggle.OnChange := @MethodHeaderToggleChange;
+
+  FMethodCards[0] := TPanel.Create(FMethodCard);
+  FMethodCards[0].Parent := FMethodCard;
+  FMethodCards[0].BevelOuter := bvNone;
+  FMethodCards[0].Caption := '';
+  FMethodCards[0].Tag := 0;
+  FMethodCards[0].Cursor := crHandPoint;
+  FMethodCards[0].OnPaint := @MethodCardPaint;
+  FMethodCards[0].OnClick := @OnMethodReshadeClick;
+  FMethodCards[0].Hint := 'Proton — ReShade DLL proxy for Windows / Proton games only (does not run in native Linux apps or PasCube preview).';
+  FMethodCards[0].ShowHint := True;
+
+  FMethodCards[1] := TPanel.Create(FMethodCard);
+  FMethodCards[1].Parent := FMethodCard;
+  FMethodCards[1].BevelOuter := bvNone;
+  FMethodCards[1].Caption := '';
+  FMethodCards[1].Tag := 1;
+  FMethodCards[1].Cursor := crHandPoint;
+  FMethodCards[1].OnPaint := @MethodCardPaint;
+  FMethodCards[1].OnClick := @OnMethodVkBasaltClick;
+  FMethodCards[1].Hint := 'Native / Proton — Vulkan post-processing layer for Native Linux and Proton games (works in PasCube preview).';
+  FMethodCards[1].ShowHint := True;
+
+  FMethodCards[2] := TPanel.Create(FMethodCard);
+  FMethodCards[2].Parent := FMethodCard;
+  FMethodCards[2].BevelOuter := bvNone;
+  FMethodCards[2].Caption := '';
+  FMethodCards[2].Tag := 2;
+  FMethodCards[2].Cursor := crHandPoint;
+  FMethodCards[2].OnPaint := @MethodCardPaint;
+  FMethodCards[2].OnClick := @OnMethodVkPostClick;
+  FMethodCards[2].Hint := 'Native / Proton — Modern Vulkan, OpenGL & Proton post-processing layer (ReShade 6.9, native Wayland, live reload).';
+  FMethodCards[2].ShowHint := True;
+
+  // Option 1: None (hidden compatibility radio)
   FNoneRadio := TRadioButton.Create(FMethodCard);
   FNoneRadio.Parent := FMethodCard;
   FNoneRadio.Caption := '';
   StyleToggleControl(FNoneRadio);
   FNoneRadio.Checked := False;
+  FNoneRadio.Visible := False;
   FNoneRadio.Hint := 'Disable post-processing effects.';
   FNoneRadio.ShowHint := True;
   FNoneRadio.OnClick := @OnMethodNoneClick;
 
   FNoneLogoImg := TImage.Create(FMethodCard);
   FNoneLogoImg.Parent := FMethodCard;
+  FNoneLogoImg.Visible := False;
   FNoneLogoImg.AntialiasingMode := amOn;
   FNoneLogoImg.StretchInEnabled := True;
   FNoneLogoImg.StretchOutEnabled := True;
@@ -664,12 +722,13 @@ begin
   FReshadeRadio.Caption := '';
   StyleToggleControl(FReshadeRadio);
   FReshadeRadio.Checked := True;
-  FReshadeRadio.Hint := 'ReShade DLL proxy for Windows / Proton games only (does not run in native Linux apps or PasCube preview).';
+  FReshadeRadio.Visible := False;
+  FReshadeRadio.Hint := FMethodCards[0].Hint;
   FReshadeRadio.ShowHint := True;
   FReshadeRadio.OnClick := @OnMethodReshadeClick;
 
-  FReshadeLogoImg := TImage.Create(FMethodCard);
-  FReshadeLogoImg.Parent := FMethodCard;
+  FReshadeLogoImg := TImage.Create(FMethodCards[0]);
+  FReshadeLogoImg.Parent := FMethodCards[0];
   FReshadeLogoImg.AntialiasingMode := amOn;
   FReshadeLogoImg.StretchInEnabled := True;
   FReshadeLogoImg.StretchOutEnabled := True;
@@ -678,13 +737,14 @@ begin
   FReshadeLogoImg.Proportional := True;
   FReshadeLogoImg.Stretch := True;
   FReshadeLogoImg.Cursor := crHandPoint;
-  FReshadeLogoImg.Hint := 'ReShade DLL proxy for Windows / Proton games only (does not run in native Linux apps or PasCube preview).';
+  FReshadeLogoImg.Hint := FMethodCards[0].Hint;
   FReshadeLogoImg.ShowHint := True;
   FReshadeLogoImg.OnClick := @OnMethodReshadeClick;
 
   FReshadeSubLbl := TLabel.Create(FMethodCard);
   FReshadeSubLbl.Parent := FMethodCard;
   FReshadeSubLbl.Caption := 'Proton';
+  FReshadeSubLbl.Visible := False;
   FReshadeSubLbl.Alignment := taCenter;
   FReshadeSubLbl.AutoSize := False;
   FReshadeSubLbl.Transparent := True;
@@ -692,7 +752,7 @@ begin
   FReshadeSubLbl.Font.Size := 8;
   FReshadeSubLbl.Font.Color := IfThen(IsLight, clGray, clMedGray);
   FReshadeSubLbl.Cursor := crHandPoint;
-  FReshadeSubLbl.Hint := 'ReShade DLL proxy for Windows / Proton games only (does not run in native Linux apps or PasCube preview).';
+  FReshadeSubLbl.Hint := FMethodCards[0].Hint;
   FReshadeSubLbl.ShowHint := True;
   FReshadeSubLbl.OnClick := @OnMethodReshadeClick;
 
@@ -702,12 +762,13 @@ begin
   FVkBasaltRadio.Caption := '';
   StyleToggleControl(FVkBasaltRadio);
   FVkBasaltRadio.Checked := False;
-  FVkBasaltRadio.Hint := 'Vulkan post-processing layer for Native Linux and Proton games (works in PasCube preview).';
+  FVkBasaltRadio.Visible := False;
+  FVkBasaltRadio.Hint := FMethodCards[1].Hint;
   FVkBasaltRadio.ShowHint := True;
   FVkBasaltRadio.OnClick := @OnMethodVkBasaltClick;
 
-  FVkBasaltLogoImg := TImage.Create(FMethodCard);
-  FVkBasaltLogoImg.Parent := FMethodCard;
+  FVkBasaltLogoImg := TImage.Create(FMethodCards[1]);
+  FVkBasaltLogoImg.Parent := FMethodCards[1];
   FVkBasaltLogoImg.AntialiasingMode := amOn;
   FVkBasaltLogoImg.StretchInEnabled := True;
   FVkBasaltLogoImg.StretchOutEnabled := True;
@@ -716,13 +777,14 @@ begin
   FVkBasaltLogoImg.Proportional := True;
   FVkBasaltLogoImg.Stretch := True;
   FVkBasaltLogoImg.Cursor := crHandPoint;
-  FVkBasaltLogoImg.Hint := 'Vulkan post-processing layer for Native Linux and Proton games (works in PasCube preview).';
+  FVkBasaltLogoImg.Hint := FMethodCards[1].Hint;
   FVkBasaltLogoImg.ShowHint := True;
   FVkBasaltLogoImg.OnClick := @OnMethodVkBasaltClick;
 
   FVkBasaltSubLbl := TLabel.Create(FMethodCard);
   FVkBasaltSubLbl.Parent := FMethodCard;
   FVkBasaltSubLbl.Caption := 'Native / Proton';
+  FVkBasaltSubLbl.Visible := False;
   FVkBasaltSubLbl.ShowAccelChar := False;
   FVkBasaltSubLbl.Alignment := taCenter;
   FVkBasaltSubLbl.AutoSize := False;
@@ -731,7 +793,7 @@ begin
   FVkBasaltSubLbl.Font.Size := 8;
   FVkBasaltSubLbl.Font.Color := IfThen(IsLight, clGray, clMedGray);
   FVkBasaltSubLbl.Cursor := crHandPoint;
-  FVkBasaltSubLbl.Hint := 'Vulkan post-processing layer for Native Linux and Proton games (works in PasCube preview).';
+  FVkBasaltSubLbl.Hint := FMethodCards[1].Hint;
   FVkBasaltSubLbl.ShowHint := True;
   FVkBasaltSubLbl.OnClick := @OnMethodVkBasaltClick;
 
@@ -741,12 +803,13 @@ begin
   FVkPostRadio.Caption := '';
   StyleToggleControl(FVkPostRadio);
   FVkPostRadio.Checked := False;
-  FVkPostRadio.Hint := 'Modern Vulkan, OpenGL & Proton post-processing layer (ReShade 6.9, native Wayland, live reload).';
+  FVkPostRadio.Visible := False;
+  FVkPostRadio.Hint := FMethodCards[2].Hint;
   FVkPostRadio.ShowHint := True;
   FVkPostRadio.OnClick := @OnMethodVkPostClick;
 
-  FVkPostLogoImg := TImage.Create(FMethodCard);
-  FVkPostLogoImg.Parent := FMethodCard;
+  FVkPostLogoImg := TImage.Create(FMethodCards[2]);
+  FVkPostLogoImg.Parent := FMethodCards[2];
   FVkPostLogoImg.AntialiasingMode := amOn;
   FVkPostLogoImg.StretchInEnabled := True;
   FVkPostLogoImg.StretchOutEnabled := True;
@@ -755,13 +818,14 @@ begin
   FVkPostLogoImg.Proportional := True;
   FVkPostLogoImg.Stretch := True;
   FVkPostLogoImg.Cursor := crHandPoint;
-  FVkPostLogoImg.Hint := FVkPostRadio.Hint;
+  FVkPostLogoImg.Hint := FMethodCards[2].Hint;
   FVkPostLogoImg.ShowHint := True;
   FVkPostLogoImg.OnClick := @OnMethodVkPostClick;
 
   FVkPostSubLbl := TLabel.Create(FMethodCard);
   FVkPostSubLbl.Parent := FMethodCard;
   FVkPostSubLbl.Caption := 'Native / Proton';
+  FVkPostSubLbl.Visible := False;
   FVkPostSubLbl.Alignment := taCenter;
   FVkPostSubLbl.AutoSize := False;
   FVkPostSubLbl.Transparent := True;
@@ -769,7 +833,7 @@ begin
   FVkPostSubLbl.Font.Size := 8;
   FVkPostSubLbl.Font.Color := IfThen(IsLight, clGray, clMedGray);
   FVkPostSubLbl.Cursor := crHandPoint;
-  FVkPostSubLbl.Hint := FVkPostRadio.Hint;
+  FVkPostSubLbl.Hint := FMethodCards[2].Hint;
   FVkPostSubLbl.ShowHint := True;
   FVkPostSubLbl.OnClick := @OnMethodVkPostClick;
 
@@ -795,10 +859,22 @@ begin
   if not FileExists(IconPath) then IconPath := 'assets/icons/method_vkpost.png';
   if FileExists(IconPath) then FVkPostPngLogo.LoadFromFile(IconPath);
 
-  FNonePngDimmed := CreateDimmedPng(FNonePngLogo, 35);
-  FReshadePngDimmed := CreateDimmedPng(FReshadePngLogo, 35);
-  FVkBasaltPngDimmed := CreateDimmedPng(FVkBasaltPngLogo, 35);
-  FVkPostPngDimmed := CreateDimmedPng(FVkPostPngLogo, 35);
+  FNonePngDimmed := CreateDimmedPng(FNonePngLogo, 50);
+  FReshadePngDimmed := CreateDimmedPng(FReshadePngLogo, 50);
+  FVkBasaltPngDimmed := CreateDimmedPng(FVkBasaltPngLogo, 50);
+  FVkPostPngDimmed := CreateDimmedPng(FVkPostPngLogo, 50);
+
+  FLogoMetrics[0].ImgW := FReshadePngLogo.Width;
+  FLogoMetrics[0].ImgH := FReshadePngLogo.Height;
+  MeasurePngOpaqueSize(FReshadePngLogo, FLogoMetrics[0].ContentW, FLogoMetrics[0].ContentH);
+
+  FLogoMetrics[1].ImgW := FVkBasaltPngLogo.Width;
+  FLogoMetrics[1].ImgH := FVkBasaltPngLogo.Height;
+  MeasurePngOpaqueSize(FVkBasaltPngLogo, FLogoMetrics[1].ContentW, FLogoMetrics[1].ContentH);
+
+  FLogoMetrics[2].ImgW := FVkPostPngLogo.Width;
+  FLogoMetrics[2].ImgH := FVkPostPngLogo.Height;
+  MeasurePngOpaqueSize(FVkPostPngLogo, FLogoMetrics[2].ContentW, FLogoMetrics[2].ContentH);
 
   FNoneLogoImg.Picture.Assign(FNonePngLogo);
   FReshadeLogoImg.Picture.Assign(FReshadePngLogo);
@@ -1166,6 +1242,66 @@ begin
   ApplyMethodSelection(AMethod, not FLoading);
 end;
 
+procedure TReshadeTabHelper.MethodCardPaint(Sender: TObject);
+var
+  P: TPanel;
+  IsActive: Boolean;
+begin
+  if not (Sender is TPanel) then Exit;
+  P := TPanel(Sender);
+  case P.Tag of
+    0: IsActive := (FSelectedMethod = rmReshade);
+    1: IsActive := (FSelectedMethod = rmVkBasalt);
+    2: IsActive := (FSelectedMethod = rmVkPost);
+  else
+    IsActive := False;
+  end;
+  PaintSelectableCard(P, IsActive);
+end;
+
+procedure TReshadeTabHelper.SyncMethodToggleUI;
+var
+  i: Integer;
+begin
+  if FSelectedMethod <> rmNone then
+    FLastMethod := FSelectedMethod;
+  if Assigned(FMethodToggle) then
+  begin
+    FSyncingMethodToggle := True;
+    try
+      FMethodToggle.Checked := (FSelectedMethod <> rmNone);
+    finally
+      FSyncingMethodToggle := False;
+    end;
+    FMethodToggle.Invalidate;
+  end;
+  for i := 0 to 2 do
+    if Assigned(FMethodCards[i]) then
+      FMethodCards[i].Invalidate;
+end;
+
+procedure TReshadeTabHelper.MethodHeaderToggleChange(Sender: TObject);
+var
+  Target: TReshadeMethod;
+begin
+  if FSyncingMethodToggle or FLoading then Exit;
+  if not Assigned(FMethodToggle) then Exit;
+
+  if not FMethodToggle.Checked then
+  begin
+    if FSelectedMethod <> rmNone then
+      FLastMethod := FSelectedMethod;
+    ApplyMethodSelection(rmNone, not FLoading);
+  end
+  else
+  begin
+    Target := FLastMethod;
+    if Target = rmNone then
+      Target := rmReshade;
+    ApplyMethodSelection(Target, not FLoading);
+  end;
+end;
+
 procedure TReshadeTabHelper.UpdateMethodOpacity;
 begin
   if Assigned(FNoneLogoImg) and Assigned(FNonePngLogo) and Assigned(FNonePngDimmed) then
@@ -1199,6 +1335,8 @@ begin
     else
       FVkPostLogoImg.Picture.Assign(FVkPostPngDimmed);
   end;
+
+  SyncMethodToggleUI;
 end;
 
 procedure TReshadeTabHelper.UpdatePlatformNotice;
@@ -1280,6 +1418,7 @@ begin
   if Assigned(FVkPostStatNameLbl) then FVkPostStatNameLbl.Font.Color := IfThen(IsLight, LightTextColor, clWhite);
 
   UpdatePlatformNotice;
+  SyncMethodToggleUI;
 end;
 
 procedure TReshadeTabHelper.ApplyMethodSelection(AMethod: TReshadeMethod; ASave: Boolean);
@@ -1526,7 +1665,7 @@ end;
 
 procedure TReshadeTabHelper.ReflowReShadeTab(AContentW: Integer);
 const
-  TOP_ROW_H = 118;
+  TOP_ROW_H = 132;
   OPTIONS_H = 72;
   STATUS_H  = 126;
   BOTTOM_M  = 4;
@@ -1601,56 +1740,50 @@ begin
 
   TopRowY := CurY;
 
-  // 1. Method Card (occupies full available horizontal space, 3 equal slots)
+  // 1. Method Card (occupies full available horizontal space, 3 selectable cards + header toggle)
   if Assigned(FMethodCard) then
   begin
     FMethodCard.SetBounds(MARGIN, TopRowY, TargetCardW, TOP_ROW_H);
-    InnerW := TargetCardW - 2 * CARD_P;
-    SlotW  := InnerW div 4;
-    LogoW_None := Min(38, Max(28, SlotW - 28));
-    LogoW_Reshade := Min(120, Max(48, SlotW - 28));
-    LogoW_VkBasalt := Min(105, Max(48, SlotW - 28));
-    LogoW_VkPost := Min(110, Max(48, SlotW - 28));
 
-    GroupW_None := 22 + LogoW_None;
-    GroupW_Reshade := 22 + LogoW_Reshade;
-    GroupW_VkBasalt := 22 + LogoW_VkBasalt;
-    GroupW_VkPost := 22 + LogoW_VkPost;
+    if Assigned(FMethodToggle) then
+    begin
+      InnerW := FMethodToggle.GetOptimalWidth;
+      if InnerW < 40 then InnerW := 44;
+      FMethodToggle.SetBounds(TargetCardW - 16 - InnerW, 8, InnerW, 22);
+    end;
 
-    X1 := CARD_P + (SlotW - GroupW_None) div 2;
-    X2 := CARD_P + SlotW + (SlotW - GroupW_Reshade) div 2;
-    X3 := CARD_P + 2 * SlotW + (SlotW - GroupW_VkBasalt) div 2;
-    X4 := CARD_P + 3 * SlotW + (SlotW - GroupW_VkPost) div 2;
+    SlotW := Max(72, (TargetCardW - 32 - 10 * 2) div 3);
+    for i := 0 to 2 do
+      if Assigned(FMethodCards[i]) then
+        FMethodCards[i].SetBounds(16 + i * (SlotW + 10), 36, SlotW, 82);
 
-    RadioY := 32;
-
-    if Assigned(FNoneRadio) then
-      FNoneRadio.SetBounds(X1, RadioY + 8, 20, 20);
-    if Assigned(FNoneLogoImg) then
-      FNoneLogoImg.SetBounds(X1 + 22, RadioY + 8, LogoW_None, 20);
-    if Assigned(FNoneSubLbl) then
-      FNoneSubLbl.SetBounds(CARD_P + 4, RadioY + 42, Max(60, SlotW - 8), 18);
-
-    if Assigned(FReshadeRadio) then
-      FReshadeRadio.SetBounds(X2, RadioY + 8, 20, 20);
     if Assigned(FReshadeLogoImg) then
-      FReshadeLogoImg.SetBounds(X2 + 22, RadioY, LogoW_Reshade, 36);
-    if Assigned(FReshadeSubLbl) then
-      FReshadeSubLbl.SetBounds(CARD_P + SlotW + 4, RadioY + 42, Max(60, SlotW - 8), 18);
+    begin
+      CalcOpticalLogoSize(FLogoMetrics[0].ImgW, FLogoMetrics[0].ImgH,
+        FLogoMetrics[0].ContentW, FLogoMetrics[0].ContentH,
+        Max(32, SlotW - 16), 52, LogoW_Reshade, GroupW_Reshade);
+      FReshadeLogoImg.SetBounds((SlotW - LogoW_Reshade) div 2, (82 - GroupW_Reshade) div 2, LogoW_Reshade, GroupW_Reshade);
+    end;
 
-    if Assigned(FVkBasaltRadio) then
-      FVkBasaltRadio.SetBounds(X3, RadioY + 8, 20, 20);
     if Assigned(FVkBasaltLogoImg) then
-      FVkBasaltLogoImg.SetBounds(X3 + 22, RadioY, LogoW_VkBasalt, 36);
-    if Assigned(FVkBasaltSubLbl) then
-      FVkBasaltSubLbl.SetBounds(CARD_P + 2 * SlotW + 4, RadioY + 42, Max(60, SlotW - 8), 18);
+    begin
+      CalcOpticalLogoSize(FLogoMetrics[1].ImgW, FLogoMetrics[1].ImgH,
+        FLogoMetrics[1].ContentW, FLogoMetrics[1].ContentH,
+        Max(32, SlotW - 16), 52, LogoW_VkBasalt, GroupW_VkBasalt);
+      FVkBasaltLogoImg.SetBounds((SlotW - LogoW_VkBasalt) div 2, (82 - GroupW_VkBasalt) div 2, LogoW_VkBasalt, GroupW_VkBasalt);
+    end;
 
-    if Assigned(FVkPostRadio) then
-      FVkPostRadio.SetBounds(X4, RadioY + 8, 20, 20);
     if Assigned(FVkPostLogoImg) then
-      FVkPostLogoImg.SetBounds(X4 + 22, RadioY, LogoW_VkPost, 36);
-    if Assigned(FVkPostSubLbl) then
-      FVkPostSubLbl.SetBounds(CARD_P + 3 * SlotW + 4, RadioY + 42, Max(60, SlotW - 8), 18);
+    begin
+      CalcOpticalLogoSize(FLogoMetrics[2].ImgW, FLogoMetrics[2].ImgH,
+        FLogoMetrics[2].ContentW, FLogoMetrics[2].ContentH,
+        Max(32, SlotW - 16), 52, LogoW_VkPost, GroupW_VkPost);
+      FVkPostLogoImg.SetBounds((SlotW - LogoW_VkPost) div 2, (82 - GroupW_VkPost) div 2, LogoW_VkPost, GroupW_VkPost);
+    end;
+
+    for i := 0 to 2 do
+      if Assigned(FMethodCards[i]) then
+        FMethodCards[i].Invalidate;
   end;
 
   case FSelectedMethod of

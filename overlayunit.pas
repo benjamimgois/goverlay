@@ -598,6 +598,9 @@ type
     procedure helixsrLogoImageClick(Sender: TObject);
     procedure dlssnrRadioButtonClick(Sender: TObject);
     procedure dlssnrLogoImageClick(Sender: TObject);
+    procedure OsMethodCardPaint(Sender: TObject);
+    procedure OsMethodHeaderToggleChange(Sender: TObject);
+    procedure SyncOsMethodToggleUI;
     procedure helixsrNativeDlssCheckBoxChange(Sender: TObject);
     procedure UpdateUpscalerImageOpacity;
     procedure optiscalerLabelClick(Sender: TObject);
@@ -1083,6 +1086,11 @@ type
     FOsScrollBox:    TScrollBox;
     FOsBgPanel:      TPanel;
     FOsUpscalerCard: TPanel;
+    FOsMethodToggle: TToggleSwitch;
+    FOsMethodCards: array[0..3] of TPanel;
+    FOsLastMethodIdx: Integer;
+    FOsLogoMetrics: array[0..3] of TOpticalLogoMetric;
+    FSyncingOsMethodToggle: Boolean;
     FOsGpuCard:      TPanel;
     gpudriverComboBox: TComboBox;
     gpudriverLabel:  TLabel;
@@ -1208,6 +1216,10 @@ type
     FChillProfileIcons: array[0..3] of TLabel;
     FChillProfileTitles: array[0..3] of TLabel;
     FChillProfileSubs: array[0..3] of TLabel;
+    FFrameLimiterMasterToggle: TToggleSwitch;
+    FLastChillProfileIdx: Integer;
+    FSavedChillMaxFps: Integer;
+    FSyncingFrameLimiterToggle: Boolean;
     FChillLimitsCard: TPanel;
     FChillLimitsHdr: TLabel;
     FChillMinTitleLbl: TLabel;
@@ -1664,6 +1676,7 @@ type
     function  GetActiveMangoHudMaxFps: Integer;
     procedure SetActiveMangoHudMaxFps(AVal: Integer);
     procedure ChillProfileCardClick(Sender: TObject);
+    procedure FrameLimiterMasterToggleChange(Sender: TObject);
     procedure ChillMinSliderChange(Sender: TObject);
     procedure ChillMinSpinChange(Sender: TObject);
     procedure ChillMaxSliderChange(Sender: TObject);
@@ -7129,6 +7142,84 @@ begin
   StartAutoSaveTimer;
 end;
 
+procedure Tgoverlayform.OsMethodCardPaint(Sender: TObject);
+var
+  P: TPanel;
+  IsActive: Boolean;
+begin
+  if not (Sender is TPanel) then Exit;
+  P := TPanel(Sender);
+  case P.Tag of
+    0: IsActive := Assigned(optiscalerRadioButton) and optiscalerRadioButton.Checked;
+    1: IsActive := Assigned(dlssenablerRadioButton) and dlssenablerRadioButton.Checked;
+    2: IsActive := Assigned(helixsrRadioButton) and helixsrRadioButton.Checked;
+    3: IsActive := Assigned(dlssnrRadioButton) and dlssnrRadioButton.Checked;
+  else
+    IsActive := False;
+  end;
+  PaintSelectableCard(P, IsActive);
+end;
+
+procedure Tgoverlayform.SyncOsMethodToggleUI;
+var
+  i: Integer;
+  OsEnabled: Boolean;
+begin
+  if Assigned(optiscalerRadioButton) and optiscalerRadioButton.Checked then
+    FOsLastMethodIdx := 0
+  else if Assigned(dlssenablerRadioButton) and dlssenablerRadioButton.Checked then
+    FOsLastMethodIdx := 1
+  else if Assigned(helixsrRadioButton) and helixsrRadioButton.Checked then
+    FOsLastMethodIdx := 2
+  else if Assigned(dlssnrRadioButton) and dlssnrRadioButton.Checked then
+    FOsLastMethodIdx := 3;
+
+  OsEnabled := not (Assigned(noneUpscalerRadioButton) and noneUpscalerRadioButton.Checked);
+  if Assigned(FOsMethodToggle) then
+  begin
+    FSyncingOsMethodToggle := True;
+    try
+      FOsMethodToggle.Checked := OsEnabled;
+    finally
+      FSyncingOsMethodToggle := False;
+    end;
+    FOsMethodToggle.Invalidate;
+  end;
+  for i := 0 to 3 do
+    if Assigned(FOsMethodCards[i]) then
+      FOsMethodCards[i].Invalidate;
+end;
+
+procedure Tgoverlayform.OsMethodHeaderToggleChange(Sender: TObject);
+begin
+  if FSyncingOsMethodToggle or FLoadingConfig then Exit;
+  if not Assigned(FOsMethodToggle) then Exit;
+
+  if not FOsMethodToggle.Checked then
+  begin
+    if Assigned(optiscalerRadioButton) and optiscalerRadioButton.Checked then
+      FOsLastMethodIdx := 0
+    else if Assigned(dlssenablerRadioButton) and dlssenablerRadioButton.Checked then
+      FOsLastMethodIdx := 1
+    else if Assigned(helixsrRadioButton) and helixsrRadioButton.Checked then
+      FOsLastMethodIdx := 2
+    else if Assigned(dlssnrRadioButton) and dlssnrRadioButton.Checked then
+      FOsLastMethodIdx := 3;
+    noneUpscalerLogoImageClick(Sender);
+  end
+  else
+  begin
+    case FOsLastMethodIdx of
+      1: dlssEnablerLogoImageClick(Sender);
+      2: helixsrLogoImageClick(Sender);
+      3: dlssnrLogoImageClick(Sender);
+    else
+      optiscalerLogoImageClick(Sender);
+    end;
+  end;
+  SyncOsMethodToggleUI;
+end;
+
 procedure Tgoverlayform.UpdateUpscalerImageOpacity;
 begin
   if Assigned(optiscalerLogoImage) and Assigned(optiscalerRadioButton) then
@@ -7205,6 +7296,8 @@ begin
         dlssnrLogoImage.Picture.Assign(FDlssNrPngLogoDimmed);
     end;
   end;
+
+  SyncOsMethodToggleUI;
 end;
 
 
@@ -10677,6 +10770,8 @@ begin
     FFrameLimiterHeaderCard.Color := CardBg;
     FFrameLimiterHeaderCard.Invalidate;
   end;
+  if Assigned(FFrameLimiterMasterToggle) then
+    FFrameLimiterMasterToggle.Invalidate;
   if Assigned(FFrameLimiterParamsCard) then
   begin
     FFrameLimiterParamsCard.Color := CardBg;
@@ -10957,6 +11052,72 @@ begin
   UpdateChillMangoWarning;
 end;
 
+procedure Tgoverlayform.FrameLimiterMasterToggleChange(Sender: TObject);
+var
+  WasLoading: Boolean;
+begin
+  if FSyncingFrameLimiterToggle or FLoadingConfig then Exit;
+  if not Assigned(FFrameLimiterMasterToggle) then Exit;
+
+  if not FFrameLimiterMasterToggle.Checked then
+  begin
+    if FChillActiveProfileIdx >= 0 then
+      FLastChillProfileIdx := FChillActiveProfileIdx;
+    FSavedChillMaxFps := GetActiveMangoHudMaxFps;
+    WasLoading := FLoadingConfig;
+    FLoadingConfig := True;
+    FUpdatingChillLimits := True;
+    try
+      if Assigned(FVkNemuCheckBox) then FVkNemuCheckBox.Checked := False;
+      if Assigned(FVkNemuToggle) then FVkNemuToggle.Checked := False;
+      if Assigned(FChillMaxSpin) then FChillMaxSpin.Value := 0;
+      if Assigned(FChillMaxSlider) then FChillMaxSlider.Position := 0;
+      if Assigned(FChillMaxUnitLbl) then FChillMaxUnitLbl.Caption := 'Unlim.';
+    finally
+      FUpdatingChillLimits := False;
+      FLoadingConfig := WasLoading;
+    end;
+    SetActiveMangoHudMaxFps(0);
+    if (FMangoHudEngine = mheClassic) and (not FLoadingConfig) and (not FClosing) then
+      TriggerAutoSave;
+    VkNemuToggleChange(Sender);
+    UpdateChillMangoWarning;
+  end
+  else
+  begin
+    if (FLastChillProfileIdx >= 0) and (FLastChillProfileIdx <= 2) and
+       Assigned(FChillProfileCards[FLastChillProfileIdx]) then
+    begin
+      ChillProfileCardClick(FChillProfileCards[FLastChillProfileIdx]);
+    end
+    else
+    begin
+      WasLoading := FLoadingConfig;
+      FLoadingConfig := True;
+      FUpdatingChillLimits := True;
+      try
+        if Assigned(FVkNemuCheckBox) then FVkNemuCheckBox.Checked := True;
+        if Assigned(FVkNemuToggle) then FVkNemuToggle.Checked := True;
+        if FSavedChillMaxFps > 0 then
+        begin
+          if Assigned(FChillMaxSpin) then FChillMaxSpin.Value := FSavedChillMaxFps;
+          if Assigned(FChillMaxSlider) then FChillMaxSlider.Position := FSavedChillMaxFps;
+          if Assigned(FChillMaxUnitLbl) then FChillMaxUnitLbl.Caption := 'fps';
+        end;
+      finally
+        FUpdatingChillLimits := False;
+        FLoadingConfig := WasLoading;
+      end;
+      if FSavedChillMaxFps > 0 then
+        SetActiveMangoHudMaxFps(FSavedChillMaxFps);
+      if (FMangoHudEngine = mheClassic) and (not FLoadingConfig) and (not FClosing) then
+        TriggerAutoSave;
+      VkNemuToggleChange(Sender);
+      UpdateChillMangoWarning;
+    end;
+  end;
+end;
+
 procedure Tgoverlayform.ChillProfileCardClick(Sender: TObject);
 var
   Idx, R, MinFps, MaxFps, TimeoutVal: Integer;
@@ -10967,6 +11128,19 @@ begin
   if (Idx < 0) or (Idx > 3) then Exit;
   if Idx = 3 then
   begin
+    FLastChillProfileIdx := 3;
+    if not ((Assigned(FVkNemuToggle) and FVkNemuToggle.Checked) or (GetActiveMangoHudMaxFps > 0)) then
+    begin
+      WasLoading := FLoadingConfig;
+      FLoadingConfig := True;
+      try
+        if Assigned(FVkNemuCheckBox) then FVkNemuCheckBox.Checked := True;
+        if Assigned(FVkNemuToggle) then FVkNemuToggle.Checked := True;
+      finally
+        FLoadingConfig := WasLoading;
+      end;
+      VkNemuToggleChange(Sender);
+    end;
     UpdateVkNemuPresetHighlight;
     Exit;
   end;
@@ -11008,62 +11182,8 @@ begin
 end;
 
 procedure Tgoverlayform.ChillProfileCardPaint(Sender: TObject);
-const
-  CORNER_R = 10;
-var
-  P: TPanel;
-  IsActive, IsLight: Boolean;
-  OuterBg, FillCol, BrdCol: TColor;
 begin
-  P := TPanel(Sender);
-  IsActive := (P.Tag = FChillActiveProfileIdx);
-  IsLight := CurrentTheme = tmLight;
-
-  if IsLight then
-  begin
-    OuterBg := RGBToColor(255, 255, 255);
-    if IsActive then
-    begin
-      FillCol := RGBToColor(224, 242, 254);
-      BrdCol  := RGBToColor(14, 165, 233);
-    end
-    else
-    begin
-      FillCol := RGBToColor(248, 250, 252);
-      BrdCol  := RGBToColor(208, 214, 224);
-    end;
-  end
-  else
-  begin
-    OuterBg := RGBToColor(26, 30, 46);
-    if IsActive then
-    begin
-      FillCol := RGBToColor(24, 52, 74);
-      BrdCol  := RGBToColor(48, 190, 240);
-    end
-    else
-    begin
-      FillCol := RGBToColor(32, 38, 56);
-      BrdCol  := RGBToColor(52, 62, 86);
-    end;
-  end;
-
-  P.Canvas.Brush.Color := OuterBg;
-  P.Canvas.Brush.Style := bsSolid;
-  P.Canvas.Pen.Color   := OuterBg;
-  P.Canvas.Pen.Width   := 1;
-  P.Canvas.FillRect(P.ClientRect);
-
-  {$IFDEF LCLqt6}
-  if P.Canvas.Handle <> 0 then
-    TQtDeviceContext(P.Canvas.Handle).setRenderHint(QPainterAntialiasing, True);
-  {$ENDIF}
-
-  P.Canvas.Brush.Color := FillCol;
-  P.Canvas.Pen.Color   := BrdCol;
-  P.Canvas.Pen.Width   := IfThen(IsActive, 2, 1);
-  P.Canvas.RoundRect(1, 1, P.ClientWidth - 1, P.ClientHeight - 1, CORNER_R, CORNER_R);
-  P.Canvas.Pen.Width := 1;
+  PaintSelectableCard(TPanel(Sender), TPanel(Sender).Tag = FChillActiveProfileIdx);
 end;
 
 procedure Tgoverlayform.UpdateVkNemuPresetHighlight;
@@ -11097,7 +11217,28 @@ begin
       Break;
     end;
 
-  FChillActiveProfileIdx := ActiveIdx;
+  IsActive := (Assigned(FVkNemuToggle) and FVkNemuToggle.Checked) or (CurMax > 0);
+  if IsActive then
+  begin
+    FLastChillProfileIdx := ActiveIdx;
+    FChillActiveProfileIdx := ActiveIdx;
+  end
+  else
+  begin
+    FChillActiveProfileIdx := -1;
+    ActiveIdx := -1;
+  end;
+
+  if Assigned(FFrameLimiterMasterToggle) then
+  begin
+    FSyncingFrameLimiterToggle := True;
+    try
+      FFrameLimiterMasterToggle.Checked := IsActive;
+    finally
+      FSyncingFrameLimiterToggle := False;
+    end;
+    FFrameLimiterMasterToggle.Invalidate;
+  end;
 
   if IsLight then
   begin
@@ -11227,7 +11368,14 @@ begin
     begin
       FFrameLimiterPresetsLbl.Caption := 'Profiles';
       FFrameLimiterPresetsLbl.Font.Size := 10;
-      FFrameLimiterPresetsLbl.SetBounds(16, 10, ContentW - 32, 20);
+      FFrameLimiterPresetsLbl.SetBounds(16, 10, Max(80, ContentW - 92), 20);
+    end;
+
+    if Assigned(FFrameLimiterMasterToggle) then
+    begin
+      ColW := FFrameLimiterMasterToggle.GetOptimalWidth;
+      if ColW < 40 then ColW := 44;
+      FFrameLimiterMasterToggle.SetBounds(ContentW - 16 - ColW, 8, ColW, 22);
     end;
 
     CardGap := 10;

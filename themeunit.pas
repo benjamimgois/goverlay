@@ -11,6 +11,12 @@ uses
 type
   TThemeMode = (tmLight, tmDark);
   TUiLabelRole = (lrCardTitle, lrSectionTitle, lrControlLabel, lrMutedHint, lrHighlight, lrStatusOk);
+  TOpticalLogoMetric = record
+    ImgW: Integer;
+    ImgH: Integer;
+    ContentW: Integer;
+    ContentH: Integer;
+  end;
 
 const
   // ── Color Palette Tokens (BGR format) ──────────────────────────────
@@ -212,6 +218,22 @@ function GetSpinBoxStyleSheet(AIsDark: Boolean): string;
 function GetTabBarStyleSheet(AIsDark: Boolean): string;
 
 /// <summary>
+/// Paints a rounded selectable card (Frame Limiter preset style) with Dark/Light theme support
+/// </summary>
+procedure PaintSelectableCard(APanel: TPanel; AIsActive: Boolean);
+
+/// <summary>
+/// Measures the non-transparent content bounding box of a PNG graphic (Alpha > 0)
+/// </summary>
+procedure MeasurePngOpaqueSize(APng: TPortableNetworkGraphic; out AContentW, AContentH: Integer);
+
+/// <summary>
+/// Computes aspect-ratio-preserving logo dimensions balanced by optical area sqrt(w*h)
+/// </summary>
+procedure CalcOpticalLogoSize(AImgW, AImgH, AContentW, AContentH, AMaxW, AMaxH: Integer;
+  out OutW, OutH: Integer; ATargetOptical: Double = 72.0);
+
+/// <summary>
 /// Applies the theme-aware QTabBar / QTabWidget::pane stylesheet to a TPageControl
 /// </summary>
 procedure ApplyTabBarStyleSheet(APageControl: TPageControl; AIsDark: Boolean);
@@ -224,7 +246,7 @@ uses
   {$ELSE}
   qt5,
   {$ENDIF}
-  qtwidgets, bgmod_resources;
+  qtwidgets, qtobjects, bgmod_resources;
 
 function GetArrowIconPath(const AFileName: string): string;
 var
@@ -1204,6 +1226,138 @@ begin
   if QCRead = nil then Exit;
   Result := RGBToColor(QColor_red(QColorH(QCRead)), QColor_green(QColorH(QCRead)),
     QColor_blue(QColorH(QCRead)));
+end;
+
+procedure PaintSelectableCard(APanel: TPanel; AIsActive: Boolean);
+const
+  CORNER_R = 10;
+var
+  IsLight: Boolean;
+  OuterBg, FillCol, BrdCol: TColor;
+begin
+  if APanel = nil then Exit;
+  IsLight := CurrentTheme = tmLight;
+
+  if IsLight then
+  begin
+    OuterBg := RGBToColor(255, 255, 255);
+    if AIsActive then
+    begin
+      FillCol := RGBToColor(224, 242, 254);
+      BrdCol  := RGBToColor(14, 165, 233);
+    end
+    else
+    begin
+      FillCol := RGBToColor(248, 250, 252);
+      BrdCol  := RGBToColor(208, 214, 224);
+    end;
+  end
+  else
+  begin
+    OuterBg := RGBToColor(26, 30, 46);
+    if AIsActive then
+    begin
+      FillCol := RGBToColor(24, 52, 74);
+      BrdCol  := RGBToColor(48, 190, 240);
+    end
+    else
+    begin
+      FillCol := RGBToColor(32, 38, 56);
+      BrdCol  := RGBToColor(52, 62, 86);
+    end;
+  end;
+
+  APanel.Canvas.Brush.Color := OuterBg;
+  APanel.Canvas.Brush.Style := bsSolid;
+  APanel.Canvas.Pen.Color   := OuterBg;
+  APanel.Canvas.Pen.Width   := 1;
+  APanel.Canvas.FillRect(APanel.ClientRect);
+
+  {$IFDEF LCLqt6}
+  if APanel.Canvas.Handle <> 0 then
+    TQtDeviceContext(APanel.Canvas.Handle).setRenderHint(QPainterAntialiasing, True);
+  {$ENDIF}
+
+  APanel.Canvas.Brush.Color := FillCol;
+  APanel.Canvas.Pen.Color   := BrdCol;
+  APanel.Canvas.Pen.Width   := IfThen(AIsActive, 2, 1);
+  APanel.Canvas.RoundRect(1, 1, APanel.ClientWidth - 1, APanel.ClientHeight - 1, CORNER_R, CORNER_R);
+  APanel.Canvas.Pen.Width := 1;
+end;
+
+procedure MeasurePngOpaqueSize(APng: TPortableNetworkGraphic; out AContentW, AContentH: Integer);
+var
+  Intf: TLazIntfImage;
+  W, H, x, y, MinX, MinY, MaxX, MaxY: Integer;
+  HasOpaque: Boolean;
+begin
+  AContentW := 0;
+  AContentH := 0;
+  if (APng = nil) or (APng.Width <= 0) or (APng.Height <= 0) then Exit;
+
+  AContentW := APng.Width;
+  AContentH := APng.Height;
+  Intf := APng.CreateIntfImage;
+  try
+    W := Intf.Width;
+    H := Intf.Height;
+    MinX := W;
+    MinY := H;
+    MaxX := -1;
+    MaxY := -1;
+    HasOpaque := False;
+    for y := 0 to H - 1 do
+      for x := 0 to W - 1 do
+        if Intf.Colors[x, y].alpha > 0 then
+        begin
+          HasOpaque := True;
+          if x < MinX then MinX := x;
+          if y < MinY then MinY := y;
+          if x > MaxX then MaxX := x;
+          if y > MaxY then MaxY := y;
+        end;
+    if HasOpaque and (MaxX >= MinX) and (MaxY >= MinY) then
+    begin
+      AContentW := MaxX - MinX + 1;
+      AContentH := MaxY - MinY + 1;
+    end;
+  finally
+    Intf.Free;
+  end;
+end;
+
+procedure CalcOpticalLogoSize(AImgW, AImgH, AContentW, AContentH, AMaxW, AMaxH: Integer;
+  out OutW, OutH: Integer; ATargetOptical: Double = 72.0);
+var
+  EffCW, EffCH: Double;
+  Scale, Area: Double;
+begin
+  if (AImgW <= 0) or (AImgH <= 0) then
+  begin
+    OutW := 0;
+    OutH := 0;
+    Exit;
+  end;
+  EffCW := Max(1, AContentW);
+  EffCH := Max(1, AContentH);
+  if (AContentW <= 0) or (AContentH <= 0) then
+  begin
+    EffCW := AImgW;
+    EffCH := AImgH;
+  end;
+  Area := Sqrt(EffCW * EffCH);
+  if Area <= 0.0 then
+    Scale := 1.0
+  else
+    Scale := ATargetOptical / Area;
+
+  if (AMaxH > 0) and (EffCH * Scale > AMaxH) then
+    Scale := AMaxH / EffCH;
+  if (AMaxW > 0) and (EffCW * Scale > AMaxW) then
+    Scale := AMaxW / EffCW;
+
+  OutW := Max(1, Round(AImgW * Scale));
+  OutH := Max(1, Round(AImgH * Scale));
 end;
 
 function LoadOptiScalerDriverPreference: string;

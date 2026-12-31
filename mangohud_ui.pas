@@ -3298,6 +3298,18 @@ begin
       FVkNemuPresetBtns[i].Visible := False;
     end;
 
+    // Header ON/OFF toggle for Profiles card
+    FForm.FLastChillProfileIdx := 3;
+    FForm.FSavedChillMaxFps := 0;
+    FForm.FSyncingFrameLimiterToggle := False;
+    FForm.FFrameLimiterMasterToggle := TToggleSwitch.Create(FForm);
+    FForm.FFrameLimiterMasterToggle.Parent := FFrameLimiterHeaderCard;
+    FForm.FFrameLimiterMasterToggle.Size := tssNormal;
+    FForm.FFrameLimiterMasterToggle.Checked := False;
+    FForm.FFrameLimiterMasterToggle.Hint := 'Enable or disable Frame Limiter';
+    FForm.FFrameLimiterMasterToggle.ShowHint := True;
+    FForm.FFrameLimiterMasterToggle.OnChange := @FForm.FrameLimiterMasterToggleChange;
+
     // Build 4 Radeon Chill-style profile cards inside Card 1
     for i := 0 to 3 do
     begin

@@ -53,23 +53,35 @@ The system SHALL default MAKO spatial scaling to `scaling_method = "mako"`, seri
 - **THEN** `conf.toml` serializes `mailbox_presentation_compatibility` and `swapchain_image_count_compatibility` (and does not emit legacy `override_present_mode` or `preserve_swapchain_image_count` for MAKO).
 
 ### Requirement: Multi-Engine Interpolation Method Selection
-The system SHALL provide a Method selector allowing the user to select between "None", "lsfg-vk", "MAKO", and "AFMF" engines via radio buttons and adjacent clickable rectangular banner images, persisting the selection in `bgmod.conf`. The "lsfg-vk", "MAKO", and "AFMF" methods SHALL use self-contained rectangular banner images integrating squircle rounded icons with uniform white bold typography. The active method logo SHALL display at 100% full brightness, and unselected method logos SHALL display visibly dimmed to approximately 35% RGB brightness with preserved alpha transparency without separate text labels. The containing tab and all UI references SHALL be titled "Frame Interpolation".
+The system SHALL provide a Method selector card with an explicit ON/OFF toggle switch in the card header and three equal-width Frame Limiter-style selectable cards for "lsfg-vk", "MAKO", and "AFMF" (with no "None" card, no radio buttons, and no subtitles), persisting the selection in `bgmod.conf`. Each PNG logo SHALL be sized proportionally using optical area balancing (`sqrt(content_w * content_h) ≈ 72px`, preserving aspect ratio with zero distortion). The active method card (when enabled) SHALL display an accent border, tinted fill, and its logo at 100% full brightness; unselected cards (and all cards when toggled OFF) SHALL display an inactive border/fill and logos dimmed to approximately 50% RGB brightness with preserved alpha transparency. The containing tab and all UI references SHALL be titled "Frame Interpolation".
 
 #### Scenario: User selects None method
-- **WHEN** user selects the "None" method
-- **THEN** system sets `GOVERLAY_LOSSLESS=0`, sets `INTERPOLATION_METHOD=none` in `bgmod.conf`, displays the None logo at 100% full brightness, dims the "lsfg-vk", "MAKO", and "AFMF" banner images to approximately 35% brightness, and disables frame generation injection flags.
+- **WHEN** user disables frame interpolation via the Method header toggle (replacing the removed "None" card)
+- **THEN** system sets `GOVERLAY_LOSSLESS=0`, sets `INTERPOLATION_METHOD=none` in `bgmod.conf`, keeps all three cards visible with inactive borders/fills and 50% dimmed logos, and disables frame generation injection flags.
+
+#### Scenario: User toggles Frame Interpolation OFF
+- **WHEN** user switches the Method header toggle OFF
+- **THEN** system sets `GOVERLAY_LOSSLESS=0`, sets `INTERPOLATION_METHOD=none` in `bgmod.conf`, keeps all three cards visible with inactive borders/fills and 50% dimmed logos, disables frame generation injection flags, and remembers the last selected method.
+
+#### Scenario: User toggles Frame Interpolation back ON
+- **WHEN** user switches the Method header toggle ON after it was OFF
+- **THEN** system restores the last selected method (or defaults to "lsfg-vk" if none was previously selected) and re-enables its configuration controls.
+
+#### Scenario: One-click activation while toggled OFF
+- **WHEN** the Method header toggle is OFF and the user clicks any method card (e.g., "MAKO")
+- **THEN** system turns the header toggle ON and activates that method in a single click.
 
 #### Scenario: User selects lsfg-vk method
-- **WHEN** user selects the "lsfg-vk" method via its radio button or its rectangular banner image
-- **THEN** system sets `GOVERLAY_LOSSLESS=1`, sets `INTERPOLATION_METHOD=lsfg` in `bgmod.conf`, displays the "lsfg-vk" banner at 100% full brightness while dimming the None, MAKO, and AFMF images to approximately 35% brightness, and switches the middle UI to the streamlined lsfg-vk controls.
+- **WHEN** user clicks the "lsfg-vk" card
+- **THEN** system ensures the header toggle is ON, sets `GOVERLAY_LOSSLESS=1`, sets `INTERPOLATION_METHOD=lsfg` in `bgmod.conf`, highlights the "lsfg-vk" card with 100% logo brightness while dimming MAKO and AFMF to approximately 50% brightness, and switches the middle UI to the streamlined lsfg-vk controls.
 
 #### Scenario: User selects MAKO method
-- **WHEN** user selects the "MAKO" method via its radio button or its rectangular banner image
-- **THEN** system sets `GOVERLAY_LOSSLESS=1`, sets `INTERPOLATION_METHOD=mako` in `bgmod.conf`, displays the "MAKO" banner at 100% full brightness while dimming the None, lsfg-vk, and AFMF images to approximately 35% brightness, and displays the full MAKO configuration suite.
+- **WHEN** user clicks the "MAKO" card
+- **THEN** system ensures the header toggle is ON, sets `GOVERLAY_LOSSLESS=1`, sets `INTERPOLATION_METHOD=mako` in `bgmod.conf`, highlights the "MAKO" card with 100% logo brightness while dimming lsfg-vk and AFMF to approximately 50% brightness, and displays the full MAKO configuration suite.
 
 #### Scenario: User selects AFMF method
-- **WHEN** user selects the "AFMF" method via its radio button or its rectangular banner image
-- **THEN** system sets `GOVERLAY_LOSSLESS=1`, sets `INTERPOLATION_METHOD=afmf` in `bgmod.conf`, displays the "AFMF" banner at 100% full brightness while dimming the None, lsfg-vk, and MAKO images to approximately 35% brightness, and switches the configuration cards to the AFMF parameter suite.
+- **WHEN** user clicks the "AFMF" card
+- **THEN** system ensures the header toggle is ON, sets `GOVERLAY_LOSSLESS=1`, sets `INTERPOLATION_METHOD=afmf` in `bgmod.conf`, highlights the "AFMF" card with 100% logo brightness while dimming lsfg-vk and MAKO to approximately 50% brightness, and switches the configuration cards to the AFMF parameter suite.
 
 ### Requirement: Dynamic Configuration Card Adaptability
 The system SHALL dynamically update visible controls and card states based on the selected method and ensure tuning controls remain enabled at all multiplier values, only disabling controls when "None" is selected or when the Upscalers tool is toggled off. When "MAKO" is active in standard mode, the frame generation toggles (Performance Mode, Ultra Performance, Allow FP16, and Live FG Switch) SHALL be aligned on a single horizontal row across 4 columns, the dedicated `Spatial Scaling` card SHALL remain hidden from the main tab layout, the options card SHALL be titled `Options` with a compact 2-row layout, the Software Status card SHALL be anchored to the bottom of the viewport, and middle configuration cards SHALL dynamically adjust their heights to consume available vertical space when the window is resized. When "AFMF" is active, Steam DLL and Mako engine cards SHALL be hidden, and AFMF-specific tuning cards (Performance/Search Mode, Cadence/Pacing, Optimizations/Gamescope, and Diagnostics) SHALL be displayed.

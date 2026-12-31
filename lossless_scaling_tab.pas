@@ -86,6 +86,11 @@ type
     
     // Card 0a: Method
     FLsMethodTitleLbl: TLabel;
+    FLsMethodToggle: TToggleSwitch;
+    FLsMethodCards: array[0..2] of TPanel;
+    FLsLastMethod: TInterpolationMethod;
+    FLsLogoMetrics: array[0..2] of TOpticalLogoMetric;
+    FSyncingMethodToggle: Boolean;
     FLsNoneRadio: TRadioButton;
     FLsLsfgRadio: TRadioButton;
     FLsMakoRadio: TRadioButton;
@@ -322,6 +327,9 @@ type
     procedure MethodLsfgClick(Sender: TObject);
     procedure MethodMakoClick(Sender: TObject);
     procedure MethodAfmfClick(Sender: TObject);
+    procedure MethodCardPaint(Sender: TObject);
+    procedure MethodHeaderToggleChange(Sender: TObject);
+    procedure SyncMethodToggleUI;
     procedure AfmfMinFpsTrackBarChange(Sender: TObject);
     procedure AfmfStaticSadTrackBarChange(Sender: TObject);
     procedure AfmfControlChange(Sender: TObject);
@@ -412,6 +420,10 @@ type
     property HideSteamBetaNotice: Boolean read GetHideSteamBetaNotice write SetHideSteamBetaNotice;
     property InterpolationMethod: TInterpolationMethod read GetInterpolationMethod write SetInterpolationMethod;
     property MethodCard: TPanel read FLsMethodCard;
+    property MethodToggle: TToggleSwitch read FLsMethodToggle;
+    property LsfgCard: TPanel read FLsMethodCards[0];
+    property MakoCard: TPanel read FLsMethodCards[1];
+    property AfmfCard: TPanel read FLsMethodCards[2];
     property GpuCard: TPanel read FLsGpuCard;
     property FrameGenCard: TPanel read FLsFrameGenCard;
     property StatusCard: TPanel read FLsStatusCard;
@@ -1368,6 +1380,8 @@ begin
   FLastDllValid := -1;
   FLastDllTheme := CurrentTheme;
   FIsHandheldOrAPU := systemdetector.IsHandheldOrAPU;
+  FLsLastMethod := imLsfg;
+  FSyncingMethodToggle := False;
 end;
 
 destructor TLosslessScalingTabHelper.Destroy;
@@ -1381,6 +1395,73 @@ begin
   if Assigned(FMakoPngDimmed) then FMakoPngDimmed.Free;
   if Assigned(FAfmfPngDimmed) then FAfmfPngDimmed.Free;
   inherited Destroy;
+end;
+
+procedure TLosslessScalingTabHelper.MethodCardPaint(Sender: TObject);
+var
+  P: TPanel;
+  IsActive: Boolean;
+begin
+  if not (Sender is TPanel) then Exit;
+  P := TPanel(Sender);
+  case P.Tag of
+    0: IsActive := (FInterpolationMethod = imLsfg);
+    1: IsActive := (FInterpolationMethod = imMako);
+    2: IsActive := (FInterpolationMethod = imAfmf);
+  else
+    IsActive := False;
+  end;
+  PaintSelectableCard(P, IsActive);
+end;
+
+procedure TLosslessScalingTabHelper.SyncMethodToggleUI;
+var
+  i: Integer;
+begin
+  if FInterpolationMethod <> imNone then
+    FLsLastMethod := FInterpolationMethod;
+  if Assigned(FLsMethodToggle) then
+  begin
+    FSyncingMethodToggle := True;
+    try
+      FLsMethodToggle.Checked := (FInterpolationMethod <> imNone);
+    finally
+      FSyncingMethodToggle := False;
+    end;
+    FLsMethodToggle.Invalidate;
+  end;
+  for i := 0 to 2 do
+    if Assigned(FLsMethodCards[i]) then
+      FLsMethodCards[i].Invalidate;
+end;
+
+procedure TLosslessScalingTabHelper.MethodHeaderToggleChange(Sender: TObject);
+var
+  Target: TInterpolationMethod;
+begin
+  if FSyncingMethodToggle then Exit;
+  if Assigned(FForm) and (FForm is Tgoverlayform) and Tgoverlayform(FForm).FLoadingConfig then Exit;
+  if not Assigned(FLsMethodToggle) then Exit;
+
+  if not FLsMethodToggle.Checked then
+  begin
+    if FInterpolationMethod <> imNone then
+      FLsLastMethod := FInterpolationMethod;
+    MethodNoneClick(Sender);
+  end
+  else
+  begin
+    Target := FLsLastMethod;
+    if Target = imNone then
+      Target := imLsfg;
+    case Target of
+      imLsfg: MethodLsfgClick(Sender);
+      imMako: MethodMakoClick(Sender);
+      imAfmf: MethodAfmfClick(Sender);
+    else
+      MethodLsfgClick(Sender);
+    end;
+  end;
 end;
 
 procedure TLosslessScalingTabHelper.MethodNoneClick(Sender: TObject);
@@ -1468,6 +1549,7 @@ begin
     else
     begin
       SetInterpolationMethod(PrevMethod);
+      SyncMethodToggleUI;
       Exit;
     end;
   end;
@@ -1775,6 +1857,8 @@ begin
         FLsAfmfImage.Picture.Assign(FAfmfPngDimmed);
     end;
   end;
+
+  SyncMethodToggleUI;
 end;
 
 function TLosslessScalingTabHelper.CheckLsfgVkLayerInstalled(out APath: string): Boolean;
@@ -2908,11 +2992,55 @@ begin
   FLsMethodTitleLbl.ShowAccelChar := False;
   StyleMainCard(FLsMethodCard, FLsMethodTitleLbl, 'Method');
 
-  // Method Option 1: None
+  // Method header ON/OFF toggle
+  FLsMethodToggle := TToggleSwitch.Create(FForm);
+  FLsMethodToggle.Parent := FLsMethodCard;
+  FLsMethodToggle.Size := tssNormal;
+  FLsMethodToggle.Checked := False;
+  FLsMethodToggle.Hint := 'Enable or disable Frame Interpolation';
+  FLsMethodToggle.ShowHint := True;
+  FLsMethodToggle.OnChange := @MethodHeaderToggleChange;
+
+  // 3 selectable method cards (LSFG-VK, MAKO, AFMF)
+  FLsMethodCards[0] := TPanel.Create(FForm);
+  FLsMethodCards[0].Parent := FLsMethodCard;
+  FLsMethodCards[0].BevelOuter := bvNone;
+  FLsMethodCards[0].Caption := '';
+  FLsMethodCards[0].Tag := 0;
+  FLsMethodCards[0].Cursor := crHandPoint;
+  FLsMethodCards[0].OnPaint := @MethodCardPaint;
+  FLsMethodCards[0].OnClick := @MethodLsfgClick;
+  FLsMethodCards[0].Hint := 'Open-source Vulkan layer for Lossless Scaling Frame Generation (LSFG) with wide game compatibility';
+  FLsMethodCards[0].ShowHint := True;
+
+  FLsMethodCards[1] := TPanel.Create(FForm);
+  FLsMethodCards[1].Parent := FLsMethodCard;
+  FLsMethodCards[1].BevelOuter := bvNone;
+  FLsMethodCards[1].Caption := '';
+  FLsMethodCards[1].Tag := 1;
+  FLsMethodCards[1].Cursor := crHandPoint;
+  FLsMethodCards[1].OnPaint := @MethodCardPaint;
+  FLsMethodCards[1].OnClick := @MethodMakoClick;
+  FLsMethodCards[1].Hint := 'High-performance frame generation and spatial upscaling engine with adaptive framerate modes';
+  FLsMethodCards[1].ShowHint := True;
+
+  FLsMethodCards[2] := TPanel.Create(FForm);
+  FLsMethodCards[2].Parent := FLsMethodCard;
+  FLsMethodCards[2].BevelOuter := bvNone;
+  FLsMethodCards[2].Caption := '';
+  FLsMethodCards[2].Tag := 2;
+  FLsMethodCards[2].Cursor := crHandPoint;
+  FLsMethodCards[2].OnPaint := @MethodCardPaint;
+  FLsMethodCards[2].OnClick := @MethodAfmfClick;
+  FLsMethodCards[2].Hint := 'AMD Fluid Motion Frames driver-level optical flow frame interpolation for Vulkan applications';
+  FLsMethodCards[2].ShowHint := True;
+
+  // Method Option 1: None (hidden compatibility radio)
   FLsNoneRadio := TRadioButton.Create(FForm);
   FLsNoneRadio.Parent := FLsMethodCard;
   FLsNoneRadio.Caption := '';
   FLsNoneRadio.Checked := False;
+  FLsNoneRadio.Visible := False;
   FLsNoneRadio.OnClick := @MethodNoneClick;
   FLsNoneRadio.Hint := 'Disable frame generation and interpolation';
   FLsNoneRadio.ShowHint := True;
@@ -2920,6 +3048,7 @@ begin
 
   FLsNoneImage := TImage.Create(FForm);
   FLsNoneImage.Parent := FLsMethodCard;
+  FLsNoneImage.Visible := False;
   FLsNoneImage.AntialiasingMode := amOn;
   FLsNoneImage.StretchInEnabled := True;
   FLsNoneImage.StretchOutEnabled := True;
@@ -2948,13 +3077,14 @@ begin
   FLsLsfgRadio.Parent := FLsMethodCard;
   FLsLsfgRadio.Caption := '';
   FLsLsfgRadio.Checked := False;
+  FLsLsfgRadio.Visible := False;
   FLsLsfgRadio.OnClick := @MethodLsfgClick;
   FLsLsfgRadio.Hint := 'Open-source Vulkan layer for Lossless Scaling Frame Generation (LSFG) with wide game compatibility';
   FLsLsfgRadio.ShowHint := True;
   StyleToggleControl(FLsLsfgRadio);
 
   FLsLsfgImage := TImage.Create(FForm);
-  FLsLsfgImage.Parent := FLsMethodCard;
+  FLsLsfgImage.Parent := FLsMethodCards[0];
   FLsLsfgImage.AntialiasingMode := amOn;
   FLsLsfgImage.StretchInEnabled := True;
   FLsLsfgImage.StretchOutEnabled := True;
@@ -2985,13 +3115,14 @@ begin
   FLsMakoRadio.Parent := FLsMethodCard;
   FLsMakoRadio.Caption := '';
   FLsMakoRadio.Checked := False;
+  FLsMakoRadio.Visible := False;
   FLsMakoRadio.OnClick := @MethodMakoClick;
   FLsMakoRadio.Hint := 'High-performance frame generation and spatial upscaling engine with adaptive framerate modes';
   FLsMakoRadio.ShowHint := True;
   StyleToggleControl(FLsMakoRadio);
 
   FLsMakoImage := TImage.Create(FForm);
-  FLsMakoImage.Parent := FLsMethodCard;
+  FLsMakoImage.Parent := FLsMethodCards[1];
   FLsMakoImage.AntialiasingMode := amOn;
   FLsMakoImage.StretchInEnabled := True;
   FLsMakoImage.StretchOutEnabled := True;
@@ -3022,13 +3153,14 @@ begin
   FLsAfmfRadio.Parent := FLsMethodCard;
   FLsAfmfRadio.Caption := '';
   FLsAfmfRadio.Checked := False;
+  FLsAfmfRadio.Visible := False;
   FLsAfmfRadio.OnClick := @MethodAfmfClick;
   FLsAfmfRadio.Hint := 'AMD Fluid Motion Frames driver-level optical flow frame interpolation for Vulkan applications';
   FLsAfmfRadio.ShowHint := True;
   StyleToggleControl(FLsAfmfRadio);
 
   FLsAfmfImage := TImage.Create(FForm);
-  FLsAfmfImage.Parent := FLsMethodCard;
+  FLsAfmfImage.Parent := FLsMethodCards[2];
   FLsAfmfImage.AntialiasingMode := amOn;
   FLsAfmfImage.StretchInEnabled := True;
   FLsAfmfImage.StretchOutEnabled := True;
@@ -3079,10 +3211,22 @@ begin
   if not FileExists(IconPath) then IconPath := 'assets/icons/method_afmf.png';
   if FileExists(IconPath) then FAfmfPngLogo.LoadFromFile(IconPath);
 
-  FNonePngDimmed := CreateDimmedPng(FNonePngLogo, 35);
-  FLsfgPngDimmed := CreateDimmedPng(FLsfgPngLogo, 35);
-  FMakoPngDimmed := CreateDimmedPng(FMakoPngLogo, 35);
-  FAfmfPngDimmed := CreateDimmedPng(FAfmfPngLogo, 35);
+  FNonePngDimmed := CreateDimmedPng(FNonePngLogo, 50);
+  FLsfgPngDimmed := CreateDimmedPng(FLsfgPngLogo, 50);
+  FMakoPngDimmed := CreateDimmedPng(FMakoPngLogo, 50);
+  FAfmfPngDimmed := CreateDimmedPng(FAfmfPngLogo, 50);
+
+  FLsLogoMetrics[0].ImgW := FLsfgPngLogo.Width;
+  FLsLogoMetrics[0].ImgH := FLsfgPngLogo.Height;
+  MeasurePngOpaqueSize(FLsfgPngLogo, FLsLogoMetrics[0].ContentW, FLsLogoMetrics[0].ContentH);
+
+  FLsLogoMetrics[1].ImgW := FMakoPngLogo.Width;
+  FLsLogoMetrics[1].ImgH := FMakoPngLogo.Height;
+  MeasurePngOpaqueSize(FMakoPngLogo, FLsLogoMetrics[1].ContentW, FLsLogoMetrics[1].ContentH);
+
+  FLsLogoMetrics[2].ImgW := FAfmfPngLogo.Width;
+  FLsLogoMetrics[2].ImgH := FAfmfPngLogo.Height;
+  MeasurePngOpaqueSize(FAfmfPngLogo, FLsLogoMetrics[2].ContentW, FLsLogoMetrics[2].ContentH);
 
   FLsNoneImage.Picture.Assign(FNonePngLogo);
   FLsLsfgImage.Picture.Assign(FLsfgPngLogo);
@@ -4512,7 +4656,7 @@ begin
   Col3W := (CW - (PAD * 2) - 24) div 3;
   Col4W := (CW - (PAD * 2) - 36) div 4;
 
-  GPU_H := 102;
+  GPU_H := 132;
   HDR := 28;
   GPU_GH := GPU_H - HDR;
 
@@ -4525,60 +4669,52 @@ begin
     CurY := CurY + 72 + GAP;
   end;
 
-  // ── Card 0: Method (Full Width) ──────────────────────────────────────────
+  // ── Card 0: Method (Full Width, 3 Selectable Cards + Header Toggle) ─────
   FLsMethodCard.SetBounds(MARGIN, CurY, CW, GPU_H);
   if Assigned(FLsGpuCard) then
     FLsGpuCard.Visible := False;
 
-  InnerW := CW - 2 * PAD;
-  SlotW := InnerW div 4;
+  if Assigned(FLsMethodToggle) then
+  begin
+    InnerW := FLsMethodToggle.GetOptimalWidth;
+    if InnerW < 40 then InnerW := 44;
+    FLsMethodToggle.SetBounds(CW - 16 - InnerW, 8, InnerW, 22);
+  end;
 
-  LogoW_None := 48;
-  LogoW_Lsfg := 117;
-  LogoW_Mako := 97;
-  LogoW_Afmf := 98;
+  SlotW := Max(72, (CW - 32 - 10 * 2) div 3);
+  for X1 := 0 to 2 do
+  begin
+    if Assigned(FLsMethodCards[X1]) then
+      FLsMethodCards[X1].SetBounds(16 + X1 * (SlotW + 10), 36, SlotW, 82);
+  end;
 
-  GroupW_None := 22 + LogoW_None;
-  GroupW_Lsfg := 22 + LogoW_Lsfg;
-  GroupW_Mako := 22 + LogoW_Mako;
-  GroupW_Afmf := 22 + LogoW_Afmf;
-
-  X1 := PAD + (SlotW - GroupW_None) div 2;
-  X2 := PAD + SlotW + (SlotW - GroupW_Lsfg) div 2;
-  X3 := PAD + 2 * SlotW + (SlotW - GroupW_Mako) div 2;
-  X4 := PAD + 3 * SlotW + (SlotW - GroupW_Afmf) div 2;
-
-  // Column 0: None
-  if Assigned(FLsNoneRadio) then
-    FLsNoneRadio.SetBounds(X1, HDR + (GPU_GH - 20) div 2, 20, 20);
-  if Assigned(FLsNoneImage) then
-    FLsNoneImage.SetBounds(X1 + 22, HDR + (GPU_GH - 20) div 2, LogoW_None, 20);
-  if Assigned(FLsNoneLbl) then
-    FLsNoneLbl.SetBounds(X1 + 22 + LogoW_None + 4, HDR + (GPU_GH - 18) div 2, 0, 0);
-
-  // Column 1: lsfg-vk
-  if Assigned(FLsLsfgRadio) then
-    FLsLsfgRadio.SetBounds(X2, HDR + (GPU_GH - 20) div 2, 20, 20);
   if Assigned(FLsLsfgImage) then
-    FLsLsfgImage.SetBounds(X2 + 22, HDR + (GPU_GH - 36) div 2, LogoW_Lsfg, 36);
-  if Assigned(FLsLsfgLbl) then
-    FLsLsfgLbl.SetBounds(X2 + 22 + LogoW_Lsfg + 4, HDR + (GPU_GH - 18) div 2, 0, 0);
+  begin
+    CalcOpticalLogoSize(FLsLogoMetrics[0].ImgW, FLsLogoMetrics[0].ImgH,
+      FLsLogoMetrics[0].ContentW, FLsLogoMetrics[0].ContentH,
+      Max(32, SlotW - 16), 52, LogoW_Lsfg, GroupW_Lsfg);
+    FLsLsfgImage.SetBounds((SlotW - LogoW_Lsfg) div 2, (82 - GroupW_Lsfg) div 2, LogoW_Lsfg, GroupW_Lsfg);
+  end;
 
-  // Column 2: MAKO
-  if Assigned(FLsMakoRadio) then
-    FLsMakoRadio.SetBounds(X3, HDR + (GPU_GH - 20) div 2, 20, 20);
   if Assigned(FLsMakoImage) then
-    FLsMakoImage.SetBounds(X3 + 22, HDR + (GPU_GH - 36) div 2, LogoW_Mako, 36);
-  if Assigned(FLsMakoLbl) then
-    FLsMakoLbl.SetBounds(X3 + 22 + LogoW_Mako + 4, HDR + (GPU_GH - 18) div 2, 0, 0);
+  begin
+    CalcOpticalLogoSize(FLsLogoMetrics[1].ImgW, FLsLogoMetrics[1].ImgH,
+      FLsLogoMetrics[1].ContentW, FLsLogoMetrics[1].ContentH,
+      Max(32, SlotW - 16), 52, LogoW_Mako, GroupW_Mako);
+    FLsMakoImage.SetBounds((SlotW - LogoW_Mako) div 2, (82 - GroupW_Mako) div 2, LogoW_Mako, GroupW_Mako);
+  end;
 
-  // Column 3: AFMF
-  if Assigned(FLsAfmfRadio) then
-    FLsAfmfRadio.SetBounds(X4, HDR + (GPU_GH - 20) div 2, 20, 20);
   if Assigned(FLsAfmfImage) then
-    FLsAfmfImage.SetBounds(X4 + 22, HDR + (GPU_GH - 36) div 2, LogoW_Afmf, 36);
-  if Assigned(FLsAfmfLbl) then
-    FLsAfmfLbl.SetBounds(X4 + 22 + LogoW_Afmf + 4, HDR + (GPU_GH - 18) div 2, 0, 0);
+  begin
+    CalcOpticalLogoSize(FLsLogoMetrics[2].ImgW, FLsLogoMetrics[2].ImgH,
+      FLsLogoMetrics[2].ContentW, FLsLogoMetrics[2].ContentH,
+      Max(32, SlotW - 16), 52, LogoW_Afmf, GroupW_Afmf);
+    FLsAfmfImage.SetBounds((SlotW - LogoW_Afmf) div 2, (82 - GroupW_Afmf) div 2, LogoW_Afmf, GroupW_Afmf);
+  end;
+
+  for X1 := 0 to 2 do
+    if Assigned(FLsMethodCards[X1]) then
+      FLsMethodCards[X1].Invalidate;
 
   CurY := CurY + GPU_H + GAP;
 

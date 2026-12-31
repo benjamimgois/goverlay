@@ -63,7 +63,7 @@ procedure InstallStdoutHook;
 procedure RestoreStdoutHook;
 
 /// <summary>Create a dimmed copy of a TPortableNetworkGraphic with adjusted RGB brightness and preserved alpha.</summary>
-function CreateDimmedPng(ASrc: TPortableNetworkGraphic; BrightFactor: Integer = 35): TPortableNetworkGraphic;
+function CreateDimmedPng(ASrc: TPortableNetworkGraphic; BrightFactor: Integer = 50): TPortableNetworkGraphic;
 
 implementation
 

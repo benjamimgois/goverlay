@@ -138,6 +138,7 @@ type
     procedure TestHomeTabHidesToggles;
     procedure TestHomeTabLibraries;
     procedure TestChunkedGameCardBuildAndCancel;
+    procedure TestMethodCardsAndHeaderToggles;
     procedure TestWindowResizabilityAndGeometry;
     procedure TestSidebarTabPathResetGlobalMode;
     procedure TestTweaksResetOnMissingConfig;
@@ -8861,13 +8862,18 @@ begin
     Helper.LoadLosslessConfig;
     AssertEquals('LoadLosslessConfig restored imAfmf', Ord(imAfmf), Ord(Helper.InterpolationMethod));
 
-    // 5. Test Method icon size and label positioning (to the right of icon)
+    // 5. Test Method selectable card layout (no labels, centered balanced logos)
+    AssertTrue('lsfg-vk card is visible', Assigned(Helper.LsfgCard) and Helper.LsfgCard.Visible);
+    AssertTrue('mako card is visible', Assigned(Helper.MakoCard) and Helper.MakoCard.Visible);
+    AssertTrue('afmf card is visible', Assigned(Helper.AfmfCard) and Helper.AfmfCard.Visible);
+    AssertFalse('None radio is hidden', Helper.NoneRadio.Visible);
+    AssertFalse('None image is hidden', Helper.NoneImage.Visible);
+    AssertFalse('lsfg-vk label is hidden', Helper.MethodLsfgLabel.Visible);
+    AssertFalse('mako label is hidden', Helper.MethodMakoLabel.Visible);
     AssertTrue('lsfg-vk image width is at least 30px', Helper.MethodLsfgImage.Width >= 30);
     AssertTrue('lsfg-vk image height is at least 30px', Helper.MethodLsfgImage.Height >= 30);
-    AssertTrue('lsfg-vk label is to the right of icon', Helper.MethodLsfgLabel.Left > Helper.MethodLsfgImage.Left);
     AssertTrue('mako image width is at least 30px', Helper.MethodMakoImage.Width >= 30);
     AssertTrue('mako image height is at least 30px', Helper.MethodMakoImage.Height >= 30);
-    AssertTrue('mako label is to the right of icon', Helper.MethodMakoLabel.Left > Helper.MethodMakoImage.Left);
 
     // 6. Test StatusCard labels formatting and color
     AssertEquals('Row 0 name is Lossless Scaling', 'Lossless Scaling', Helper.StatNameLabel[0].Caption);
@@ -14375,6 +14381,104 @@ begin
   if Assigned(goverlayform.FOrigCovers) then
     goverlayform.FOrigCovers.Clear;
   goverlayform.FGamesLoaded := False;
+end;
+
+procedure TGoverlayGuiTests.TestMethodCardsAndHeaderToggles;
+var
+  LsHelper: TLosslessScalingTabHelper;
+  RsHelper: TReshadeTabHelper;
+  OldLoading: Boolean;
+begin
+  OldLoading := goverlayform.FLoadingConfig;
+  goverlayform.FLoadingConfig := False;
+  try
+    // 1. Frame Interpolation: 3 cards, no None, header toggle OFF/ON + 1-click
+    LsHelper := TLosslessScalingTabHelper(goverlayform.FLosslessScalingHelper);
+    AssertNotNull('LosslessScaling helper initialized', LsHelper);
+    AssertNotNull('FLsMethodToggle assigned', LsHelper.MethodToggle);
+    AssertTrue('LsfgCard visible', LsHelper.LsfgCard.Visible);
+    AssertTrue('MakoCard visible', LsHelper.MakoCard.Visible);
+    AssertTrue('AfmfCard visible', LsHelper.AfmfCard.Visible);
+    AssertFalse('LS NoneRadio hidden', LsHelper.NoneRadio.Visible);
+    AssertFalse('LS NoneImage hidden', LsHelper.NoneImage.Visible);
+
+    LsHelper.MakoCard.OnClick(LsHelper.MakoCard);
+    AssertEquals('MAKO selected', Ord(imMako), Ord(LsHelper.InterpolationMethod));
+    AssertTrue('FI header toggle ON', LsHelper.MethodToggle.Checked);
+
+    LsHelper.MethodToggle.Checked := False;
+    AssertEquals('FI toggle OFF sets imNone', Ord(imNone), Ord(LsHelper.InterpolationMethod));
+    AssertFalse('FI header toggle OFF', LsHelper.MethodToggle.Checked);
+
+    LsHelper.MethodToggle.Checked := True;
+    AssertEquals('FI toggle ON restores MAKO', Ord(imMako), Ord(LsHelper.InterpolationMethod));
+
+    LsHelper.MethodToggle.Checked := False;
+    LsHelper.AfmfCard.OnClick(LsHelper.AfmfCard);
+    AssertTrue('FI 1-click turns toggle ON', LsHelper.MethodToggle.Checked);
+    AssertEquals('FI 1-click activates AFMF', Ord(imAfmf), Ord(LsHelper.InterpolationMethod));
+
+    // 2. OptiScaler: 4 cards, no None, header toggle OFF/ON + 1-click
+    NavigateOptiScalerTab;
+    AssertNotNull('FOsMethodToggle assigned', goverlayform.FOsMethodToggle);
+    AssertFalse('OS noneUpscalerRadioButton hidden', goverlayform.noneUpscalerRadioButton.Visible);
+    AssertFalse('OS noneUpscalerLogoImage hidden', goverlayform.noneUpscalerLogoImage.Visible);
+
+    goverlayform.FOsMethodCards[1].OnClick(goverlayform.FOsMethodCards[1]); // DLSS Enabler
+    AssertTrue('DLSS Enabler selected', goverlayform.dlssenablerRadioButton.Checked);
+    AssertTrue('OS header toggle ON', goverlayform.FOsMethodToggle.Checked);
+
+    goverlayform.FOsMethodToggle.Checked := False;
+    AssertTrue('OS toggle OFF sets noneUpscalerRadioButton', goverlayform.noneUpscalerRadioButton.Checked);
+
+    goverlayform.FOsMethodToggle.Checked := True;
+    AssertTrue('OS toggle ON restores DLSS Enabler', goverlayform.dlssenablerRadioButton.Checked);
+
+    goverlayform.FOsMethodToggle.Checked := False;
+    goverlayform.FOsMethodCards[2].OnClick(goverlayform.FOsMethodCards[2]); // HelixSR
+    AssertTrue('OS 1-click turns toggle ON', goverlayform.FOsMethodToggle.Checked);
+    AssertTrue('OS 1-click activates HelixSR', goverlayform.helixsrRadioButton.Checked);
+
+    // 3. ReShade / Post-Processing: 3 cards, no subtitles, platform Hints, notice gating
+    RsHelper := TReshadeTabHelper(goverlayform.FReshadeHelper);
+    AssertNotNull('Reshade helper initialized', RsHelper);
+    AssertNotNull('RS MethodToggle assigned', RsHelper.MethodToggle);
+    AssertFalse('RS NoneRadio hidden', RsHelper.NoneRadio.Visible);
+    AssertFalse('RS ReshadeSubLbl hidden', RsHelper.ReshadeSubLbl.Visible);
+    AssertFalse('RS VkBasaltSubLbl hidden', RsHelper.VkBasaltSubLbl.Visible);
+    AssertFalse('RS VkPostSubLbl hidden', RsHelper.VkPostSubLbl.Visible);
+    AssertTrue('RS ReShade Hint contains Proton', Pos('Proton', RsHelper.ReshadeCard.Hint) > 0);
+    AssertTrue('RS vkBasalt Hint contains Native', Pos('Native', RsHelper.VkBasaltCard.Hint) > 0);
+    AssertTrue('RS vkPost Hint contains Native', Pos('Native', RsHelper.VkPostCard.Hint) > 0);
+
+    RsHelper.ReshadeCard.OnClick(RsHelper.ReshadeCard);
+    AssertEquals('RS ReShade selected', Ord(rmReshade), Ord(RsHelper.SelectedMethod));
+    AssertTrue('RS PlatformNoticePanel visible when ON + ReShade', RsHelper.PlatformNoticePanel.Visible);
+
+    RsHelper.MethodToggle.Checked := False;
+    AssertEquals('RS toggle OFF sets rmNone', Ord(rmNone), Ord(RsHelper.SelectedMethod));
+    AssertFalse('RS PlatformNoticePanel hidden when OFF', RsHelper.PlatformNoticePanel.Visible);
+
+    RsHelper.MethodToggle.Checked := True;
+    AssertEquals('RS toggle ON restores rmReshade', Ord(rmReshade), Ord(RsHelper.SelectedMethod));
+
+    RsHelper.MethodToggle.Checked := False;
+    RsHelper.VkBasaltCard.OnClick(RsHelper.VkBasaltCard);
+    AssertTrue('RS 1-click turns toggle ON', RsHelper.MethodToggle.Checked);
+    AssertEquals('RS 1-click activates vkBasalt', Ord(rmVkBasalt), Ord(RsHelper.SelectedMethod));
+    AssertFalse('RS PlatformNoticePanel hidden for vkBasalt', RsHelper.PlatformNoticePanel.Visible);
+
+    // 4. Frame Limiter: header toggle OFF -> -1, 1-click activates preset
+    AssertNotNull('FFrameLimiterMasterToggle assigned', goverlayform.FFrameLimiterMasterToggle);
+    goverlayform.FFrameLimiterMasterToggle.Checked := False;
+    AssertEquals('FL toggle OFF sets FChillActiveProfileIdx = -1', -1, goverlayform.FChillActiveProfileIdx);
+
+    goverlayform.ChillProfileCardClick(goverlayform.FChillProfileCards[0]); // Gaming
+    AssertTrue('FL 1-click turns toggle ON', goverlayform.FFrameLimiterMasterToggle.Checked);
+    AssertEquals('FL 1-click activates Gaming profile', 0, goverlayform.FChillActiveProfileIdx);
+  finally
+    goverlayform.FLoadingConfig := OldLoading;
+  end;
 end;
 
 initialization

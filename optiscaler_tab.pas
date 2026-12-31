@@ -793,14 +793,69 @@ begin
     FOsBgPanel.Width      := FOsScrollBox.ClientWidth;
     FOsBgPanel.Height     := 600;  // provisional; updated by ReflowOptiScalerTabNew
 
-    // ── Card 0a: Method (Left) ──────────────────────────────────────────
+    // ── Card 0a: Method (4 selectable cards + header ON/OFF toggle) ────
     MakeCard(FOsUpscalerCard, 'Method');
+    FOsLastMethodIdx := 0;
+    FSyncingOsMethodToggle := False;
+
+    FOsMethodToggle := TToggleSwitch.Create(FForm);
+    FOsMethodToggle.Parent := FOsUpscalerCard;
+    FOsMethodToggle.Size := tssNormal;
+    FOsMethodToggle.Checked := False;
+    FOsMethodToggle.Hint := 'Enable or disable upscaling middleware';
+    FOsMethodToggle.ShowHint := True;
+    FOsMethodToggle.OnChange := @OsMethodHeaderToggleChange;
+
+    FOsMethodCards[0] := TPanel.Create(FForm);
+    FOsMethodCards[0].Parent := FOsUpscalerCard;
+    FOsMethodCards[0].BevelOuter := bvNone;
+    FOsMethodCards[0].Caption := '';
+    FOsMethodCards[0].Tag := 0;
+    FOsMethodCards[0].Cursor := crHandPoint;
+    FOsMethodCards[0].OnPaint := @OsMethodCardPaint;
+    FOsMethodCards[0].OnClick := @optiscalerLogoImageClick;
+    FOsMethodCards[0].Hint := 'Universal upscaler middleware translating DLSS/XeSS/FSR inputs to modern upscaling and frame generation backends';
+    FOsMethodCards[0].ShowHint := True;
+
+    FOsMethodCards[1] := TPanel.Create(FForm);
+    FOsMethodCards[1].Parent := FOsUpscalerCard;
+    FOsMethodCards[1].BevelOuter := bvNone;
+    FOsMethodCards[1].Caption := '';
+    FOsMethodCards[1].Tag := 1;
+    FOsMethodCards[1].Cursor := crHandPoint;
+    FOsMethodCards[1].OnPaint := @OsMethodCardPaint;
+    FOsMethodCards[1].OnClick := @dlssEnablerLogoImageClick;
+    FOsMethodCards[1].Hint := 'Optiscaler + Multi-Frame Generation in DirectX 12 games, Ghostbuster, Phazed HUD and Screen-Space Ray-Traced Global Illumination';
+    FOsMethodCards[1].ShowHint := True;
+
+    FOsMethodCards[2] := TPanel.Create(FForm);
+    FOsMethodCards[2].Parent := FOsUpscalerCard;
+    FOsMethodCards[2].BevelOuter := bvNone;
+    FOsMethodCards[2].Caption := '';
+    FOsMethodCards[2].Tag := 2;
+    FOsMethodCards[2].Cursor := crHandPoint;
+    FOsMethodCards[2].OnPaint := @OsMethodCardPaint;
+    FOsMethodCards[2].OnClick := @helixsrLogoImageClick;
+    FOsMethodCards[2].Hint := 'DLSS Model E neural upscaler for AMD Radeon GPUs running on Direct3D 12 compute shaders';
+    FOsMethodCards[2].ShowHint := True;
+
+    FOsMethodCards[3] := TPanel.Create(FForm);
+    FOsMethodCards[3].Parent := FOsUpscalerCard;
+    FOsMethodCards[3].BevelOuter := bvNone;
+    FOsMethodCards[3].Caption := '';
+    FOsMethodCards[3].Tag := 3;
+    FOsMethodCards[3].Cursor := crHandPoint;
+    FOsMethodCards[3].OnPaint := @OsMethodCardPaint;
+    FOsMethodCards[3].OnClick := @dlssnrLogoImageClick;
+    FOsMethodCards[3].Hint := 'DLSS 5 Neural Rendering (DLSS-NR) for AMD Radeon GPUs';
+    FOsMethodCards[3].ShowHint := True;
 
     optiscalerRadioButton := TRadioButton.Create(FForm);
     optiscalerRadioButton.Parent := FOsUpscalerCard;
     optiscalerRadioButton.Caption := '';
     DarkRadio(optiscalerRadioButton);
     optiscalerRadioButton.Checked := False;
+    optiscalerRadioButton.Visible := False;
     optiscalerRadioButton.OnClick := @optiscalerRadioButtonClick;
     optiscalerRadioButton.Hint := 'Universal upscaler middleware translating DLSS/XeSS/FSR inputs to modern upscaling and frame generation backends';
     optiscalerRadioButton.ShowHint := True;
@@ -810,6 +865,7 @@ begin
     dlssenablerRadioButton.Caption := '';
     DarkRadio(dlssenablerRadioButton);
     dlssenablerRadioButton.Checked := False;
+    dlssenablerRadioButton.Visible := False;
     dlssenablerRadioButton.OnClick := @dlssenablerRadioButtonClick;
     dlssenablerRadioButton.Hint := 'Optiscaler + Multi-Frame Generation in DirectX 12 games, Ghostbuster, Phazed HUD and Screen-Space Ray-Traced Global Illumination';
     dlssenablerRadioButton.ShowHint := True;
@@ -819,6 +875,7 @@ begin
     helixsrRadioButton.Caption := '';
     DarkRadio(helixsrRadioButton);
     helixsrRadioButton.Checked := False;
+    helixsrRadioButton.Visible := False;
     helixsrRadioButton.OnClick := @helixsrRadioButtonClick;
     helixsrRadioButton.Hint := 'DLSS Model E neural upscaler for AMD Radeon GPUs running on Direct3D 12 compute shaders';
     helixsrRadioButton.ShowHint := True;
@@ -827,7 +884,7 @@ begin
     optiscalerLogoImage.AntialiasingMode := amOn;
     optiscalerLogoImage.StretchInEnabled  := True;
     optiscalerLogoImage.StretchOutEnabled := True;
-    optiscalerLogoImage.Parent := FOsUpscalerCard;
+    optiscalerLogoImage.Parent := FOsMethodCards[0];
     optiscalerLogoImage.Transparent := True;
     optiscalerLogoImage.Center := True;
     optiscalerLogoImage.Proportional := True;
@@ -841,7 +898,7 @@ begin
     dlssEnablerLogoImage.AntialiasingMode := amOn;
     dlssEnablerLogoImage.StretchInEnabled  := True;
     dlssEnablerLogoImage.StretchOutEnabled := True;
-    dlssEnablerLogoImage.Parent := FOsUpscalerCard;
+    dlssEnablerLogoImage.Parent := FOsMethodCards[1];
     dlssEnablerLogoImage.Transparent := True;
     dlssEnablerLogoImage.Center := True;
     dlssEnablerLogoImage.Proportional := True;
@@ -855,7 +912,7 @@ begin
     helixsrLogoImage.AntialiasingMode := amOn;
     helixsrLogoImage.StretchInEnabled  := True;
     helixsrLogoImage.StretchOutEnabled := True;
-    helixsrLogoImage.Parent := FOsUpscalerCard;
+    helixsrLogoImage.Parent := FOsMethodCards[2];
     helixsrLogoImage.Transparent := True;
     helixsrLogoImage.Center := True;
     helixsrLogoImage.Proportional := True;
@@ -870,6 +927,7 @@ begin
     dlssnrRadioButton.Caption := '';
     DarkRadio(dlssnrRadioButton);
     dlssnrRadioButton.Checked := False;
+    dlssnrRadioButton.Visible := False;
     dlssnrRadioButton.OnClick := @dlssnrRadioButtonClick;
     dlssnrRadioButton.Hint := 'DLSS 5 Neural Rendering (DLSS-NR) for AMD Radeon GPUs';
     dlssnrRadioButton.ShowHint := True;
@@ -878,7 +936,7 @@ begin
     dlssnrLogoImage.AntialiasingMode := amOn;
     dlssnrLogoImage.StretchInEnabled  := True;
     dlssnrLogoImage.StretchOutEnabled := True;
-    dlssnrLogoImage.Parent := FOsUpscalerCard;
+    dlssnrLogoImage.Parent := FOsMethodCards[3];
     dlssnrLogoImage.Transparent := True;
     dlssnrLogoImage.Center := True;
     dlssnrLogoImage.Proportional := True;
@@ -901,6 +959,7 @@ begin
     noneUpscalerRadioButton.Caption := '';
     DarkRadio(noneUpscalerRadioButton);
     noneUpscalerRadioButton.Checked := True;
+    noneUpscalerRadioButton.Visible := False;
     noneUpscalerRadioButton.OnClick := @noneUpscalerRadioButtonClick;
     noneUpscalerRadioButton.Hint := 'Disable upscaling middleware and run games with native rendering';
     noneUpscalerRadioButton.ShowHint := True;
@@ -910,6 +969,7 @@ begin
     noneUpscalerLogoImage.StretchInEnabled  := True;
     noneUpscalerLogoImage.StretchOutEnabled := True;
     noneUpscalerLogoImage.Parent := FOsUpscalerCard;
+    noneUpscalerLogoImage.Visible := False;
     noneUpscalerLogoImage.Transparent := True;
     noneUpscalerLogoImage.Center := True;
     noneUpscalerLogoImage.Proportional := True;
@@ -955,11 +1015,27 @@ begin
     if FileExists(IconPath) then
       FDlssNrPngLogo.LoadFromFile(IconPath);
 
-    FOptiScalerPngLogoDimmed := CreateDimmedPng(FOptiScalerPngLogo, 35);
-    FDlssEnablerPngLogoDimmed := CreateDimmedPng(FDlssEnablerPngLogo, 35);
-    FNoneUpscalerPngLogoDimmed := CreateDimmedPng(FNoneUpscalerPngLogo, 35);
-    FHelixSrPngLogoDimmed := CreateDimmedPng(FHelixSrPngLogo, 35);
-    FDlssNrPngLogoDimmed := CreateDimmedPng(FDlssNrPngLogo, 35);
+    FOptiScalerPngLogoDimmed := CreateDimmedPng(FOptiScalerPngLogo, 50);
+    FDlssEnablerPngLogoDimmed := CreateDimmedPng(FDlssEnablerPngLogo, 50);
+    FNoneUpscalerPngLogoDimmed := CreateDimmedPng(FNoneUpscalerPngLogo, 50);
+    FHelixSrPngLogoDimmed := CreateDimmedPng(FHelixSrPngLogo, 50);
+    FDlssNrPngLogoDimmed := CreateDimmedPng(FDlssNrPngLogo, 50);
+
+    FOsLogoMetrics[0].ImgW := FOptiScalerPngLogo.Width;
+    FOsLogoMetrics[0].ImgH := FOptiScalerPngLogo.Height;
+    MeasurePngOpaqueSize(FOptiScalerPngLogo, FOsLogoMetrics[0].ContentW, FOsLogoMetrics[0].ContentH);
+
+    FOsLogoMetrics[1].ImgW := FDlssEnablerPngLogo.Width;
+    FOsLogoMetrics[1].ImgH := FDlssEnablerPngLogo.Height;
+    MeasurePngOpaqueSize(FDlssEnablerPngLogo, FOsLogoMetrics[1].ContentW, FOsLogoMetrics[1].ContentH);
+
+    FOsLogoMetrics[2].ImgW := FHelixSrPngLogo.Width;
+    FOsLogoMetrics[2].ImgH := FHelixSrPngLogo.Height;
+    MeasurePngOpaqueSize(FHelixSrPngLogo, FOsLogoMetrics[2].ContentW, FOsLogoMetrics[2].ContentH);
+
+    FOsLogoMetrics[3].ImgW := FDlssNrPngLogo.Width;
+    FOsLogoMetrics[3].ImgH := FDlssNrPngLogo.Height;
+    MeasurePngOpaqueSize(FDlssNrPngLogo, FOsLogoMetrics[3].ContentW, FOsLogoMetrics[3].ContentH);
 
     optiscalerLogoImage.Picture.Assign(FOptiScalerPngLogo);
     dlssEnablerLogoImage.Picture.Assign(FDlssEnablerPngLogo);
@@ -2571,8 +2647,8 @@ const
   GAP     = 6;    // gap between cards
   HDR     = 34;   // accent bar (3) + title area (31)
   PAD     = 14;   // inner horizontal padding
-  GPU_GH  = 68;   // reduced from 96
-  GPU_H   = HDR + GPU_GH;    // 102 (reduced from 130)
+  GPU_GH  = 98;   // 36 header + 82 card + 14 bottom
+  GPU_H   = HDR + GPU_GH;    // 132
   DOT_SZ    = 10;
   ROW_H     = 26;   // standard row height
   STAT_ROWS = 3;    // 3 rows × 2 columns
@@ -2684,60 +2760,58 @@ begin
 
     FOsBgPanel.SetBounds(0, 0, W, Max(FOsScrollBox.ClientHeight, TotalH));
 
-    // ── Card 0: Upscaler Method (Full Width) ────────────────────────────
+    // ── Card 0: Upscaler Method (Full Width, 4 Selectable Cards + Header Toggle) ──
     if Assigned(FOsUpscalerCard) then
     begin
       FOsUpscalerCard.SetBounds(MARGIN, TopOffset, CW, GPU_H);
-      InnerW := CW - 2 * PAD;
-      SlotW  := InnerW div 5;
 
-      LogoW_None   := 48;
-      LogoW_Opti   := 84;
-      LogoW_De     := 88;
-      LogoW_Helix  := 98;
-      LogoW_DlssNr := 121;
+      if Assigned(FOsMethodToggle) then
+      begin
+        InnerW := FOsMethodToggle.GetOptimalWidth;
+        if InnerW < 40 then InnerW := 44;
+        FOsMethodToggle.SetBounds(CW - 16 - InnerW, 8, InnerW, 22);
+      end;
 
-      GroupW_None   := 22 + LogoW_None;
-      GroupW_Opti   := 22 + LogoW_Opti;
-      GroupW_De     := 22 + LogoW_De;
-      GroupW_Helix  := 22 + LogoW_Helix;
-      GroupW_DlssNr := 22 + LogoW_DlssNr;
+      SlotW := Max(72, (CW - 32 - 10 * 3) div 4);
+      for i := 0 to 3 do
+        if Assigned(FOsMethodCards[i]) then
+          FOsMethodCards[i].SetBounds(16 + i * (SlotW + 10), 36, SlotW, 82);
 
-      X1 := PAD + (SlotW - GroupW_None) div 2;
-      X2 := PAD + SlotW + (SlotW - GroupW_Opti) div 2;
-      X3 := PAD + 2 * SlotW + (SlotW - GroupW_De) div 2;
-      X4 := PAD + 3 * SlotW + (SlotW - GroupW_Helix) div 2;
-      X5 := PAD + 4 * SlotW + (SlotW - GroupW_DlssNr) div 2;
-
-      // Column 1: None
-      if Assigned(noneUpscalerRadioButton) then
-        noneUpscalerRadioButton.SetBounds(X1, HDR + (GPU_GH - 20) div 2, 20, 20);
-      if Assigned(noneUpscalerLogoImage) then
-        noneUpscalerLogoImage.SetBounds(X1 + 22, HDR + (GPU_GH - 20) div 2, LogoW_None, 20);
-
-      // Column 2: OptiScaler
-      if Assigned(optiscalerRadioButton) then
-        optiscalerRadioButton.SetBounds(X2, HDR + (GPU_GH - 20) div 2, 20, 20);
       if Assigned(optiscalerLogoImage) then
-        optiscalerLogoImage.SetBounds(X2 + 22, HDR + (GPU_GH - 36) div 2, LogoW_Opti, 36);
+      begin
+        CalcOpticalLogoSize(FOsLogoMetrics[0].ImgW, FOsLogoMetrics[0].ImgH,
+          FOsLogoMetrics[0].ContentW, FOsLogoMetrics[0].ContentH,
+          Max(32, SlotW - 16), 52, LogoW_Opti, LogoH);
+        optiscalerLogoImage.SetBounds((SlotW - LogoW_Opti) div 2, (82 - LogoH) div 2, LogoW_Opti, LogoH);
+      end;
 
-      // Column 3: DLSS Enabler
-      if Assigned(dlssenablerRadioButton) then
-        dlssenablerRadioButton.SetBounds(X3, HDR + (GPU_GH - 20) div 2, 20, 20);
       if Assigned(dlssEnablerLogoImage) then
-        dlssEnablerLogoImage.SetBounds(X3 + 22, HDR + (GPU_GH - 36) div 2, LogoW_De, 36);
+      begin
+        CalcOpticalLogoSize(FOsLogoMetrics[1].ImgW, FOsLogoMetrics[1].ImgH,
+          FOsLogoMetrics[1].ContentW, FOsLogoMetrics[1].ContentH,
+          Max(32, SlotW - 16), 52, LogoW_De, LogoH);
+        dlssEnablerLogoImage.SetBounds((SlotW - LogoW_De) div 2, (82 - LogoH) div 2, LogoW_De, LogoH);
+      end;
 
-      // Column 4: HelixSR
-      if Assigned(helixsrRadioButton) then
-        helixsrRadioButton.SetBounds(X4, HDR + (GPU_GH - 20) div 2, 20, 20);
       if Assigned(helixsrLogoImage) then
-        helixsrLogoImage.SetBounds(X4 + 22, HDR + (GPU_GH - 36) div 2, LogoW_Helix, 36);
+      begin
+        CalcOpticalLogoSize(FOsLogoMetrics[2].ImgW, FOsLogoMetrics[2].ImgH,
+          FOsLogoMetrics[2].ContentW, FOsLogoMetrics[2].ContentH,
+          Max(32, SlotW - 16), 52, LogoW_Helix, LogoH);
+        helixsrLogoImage.SetBounds((SlotW - LogoW_Helix) div 2, (82 - LogoH) div 2, LogoW_Helix, LogoH);
+      end;
 
-      // Column 5: DLSS-NR
-      if Assigned(dlssnrRadioButton) then
-        dlssnrRadioButton.SetBounds(X5, HDR + (GPU_GH - 20) div 2, 20, 20);
       if Assigned(dlssnrLogoImage) then
-        dlssnrLogoImage.SetBounds(X5 + 22, HDR + (GPU_GH - 36) div 2, LogoW_DlssNr, 36);
+      begin
+        CalcOpticalLogoSize(FOsLogoMetrics[3].ImgW, FOsLogoMetrics[3].ImgH,
+          FOsLogoMetrics[3].ContentW, FOsLogoMetrics[3].ContentH,
+          Max(32, SlotW - 16), 52, LogoW_DlssNr, LogoH);
+        dlssnrLogoImage.SetBounds((SlotW - LogoW_DlssNr) div 2, (82 - LogoH) div 2, LogoW_DlssNr, LogoH);
+      end;
+
+      for i := 0 to 3 do
+        if Assigned(FOsMethodCards[i]) then
+          FOsMethodCards[i].Invalidate;
     end;
 
     // ── Card 0b: Standalone GPU Driver Card (Hidden) ─────────────────────
