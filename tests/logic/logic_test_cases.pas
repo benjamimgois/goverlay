@@ -85,6 +85,7 @@ type
     procedure TestVkPostIssue529Fixes;
     procedure TestVkPost091Features;
     procedure TestVkPost131Features;
+    procedure TestVkPost140Features;
     procedure TestSharedReShadeShadersAndVkBasaltSubdirs;
     procedure TestParseReshadeFxUniforms;
   end;
@@ -429,6 +430,14 @@ type
     procedure TestExtraOptionsYamlEmissionAndPersistence;
     procedure TestInventoryImplementedAndPending;
     procedure TestDynamicFullThemeCoverageAndAutoAppend;
+  end;
+
+  TWeightedProgressMapperTests = class(TTestCase)
+  published
+    procedure TestWeightedSliceBoundariesAndMultiStep;
+    procedure TestSingleStepScaling;
+    procedure TestStrictMonotonicityOnBackwardRawDrop;
+    procedure TestClampingOutsideBoundsAndStatusFormatting;
   end;
 
 implementation
@@ -2440,6 +2449,69 @@ begin
     OutSet.ReshadeUniforms.Free;
     OutSet.PipelineEffects.Free;
     if FileExists(CfgFile) then DeleteFile(CfgFile);
+  end;
+end;
+
+procedure TVkBasaltLogicTests.TestVkPost140Features;
+var
+  TmpDir, CfgFile, ErrMsg: string;
+  S, Loaded: TVkPostSettings;
+  SavedPipe, LoadedPipe: TStringList;
+begin
+  AssertTrue('hud is recognized as vkPost built-in effect', IsVkPostBuiltInEffect('hud'));
+
+  InitDefaultVkPostSettings(S);
+  AssertTrue('MenuBlocksGame defaults True', S.MenuBlocksGame);
+  AssertTrue('DepthBeforeClear defaults True', S.DepthBeforeClear);
+  AssertEquals('PerformanceTarget defaults 0', 0, S.PerformanceTarget);
+  AssertTrue('HudDetect defaults True', S.HudDetect);
+  AssertTrue('HudSensitivity defaults 0.5', Abs(S.HudSensitivity - 0.5) < 0.001);
+  AssertFalse('HudShow defaults False', S.HudShow);
+
+  TmpDir := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'vkpost140_test_' + IntToStr(Random(1000000));
+  ForceDirectories(TmpDir);
+  CfgFile := TmpDir + '/vkPost.conf';
+  SavedPipe := TStringList.Create;
+  LoadedPipe := TStringList.Create;
+  try
+    S.PostFolder := TmpDir;
+    S.PostCfgFile := CfgFile;
+    S.PipelineEffects := SavedPipe;
+    SavedPipe.Add('cas');
+    SavedPipe.Add('hud');
+    S.MenuBlocksGame := False;
+    S.OutputResolution := '2560x1440';
+    S.PerformanceTarget := 60;
+    S.PerformanceKeep := 'cas:smaa';
+    S.DepthBeforeClear := False;
+    S.HudEnabled := True;
+    S.HudDetect := False;
+    S.HudSensitivity := 0.72;
+    S.HudShow := True;
+    S.HudAreas := '0,0,100,10:0,85,100,15';
+    S.HudExceptAreas := '20,20,60,60';
+
+    AssertTrue('SaveVkPostConfig v1.4.0 succeeds', SaveVkPostConfig(S, ErrMsg));
+
+    InitDefaultVkPostSettings(Loaded);
+    Loaded.PipelineEffects := LoadedPipe;
+    AssertTrue('LoadVkPostConfig v1.4.0 succeeds', LoadVkPostConfig(CfgFile, Loaded));
+
+    AssertFalse('MenuBlocksGame round-trip False', Loaded.MenuBlocksGame);
+    AssertEquals('OutputResolution round-trip', '2560x1440', Loaded.OutputResolution);
+    AssertEquals('PerformanceTarget round-trip', 60, Loaded.PerformanceTarget);
+    AssertEquals('PerformanceKeep round-trip', 'cas:smaa', Loaded.PerformanceKeep);
+    AssertFalse('DepthBeforeClear round-trip False', Loaded.DepthBeforeClear);
+    AssertTrue('HudEnabled round-trip True', Loaded.HudEnabled);
+    AssertFalse('HudDetect round-trip False', Loaded.HudDetect);
+    AssertTrue('HudSensitivity round-trip 0.72', Abs(Loaded.HudSensitivity - 0.72) < 0.01);
+    AssertTrue('HudShow round-trip True', Loaded.HudShow);
+    AssertEquals('HudAreas round-trip', '0,0,100,10:0,85,100,15', Loaded.HudAreas);
+    AssertEquals('HudExceptAreas round-trip', '20,20,60,60', Loaded.HudExceptAreas);
+  finally
+    LoadedPipe.Free;
+    SavedPipe.Free;
+    DeleteDirectory(TmpDir, False);
   end;
 end;
 
@@ -15386,6 +15458,142 @@ begin
   end;
 end;
 
+{ TWeightedProgressMapperTests }
+
+procedure TWeightedProgressMapperTests.TestWeightedSliceBoundariesAndMultiStep;
+var
+  M: TWeightedProgressMapper;
+  P0, P1, P2: Integer;
+begin
+  M := TWeightedProgressMapper.Create;
+  try
+    M.Init([20, 10, 10], 98);
+    AssertEquals('StepCount', 3, M.StepCount);
+    AssertTrue('Active', M.Active);
+    AssertEquals('SliceStart[0]', 0, M.SliceStart[0]);
+    AssertEquals('SliceEnd[0]', 49, M.SliceEnd[0]);
+    AssertEquals('SliceStart[1]', 49, M.SliceStart[1]);
+    AssertEquals('SliceEnd[1]', 74, M.SliceEnd[1]);
+    AssertEquals('SliceStart[2]', 74, M.SliceStart[2]);
+    AssertEquals('SliceEnd[2]', 98, M.SliceEnd[2]);
+
+    M.BeginStep(0);
+    P0 := M.MapProgress(50);
+    AssertTrue('Step 0 midpoint inside slice', (P0 >= 24) and (P0 <= 25));
+    P0 := M.CompleteStep;
+    AssertEquals('Step 0 complete reaches SliceEnd[0]', 49, P0);
+
+    M.BeginStep(1);
+    P1 := M.MapProgress(50);
+    AssertTrue('Step 1 midpoint inside slice', (P1 >= 61) and (P1 <= 62));
+    P1 := M.CompleteStep;
+    AssertEquals('Step 1 complete reaches SliceEnd[1]', 74, P1);
+
+    M.BeginStep(2);
+    P2 := M.MapProgress(100);
+    AssertEquals('Step 2 100% reaches MaxPercent', 98, P2);
+    P2 := M.CompleteStep;
+    AssertEquals('Step 2 complete stays at MaxPercent', 98, P2);
+  finally
+    M.Free;
+  end;
+end;
+
+procedure TWeightedProgressMapperTests.TestSingleStepScaling;
+var
+  M: TWeightedProgressMapper;
+begin
+  M := TWeightedProgressMapper.Create;
+  try
+    M.Init([10], 98);
+    AssertEquals('StepCount', 1, M.StepCount);
+    AssertEquals('SliceStart[0]', 0, M.SliceStart[0]);
+    AssertEquals('SliceEnd[0]', 98, M.SliceEnd[0]);
+
+    M.BeginStep(0);
+    AssertEquals('0% raw -> 0%', 0, M.MapProgress(0));
+    AssertEquals('50% raw -> 49%', 49, M.MapProgress(50));
+    AssertEquals('100% raw -> 98%', 98, M.MapProgress(100));
+    AssertEquals('Status prefix (1/1)', '(1/1) Downloading...', M.FormatStatus('Downloading...'));
+  finally
+    M.Free;
+  end;
+end;
+
+procedure TWeightedProgressMapperTests.TestStrictMonotonicityOnBackwardRawDrop;
+var
+  M: TWeightedProgressMapper;
+  Prev, Curr: Integer;
+
+  procedure CheckRaw(ARaw: Integer; const ALabel: string);
+  begin
+    Curr := M.MapProgress(ARaw);
+    AssertTrue(ALabel + ' must not decrease (' + IntToStr(Prev) + ' -> ' + IntToStr(Curr) + ')', Curr >= Prev);
+    Prev := Curr;
+  end;
+
+begin
+  M := TWeightedProgressMapper.Create;
+  try
+    M.Init([20, 6, 5], 98);
+    Prev := 0;
+
+    // Simulate OptiScaler calling FSR4 internally (raw drops 40 -> 30)
+    M.BeginStep(0);
+    CheckRaw(0, 'Opti 0');
+    CheckRaw(40, 'Opti 40');
+    CheckRaw(30, 'Opti 30 (drop)');
+    CheckRaw(35, 'Opti 35');
+    CheckRaw(40, 'Opti 40');
+    Curr := M.CompleteStep;
+    AssertTrue('CompleteStep 0 monotonic', Curr >= Prev);
+    Prev := Curr;
+
+    // Simulate ReShade emitting 90..95
+    M.BeginStep(1);
+    CheckRaw(90, 'ReShade 90');
+    CheckRaw(95, 'ReShade 95');
+    Curr := M.CompleteStep;
+    AssertTrue('CompleteStep 1 monotonic', Curr >= Prev);
+    Prev := Curr;
+
+    // Simulate vkPost restarting at 10 -> 50 -> 95
+    M.BeginStep(2);
+    CheckRaw(10, 'vkPost 10');
+    CheckRaw(50, 'vkPost 50');
+    CheckRaw(95, 'vkPost 95');
+    Curr := M.CompleteStep;
+    AssertEquals('Final slice ends at 98', 98, Curr);
+  finally
+    M.Free;
+  end;
+end;
+
+procedure TWeightedProgressMapperTests.TestClampingOutsideBoundsAndStatusFormatting;
+var
+  M: TWeightedProgressMapper;
+begin
+  M := TWeightedProgressMapper.Create;
+  try
+    M.Init([10, 10], 98);
+    M.BeginStep(0);
+    AssertEquals('Negative raw clamped to 0', 0, M.MapProgress(-15));
+    AssertEquals('Status step 1', '(1/2) Fetching', M.FormatStatus('Fetching'));
+    AssertEquals('Over-100 raw clamped to slice end', 49, M.MapProgress(150));
+
+    M.BeginStep(1);
+    AssertEquals('Status step 2', '(2/2) Extracting', M.FormatStatus('Extracting'));
+    AssertEquals('Over-100 raw clamped to 98', 98, M.MapProgress(250));
+    AssertEquals('Negative raw after 98 stays at 98', 98, M.MapProgress(-5));
+
+    M.Deactivate;
+    AssertFalse('Deactivated', M.Active);
+    AssertEquals('Status without prefix after deactivate', 'Finishing setup...', M.FormatStatus('Finishing setup...'));
+  finally
+    M.Free;
+  end;
+end;
+
 initialization
   RegisterTest(TAppImageManagerTests);
   RegisterTest(TSubprocessCaptureTests);
@@ -15419,5 +15627,6 @@ initialization
   RegisterTest(TMangoHudNextLogicTests);
   RegisterTest(TMangoHudNextDesignerModelTests);
   RegisterTest(TMangoHudNextDiscoveryTests);
+  RegisterTest(TWeightedProgressMapperTests);
 
 end.

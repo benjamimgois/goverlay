@@ -82,3 +82,18 @@ check fails or times out the startup SHALL proceed exactly as the
 #### Scenario: Check fails silently
 - **WHEN** a startup update check fails (offline, timeout, malformed response)
 - **THEN** that check reports "no update", no download is triggered by it, and the main window opens normally
+
+### Requirement: Monotonic Weighted Startup Progress
+During startup installation or updates, the system SHALL map all pending component steps onto a single continuous `0%` to `100%` range weighted by approximate download size and enforce strictly non-decreasing progress values. Standalone per-tab installations SHALL continue reporting their own `0%` to `100%` progress.
+
+#### Scenario: Multiple components installed on first launch
+- **WHEN** multiple enabled components are missing or have updates during startup
+- **THEN** the boot splash progress bar advances continuously from `0%` to `100%` without decreasing when transitioning between components.
+
+#### Scenario: Subset of components downloaded
+- **WHEN** only a subset of enabled components requires installation or update
+- **THEN** only those pending steps are included in the progress plan and their weighted slices span the full `0%` to `98%` range before `100%` finalization.
+
+#### Scenario: Standalone per-tab installation unchanged
+- **WHEN** a user installs or updates a single component from its own tab outside startup
+- **THEN** that operation continues emitting its own independent `0%` to `100%` progress range.

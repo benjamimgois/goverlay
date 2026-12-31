@@ -84,7 +84,7 @@ type
     // Sub-tab 1: Built-in Effects
     FBuiltinsScroll: TScrollBox;
     FCategoryHeaders: array[0..3] of TLabel;
-    FBuiltinRows: array[0..16] of TBuiltinRow; // 0:CAS 1:RCAS 2:DLS 3:FXAA 4:SMAA 5:Deband 6:Color 7:Grain 8:Vignette 9:LUT 10:Depth 11:NIS 12:CMAA2 13:TAA 14:Colorblind 15:AutoHDR 16:HDRToneMap
+    FBuiltinRows: array[0..17] of TBuiltinRow; // 0:CAS..16:HDRToneMap 17:HUD
 
     FCasSwitch: TToggleSwitch;
     FCasSharpBar: TTrackBar;
@@ -182,6 +182,15 @@ type
 
     FDepthSwitch: TToggleSwitch;
     FDepthLiveSwitch: TToggleSwitch;
+    FDepthBeforeClearSwitch: TToggleSwitch;
+    // 17: HUD Protection (v1.4.0)
+    FHudSwitch: TToggleSwitch;
+    FHudDetectSwitch: TToggleSwitch;
+    FHudShowSwitch: TToggleSwitch;
+    FHudSensBar: TTrackBar;
+    FHudSensVal: TLabel;
+    FHudAreasEdit: TEdit;
+    FHudExceptAreasEdit: TEdit;
     FDepthFlipSwitch: TToggleSwitch;
     FDepthRevSwitch: TToggleSwitch;
     FDepthLogSwitch: TToggleSwitch;
@@ -273,6 +282,7 @@ type
     FReloadOnChangeSwitch: TToggleSwitch;
     FReloadShaderSwitch: TToggleSwitch;
     FCrashGuardSwitch: TToggleSwitch;
+    FMenuBlocksGameSwitch: TToggleSwitch;
     FRemoteControlSwitch: TToggleSwitch;
     FShaderCacheSwitch: TToggleSwitch;
     FReloadKeyBtn: TBitBtn;
@@ -302,6 +312,9 @@ type
     FUpscaleSharpBar: TTrackBar;
     FUpscaleSharpVal: TLabel;
     FRenderResEdit: TEdit;
+    FOutputResEdit: TEdit;
+    FPerfTargetSpin: TSpinEdit;
+    FPerfKeepEdit: TEdit;
     FFpsLimitSpin: TSpinEdit;
     FFpsLimitMethodCombo: TComboBox;
     FMaxLatencySpin: TSpinEdit;
@@ -1151,7 +1164,10 @@ begin
   FDepthFarEdit := MkFloatSpin(Adv, 588, 9, 96, 1.0, 100000.0, 10.0, 1000.0, 1);
   FDepthLiveSwitch := MkSwitch(Adv, 14, 44, True);
   FDepthLiveSwitch.OnChange := @OnAnyChange;
-  MkLbl(Adv, 'Live Capture (allow toggling depth capture while the game runs)', 58, 45, True);
+  MkLbl(Adv, 'Live Capture', 58, 45, True);
+  FDepthBeforeClearSwitch := MkSwitch(Adv, 168, 44, True);
+  FDepthBeforeClearSwitch.OnChange := @OnAnyChange;
+  MkLbl(Adv, 'Depth Before Clear (weapons / HUD)', 212, 45, True);
 
   // 11: NIS
   R := InitRow(11, 0, 44, 0, 'NIS', 'NVIDIA Image Scaling sharpening (no upscaling)');
@@ -1276,6 +1292,28 @@ begin
   FHdrTmBriBar := MkSlider(Adv, 96, 41, 150, 10, 400, 100);
   FHdrTmBriVal := MkAccentVal(Adv, '1.00', 252, 44, 42);
 
+  // 17: HUD Protection (v1.4.0)
+  R := InitRow(17, 3, 44, 78, 'HUD Protection', 'Keep effects before it off static HUD elements');
+  FHudSwitch := MkSwitch(R, 12, 12, False, 17);
+  FHudSwitch.OnChange := @OnBuiltinSwitchChange;
+  FBuiltinRows[17].Toggle := FHudSwitch;
+  MkLbl(R, 'Sens', 142, 13, True);
+  FHudSensBar := MkSlider(R, 178, 10, 110, 0, 100, 50);
+  FHudSensVal := MkAccentVal(R, '0.50', 292, 13, 38);
+  FHudDetectSwitch := MkSwitch(R, 340, 12, True);
+  FHudDetectSwitch.OnChange := @OnAnyChange;
+  MkLbl(R, 'Auto', 384, 13, True);
+  FHudShowSwitch := MkSwitch(R, 428, 12, False);
+  FHudShowSwitch.OnChange := @OnAnyChange;
+  MkLbl(R, 'Show Red', 472, 13, True);
+  Adv := FBuiltinRows[17].AdvPanel;
+  MkLbl(Adv, 'Always HUD', 14, 13, True);
+  FHudAreasEdit := MkEdit(Adv, 98, 9, 440, '');
+  FHudAreasEdit.TextHint := '0,0,100,10:0,85,100,15';
+  MkLbl(Adv, 'Never HUD', 14, 47, True);
+  FHudExceptAreasEdit := MkEdit(Adv, 98, 43, 440, '');
+  FHudExceptAreasEdit.TextHint := '20,20,60,60';
+
   SyncAllRowsExpandedState;
 end;
 
@@ -1371,7 +1409,7 @@ begin
   ApplyModernScrollBarStylesheet(FHotkeysScroll);
 
   // Hotkeys & Behavior
-  FHotkeysCard := MkCard(FHotkeysScroll, 'Hotkeys & Behavior', 316);
+  FHotkeysCard := MkCard(FHotkeysScroll, 'Hotkeys & Behavior', 348);
   FToggleKeyVal := 'Home';
   FReloadKeyVal := '';
   FMenuKeyVal := 'End';
@@ -1483,6 +1521,10 @@ begin
   FCrashGuardSwitch.OnChange := @OnAnyChange;
   MkLbl(FHotkeysCard, 'Crash Guard (safe disable + log)', 354, 280, True);
 
+  FMenuBlocksGameSwitch := MkSwitch(FHotkeysCard, CARD_PAD, 311, True);
+  FMenuBlocksGameSwitch.OnChange := @OnAnyChange;
+  MkLbl(FHotkeysCard, 'Menu Blocks Game Input (keys / mouse / pad)', 56, 312, True);
+
   // Hidden internal preset key / default preset edits (preserved without a raw Presets tab)
   FPresetKeyEdit := TEdit.Create(FHotkeysCard);
   FPresetKeyEdit.Parent := FHotkeysCard;
@@ -1492,7 +1534,7 @@ begin
   FDefaultPresetEdit.Visible := False;
 
   // Upscaling, Frame Gen & Latency
-  FEngineCard := MkCard(FHotkeysScroll, 'Upscaling, Frame Gen & Latency', 186);
+  FEngineCard := MkCard(FHotkeysScroll, 'Upscaling, Frame Gen & Latency', 264);
   MkLbl(FEngineCard, 'Upscale', CARD_PAD, 40, True);
   FUpscaleCombo := TComboBox.Create(FEngineCard);
   FUpscaleCombo.Parent := FEngineCard;
@@ -1515,25 +1557,25 @@ begin
   FUpscaleSharpBar := MkSlider(FEngineCard, 480, 36, 110, 0, 100, 80);
   FUpscaleSharpVal := MkAccentVal(FEngineCard, '0.80', 594, 40, 42);
 
-  MkLbl(FEngineCard, 'Render Res', CARD_PAD, 76, True);
-  FRenderResEdit := MkEdit(FEngineCard, 90, 72, 110, '');
+  MkLbl(FEngineCard, 'Render Res', CARD_PAD, 86, True);
+  FRenderResEdit := MkEdit(FEngineCard, 90, 80, 110, '');
   FRenderResEdit.TextHint := '1280x720';
-  MkLbl(FEngineCard, 'FPS Limit', 216, 76, True);
-  FFpsLimitSpin := MkIntSpin(FEngineCard, 282, 72, 74, 0, 1000, 0);
-  MkLbl(FEngineCard, 'Method', 370, 76, True);
+  MkLbl(FEngineCard, 'FPS Limit', 216, 86, True);
+  FFpsLimitSpin := MkIntSpin(FEngineCard, 284, 80, 74, 0, 1000, 0);
+  MkLbl(FEngineCard, 'Method', 374, 86, True);
   FFpsLimitMethodCombo := TComboBox.Create(FEngineCard);
   FFpsLimitMethodCombo.Parent := FEngineCard;
   FFpsLimitMethodCombo.Style := csDropDownList;
   FFpsLimitMethodCombo.Items.Add('late');
   FFpsLimitMethodCombo.Items.Add('early');
   FFpsLimitMethodCombo.ItemIndex := 0;
-  FFpsLimitMethodCombo.SetBounds(424, 72, 78, LAYOUT_COMBO_HEIGHT);
+  FFpsLimitMethodCombo.SetBounds(428, 80, 78, LAYOUT_COMBO_HEIGHT);
   StyleInputControl(FFpsLimitMethodCombo);
   FFpsLimitMethodCombo.OnChange := @OnAnyChange;
-  MkLbl(FEngineCard, 'Latency', 518, 76, True);
-  FMaxLatencySpin := MkIntSpin(FEngineCard, 574, 72, 62, 0, 3, 0);
+  MkLbl(FEngineCard, 'Latency', 522, 86, True);
+  FMaxLatencySpin := MkIntSpin(FEngineCard, 580, 80, 64, 0, 3, 0);
 
-  MkLbl(FEngineCard, 'Frame Gen', CARD_PAD, 112, True);
+  MkLbl(FEngineCard, 'Frame Gen', CARD_PAD, 130, True);
   FFrameGenCombo := TComboBox.Create(FEngineCard);
   FFrameGenCombo.Parent := FEngineCard;
   FFrameGenCombo.Style := csDropDownList;
@@ -1543,48 +1585,57 @@ begin
   FFrameGenCombo.Items.Add('4');
   FFrameGenCombo.Items.Add('adaptive');
   FFrameGenCombo.ItemIndex := 0;
-  FFrameGenCombo.SetBounds(90, 108, 104, LAYOUT_COMBO_HEIGHT);
+  FFrameGenCombo.SetBounds(90, 124, 104, LAYOUT_COMBO_HEIGHT);
   StyleInputControl(FFrameGenCombo);
   FFrameGenCombo.OnChange := @OnAnyChange;
-  MkLbl(FEngineCard, 'Max Mult', 212, 112, True);
-  FFrameGenMaxSpin := MkIntSpin(FEngineCard, 282, 108, 64, 2, 4, 4);
-  MkLbl(FEngineCard, 'Refresh Hz (0 = Auto)', 366, 112, True);
-  FRefreshRateSpin := MkIntSpin(FEngineCard, 504, 108, 76, 0, 1000, 0);
+  MkLbl(FEngineCard, 'Max Mult', 216, 130, True);
+  FFrameGenMaxSpin := MkIntSpin(FEngineCard, 284, 124, 68, 2, 4, 4);
+  MkLbl(FEngineCard, 'Refresh Hz (0 = Auto)', 374, 130, True);
+  FRefreshRateSpin := MkIntSpin(FEngineCard, 516, 124, 78, 0, 1000, 0);
 
-  FBfiSwitch := MkSwitch(FEngineCard, CARD_PAD, 147, False);
+  FBfiSwitch := MkSwitch(FEngineCard, CARD_PAD, 173, False);
   FBfiSwitch.OnChange := @OnAnyChange;
-  MkLbl(FEngineCard, 'BFI', 56, 148, True);
-  MkLbl(FEngineCard, 'Frames', 92, 148, True);
-  FBfiFramesSpin := MkIntSpin(FEngineCard, 144, 144, 62, 1, 8, 1);
+  MkLbl(FEngineCard, 'BFI', 56, 174, True);
+  MkLbl(FEngineCard, 'Frames', 96, 174, True);
+  FBfiFramesSpin := MkIntSpin(FEngineCard, 150, 168, 64, 1, 8, 1);
 
-  FCrtBeamSwitch := MkSwitch(FEngineCard, 232, 147, False);
+  FCrtBeamSwitch := MkSwitch(FEngineCard, 236, 173, False);
   FCrtBeamSwitch.OnChange := @OnAnyChange;
-  MkLbl(FEngineCard, 'CRT Beam', 276, 148, True);
-  MkLbl(FEngineCard, 'Frames', 348, 148, True);
-  FCrtBeamFramesSpin := MkIntSpin(FEngineCard, 400, 144, 62, 2, 8, 2);
-  MkLbl(FEngineCard, 'Gamma', 478, 148, True);
-  FCrtBeamGammaEdit := MkFloatSpin(FEngineCard, 530, 144, 72, 1.0, 3.5, 0.1, 2.2, 1);
+  MkLbl(FEngineCard, 'CRT Beam', 280, 174, True);
+  MkLbl(FEngineCard, 'Frames', 356, 174, True);
+  FCrtBeamFramesSpin := MkIntSpin(FEngineCard, 410, 168, 64, 2, 8, 2);
+  MkLbl(FEngineCard, 'Gamma', 490, 174, True);
+  FCrtBeamGammaEdit := MkFloatSpin(FEngineCard, 546, 168, 74, 1.0, 3.5, 0.1, 2.2, 1);
+
+  MkLbl(FEngineCard, 'Output Res', CARD_PAD, 218, True);
+  FOutputResEdit := MkEdit(FEngineCard, 90, 212, 110, '');
+  FOutputResEdit.TextHint := '2560x1440';
+  MkLbl(FEngineCard, 'Perf FPS', 216, 218, True);
+  FPerfTargetSpin := MkIntSpin(FEngineCard, 284, 212, 74, 0, 1000, 0);
+  MkLbl(FEngineCard, 'Perf Keep', 374, 218, True);
+  FPerfKeepEdit := MkEdit(FEngineCard, 444, 212, 180, '');
+  FPerfKeepEdit.TextHint := 'cas:smaa';
 
   // Display HDR & Color Profile
-  FDisplayCard := MkCard(FHotkeysScroll, 'Display HDR & Color Profile', 114);
-  MkLbl(FDisplayCard, 'Screen Peak (nits)', CARD_PAD, 40, True);
-  FHdrScreenPeakSpin := MkIntSpin(FDisplayCard, 140, 36, 86, 100, 10000, 1000);
-  MkLbl(FDisplayCard, 'Paper White (nits)', 248, 40, True);
-  FHdrScreenPaperWhiteSpin := MkIntSpin(FDisplayCard, 376, 36, 80, 80, 500, 200);
-  FScreenProfileCurvesSwitch := MkSwitch(FDisplayCard, 480, 39, True);
+  FDisplayCard := MkCard(FHotkeysScroll, 'Display HDR & Color Profile', 126);
+  MkLbl(FDisplayCard, 'Screen Peak (nits)', CARD_PAD, 42, True);
+  FHdrScreenPeakSpin := MkIntSpin(FDisplayCard, 144, 36, 86, 100, 10000, 1000);
+  MkLbl(FDisplayCard, 'Paper White (nits)', 252, 42, True);
+  FHdrScreenPaperWhiteSpin := MkIntSpin(FDisplayCard, 380, 36, 80, 80, 500, 200);
+  FScreenProfileCurvesSwitch := MkSwitch(FDisplayCard, 484, 41, True);
   FScreenProfileCurvesSwitch.OnChange := @OnAnyChange;
-  MkLbl(FDisplayCard, 'VCGT Curves', 524, 40, True);
+  MkLbl(FDisplayCard, 'VCGT Curves', 528, 42, True);
 
-  MkLbl(FDisplayCard, 'ICC / LUT', CARD_PAD, 76, True);
-  FScreenProfileEdit := MkEdit(FDisplayCard, 108, 72, 340, '');
+  MkLbl(FDisplayCard, 'ICC / LUT', CARD_PAD, 86, True);
+  FScreenProfileEdit := MkEdit(FDisplayCard, 108, 82, 340, '');
   FScreenProfileEdit.TextHint := '/path/to/monitor.icc or .cube';
-  FScreenProfileBrowseBtn := MkBtn(FDisplayCard, 'Browse...', 456, 72, 88, 26);
+  FScreenProfileBrowseBtn := MkBtn(FDisplayCard, 'Browse...', 456, 82, 88, 26);
   FScreenProfileBrowseBtn.OnClick := @OnBrowseScreenProfileClick;
-  FScreenProfileClearBtn := MkBtn(FDisplayCard, '✕', 550, 72, 30, 26);
+  FScreenProfileClearBtn := MkBtn(FDisplayCard, '✕', 550, 82, 30, 26);
   FScreenProfileClearBtn.OnClick := @OnClearScreenProfileClick;
 
   // OSD
-  FOsdCard := MkCard(FHotkeysScroll, 'On-Screen Display (OSD)', 148);
+  FOsdCard := MkCard(FHotkeysScroll, 'On-Screen Display (OSD)', 166);
   FOsdSwitch := MkSwitch(FOsdCard, CARD_PAD, 39, True);
   FOsdSwitch.OnChange := @OnAnyChange;
   MkLbl(FOsdCard, 'On-Screen Messages', 56, 40, True);
@@ -1607,7 +1658,7 @@ begin
   StyleInputControl(FLanguageCombo);
   FLanguageCombo.OnChange := @OnAnyChange;
 
-  MkLbl(FOsdCard, 'Position', CARD_PAD, 76, True);
+  MkLbl(FOsdCard, 'Position', CARD_PAD, 84, True);
   FOsdPosCombo := TComboBox.Create(FOsdCard);
   FOsdPosCombo.Parent := FOsdCard;
   FOsdPosCombo.Style := csDropDownList;
@@ -1616,27 +1667,27 @@ begin
   FOsdPosCombo.Items.Add('bottom-left');
   FOsdPosCombo.Items.Add('bottom-right');
   FOsdPosCombo.ItemIndex := 0;
-  FOsdPosCombo.SetBounds(72, 72, 135, LAYOUT_COMBO_HEIGHT);
+  FOsdPosCombo.SetBounds(72, 78, 135, LAYOUT_COMBO_HEIGHT);
   StyleInputControl(FOsdPosCombo);
   FOsdPosCombo.OnChange := @OnAnyChange;
 
-  MkLbl(FOsdCard, 'Duration (s)', 228, 76, True);
-  FOsdDurationEdit := MkFloatSpin(FOsdCard, 312, 72, 85, 0.5, 15.0, 0.5, 2.5, 1);
-  MkLbl(FOsdCard, 'Scale (0 = Auto)', 418, 76, True);
-  FOsdScaleSpin := MkIntSpin(FOsdCard, 526, 72, 76, 0, 8, 0);
+  MkLbl(FOsdCard, 'Duration (s)', 228, 84, True);
+  FOsdDurationEdit := MkFloatSpin(FOsdCard, 312, 78, 85, 0.5, 15.0, 0.5, 2.5, 1);
+  MkLbl(FOsdCard, 'Scale (0 = Auto)', 418, 84, True);
+  FOsdScaleSpin := MkIntSpin(FOsdCard, 526, 78, 76, 0, 8, 0);
 
-  FOsdTimingsSwitch := MkSwitch(FOsdCard, CARD_PAD, 111, False);
+  FOsdTimingsSwitch := MkSwitch(FOsdCard, CARD_PAD, 127, False);
   FOsdTimingsSwitch.OnChange := @OnAnyChange;
-  MkLbl(FOsdCard, 'Show GPU Timings', 56, 112, True);
-  MkLbl(FOsdCard, 'Timings Key', 212, 112, True);
-  FTimingsKeyBtn := MkBtn(FOsdCard, '⌨ None', 300, 108, 150, 28);
+  MkLbl(FOsdCard, 'Show GPU Timings', 56, 128, True);
+  MkLbl(FOsdCard, 'Timings Key', 212, 128, True);
+  FTimingsKeyBtn := MkBtn(FOsdCard, '⌨ None', 300, 122, 150, 28);
   FTimingsKeyBtn.Tag := 12;
   FTimingsKeyBtn.OnClick := FOnCaptureKeyClick;
   FTimingsKeyBtn.Hint := 'Click to capture GPU Timings hotkey (Backspace to clear).';
   FTimingsKeyBtn.ShowHint := True;
 
   // Controller Shortcuts
-  FControllerCard := MkCard(FHotkeysScroll, 'Controller Shortcuts', 178);
+  FControllerCard := MkCard(FHotkeysScroll, 'Controller Shortcuts', 194);
   MkLbl(FControllerCard, 'Toggle', CARD_PAD, 40, True);
   FToggleBtnEdit := MkEdit(FControllerCard, 102, 36, 160, '');
   FToggleBtnEdit.TextHint := 'Back+RB';
@@ -1644,36 +1695,36 @@ begin
   FMenuBtnEdit := MkEdit(FControllerCard, 364, 36, 160, '');
   FMenuBtnEdit.TextHint := 'Back+LB';
 
-  MkLbl(FControllerCard, 'Screenshot', CARD_PAD, 74, True);
-  FScreenshotBtnEdit := MkEdit(FControllerCard, 102, 70, 160, '');
+  MkLbl(FControllerCard, 'Screenshot', CARD_PAD, 78, True);
+  FScreenshotBtnEdit := MkEdit(FControllerCard, 102, 74, 160, '');
   FScreenshotBtnEdit.TextHint := 'Back+X';
-  MkLbl(FControllerCard, 'Split', 292, 74, True);
-  FSplitBtnEdit := MkEdit(FControllerCard, 364, 70, 160, '');
+  MkLbl(FControllerCard, 'Split', 292, 78, True);
+  FSplitBtnEdit := MkEdit(FControllerCard, 364, 74, 160, '');
   FSplitBtnEdit.TextHint := 'Back+Y';
 
-  MkLbl(FControllerCard, 'Preset', CARD_PAD, 108, True);
-  FPresetBtnEdit := MkEdit(FControllerCard, 102, 104, 160, '');
+  MkLbl(FControllerCard, 'Preset', CARD_PAD, 116, True);
+  FPresetBtnEdit := MkEdit(FControllerCard, 102, 112, 160, '');
   FPresetBtnEdit.TextHint := 'Back+A';
-  MkLbl(FControllerCard, 'Reload', 292, 108, True);
-  FReloadBtnEdit := MkEdit(FControllerCard, 364, 104, 160, '');
+  MkLbl(FControllerCard, 'Reload', 292, 116, True);
+  FReloadBtnEdit := MkEdit(FControllerCard, 364, 112, 160, '');
   FReloadBtnEdit.TextHint := 'Back+Start';
 
-  MkLbl(FControllerCard, 'Timings', CARD_PAD, 142, True);
-  FTimingsBtnEdit := MkEdit(FControllerCard, 102, 138, 160, '');
+  MkLbl(FControllerCard, 'Timings', CARD_PAD, 154, True);
+  FTimingsBtnEdit := MkEdit(FControllerCard, 102, 150, 160, '');
   FTimingsBtnEdit.TextHint := 'Back+RS';
 
   // Bypass & Desktop
-  FBypassCard := MkCard(FHotkeysScroll, 'Bypass & Desktop', 142);
+  FBypassCard := MkCard(FHotkeysScroll, 'Bypass & Desktop', 152);
   FBypassSwitch := MkSwitch(FBypassCard, CARD_PAD, 39, False);
   FBypassSwitch.OnChange := @OnAnyChange;
   MkLbl(FBypassCard, 'Bypass This Game (per-game override)', 56, 40, True);
 
-  MkLbl(FBypassCard, 'Bypass Apps', CARD_PAD, 74, True);
-  FBypassAppsEdit := MkEdit(FBypassCard, 108, 70, 400, '');
+  MkLbl(FBypassCard, 'Bypass Apps', CARD_PAD, 78, True);
+  FBypassAppsEdit := MkEdit(FBypassCard, 108, 74, 400, '');
   FBypassAppsEdit.TextHint := 'steamwebhelper:obs';
 
-  MkLbl(FBypassCard, 'Desktop FX', CARD_PAD, 108, True);
-  FDesktopEffectsEdit := MkEdit(FBypassCard, 108, 104, 400, '');
+  MkLbl(FBypassCard, 'Desktop FX', CARD_PAD, 116, True);
+  FDesktopEffectsEdit := MkEdit(FBypassCard, 108, 112, 400, '');
   FDesktopEffectsEdit.TextHint := 'color:colorblind:vignette';
 end;
 
@@ -1781,7 +1832,7 @@ end;
 
 procedure TVkPostTabHelper.ReflowBuiltins(AAvailW: Integer);
 const
-  ROW_ORDER: array[0..16] of Integer = (0, 1, 11, 2, 3, 4, 12, 13, 6, 5, 9, 14, 15, 16, 7, 8, 10);
+  ROW_ORDER: array[0..17] of Integer = (0, 1, 11, 2, 3, 4, 12, 13, 6, 5, 9, 14, 15, 16, 7, 8, 17, 10);
 var
   k, RowIdx, Cat, LastCat, Y, W, AdvRight, BarW, HalfW, ColW, ColX, LblW, CurX: Integer;
   IsOn: Boolean;
@@ -1993,6 +2044,12 @@ begin
     FAutoHdrHighlightsBar.SetBounds(376, 10, BarW, 24);
     FAutoHdrHighlightsVal.Left := FAutoHdrHighlightsBar.Left + FAutoHdrHighlightsBar.Width + 6;
   end;
+
+  // Row 17: HUD Protection
+  if Assigned(FHudAreasEdit) then
+    FHudAreasEdit.Width := Max(160, W - 116);
+  if Assigned(FHudExceptAreasEdit) then
+    FHudExceptAreasEdit.Width := Max(160, W - 116);
 end;
 
 procedure TVkPostTabHelper.ReflowUniformControls(APaneW: Integer);
@@ -2238,6 +2295,7 @@ begin
   else if SameText(AName, 'colorblind') then Result := FColorblindSwitch.Checked
   else if SameText(AName, 'autohdr') then Result := FAutoHdrSwitch.Checked
   else if SameText(AName, 'hdrtonemap') then Result := FHdrTmSwitch.Checked
+  else if SameText(AName, 'hud') then Result := FHudSwitch.Checked
   else if SameText(AName, 'grain') then Result := FGrainSwitch.Checked
   else if SameText(AName, 'vignette') then Result := FVignetteSwitch.Checked
   else if SameText(AName, 'lut') then Result := FLutSwitch.Checked
@@ -2259,6 +2317,7 @@ begin
   else if SameText(AName, 'colorblind') then FColorblindSwitch.Checked := AOn
   else if SameText(AName, 'autohdr') then FAutoHdrSwitch.Checked := AOn
   else if SameText(AName, 'hdrtonemap') then FHdrTmSwitch.Checked := AOn
+  else if SameText(AName, 'hud') then FHudSwitch.Checked := AOn
   else if SameText(AName, 'grain') then FGrainSwitch.Checked := AOn
   else if SameText(AName, 'vignette') then FVignetteSwitch.Checked := AOn
   else if SameText(AName, 'lut') then FLutSwitch.Checked := AOn;
@@ -2452,6 +2511,8 @@ begin
       DispName := 'Grain'
     else if SameText(EffName, 'vignette') then
       DispName := 'Vignette'
+    else if SameText(EffName, 'hud') then
+      DispName := 'HUD'
     else
     begin
       DispName := VkPostStripFxPrefix(EffName);
@@ -2533,7 +2594,7 @@ begin
       DotColor := RGBToColor(6, 182, 212); // cyan/teal
       DispName := UpperCase(EffName);
     end
-    else if SameText(EffName, 'color') or SameText(EffName, 'colorblind') or SameText(EffName, 'autohdr') or SameText(EffName, 'hdrtonemap') or SameText(EffName, 'deband') or SameText(EffName, 'grain') or SameText(EffName, 'vignette') or SameText(EffName, 'lut') then
+    else if SameText(EffName, 'color') or SameText(EffName, 'colorblind') or SameText(EffName, 'autohdr') or SameText(EffName, 'hdrtonemap') or SameText(EffName, 'deband') or SameText(EffName, 'grain') or SameText(EffName, 'vignette') or SameText(EffName, 'lut') or SameText(EffName, 'hud') then
     begin
       if IsLight then
       begin
@@ -2553,6 +2614,7 @@ begin
       else if SameText(EffName, 'hdrtonemap') then DispName := 'HDR ToneMap'
       else if SameText(EffName, 'grain') then DispName := 'Grain'
       else if SameText(EffName, 'vignette') then DispName := 'Vignette'
+      else if SameText(EffName, 'hud') then DispName := 'HUD'
       else DispName := 'Deband';
     end
     else
@@ -3196,6 +3258,7 @@ begin
   if Assigned(FColorblindStrVal) then FColorblindStrVal.Caption := FloatToStrF(FColorblindStrBar.Position / 100.0, ffFixed, 4, 2, FS);
   if Assigned(FAutoHdrHighlightsVal) then FAutoHdrHighlightsVal.Caption := FloatToStrF(FAutoHdrHighlightsBar.Position / 100.0, ffFixed, 4, 2, FS);
   if Assigned(FHdrTmSatVal) then FHdrTmSatVal.Caption := FloatToStrF(FHdrTmSatBar.Position / 100.0, ffFixed, 4, 2, FS);
+  if Assigned(FHudSensVal) then FHudSensVal.Caption := FloatToStrF(FHudSensBar.Position / 100.0, ffFixed, 4, 2, FS);
   if Assigned(FHdrTmBriVal) then FHdrTmBriVal.Caption := FloatToStrF(FHdrTmBriBar.Position / 100.0, ffFixed, 4, 2, FS);
   if Assigned(FLutStrVal) then FLutStrVal.Caption := FloatToStrF(FLutStrBar.Position / 100.0, ffFixed, 4, 2, FS);
   if Assigned(FGrainIntVal) then FGrainIntVal.Caption := FloatToStrF(FGrainIntBar.Position / 100.0, ffFixed, 4, 2, FS);
@@ -3230,6 +3293,7 @@ begin
   if FLutSwitch.Checked and (Trim(FLutFileEdit.Text) <> '') then FPipelineEffects.Add('lut');
   if FHdrTmSwitch.Checked then FPipelineEffects.Add('hdrtonemap');
   if FAutoHdrSwitch.Checked then FPipelineEffects.Add('autohdr');
+  if FHudSwitch.Checked then FPipelineEffects.Add('hud');
   for i := 0 to FEnabledFxRelPaths.Count - 1 do
     FPipelineEffects.Add(VkPostFxEffectKey(ChangeFileExt(ExtractFileName(FEnabledFxRelPaths[i]), '')));
   for i := 0 to FCustomFxDefinitions.Count - 1 do
@@ -3275,6 +3339,7 @@ begin
     FReloadOnChangeSwitch.Checked := S.ReloadOnConfigChange;
     FReloadShaderSwitch.Checked := S.ReloadOnShaderChange;
     FCrashGuardSwitch.Checked := S.CrashGuard;
+    FMenuBlocksGameSwitch.Checked := S.MenuBlocksGame;
     FRemoteControlSwitch.Checked := S.RemoteControl;
     FShaderCacheSwitch.Checked := S.ShaderCache;
     FReloadKeyVal := S.ReloadKey;
@@ -3302,6 +3367,9 @@ begin
     FRenderScaleBar.Position := EnsureRange(Round(S.RenderScale * 100), 25, 100);
     FUpscaleSharpBar.Position := EnsureRange(Round(S.UpscaleSharpness * 100), 0, 100);
     FRenderResEdit.Text := S.RenderResolution;
+    FOutputResEdit.Text := S.OutputResolution;
+    FPerfTargetSpin.Value := EnsureRange(S.PerformanceTarget, 0, 1000);
+    FPerfKeepEdit.Text := S.PerformanceKeep;
     FFpsLimitSpin.Value := EnsureRange(S.FpsLimit, 0, 1000);
     i := FFpsLimitMethodCombo.Items.IndexOf(LowerCase(S.FpsLimitMethod));
     FFpsLimitMethodCombo.ItemIndex := IfThen(i >= 0, i, 0);
@@ -3447,6 +3515,13 @@ begin
 
     FDepthSwitch.Checked := S.DepthCapture;
     FDepthLiveSwitch.Checked := S.DepthCaptureLive;
+    FDepthBeforeClearSwitch.Checked := S.DepthBeforeClear;
+    FHudSwitch.Checked := S.HudEnabled;
+    FHudDetectSwitch.Checked := S.HudDetect;
+    FHudShowSwitch.Checked := S.HudShow;
+    FHudSensBar.Position := EnsureRange(Round(S.HudSensitivity * 100), 0, 100);
+    FHudAreasEdit.Text := S.HudAreas;
+    FHudExceptAreasEdit.Text := S.HudExceptAreas;
     FDepthFlipSwitch.Checked := S.DepthInputIsUpsideDown;
     FDepthRevSwitch.Checked := S.DepthInputIsReverse;
     FDepthLogSwitch.Checked := S.DepthInputIsLogarithmic;
@@ -3560,6 +3635,7 @@ begin
   S.ReloadOnConfigChange := FReloadOnChangeSwitch.Checked;
   S.ReloadOnShaderChange := FReloadShaderSwitch.Checked;
   S.CrashGuard := FCrashGuardSwitch.Checked;
+  S.MenuBlocksGame := FMenuBlocksGameSwitch.Checked;
   S.RemoteControl := FRemoteControlSwitch.Checked;
   S.ShaderCache := FShaderCacheSwitch.Checked;
   S.ReloadKey := Trim(FReloadKeyVal);
@@ -3581,6 +3657,9 @@ begin
   S.RenderScale := FRenderScaleBar.Position / 100.0;
   S.UpscaleSharpness := FUpscaleSharpBar.Position / 100.0;
   S.RenderResolution := Trim(FRenderResEdit.Text);
+  S.OutputResolution := Trim(FOutputResEdit.Text);
+  S.PerformanceTarget := FPerfTargetSpin.Value;
+  S.PerformanceKeep := Trim(FPerfKeepEdit.Text);
   S.FpsLimit := FFpsLimitSpin.Value;
   S.FpsLimitMethod := FFpsLimitMethodCombo.Text;
   S.MaxFrameLatency := FMaxLatencySpin.Value;
@@ -3715,6 +3794,13 @@ begin
 
   S.DepthCapture := FDepthSwitch.Checked;
   S.DepthCaptureLive := FDepthLiveSwitch.Checked;
+  S.DepthBeforeClear := FDepthBeforeClearSwitch.Checked;
+  S.HudEnabled := FHudSwitch.Checked;
+  S.HudDetect := FHudDetectSwitch.Checked;
+  S.HudShow := FHudShowSwitch.Checked;
+  S.HudSensitivity := FHudSensBar.Position / 100.0;
+  S.HudAreas := Trim(FHudAreasEdit.Text);
+  S.HudExceptAreas := Trim(FHudExceptAreasEdit.Text);
   S.DepthInputIsUpsideDown := FDepthFlipSwitch.Checked;
   S.DepthInputIsReverse := FDepthRevSwitch.Checked;
   S.DepthInputIsLogarithmic := FDepthLogSwitch.Checked;
@@ -3770,7 +3856,7 @@ end;
 
 procedure TVkPostTabHelper.OnBuiltinSwitchChange(Sender: TObject);
 const
-  NAMES: array[0..16] of string = ('cas', 'rcas', 'dls', 'fxaa', 'smaa', 'deband', 'color', 'grain', 'vignette', 'lut', '', 'nis', 'cmaa2', 'taa', 'colorblind', 'autohdr', 'hdrtonemap');
+  NAMES: array[0..17] of string = ('cas', 'rcas', 'dls', 'fxaa', 'smaa', 'deband', 'color', 'grain', 'vignette', 'lut', '', 'nis', 'cmaa2', 'taa', 'colorblind', 'autohdr', 'hdrtonemap', 'hud');
 var
   Sw: TToggleSwitch;
 begin

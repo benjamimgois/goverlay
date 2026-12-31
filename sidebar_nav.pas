@@ -44,8 +44,6 @@ type
     procedure SettingsBtnClick(Sender: TObject);
     procedure CubeAutoLaunchMenuItemClick(Sender: TObject);
     
-    procedure BuildNavStatusDots;
-    procedure UpdateNavStatusDots(AShowLabels: Boolean);
     procedure UpdateGamesNavItemCaption;
     procedure LoadGameToggleStates;
     function  GetGameToolEnabled(const AGameName: string; AToolIdx: Integer): Boolean;
@@ -333,8 +331,8 @@ begin
     FForm.FNavLabels[i]     := CaptionLbl;
   end;
 
-  // Build passive per-tool status dots (read-only indicators)
-  BuildNavStatusDots;
+  for i := 0 to 3 do
+    FForm.FNavToolEnabled[i] := True;
   UpdateGamesNavItemCaption;
 
   // Apply persisted collapsed state (no animation on startup)
@@ -523,59 +521,6 @@ begin
   finally
     SL.Free;
   end;
-end;
-
-procedure TSidebarNavHelper.BuildNavStatusDots;
-const
-  DOT_SIZE = 8;
-var
-  i: Integer;
-  Dot: TShape;
-begin
-  for i := 0 to 3 do
-  begin
-    FForm.FNavToolEnabled[i] := True;
-    Dot := TShape.Create(FForm);
-    Dot.Parent      := FForm.FNavItems[i + 1];  // offset by 1: Games is at index 0
-    Dot.Shape       := stCircle;
-    Dot.SetBounds(NAV_W_EXPANDED - 22, (NAV_ITEM_H - DOT_SIZE) div 2, DOT_SIZE, DOT_SIZE);
-    Dot.Brush.Color := RGBToColor(76, 217, 100);
-    Dot.Pen.Color   := RGBToColor(76, 217, 100);
-    Dot.Cursor      := crHandPoint;
-    Dot.Tag         := i + 1;
-    Dot.OnClick     := @FForm.NavItemClick;
-    Dot.OnMouseEnter := @FForm.NavItemMouseEnter;
-    Dot.OnMouseLeave := @FForm.NavItemMouseLeave;
-    Dot.Visible     := False;
-    FForm.FNavStatusDots[i] := Dot;
-  end;
-end;
-
-procedure TSidebarNavHelper.UpdateNavStatusDots(AShowLabels: Boolean);
-const
-  DOT_SIZE = 8;
-var
-  i: Integer;
-  DotLeft, DotTop, NavW: Integer;
-begin
-  NavW := FForm.goverlayPaintBox.Width;
-  for i := 0 to 3 do
-    if Assigned(FForm.FNavStatusDots[i]) then
-    begin
-      if AShowLabels then
-      begin
-        DotLeft := Max(1, NavW - 22);
-        DotTop  := (NAV_ITEM_H - DOT_SIZE) div 2;
-      end
-      else
-      begin
-        DotLeft := (NavW div 2) + 12;
-        DotTop  := (NAV_ITEM_H - 32) div 2;
-      end;
-      FForm.FNavStatusDots[i].SetBounds(DotLeft, DotTop, DOT_SIZE, DOT_SIZE);
-      FForm.FNavStatusDots[i].Visible := FForm.FNavToolEnabled[i];
-      FForm.FNavStatusDots[i].BringToFront;
-    end;
 end;
 
 procedure TSidebarNavHelper.UpdateGamesNavItemCaption;
@@ -1794,8 +1739,6 @@ begin
     FForm.FNavLabels[i].Width   := Max(1, AWidth - 82);
     FForm.FNavLabels[i].Visible := ShowLabels;
   end;
-
-  UpdateNavStatusDots(ShowLabels);
 
   FForm.FNavToggleBtn.Left := IfThen(ShowLabels, AWidth - 28, AWidth - 26);
   FForm.FNavToggleBtn.Top  := IfThen(ShowLabels, 68, 56);

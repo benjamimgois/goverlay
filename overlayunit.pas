@@ -80,6 +80,7 @@ type
     FStatus:      string;
     FFailedFiles: TStringList;
     FNeedsDownload: Boolean;
+    FProgressMapper: TWeightedProgressMapper;
     procedure DoUpdateSplash;
     procedure OnDownloadProgress(APercent: Integer; const AStatus: string);
   protected
@@ -1394,7 +1395,6 @@ type
     FShowLaunchSplash:   Boolean;    // whether to show launch splash screen on game start
     FPromotingProfile:   Boolean;    // guard against re-entrant profile promotion
 
-    FNavStatusDots:  array[0..3] of TShape;
     FNavToolEnabled: array[0..3] of Boolean;
     FNavHelper:      TObject;            // cached sidebar nav helper
 
@@ -1577,8 +1577,6 @@ type
     procedure EnsureModulePlaceholder(ATabSheet: TTabSheet; const AModuleName, ATitle, ADesc: string; var APlaceholder: TPanel);
      procedure BenchmarkTimerTick(Sender: TObject);
      procedure CopyPasCubeLogs;
-     procedure BuildNavStatusDots;
-     procedure UpdateNavStatusDots(AShowLabels: Boolean);
      procedure UpdateGamesNavItemCaption;
     function  GetGameToolEnabled(const AGameName: string; AToolIdx: Integer): Boolean;
     procedure SetGameToolEnabled(const AGameName: string; AToolIdx: Integer; AEnabled: Boolean);
@@ -9628,16 +9626,6 @@ begin
   end;
 end;
 
-procedure Tgoverlayform.BuildNavStatusDots;
-begin
-  TSidebarNavHelper(FNavHelper).BuildNavStatusDots;
-end;
-
-procedure Tgoverlayform.UpdateNavStatusDots(AShowLabels: Boolean);
-begin
-  TSidebarNavHelper(FNavHelper).UpdateNavStatusDots(AShowLabels);
-end;
-
 procedure Tgoverlayform.UpdateGamesNavItemCaption;
 begin
   TSidebarNavHelper(FNavHelper).UpdateGamesNavItemCaption;
@@ -13987,10 +13975,12 @@ begin
   FreeOnTerminate := False; // caller waits for finish, then frees
   FFailedFiles := TStringList.Create;
   FFailedFiles.Duplicates := dupIgnore;
+  FProgressMapper := TWeightedProgressMapper.Create;
 end;
 
 destructor TStartupDownloadThread.Destroy;
 begin
+  FProgressMapper.Free;
   FFailedFiles.Free;
   inherited Destroy;
 end;
@@ -14014,8 +14004,11 @@ end;
 procedure TStartupDownloadThread.OnDownloadProgress(APercent: Integer; const AStatus: string);
 begin
   if Terminated then Exit;
-  FPercent := APercent;
-  FStatus  := AStatus;
+  if FProgressMapper.Active then
+    FPercent := FProgressMapper.MapProgress(APercent)
+  else
+    FPercent := APercent;
+  FStatus := AStatus;
   Synchronize(@DoUpdateSplash);
 end;
 
@@ -14049,6 +14042,29 @@ begin
 end;
 
 procedure TStartupDownloadThread.Execute;
+type
+  TStartupStepKind = (
+    skOptiScalerStable,
+    skOptiScalerEdge,
+    skOptiPatcher,
+    skFsr4,
+    skDlssEnablerStable,
+    skDlssEnablerEdge,
+    skHelixSR,
+    skVkSumi,
+    skReShade,
+    skVkBasalt,
+    skVkPost,
+    skSharedShaders,
+    skMako,
+    skLsfgVk,
+    skAfmf,
+    skVkNemu,
+    skDlssNrRdna3,
+    skDlssNrRdna4,
+    skDlssNr32Rdna3,
+    skDlssNr32Rdna4
+  );
 var
   IsTestEnv: Boolean;
   NeedOptiStable, NeedOptiEdge, NeedOptiPatcher: Boolean;
@@ -14056,6 +14072,23 @@ var
   NeedHelixSR, NeedDlssNrRdna3, NeedDlssNrRdna4: Boolean;
   NeedReShade, NeedVkSumi, NeedVkPost, NeedVkNemu: Boolean;
   NeedMako, NeedLsfgVk, NeedAfmf: Boolean;
+  OptiDir, DlssEnablerDir, FsrBase, ReShadeBin: string;
+  MissingOptiCore: Boolean;
+  Steps: array of TStartupStepKind;
+  Weights: array of Integer;
+  i: Integer;
+
+  procedure AddStep(AKind: TStartupStepKind; AWeight: Integer);
+  var
+    Idx: Integer;
+  begin
+    Idx := Length(Steps);
+    SetLength(Steps, Idx + 1);
+    SetLength(Weights, Idx + 1);
+    Steps[Idx] := AKind;
+    Weights[Idx] := AWeight;
+  end;
+
 begin
   try
     SanitizeImplicitVulkanLayers;
@@ -14138,77 +14171,164 @@ begin
       NeedMako or NeedLsfgVk or NeedAfmf;
     if not FNeedsDownload then Exit;
 
+    // Collect only pending steps so already-installed, up-to-date modules
+    // do not consume empty slices of the monotonic 0..98% progress bar.
+    Steps := nil;
+    Weights := nil;
+
+    OptiDir := IncludeTrailingPathDelimiter(GetBGModOriginalPath);
+    DlssEnablerDir := IncludeTrailingPathDelimiter(GetDlssEnablerPath(True));
+    FsrBase := IncludeTrailingPathDelimiter(GetFSR4BasePath);
+    ReShadeBin := IncludeTrailingPathDelimiter(GetReShadeBinPath);
+
     if TConfigManager.IsModuleEnabled(MODULE_OPTISCALER) then
     begin
-      CheckAndInstallOptiScaler(GetFGModPath, True, @OnDownloadProgress, FFailedFiles, NeedOptiStable);   // Stable channel (0% - 30%)
+      MissingOptiCore :=
+        (not FileExists(OptiDir + 'OptiScaler.dll')) or
+        (not FileExists(OptiDir + 'amd_fidelityfx_upscaler_dx12.dll')) or
+        (not FileExists(OptiDir + 'nvngx_dlss.dll')) or
+        (not FileExists(OptiDir + 'nvngx_dlssd.dll')) or
+        (not FileExists(OptiDir + 'nvngx_dlssg.dll')) or
+        (not FileExists(OptiDir + 'dlssg_to_fsr3_amd_is_better.dll')) or
+        (not FileExists(OptiDir + 'fakenvapi.dll'));
+
+      if NeedOptiStable or MissingOptiCore then
+        AddStep(skOptiScalerStable, 20);
       if NeedOptiEdge then
-        CheckAndInstallOptiScaler(GetFGModPath, False, @OnDownloadProgress, FFailedFiles, True);          // Edge channel (if installed)
-      CheckAndInstallOptiPatcher(False, @OnDownloadProgress, FFailedFiles);                               // OptiPatcher ASI plugin
-      CheckAndInstallFsr4(NeedOptiStable, @OnDownloadProgress, FFailedFiles);                             // Central FSR4 builds (30% - 40%)
+        AddStep(skOptiScalerEdge, 20);
+      if NeedOptiPatcher or
+         ((not FileExists(OptiDir + 'plugins' + PathDelim + 'OptiPatcher.asi')) and
+          (not FileExists(IncludeTrailingPathDelimiter(GetGOverlayDataDir) + 'optiscaler' + PathDelim + 'plugins' + PathDelim + 'OptiPatcher.asi'))) then
+        AddStep(skOptiPatcher, 2);
+      if NeedOptiStable or
+         (not FileExists(FsrBase + 'Latest' + PathDelim + 'amd_fidelityfx_upscaler_dx12.dll')) or
+         (not HasAnyFSR4VersionBuild(FsrBase)) then
+        AddStep(skFsr4, 14);
     end;
 
     if TConfigManager.IsModuleEnabled(MODULE_DLSSENABLER) then
     begin
-      CheckAndInstallDlssEnabler(True, NeedDlssEnablerStable, @OnDownloadProgress, FFailedFiles);         // Stable channel (40% - 55%)
+      if NeedDlssEnablerStable or (not FileExists(DlssEnablerDir + 'version.dll')) then
+        AddStep(skDlssEnablerStable, 16);
       if NeedDlssEnablerEdge then
-        CheckAndInstallDlssEnabler(False, True, @OnDownloadProgress, FFailedFiles);                       // Edge channel (if installed)
+        AddStep(skDlssEnablerEdge, 16);
     end;
 
-    if TConfigManager.IsModuleEnabled(MODULE_HELIXSR) then
-      CheckAndInstallHelixSR(NeedHelixSR, @OnDownloadProgress, FFailedFiles);                             // HelixSR runtime (OptiScaler & DLSS Model E)
+    if TConfigManager.IsModuleEnabled(MODULE_HELIXSR) and
+       (NeedHelixSR or (not FileExists(GetHelixSRDx12DllPath(GetBGModOriginalHelixSRPath)))) then
+      AddStep(skHelixSR, 16);
 
-    if TConfigManager.IsModuleEnabled(MODULE_VKSUMI) then
-      CheckAndInstallVkSumi(False, @OnDownloadProgress);                                                  // vkSumi layer (55% - 68%)
+    if TConfigManager.IsModuleEnabled(MODULE_VKSUMI) and
+       (NeedVkSumi or (not IsVkSumiInstalled)) then
+      AddStep(skVkSumi, 3);
 
-    if TConfigManager.IsModuleEnabled(MODULE_RESHADE) then
-      CheckAndInstallReShade(NeedReShade, @OnDownloadProgress, FFailedFiles);                             // ReShade runtime (90% - 95%)
+    if TConfigManager.IsModuleEnabled(MODULE_RESHADE) and
+       (NeedReShade or
+        (not FileExists(ReShadeBin + 'ReShade64.dll')) or
+        (not FileExists(ReShadeBin + 'ReShade32.dll'))) then
+      AddStep(skReShade, 6);
 
-    if TConfigManager.IsModuleEnabled(MODULE_VKBASALT) then
-      CheckAndInstallVkBasalt(False, @OnDownloadProgress);                                                // vkBasalt runtime (64-bit/32-bit layers)
+    if TConfigManager.IsModuleEnabled(MODULE_VKBASALT) and (not IsVkBasaltInstalled) then
+      AddStep(skVkBasalt, 4);
 
-    if (not IsTestEnv) and TConfigManager.IsModuleEnabled(MODULE_VKPOST) then
-      CheckAndInstallVkPost(False, @OnDownloadProgress);                                                  // vkPost Vulkan/OpenGL layer
+    if (not IsTestEnv) and TConfigManager.IsModuleEnabled(MODULE_VKPOST) and
+       (NeedVkPost or (not IsVkPostInstalled)) then
+      AddStep(skVkPost, 5);
 
-    if TConfigManager.IsModuleEnabled(MODULE_RESHADE) or
-       TConfigManager.IsModuleEnabled(MODULE_VKBASALT) or
-       TConfigManager.IsModuleEnabled(MODULE_VKPOST) then
-      CheckAndInstallSharedReShadeShaders(False, @OnDownloadProgress, FFailedFiles);                      // Shared 5-pack ReShade shaders
+    if (TConfigManager.IsModuleEnabled(MODULE_RESHADE) or
+        TConfigManager.IsModuleEnabled(MODULE_VKBASALT) or
+        TConfigManager.IsModuleEnabled(MODULE_VKPOST)) and
+       (not AreSharedReShadeShadersInstalled) then
+      AddStep(skSharedShaders, 14);
 
-    if TConfigManager.IsModuleEnabled(MODULE_MAKO) then
-      CheckAndInstallMako(NeedMako, @OnDownloadProgress);                                                 // MAKO layer (68% - 78%)
+    if TConfigManager.IsModuleEnabled(MODULE_MAKO) and
+       (NeedMako or (not IsMakoInstalled)) then
+      AddStep(skMako, 5);
 
-    if TConfigManager.IsModuleEnabled(MODULE_LSFGVK) then
-      CheckAndInstallLsfgVk(NeedLsfgVk, @OnDownloadProgress);                                             // lsfg-vk layer (78% - 88%)
+    if TConfigManager.IsModuleEnabled(MODULE_LSFGVK) and
+       (NeedLsfgVk or (not IsLsfgVkInstalled)) then
+      AddStep(skLsfgVk, 5);
 
-    if TConfigManager.IsModuleEnabled(MODULE_AFMF) then
-      CheckAndInstallAfmf(NeedAfmf, @OnDownloadProgress);                                                 // afmf-linux layer (88% - 90%)
+    if TConfigManager.IsModuleEnabled(MODULE_AFMF) and
+       (NeedAfmf or (not IsAfmfInstalled)) then
+      AddStep(skAfmf, 5);
 
-    if (not IsTestEnv) and TConfigManager.IsModuleEnabled(MODULE_VKNEMU) then
-      CheckAndInstallVkNemu(False, @OnDownloadProgress);                                                  // vkNemu idle frame limiter layer
+    if (not IsTestEnv) and TConfigManager.IsModuleEnabled(MODULE_VKNEMU) and
+       (NeedVkNemu or (not IsVkNemuInstalled)) then
+      AddStep(skVkNemu, 3);
 
-    // DLSS-NR auto-update for installed architectures (RDNA3 / RDNA4)
     if not IsTestEnv then
     begin
       if NeedDlssNrRdna3 then
-        CheckAndInstallDlssNr('rdna3', True, @OnDownloadProgress, FFailedFiles);
+        AddStep(skDlssNrRdna3, 14);
       if NeedDlssNrRdna4 then
-        CheckAndInstallDlssNr('rdna4', True, @OnDownloadProgress, FFailedFiles);
+        AddStep(skDlssNrRdna4, 14);
 
-      // DLSS-NR's 32-bit runtime (ReShade route for 32-bit DirectX 8/9 games) for
-      // users who extracted the model before GOverlay downloaded it with the model.
       if IsDlssNrModelReady then
       begin
-        // Best effort, no failure notice: only 32-bit DirectX 8/9 games need it,
-        // and bgmod says in their log when it is missing.
-        if IsDlssNrInstalled('rdna3') then
+        if (IsDlssNrInstalled('rdna3') or NeedDlssNrRdna3) and
+           (NeedDlssNrRdna3 or (not IsDlssNr32Installed('rdna3'))) then
+          AddStep(skDlssNr32Rdna3, 6);
+        if (IsDlssNrInstalled('rdna4') or NeedDlssNrRdna4) and
+           (NeedDlssNrRdna4 or (not IsDlssNr32Installed('rdna4'))) then
+          AddStep(skDlssNr32Rdna4, 6);
+      end;
+    end;
+
+    FProgressMapper.Init(Weights, 98);
+
+    for i := 0 to High(Steps) do
+    begin
+      if Terminated then Break;
+      FProgressMapper.BeginStep(i);
+      case Steps[i] of
+        skOptiScalerStable:
+          CheckAndInstallOptiScaler(GetFGModPath, True, @OnDownloadProgress, FFailedFiles, NeedOptiStable);
+        skOptiScalerEdge:
+          CheckAndInstallOptiScaler(GetFGModPath, False, @OnDownloadProgress, FFailedFiles, True);
+        skOptiPatcher:
+          CheckAndInstallOptiPatcher(False, @OnDownloadProgress, FFailedFiles);
+        skFsr4:
+          CheckAndInstallFsr4(NeedOptiStable, @OnDownloadProgress, FFailedFiles);
+        skDlssEnablerStable:
+          CheckAndInstallDlssEnabler(True, NeedDlssEnablerStable, @OnDownloadProgress, FFailedFiles);
+        skDlssEnablerEdge:
+          CheckAndInstallDlssEnabler(False, True, @OnDownloadProgress, FFailedFiles);
+        skHelixSR:
+          CheckAndInstallHelixSR(NeedHelixSR, @OnDownloadProgress, FFailedFiles);
+        skVkSumi:
+          CheckAndInstallVkSumi(False, @OnDownloadProgress);
+        skReShade:
+          CheckAndInstallReShade(NeedReShade, @OnDownloadProgress, FFailedFiles);
+        skVkBasalt:
+          CheckAndInstallVkBasalt(False, @OnDownloadProgress);
+        skVkPost:
+          CheckAndInstallVkPost(False, @OnDownloadProgress);
+        skSharedShaders:
+          CheckAndInstallSharedReShadeShaders(False, @OnDownloadProgress, FFailedFiles);
+        skMako:
+          CheckAndInstallMako(NeedMako, @OnDownloadProgress);
+        skLsfgVk:
+          CheckAndInstallLsfgVk(NeedLsfgVk, @OnDownloadProgress);
+        skAfmf:
+          CheckAndInstallAfmf(NeedAfmf, @OnDownloadProgress);
+        skVkNemu:
+          CheckAndInstallVkNemu(False, @OnDownloadProgress);
+        skDlssNrRdna3:
+          CheckAndInstallDlssNr('rdna3', True, @OnDownloadProgress, FFailedFiles);
+        skDlssNrRdna4:
+          CheckAndInstallDlssNr('rdna4', True, @OnDownloadProgress, FFailedFiles);
+        skDlssNr32Rdna3:
           CheckAndInstallDlssNr32('rdna3', NeedDlssNrRdna3, @OnDownloadProgress);
-        if IsDlssNrInstalled('rdna4') then
+        skDlssNr32Rdna4:
           CheckAndInstallDlssNr32('rdna4', NeedDlssNrRdna4, @OnDownloadProgress);
       end;
+      FProgressMapper.CompleteStep;
     end;
 
     CleanupUnsolicitedDesktopFiles;
 
+    FProgressMapper.Deactivate;
     OnDownloadProgress(100, 'Finishing setup...');
   except
     on E: Exception do

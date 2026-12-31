@@ -102,9 +102,22 @@ type
     RemoteControl: Boolean;
     ShaderCache: Boolean;
     CrashGuard: Boolean;
+    MenuBlocksGame: Boolean;
     BypassApps: string;
     Bypass: Boolean;
     DesktopEffects: string;
+    // Upscaling Wayland & Performance Mode (v1.4.0)
+    OutputResolution: string;
+    PerformanceTarget: Integer;
+    PerformanceKeep: string;
+    DepthBeforeClear: Boolean;
+    // HUD Protection (v1.4.0)
+    HudEnabled: Boolean;
+    HudDetect: Boolean;
+    HudSensitivity: Double;
+    HudShow: Boolean;
+    HudAreas: string;
+    HudExceptAreas: string;
     // Display HDR & Color Profile
     HdrScreenPeak: Integer; // 100..10000
     HdrScreenPaperWhite: Integer; // 80..500
@@ -1265,7 +1278,8 @@ begin
             SameText(AName, 'vignette') or SameText(AName, 'nis') or
             SameText(AName, 'cmaa2') or SameText(AName, 'taa') or
             SameText(AName, 'colorblind') or SameText(AName, 'autohdr') or
-            SameText(AName, 'hdrtonemap') or SameText(AName, 'screenprofile');
+            SameText(AName, 'hdrtonemap') or SameText(AName, 'screenprofile') or
+            SameText(AName, 'hud');
 end;
 
 function VkPostFxEffectKey(const ABaseName: string): string;
@@ -1326,6 +1340,17 @@ begin
   S.RemoteControl := True;
   S.ShaderCache := True;
   S.CrashGuard := True;
+  S.MenuBlocksGame := True;
+  S.OutputResolution := '';
+  S.PerformanceTarget := 0;
+  S.PerformanceKeep := '';
+  S.DepthBeforeClear := True;
+  S.HudEnabled := False;
+  S.HudDetect := True;
+  S.HudSensitivity := 0.5;
+  S.HudShow := False;
+  S.HudAreas := '';
+  S.HudExceptAreas := '';
   S.Bypass := False;
   S.DesktopEffects := '';
   // Display HDR & Color Profile
@@ -1603,6 +1628,11 @@ begin
         if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
         EffectsLine := EffectsLine + 'autohdr';
       end;
+      if Settings.HudEnabled then
+      begin
+        if EffectsLine <> '' then EffectsLine := EffectsLine + ':';
+        EffectsLine := EffectsLine + 'hud';
+      end;
       if Assigned(Settings.ReshadeEffects) then
       begin
         for i := 0 to Settings.ReshadeEffects.Count - 1 do
@@ -1699,8 +1729,16 @@ begin
       Lines.Add('renderScale = ' + FloatToStrF(Settings.RenderScale, ffFixed, 4, 2, FS));
       if Trim(Settings.RenderResolution) <> '' then
         Lines.Add('renderResolution = ' + Trim(Settings.RenderResolution));
+      if Trim(Settings.OutputResolution) <> '' then
+        Lines.Add('outputResolution = ' + Trim(Settings.OutputResolution));
       Lines.Add('upscaleSharpness = ' + FloatToStrF(Settings.UpscaleSharpness, ffFixed, 4, 2, FS));
-    end;
+    end
+    else if Trim(Settings.OutputResolution) <> '' then
+      Lines.Add('outputResolution = ' + Trim(Settings.OutputResolution));
+    if Settings.PerformanceTarget > 0 then
+      Lines.Add('performanceTarget = ' + IntToStr(Settings.PerformanceTarget));
+    if Trim(Settings.PerformanceKeep) <> '' then
+      Lines.Add('performanceKeep = ' + Trim(Settings.PerformanceKeep));
     if (Trim(Settings.FrameGeneration) <> '') and (not SameText(Trim(Settings.FrameGeneration), 'off')) then
     begin
       Lines.Add('frameGeneration = ' + LowerCase(Trim(Settings.FrameGeneration)));
@@ -1737,6 +1775,8 @@ begin
       Lines.Add('language = ' + LowerCase(Trim(Settings.Language)));
     Lines.Add('remoteControl = ' + VkPostBoolStr(Settings.RemoteControl));
     Lines.Add('crashGuard = ' + VkPostBoolStr(Settings.CrashGuard));
+    if not Settings.MenuBlocksGame then
+      Lines.Add('menuBlocksGame = off');
     if Trim(Settings.BypassApps) <> '' then
       Lines.Add('bypassApps = ' + Trim(Settings.BypassApps));
     if Settings.Bypass then
@@ -1758,11 +1798,32 @@ begin
     // Depth Capture
     Lines.Add('depthCapture = ' + VkPostBoolStr(Settings.DepthCapture));
     Lines.Add('depthCaptureLive = ' + VkPostBoolStr(Settings.DepthCaptureLive));
+    if not Settings.DepthBeforeClear then
+      Lines.Add('depthBeforeClear = off');
     Lines.Add('depthInputIsUpsideDown = ' + VkPostBoolIntStr(Settings.DepthInputIsUpsideDown));
     Lines.Add('depthInputIsReverse = ' + VkPostBoolIntStr(Settings.DepthInputIsReverse));
     Lines.Add('depthInputIsLogarithmic = ' + VkPostBoolIntStr(Settings.DepthInputIsLogarithmic));
     Lines.Add('depthMultiplier = ' + FloatToStrF(Settings.DepthMultiplier, ffFixed, 5, 2, FS));
     Lines.Add('depthLinearizationFarPlane = ' + FloatToStrF(Settings.DepthLinearizationFarPlane, ffFixed, 6, 1, FS));
+    // HUD Protection (v1.4.0)
+    if Settings.HudEnabled or (not Settings.HudDetect) or
+       (Abs(Settings.HudSensitivity - 0.5) > 0.005) or Settings.HudShow or
+       (Trim(Settings.HudAreas) <> '') or (Trim(Settings.HudExceptAreas) <> '') then
+    begin
+      Lines.Add('');
+      if not Settings.HudDetect then
+        Lines.Add('hudDetect = off')
+      else if Settings.HudEnabled then
+        Lines.Add('hudDetect = on');
+      if Settings.HudEnabled or (Abs(Settings.HudSensitivity - 0.5) > 0.005) then
+        Lines.Add('hudSensitivity = ' + FloatToStrF(Settings.HudSensitivity, ffFixed, 4, 2, FS));
+      if Settings.HudShow then
+        Lines.Add('hudShow = on');
+      if Trim(Settings.HudAreas) <> '' then
+        Lines.Add('hudAreas = ' + Trim(Settings.HudAreas));
+      if Trim(Settings.HudExceptAreas) <> '' then
+        Lines.Add('hudExceptAreas = ' + Trim(Settings.HudExceptAreas));
+    end;
     Lines.Add('');
 
     // CAS
@@ -2093,7 +2154,8 @@ begin
           else if SameText(TokTrim, 'hdrtonemap') then Settings.HdrTonemapEnabled := True
           else if SameText(TokTrim, 'grain') then Settings.GrainEnabled := True
           else if SameText(TokTrim, 'vignette') then Settings.VignetteEnabled := True
-          else if SameText(TokTrim, 'lut') then Settings.LutEnabled := True;
+          else if SameText(TokTrim, 'lut') then Settings.LutEnabled := True
+          else if SameText(TokTrim, 'hud') then Settings.HudEnabled := True;
         end;
       end
       else if LowerKey = 'togglekey' then Settings.ToggleKey := ValUnq
@@ -2127,6 +2189,9 @@ begin
       else if LowerKey = 'upscale' then Settings.Upscale := LowerCase(ValUnq)
       else if LowerKey = 'renderscale' then Settings.RenderScale := StrToFloatDef(ValUnq, 0.75, FS)
       else if LowerKey = 'renderresolution' then Settings.RenderResolution := ValUnq
+      else if LowerKey = 'outputresolution' then Settings.OutputResolution := ValUnq
+      else if LowerKey = 'performancetarget' then Settings.PerformanceTarget := StrToIntDef(ValUnq, 0)
+      else if LowerKey = 'performancekeep' then Settings.PerformanceKeep := ValUnq
       else if LowerKey = 'upscalesharpness' then Settings.UpscaleSharpness := StrToFloatDef(ValUnq, 0.8, FS)
       else if LowerKey = 'framegeneration' then Settings.FrameGeneration := LowerCase(ValUnq)
       else if LowerKey = 'framegenerationmax' then Settings.FrameGenerationMax := StrToIntDef(ValUnq, 4)
@@ -2147,6 +2212,12 @@ begin
       else if LowerKey = 'remotecontrol' then Settings.RemoteControl := VkPostParseBool(ValUnq, True)
       else if LowerKey = 'shadercache' then Settings.ShaderCache := VkPostParseBool(ValUnq, True)
       else if LowerKey = 'crashguard' then Settings.CrashGuard := VkPostParseBool(ValUnq, True)
+      else if LowerKey = 'menublocksgame' then Settings.MenuBlocksGame := VkPostParseBool(ValUnq, True)
+      else if LowerKey = 'huddetect' then Settings.HudDetect := VkPostParseBool(ValUnq, True)
+      else if LowerKey = 'hudsensitivity' then Settings.HudSensitivity := StrToFloatDef(ValUnq, 0.5, FS)
+      else if LowerKey = 'hudshow' then Settings.HudShow := VkPostParseBool(ValUnq, False)
+      else if LowerKey = 'hudareas' then Settings.HudAreas := ValUnq
+      else if LowerKey = 'hudexceptareas' then Settings.HudExceptAreas := ValUnq
       else if LowerKey = 'bypassapps' then Settings.BypassApps := ValUnq
       else if LowerKey = 'bypass' then Settings.Bypass := VkPostParseBool(ValUnq, False)
       else if LowerKey = 'desktopeffects' then Settings.DesktopEffects := ValUnq
@@ -2156,6 +2227,7 @@ begin
       else if LowerKey = 'screenprofilecurves' then Settings.ScreenProfileCurves := VkPostParseBool(ValUnq, True)
       else if LowerKey = 'depthcapture' then Settings.DepthCapture := VkPostParseBool(ValUnq, False)
       else if LowerKey = 'depthcapturelive' then Settings.DepthCaptureLive := VkPostParseBool(ValUnq, True)
+      else if LowerKey = 'depthbeforeclear' then Settings.DepthBeforeClear := VkPostParseBool(ValUnq, True)
       else if LowerKey = 'depthinputisupsidedown' then Settings.DepthInputIsUpsideDown := VkPostParseBool(ValUnq, False)
       else if LowerKey = 'depthinputisreverse' then Settings.DepthInputIsReverse := VkPostParseBool(ValUnq, False)
       else if LowerKey = 'depthinputislogarithmic' then Settings.DepthInputIsLogarithmic := VkPostParseBool(ValUnq, False)

@@ -2622,11 +2622,7 @@ begin
 
   // Verify all tools are disabled in UI
   for i := 0 to 3 do
-  begin
     AssertFalse(Format('Nav tool %d disabled in FNavToolEnabled', [i]), goverlayform.FNavToolEnabled[i]);
-    if Assigned(goverlayform.FNavStatusDots[i]) then
-      AssertFalse(Format('Nav tool %d status dot hidden (OFF)', [i]), goverlayform.FNavStatusDots[i].Visible);
-  end;
 
   // Verify written to disk in bgmod.conf
   AssertTrue('Global bgmod.conf exists', FileExists(GlobalConfPath));
@@ -2646,11 +2642,7 @@ begin
 
   // Verify all tools remain disabled after 2nd launch
   for i := 0 to 3 do
-  begin
     AssertFalse(Format('Nav tool %d remains disabled on 2nd launch', [i]), goverlayform.FNavToolEnabled[i]);
-    if Assigned(goverlayform.FNavStatusDots[i]) then
-      AssertFalse(Format('Nav tool %d status dot hidden (OFF) on 2nd launch', [i]), goverlayform.FNavStatusDots[i].Visible);
-  end;
 
   // Verify bgmod.conf was not overwritten with defaults
   Ini := TIniFile.Create(GlobalConfPath);
@@ -2669,18 +2661,12 @@ begin
 
   // Verify all tools remain disabled after 3rd launch
   for i := 0 to 3 do
-  begin
     AssertFalse(Format('Nav tool %d remains disabled on 3rd launch', [i]), goverlayform.FNavToolEnabled[i]);
-    if Assigned(goverlayform.FNavStatusDots[i]) then
-      AssertFalse(Format('Nav tool %d status dot hidden (OFF) on 3rd launch', [i]), goverlayform.FNavStatusDots[i].Visible);
-  end;
 
   // 4. Navigate to MangoHud tab and verify GOVERLAY_MANGOHUD is NOT reverted to 1
   goverlayform.mangohudLabelClick(nil);
 
   AssertFalse('MangoHud remains disabled in FNavToolEnabled after navigating to MangoHud tab', goverlayform.FNavToolEnabled[0]);
-  if Assigned(goverlayform.FNavStatusDots[0]) then
-    AssertFalse('MangoHud status dot is still hidden (OFF)', goverlayform.FNavStatusDots[0].Visible);
 
   Ini := TIniFile.Create(GlobalConfPath);
   try
@@ -6932,12 +6918,8 @@ begin
 end;
 
 procedure TGoverlayGuiTests.TestHomeTabHidesToggles;
-var
-  i: Integer;
 begin
   goverlayform.ShowHomeTab(nil);
-  for i := 0 to 3 do
-    AssertTrue(Format('Status dot %d exists', [i]), Assigned(goverlayform.FNavStatusDots[i]));
   AssertFalse('Dock is NOT visible on Home tab', goverlayform.FFADock.Visible);
 end;
 
@@ -11358,14 +11340,13 @@ begin
     goverlayform.FActiveGameName := '';
     for i := 0 to 3 do
     begin
-      AssertTrue('Sidebar status dot exists', Assigned(goverlayform.FNavStatusDots[i]));
-      goverlayform.FNavToolEnabled[i] := False;
-      goverlayform.UpdateNavStatusDots(True);
-      AssertFalse(Format('Status dot %d hidden when tool disabled', [i]), goverlayform.FNavStatusDots[i].Visible);
+      goverlayform.SetGameToolEnabled('', i, False);
+      goverlayform.LoadGameToggleStates;
+      AssertFalse(Format('Tool %d disabled after SetGameToolEnabled(False)', [i]), goverlayform.FNavToolEnabled[i]);
 
-      goverlayform.FNavToolEnabled[i] := True;
-      goverlayform.UpdateNavStatusDots(True);
-      AssertTrue(Format('Status dot %d visible when tool enabled', [i]), goverlayform.FNavStatusDots[i].Visible);
+      goverlayform.SetGameToolEnabled('', i, True);
+      goverlayform.LoadGameToggleStates;
+      AssertTrue(Format('Tool %d enabled after SetGameToolEnabled(True)', [i]), goverlayform.FNavToolEnabled[i]);
     end;
   finally
     goverlayform.FActiveGameName := OldActiveGameName;

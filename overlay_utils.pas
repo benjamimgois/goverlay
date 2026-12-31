@@ -5,7 +5,7 @@ unit overlay_utils;
 interface
 
 uses
-  Classes, SysUtils, StdCtrls, Graphics, Types, FileUtil, StrUtils, process, LCLType,
+  Classes, SysUtils, Math, StdCtrls, Graphics, Types, FileUtil, StrUtils, process, LCLType,
   systemdetector, apputils;
 
 var
@@ -33,6 +33,37 @@ procedure ListarFontesNoDiretorio(ComboBox: TComboBox);
 procedure ListFontDirectories(out Dirs: TStringList);
 
 procedure GetNetworkInterfaces(ComboBox: TComboBox);
+
+type
+  { TWeightedProgressMapper - maps arbitrary per-step raw percentages (0..100)
+    into contiguous, weighted, strictly monotonic global slices across 0..MaxPercent }
+  TWeightedProgressMapper = class(TObject)
+  private
+    FWeights: array of Integer;
+    FSliceStarts: array of Integer;
+    FSliceEnds: array of Integer;
+    FStepCount: Integer;
+    FCurrentStep: Integer;
+    FLastPercent: Integer;
+    FMaxPercent: Integer;
+    FActive: Boolean;
+    function GetSliceStart(AIndex: Integer): Integer;
+    function GetSliceEnd(AIndex: Integer): Integer;
+  public
+    constructor Create;
+    procedure Init(const AWeights: array of Integer; AMaxPercent: Integer = 98);
+    procedure BeginStep(AStepIndex: Integer);
+    function MapProgress(ARawPercent: Integer): Integer;
+    function CompleteStep: Integer;
+    function FormatStatus(const AStatus: string): string;
+    procedure Deactivate;
+    property Active: Boolean read FActive;
+    property StepCount: Integer read FStepCount;
+    property CurrentStep: Integer read FCurrentStep;
+    property LastPercent: Integer read FLastPercent;
+    property SliceStart[AIndex: Integer]: Integer read GetSliceStart;
+    property SliceEnd[AIndex: Integer]: Integer read GetSliceEnd;
+  end;
 
 implementation
 
@@ -429,6 +460,133 @@ begin
   finally
     Interfaces.Free;
   end;
+end;
+
+{ TWeightedProgressMapper }
+
+constructor TWeightedProgressMapper.Create;
+begin
+  inherited Create;
+  FStepCount := 0;
+  FCurrentStep := -1;
+  FLastPercent := 0;
+  FMaxPercent := 98;
+  FActive := False;
+end;
+
+function TWeightedProgressMapper.GetSliceStart(AIndex: Integer): Integer;
+begin
+  if (AIndex >= 0) and (AIndex < FStepCount) then
+    Result := FSliceStarts[AIndex]
+  else
+    Result := 0;
+end;
+
+function TWeightedProgressMapper.GetSliceEnd(AIndex: Integer): Integer;
+begin
+  if (AIndex >= 0) and (AIndex < FStepCount) then
+    Result := FSliceEnds[AIndex]
+  else
+    Result := 0;
+end;
+
+procedure TWeightedProgressMapper.Init(const AWeights: array of Integer; AMaxPercent: Integer = 98);
+var
+  N, i, TotalWeight, CumWeight: Integer;
+begin
+  N := Length(AWeights);
+  if N = 0 then
+  begin
+    SetLength(FWeights, 0);
+    SetLength(FSliceStarts, 0);
+    SetLength(FSliceEnds, 0);
+    FStepCount := 0;
+    FCurrentStep := -1;
+    FLastPercent := 0;
+    FActive := False;
+    Exit;
+  end;
+
+  FMaxPercent := Max(1, Min(100, AMaxPercent));
+  SetLength(FWeights, N);
+  SetLength(FSliceStarts, N);
+  SetLength(FSliceEnds, N);
+
+  TotalWeight := 0;
+  for i := 0 to N - 1 do
+  begin
+    if AWeights[i] <= 0 then
+      FWeights[i] := 1
+    else
+      FWeights[i] := AWeights[i];
+    TotalWeight := TotalWeight + FWeights[i];
+  end;
+
+  CumWeight := 0;
+  for i := 0 to N - 1 do
+  begin
+    if i = 0 then
+      FSliceStarts[i] := 0
+    else
+      FSliceStarts[i] := FSliceEnds[i - 1];
+
+    CumWeight := CumWeight + FWeights[i];
+    if i = N - 1 then
+      FSliceEnds[i] := FMaxPercent
+    else
+      FSliceEnds[i] := Round((CumWeight / TotalWeight) * FMaxPercent);
+  end;
+
+  FStepCount := N;
+  FCurrentStep := -1;
+  FLastPercent := 0;
+  FActive := True;
+end;
+
+procedure TWeightedProgressMapper.BeginStep(AStepIndex: Integer);
+begin
+  if (not FActive) or (FStepCount <= 0) then Exit;
+  FCurrentStep := Max(0, Min(FStepCount - 1, AStepIndex));
+  FLastPercent := Max(FLastPercent, FSliceStarts[FCurrentStep]);
+end;
+
+function TWeightedProgressMapper.MapProgress(ARawPercent: Integer): Integer;
+var
+  ClampedRaw, Mapped: Integer;
+begin
+  ClampedRaw := Max(0, Min(100, ARawPercent));
+  if (not FActive) or (FCurrentStep < 0) or (FCurrentStep >= FStepCount) then
+  begin
+    FLastPercent := Max(FLastPercent, ClampedRaw);
+    Result := FLastPercent;
+    Exit;
+  end;
+
+  Mapped := FSliceStarts[FCurrentStep] +
+    Round((ClampedRaw / 100.0) * (FSliceEnds[FCurrentStep] - FSliceStarts[FCurrentStep]));
+  Mapped := Max(FLastPercent, Min(FSliceEnds[FCurrentStep], Mapped));
+  FLastPercent := Mapped;
+  Result := FLastPercent;
+end;
+
+function TWeightedProgressMapper.CompleteStep: Integer;
+begin
+  if FActive and (FCurrentStep >= 0) and (FCurrentStep < FStepCount) then
+    FLastPercent := Max(FLastPercent, FSliceEnds[FCurrentStep]);
+  Result := FLastPercent;
+end;
+
+function TWeightedProgressMapper.FormatStatus(const AStatus: string): string;
+begin
+  if FActive and (FStepCount > 0) and (FCurrentStep >= 0) then
+    Result := '(' + IntToStr(FCurrentStep + 1) + '/' + IntToStr(FStepCount) + ') ' + AStatus
+  else
+    Result := AStatus;
+end;
+
+procedure TWeightedProgressMapper.Deactivate;
+begin
+  FActive := False;
 end;
 
 initialization

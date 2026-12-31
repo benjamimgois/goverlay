@@ -1019,18 +1019,15 @@ begin
   CreateLibraryCard('MangoHud',
     'Real-time overlay for FPS, frametimes, GPU/CPU telemetry, VRAM, and power metrics.',
     FMangoCheck, True, True);
-  CreateLibraryCard('vkNemu',
-    'Vulkan idle frame limiter layer that caps FPS when input is idle or unfocused.',
-    FVkNemuCheck, False, TConfigManager.IsModuleEnabled(MODULE_VKNEMU, False));
   Inc(CardTop, 10);
 
   // Category 2: Post-Processing & Shaders
   CreateCategoryHeader('POST-PROCESSING AND SHADERS');
   CreateLibraryCard('vkBasalt',
-    'Vulkan post-processing layer for Native Linux & Proton games (CAS, FXAA, custom shaders).',
+    'Vulkan Post-processing layer for native linux and proton games',
     FVkBasaltCheck, False, TConfigManager.IsModuleEnabled(MODULE_VKBASALT, False));
   CreateLibraryCard('vkPost',
-    'Modern Vulkan, OpenGL & Proton post-processing layer (ReShade 6.9, Wayland, live reload).',
+    'Modern vulkan post-processing layer with Wayland support',
     FVkPostCheck, False, TConfigManager.IsModuleEnabled(MODULE_VKPOST, False));
   CreateLibraryCard('ReShade',
     'ReShade 64-bit runtime and shader packages for Windows / Proton games only.',
@@ -1043,25 +1040,28 @@ begin
   // Category 3: Upscaling Ecosystem
   CreateCategoryHeader('UPSCALING ECOSYSTEM');
   CreateLibraryCard('OptiScaler',
-    'Cross-vendor upscaling wrapper (XeSS, FSR2/FSR3/FSR4) with OptiPatcher.',
+    'Cross-vendor upscaling / framegen wrapper (DLSS / FSR / XeSS)',
     FOptiScalerCheck, False, TConfigManager.IsModuleEnabled(MODULE_OPTISCALER, False));
   CreateLibraryCard('DLSS Enabler',
-    'Translates in-game DLSS inputs to XeSS or FSR runtimes.',
+    'DLSS features on any DX12 compatible GPU',
     FDlssEnablerCheck, False, TConfigManager.IsModuleEnabled(MODULE_DLSSENABLER, False));
   CreateLibraryCard('HelixSR',
-    'Neural super-resolution model runtime and machine learning weights.',
+    'Runs DLSS and FSR networks as ordinary GPU compute shaders',
     FHelixSRCheck, False, TConfigManager.IsModuleEnabled(MODULE_HELIXSR, False));
+  CreateLibraryCard('vkNemu',
+    'Vulkan idle frame limiter layer that caps FPS when input is idle or unfocused.',
+    FVkNemuCheck, False, TConfigManager.IsModuleEnabled(MODULE_VKNEMU, False));
   Inc(CardTop, 10);
 
   // Category 4: Frame Generation & Motion
   CreateCategoryHeader('FRAME GENERATION AND MOTION');
-  CreateLibraryCard('Lossless Scaling (lsfg-vk)',
+  CreateLibraryCard('lsfg-vk',
     'Optical flow frame interpolation layer for Vulkan games.',
     FLsfgVkCheck, False, TConfigManager.IsModuleEnabled(MODULE_LSFGVK, False));
   CreateLibraryCard('MAKO',
     'High-performance Vulkan frame interpolation engine.',
     FMakoCheck, False, TConfigManager.IsModuleEnabled(MODULE_MAKO, False));
-  CreateLibraryCard('AFMF',
+  CreateLibraryCard('afmf-linux',
     'AMD Fluid Motion Frames Vulkan layer for Linux.',
     FAfmfCheck, False, TConfigManager.IsModuleEnabled(MODULE_AFMF, False));
 
