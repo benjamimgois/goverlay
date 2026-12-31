@@ -19,7 +19,7 @@ bgmod-splash: bgmod_splash_src/bgmod_splash.lpi bgmod_splash_src/bgmod_splash.lp
 	mkdir -p data/bgmod
 	cp bgmod-splash data/bgmod/bgmod-splash
 
-bgmod: bgmod.lpr tzguard.pas pe_utils.pas
+bgmod: bgmod.lpr tzguard.pas pe_utils.pas bgmod.conf
 	mkdir -p obj_bgmod
 	fpc -O3 -gl -FUobj_bgmod bgmod.lpr
 	mkdir -p data/bgmod

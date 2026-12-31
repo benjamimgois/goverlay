@@ -286,6 +286,7 @@ function InstallReShadeShaderPack(const APackName, ARepoUrl: string; AOnProgress
 function CheckAndInstallSharedReShadeShaders(AForce: Boolean = False; AOnProgress: TDownloadProgressProc = nil; AFailedFiles: TStrings = nil): Boolean;
 function CheckAndInstallVkBasalt(AForce: Boolean = False; AOnProgress: TDownloadProgressProc = nil): Boolean;
 function CheckAndInstallVkBasaltShaders(AForce: Boolean = False; AOnProgress: TDownloadProgressProc = nil; AFailedFiles: TStrings = nil): Boolean;
+procedure GetRegisteredUninstallModules(AList: TStrings);
 procedure UninstallUserModule(const AModuleName: string);
 procedure UninstallAllUserModules;
 function ParseOptiScalerManifestJson(const AJsonText: string;
@@ -11262,9 +11263,27 @@ begin
   end;
 end;
 
+procedure GetRegisteredUninstallModules(AList: TStrings);
+begin
+  if AList = nil then Exit;
+  AList.Clear;
+  AList.Add(MODULE_MANGOHUD);
+  AList.Add(MODULE_VKNEMU);
+  AList.Add(MODULE_VKBASALT);
+  AList.Add(MODULE_VKPOST);
+  AList.Add(MODULE_RESHADE);
+  AList.Add(MODULE_VKSUMI);
+  AList.Add(MODULE_OPTISCALER);
+  AList.Add(MODULE_DLSSENABLER);
+  AList.Add(MODULE_HELIXSR);
+  AList.Add(MODULE_LSFGVK);
+  AList.Add(MODULE_MAKO);
+  AList.Add(MODULE_AFMF);
+end;
+
 procedure UninstallUserModule(const AModuleName: string);
 var
-  HomeDir, UserLayerDir, XdgLayerDir, LocalShare, LocalLib, LocalLib32, LocalBin, GOverlayData: string;
+  HomeDir, UserLayerDir, XdgLayerDir, LocalShare, LocalLib, LocalLib32, LocalBin, GOverlayData, XdgCache: string;
 
   procedure SafeDeleteFile(const APath: string);
   begin
@@ -11287,6 +11306,14 @@ begin
   LocalLib32 := HomeDir + '.local/lib32/';
   LocalBin := HomeDir + '.local/bin/';
   GOverlayData := IncludeTrailingPathDelimiter(GetGOverlayDataPath);
+  XdgCache := Trim(GetEnvironmentVariable('XDG_CACHE_HOME'));
+
+  // MangoHud has no user-space Vulkan layer binary installed by GOverlay;
+  // its external configs are cleaned by CleanManagedExternalConfigs.
+  if (AModuleName = MODULE_MANGOHUD) or (AModuleName = 'ALL') then
+  begin
+    // Intentionally handled via CleanManagedExternalConfigs.
+  end;
 
   if (AModuleName = MODULE_AFMF) or (AModuleName = 'ALL') then
   begin
@@ -11313,6 +11340,7 @@ begin
     SafeDeleteFile(LocalLib + 'liblsfg-vk-layer.x86.so');
     SafeDeleteFile(LocalLib32 + 'liblsfg-vk-layer.so');
     SafeDeleteDir(LocalShare + 'lsfg-vk');
+    SafeDeleteFile(LocalShare + 'applications/lsfg-vk-ui.desktop');
   end;
 
   if (AModuleName = MODULE_MAKO) or (AModuleName = 'ALL') then
@@ -11338,6 +11366,8 @@ begin
     SafeDeleteDir(LocalShare + 'mako-render');
     SafeDeleteFile(LocalShare + 'applications/mako.desktop');
     SafeDeleteFile(LocalShare + 'applications/mako-renderer.desktop');
+    SafeDeleteFile(LocalShare + 'applications/MAKO.desktop');
+    SafeDeleteFile(LocalShare + 'applications/MAKO-Renderer.desktop');
     SafeDeleteFile(HomeDir + 'Desktop/mako.desktop');
   end;
 
@@ -11375,6 +11405,12 @@ begin
     SafeDeleteDir(GOverlayData + 'optiscaler-git');
     SafeDeleteFile(GOverlayData + 'optiscaler.zip');
     SafeDeleteFile(GOverlayData + 'version.txt');
+    SafeDeleteDir(LocalShare + 'goverlay/dlss-nr');
+    SafeDeleteDir(LocalShare + 'goverlay/dlss-nr32');
+    SafeDeleteDir(LocalShare + 'goverlay/dlss-nr-models');
+    SafeDeleteDir(GOverlayData + 'dlss-nr');
+    SafeDeleteDir(GOverlayData + 'dlss-nr32');
+    SafeDeleteDir(GOverlayData + 'dlss-nr-models');
   end;
 
   if (AModuleName = MODULE_DLSSENABLER) or (AModuleName = 'ALL') then
@@ -11416,15 +11452,20 @@ begin
 
   if (AModuleName = MODULE_VKPOST) or (AModuleName = 'ALL') then
   begin
+    SafeDeleteFile(UserLayerDir + 'vkPost.json');
     SafeDeleteFile(UserLayerDir + 'vkPost.x86_64.json');
     SafeDeleteFile(UserLayerDir + 'vkPost.x86.json');
     SafeDeleteFile(UserLayerDir + 'vkPost.aarch64.json');
+    SafeDeleteFile(XdgLayerDir + 'vkPost.json');
     SafeDeleteFile(XdgLayerDir + 'vkPost.x86_64.json');
     SafeDeleteFile(XdgLayerDir + 'vkPost.x86.json');
     SafeDeleteFile(XdgLayerDir + 'vkPost.aarch64.json');
     SafeDeleteDir(LocalLib + 'vkpost');
     SafeDeleteDir(LocalLib32 + 'vkpost');
     SafeDeleteDir(LocalLib + 'vkpost-gl');
+    SafeDeleteDir(HomeDir + '.cache/vkPost');
+    if XdgCache <> '' then
+      SafeDeleteDir(IncludeTrailingPathDelimiter(XdgCache) + 'vkPost');
     if FileExists(HomeDir + '.local/bin/vkpost') then
     begin
       try

@@ -543,6 +543,22 @@ function UpsertGamesIndexProfileState(const AGameName, AGamePath, ASource, ALaun
 function ExtractGpuMarketName(const ARawLspci: string): string;
 function IsDirectoryEmpty(const ADir: string): Boolean;
 function CleanDirectoryPreservingBackups(const ADir: string): Boolean;
+function CleanDirectoryWithPreservedBackups(const ADir: string; APreservedBackupDirs: TStrings): Boolean;
+procedure CleanManagedExternalConfigs;
+procedure ResolveGOverlayCleanupPaths(ADirs: TStrings);
+
+type
+  TGameCleanupTarget = record
+    GameKey: string;
+    GameDir: string;
+    ConfigDir: string;
+    BackupsDir: string;
+    LegacyBackupsDir: string;
+  end;
+  TGameCleanupTargetArray = array of TGameCleanupTarget;
+
+function CollectModifiedGameTargets(const ADataRoot: string; AKnownGameDirs: TStrings = nil): TGameCleanupTargetArray;
+function RestoreGameDirectoryWithUninstaller(const ATarget: TGameCleanupTarget; const AUninstallerBin: string; out AErrorMsg: string): Boolean;
 
 function IsVkSumiAtDefaults(const Positions: array of Integer): Boolean;
 function IsVkBasaltBuiltInEffect(const AName: string): Boolean;
@@ -596,10 +612,13 @@ implementation
 
 {$IFDEF UNIX}
 uses
-  BaseUnix;
+  BaseUnix, Process;
 
 function libc_realpath(path: PChar; resolved: PChar): PChar; cdecl; external 'c' name 'realpath';
 procedure libc_free(p: Pointer); cdecl; external 'c' name 'free';
+{$ELSE}
+uses
+  Process;
 {$ENDIF}
 
 function ExtractGpuMarketName(const ARawLspci: string): string;
@@ -1259,6 +1278,550 @@ begin
       Result := False;
     end;
   end;
+end;
+
+procedure CleanManagedExternalConfigs;
+  procedure RemoveIfExists(const AFilePath: string);
+  begin
+    if FileExists(AFilePath) then
+    begin
+      try
+        if not DeleteFile(AFilePath) then
+          WriteLn('[ClearConfig] Failed to remove external config: ', AFilePath);
+      except
+        on E: Exception do
+          WriteLn('[ClearConfig] ERROR removing external config ', AFilePath, ': ', E.Message);
+      end;
+    end;
+  end;
+  procedure RemoveDirIfExists(const ADirPath: string);
+  begin
+    if DirectoryExists(ADirPath) then
+    begin
+      try
+        if not DeleteDirectory(ADirPath, False) then
+          WriteLn('[ClearConfig] Failed to remove external cache dir: ', ADirPath);
+      except
+        on E: Exception do
+          WriteLn('[ClearConfig] ERROR removing external cache dir ', ADirPath, ': ', E.Message);
+      end;
+    end;
+  end;
+var
+  UserDir, XdgCache: string;
+begin
+  UserDir := IncludeTrailingPathDelimiter(GetUserDir);
+  RemoveIfExists(IncludeTrailingPathDelimiter(GetMangoHudConfigDir) + 'MangoHud.conf');
+  RemoveIfExists(IncludeTrailingPathDelimiter(GetMangoHudConfigDir) + 'MangoHud.yml');
+  RemoveIfExists(IncludeTrailingPathDelimiter(GetVkBasaltConfigDir) + 'vkBasalt.conf');
+  RemoveIfExists(IncludeTrailingPathDelimiter(GetVkPostConfigDir) + 'vkPost.conf');
+  RemoveIfExists(IncludeTrailingPathDelimiter(GetVkSumiConfigDir) + 'vkSumi.conf');
+  RemoveIfExists(IncludeTrailingPathDelimiter(GetUserConfigDir) + 'lsfg-vk' + PathDelim + 'conf.toml');
+  RemoveIfExists(UserDir + '.var/app/com.valvesoftware.Steam/config/MangoHud/MangoHud.conf');
+  RemoveIfExists(UserDir + '.var/app/com.valvesoftware.Steam/config/MangoHud/MangoHud.yml');
+  RemoveDirIfExists(UserDir + '.cache/vkPost');
+  XdgCache := Trim(GetEnvironmentVariable('XDG_CACHE_HOME'));
+  if XdgCache <> '' then
+    RemoveDirIfExists(IncludeTrailingPathDelimiter(XdgCache) + 'vkPost');
+  DisableMangoHudGlobally;
+end;
+
+function NormalizeDirForCompare(const APath: string): string;
+begin
+  Result := ExcludeTrailingPathDelimiter(Trim(APath));
+  if Result = '' then Exit;
+  Result := ExpandFileName(Result);
+end;
+
+function IsPathPreserved(const APath: string; APreservedBackupDirs: TStrings): Boolean;
+var
+  i: Integer;
+  NormPath, NormPreserved: string;
+begin
+  Result := False;
+  if (APreservedBackupDirs = nil) or (APreservedBackupDirs.Count = 0) then Exit;
+  NormPath := NormalizeDirForCompare(APath);
+  if NormPath = '' then Exit;
+  for i := 0 to APreservedBackupDirs.Count - 1 do
+  begin
+    NormPreserved := NormalizeDirForCompare(APreservedBackupDirs[i]);
+    if NormPreserved = '' then Continue;
+    if (NormPath = NormPreserved) or
+       (Pos(NormPreserved + PathDelim, NormPath) = 1) or
+       (Pos(NormPath + PathDelim, NormPreserved) = 1) then
+      Exit(True);
+  end;
+end;
+
+function CleanDirectoryWithPreservedBackups(const ADir: string; APreservedBackupDirs: TStrings): Boolean;
+var
+  SearchRec: TSearchRec;
+  ItemPath: string;
+  k: Integer;
+begin
+  Result := True;
+  if not DirectoryExists(ADir) then Exit;
+
+  if IsSymLinkPath(ADir) then
+  begin
+    if fpUnlink(PChar(ADir)) <> 0 then
+    begin
+      WriteLn('[ClearConfig] Failed to remove: ', ADir);
+      Result := False;
+    end;
+    Exit;
+  end;
+
+  if IsPathPreserved(ADir, APreservedBackupDirs) then
+  begin
+    // Preserve exact matching backup directory and its descendants untouched;
+    // only recurse if ADir is strictly an ancestor of a preserved path.
+    if APreservedBackupDirs <> nil then
+    begin
+      ItemPath := NormalizeDirForCompare(ADir);
+      for k := 0 to APreservedBackupDirs.Count - 1 do
+      begin
+        if NormalizeDirForCompare(APreservedBackupDirs[k]) = ItemPath then
+          Exit(True);
+      end;
+    end;
+  end;
+
+  if FindFirst(IncludeTrailingPathDelimiter(ADir) + '*', faAnyFile or FA_SYMLINK, SearchRec) = 0 then
+  begin
+    try
+      repeat
+        if (SearchRec.Name = '.') or (SearchRec.Name = '..') then
+          Continue;
+
+        ItemPath := IncludeTrailingPathDelimiter(ADir) + SearchRec.Name;
+
+        if IsSymLinkPath(ItemPath) then
+        begin
+          if fpUnlink(PChar(ItemPath)) <> 0 then
+          begin
+            WriteLn('[ClearConfig] Failed to remove: ', ItemPath);
+            Result := False;
+          end;
+        end
+        else if (SearchRec.Attr and faDirectory) <> 0 then
+        begin
+          if IsPathPreserved(ItemPath, APreservedBackupDirs) then
+          begin
+            if not CleanDirectoryWithPreservedBackups(ItemPath, APreservedBackupDirs) then
+              Result := False;
+          end
+          else
+          begin
+            if not CleanDirectoryWithPreservedBackups(ItemPath, nil) then
+              Result := False;
+          end;
+          if DirectoryExists(ItemPath) and IsDirectoryEmpty(ItemPath) then
+          begin
+            if not RemoveDir(ItemPath) then
+            begin
+              WriteLn('[ClearConfig] Failed to remove: ', ItemPath);
+              Result := False;
+            end;
+          end;
+        end
+        else
+        begin
+          if not DeleteFile(ItemPath) then
+          begin
+            WriteLn('[ClearConfig] Failed to remove: ', ItemPath);
+            Result := False;
+          end;
+        end;
+      until FindNext(SearchRec) <> 0;
+    finally
+      FindClose(SearchRec);
+    end;
+  end;
+
+  if DirectoryExists(ADir) and IsDirectoryEmpty(ADir) then
+  begin
+    if not RemoveDir(ADir) then
+    begin
+      WriteLn('[ClearConfig] Failed to remove: ', ADir);
+      Result := False;
+    end;
+  end;
+end;
+
+procedure ResolveGOverlayCleanupPaths(ADirs: TStrings);
+  procedure AddUniqueDir(const APath: string);
+  var
+    Norm: string;
+    i: Integer;
+  begin
+    Norm := ExcludeTrailingPathDelimiter(Trim(APath));
+    if Norm = '' then Exit;
+    for i := 0 to ADirs.Count - 1 do
+      if ExcludeTrailingPathDelimiter(ADirs[i]) = Norm then
+        Exit;
+    ADirs.Add(Norm);
+  end;
+var
+  UserDir: string;
+begin
+  if ADirs = nil then Exit;
+  ADirs.Clear;
+  UserDir := IncludeTrailingPathDelimiter(GetUserDir);
+
+  // Dynamic XDG / HOST_XDG paths
+  AddUniqueDir(GetGOverlayDataDir);
+  AddUniqueDir(GetGOverlayConfigDir);
+  AddUniqueDir(GetGOverlayCacheDir);
+
+  // Native defaults
+  AddUniqueDir(UserDir + '.local/share/goverlay');
+  AddUniqueDir(UserDir + '.config/goverlay');
+  AddUniqueDir(UserDir + '.cache/goverlay');
+
+  // Flatpak paths
+  AddUniqueDir(UserDir + '.var/app/io.github.benjamimgois.goverlay/data/goverlay');
+  AddUniqueDir(UserDir + '.var/app/io.github.benjamimgois.goverlay/config/goverlay');
+  AddUniqueDir(UserDir + '.var/app/io.github.benjamimgois.goverlay/cache/goverlay');
+end;
+
+function DirHasGOverlayMarkersShallow(const ADir: string; AMaxDepth: Integer = 2): Boolean;
+const
+  MARKER_FILES: array[0..6] of string = (
+    'goverlay.vars',
+    'OptiScaler.dll',
+    'OptiScaler.ini',
+    'dlssnr-amd-install.txt',
+    'bgmod-uninstaller',
+    'bgmod-uninstaller.sh',
+    'fgmod-uninstaller.sh'
+  );
+var
+  i: Integer;
+  Base: string;
+  SR: TSearchRec;
+begin
+  Result := False;
+  if (ADir = '') or (not DirectoryExists(ADir)) then Exit;
+  Base := IncludeTrailingPathDelimiter(ADir);
+  for i := Low(MARKER_FILES) to High(MARKER_FILES) do
+    if FileExists(Base + MARKER_FILES[i]) then
+      Exit(True);
+
+  if AMaxDepth <= 0 then Exit;
+  if FindFirst(Base + '*', faDirectory, SR) = 0 then
+  begin
+    try
+      repeat
+        if (SR.Name = '.') or (SR.Name = '..') then Continue;
+        if ((SR.Attr and faDirectory) <> 0) and (not IsIgnoredNonGameSubdir(SR.Name)) then
+        begin
+          if DirHasGOverlayMarkersShallow(Base + SR.Name, AMaxDepth - 1) then
+            Exit(True);
+        end;
+      until FindNext(SR) <> 0;
+    finally
+      FindClose(SR);
+    end;
+  end;
+end;
+
+function CollectModifiedGameTargets(const ADataRoot: string; AKnownGameDirs: TStrings = nil): TGameCleanupTargetArray;
+var
+  Targets: TGameCleanupTargetArray;
+  Root, GameCfgRoot, StateRoot, BackupsRoot: string;
+  SR: TSearchRec;
+  Ini: TIniFile;
+  CfgPath, CachePath, Key, DirVal, CandidateBackups, CandidateLegacy: string;
+  i, Idx: Integer;
+
+  function FindTarget(const AKey, ADir: string): Integer;
+  var
+    j: Integer;
+    NormDir: string;
+  begin
+    Result := -1;
+    NormDir := NormalizeDirForCompare(ADir);
+    for j := 0 to High(Targets) do
+    begin
+      if (NormDir <> '') and (Targets[j].GameDir <> '') and
+         (NormalizeDirForCompare(Targets[j].GameDir) = NormDir) then
+        Exit(j);
+      if (AKey <> '') and (Targets[j].GameKey <> '') and
+         SameText(Targets[j].GameKey, AKey) then
+        Exit(j);
+    end;
+  end;
+
+  procedure UpsertTarget(const AKey, ADir, ACfgDir, ABackupsDir, ALegacyBackupsDir: string);
+  var
+    n, ExistingIdx: Integer;
+  begin
+    ExistingIdx := FindTarget(AKey, ADir);
+    if ExistingIdx >= 0 then
+    begin
+      if (Targets[ExistingIdx].GameDir = '') and (ADir <> '') then
+        Targets[ExistingIdx].GameDir := ExcludeTrailingPathDelimiter(Trim(ADir));
+      if (Targets[ExistingIdx].ConfigDir = '') and (ACfgDir <> '') then
+        Targets[ExistingIdx].ConfigDir := ACfgDir;
+      if (Targets[ExistingIdx].BackupsDir = '') and (ABackupsDir <> '') then
+        Targets[ExistingIdx].BackupsDir := ABackupsDir;
+      if (Targets[ExistingIdx].LegacyBackupsDir = '') and (ALegacyBackupsDir <> '') then
+        Targets[ExistingIdx].LegacyBackupsDir := ALegacyBackupsDir;
+      Exit;
+    end;
+
+    n := Length(Targets);
+    SetLength(Targets, n + 1);
+    Targets[n].GameKey := AKey;
+    Targets[n].GameDir := ExcludeTrailingPathDelimiter(Trim(ADir));
+    Targets[n].ConfigDir := ACfgDir;
+    Targets[n].BackupsDir := ABackupsDir;
+    Targets[n].LegacyBackupsDir := ALegacyBackupsDir;
+  end;
+
+begin
+  Targets := nil;
+  Root := IncludeTrailingPathDelimiter(ADataRoot);
+  GameCfgRoot := Root + 'gameconfig' + PathDelim;
+  StateRoot := Root + 'state' + PathDelim;
+  BackupsRoot := Root + 'backups' + PathDelim;
+
+  // 1. gameconfig/*/bgmod.conf (and legacy gameconfig/*/backups)
+  if DirectoryExists(GameCfgRoot) and (FindFirst(GameCfgRoot + '*', faDirectory, SR) = 0) then
+  begin
+    try
+      repeat
+        if (SR.Name = '.') or (SR.Name = '..') or SameText(SR.Name, 'global') then Continue;
+        if (SR.Attr and faDirectory) = 0 then Continue;
+
+        Key := SR.Name;
+        CfgPath := GameCfgRoot + Key + PathDelim + 'bgmod.conf';
+        CandidateBackups := BackupsRoot + Key;
+        CandidateLegacy := GameCfgRoot + Key + PathDelim + 'backups';
+        if not DirectoryExists(CandidateBackups) then CandidateBackups := '';
+        if not DirectoryExists(CandidateLegacy) then CandidateLegacy := '';
+        DirVal := '';
+
+        if FileExists(CfgPath) then
+        begin
+          Ini := TIniFile.Create(CfgPath);
+          try
+            DirVal := Trim(Ini.ReadString('Config', 'CUSTOM_GAME_DIR', ''));
+            if DirVal = '' then
+              DirVal := Trim(Ini.ReadString('Config', 'GAME_DIR', ''));
+          finally
+            Ini.Free;
+          end;
+        end;
+
+        if (DirVal <> '') or (CandidateBackups <> '') or (CandidateLegacy <> '') then
+          UpsertTarget(Key, DirVal, GameCfgRoot + Key + PathDelim, CandidateBackups, CandidateLegacy);
+      until FindNext(SR) <> 0;
+    finally
+      FindClose(SR);
+    end;
+  end;
+
+  // 2. state/*/runtime.cache
+  if DirectoryExists(StateRoot) and (FindFirst(StateRoot + '*', faDirectory, SR) = 0) then
+  begin
+    try
+      repeat
+        if (SR.Name = '.') or (SR.Name = '..') then Continue;
+        if (SR.Attr and faDirectory) = 0 then Continue;
+
+        Key := SR.Name;
+        CachePath := StateRoot + Key + PathDelim + 'runtime.cache';
+        if FileExists(CachePath) then
+        begin
+          Ini := TIniFile.Create(CachePath);
+          try
+            DirVal := Trim(Ini.ReadString('Cache', 'GAME_DIR', ''));
+          finally
+            Ini.Free;
+          end;
+          if DirVal <> '' then
+          begin
+            CandidateBackups := BackupsRoot + Key;
+            CandidateLegacy := GameCfgRoot + Key + PathDelim + 'backups';
+            if not DirectoryExists(CandidateBackups) then CandidateBackups := '';
+            if not DirectoryExists(CandidateLegacy) then CandidateLegacy := '';
+            UpsertTarget(Key, DirVal, GameCfgRoot + Key + PathDelim, CandidateBackups, CandidateLegacy);
+          end;
+        end;
+      until FindNext(SR) <> 0;
+    finally
+      FindClose(SR);
+    end;
+  end;
+
+  // 3. backups/* (even when gameconfig/state already missing)
+  if DirectoryExists(BackupsRoot) and (FindFirst(BackupsRoot + '*', faDirectory, SR) = 0) then
+  begin
+    try
+      repeat
+        if (SR.Name = '.') or (SR.Name = '..') then Continue;
+        if (SR.Attr and faDirectory) = 0 then Continue;
+        if IsDirectoryEmpty(BackupsRoot + SR.Name) then Continue;
+
+        Key := SR.Name;
+        CandidateLegacy := GameCfgRoot + Key + PathDelim + 'backups';
+        if not DirectoryExists(CandidateLegacy) then CandidateLegacy := '';
+        UpsertTarget(Key, '', GameCfgRoot + Key + PathDelim, BackupsRoot + Key, CandidateLegacy);
+      until FindNext(SR) <> 0;
+    finally
+      FindClose(SR);
+    end;
+  end;
+
+  // 4. Discovered Steam / Non-Steam folders carrying GOverlay markers (global-profile games)
+  if AKnownGameDirs <> nil then
+  begin
+    for i := 0 to AKnownGameDirs.Count - 1 do
+    begin
+      DirVal := ExcludeTrailingPathDelimiter(Trim(AKnownGameDirs[i]));
+      if (DirVal = '') or (not DirectoryExists(DirVal)) then Continue;
+      Idx := FindTarget('', DirVal);
+      if Idx >= 0 then Continue;
+      if DirHasGOverlayMarkersShallow(DirVal, 2) then
+      begin
+        Key := ExtractFileName(DirVal);
+        CandidateBackups := BackupsRoot + Key;
+        if not DirectoryExists(CandidateBackups) then CandidateBackups := '';
+        UpsertTarget(Key, DirVal, GameCfgRoot + 'global' + PathDelim, CandidateBackups, '');
+      end;
+    end;
+  end;
+
+  Result := Targets;
+end;
+
+function RestoreGameDirectoryWithUninstaller(const ATarget: TGameCleanupTarget; const AUninstallerBin: string; out AErrorMsg: string): Boolean;
+var
+  GamePath, CandDir, ManifestPath, OutputStr, Cmd, EffectiveUninst, EffectiveCfg: string;
+  TargetDirs, MarkerFiles, Lines: TStringList;
+  i, j: Integer;
+  Ok: Boolean;
+
+  procedure AddUniqueDir(const ADir: string);
+  var
+    Norm: string;
+    k: Integer;
+  begin
+    Norm := ExcludeTrailingPathDelimiter(Trim(ADir));
+    if (Norm = '') or (not DirectoryExists(Norm)) then Exit;
+    for k := 0 to TargetDirs.Count - 1 do
+      if ExcludeTrailingPathDelimiter(TargetDirs[k]) = Norm then
+        Exit;
+    TargetDirs.Add(Norm);
+  end;
+
+  procedure ScanMarker(const APattern: string);
+  var
+    k: Integer;
+  begin
+    MarkerFiles := FindAllFiles(GamePath, APattern, True);
+    try
+      for k := 0 to MarkerFiles.Count - 1 do
+        AddUniqueDir(ExtractFilePath(MarkerFiles[k]));
+    finally
+      MarkerFiles.Free;
+    end;
+  end;
+
+  function RunUninst(const ADir, ABackupsDir: string): Boolean;
+  var
+    OutTxt: string;
+  begin
+    Cmd := 'BGMOD_CONFIG_DIR=' + ShellQuote(EffectiveCfg) + ' ' +
+           'BGMOD_BACKUPS_DIR=' + ShellQuote(ABackupsDir) + ' ' +
+           'STEAM_COMPAT_INSTALL_PATH=' + ShellQuote(ADir) + ' ' +
+           ShellQuote(EffectiveUninst) + ' -- 2>/dev/null';
+    Result := RunCommand('/bin/sh', ['-c', Cmd], OutTxt, [poNoConsole, poStderrToOutPut]);
+  end;
+
+begin
+  Result := False;
+  AErrorMsg := '';
+  GamePath := ExcludeTrailingPathDelimiter(Trim(ATarget.GameDir));
+  if (GamePath = '') or (not DirectoryExists(GamePath)) then
+  begin
+    AErrorMsg := 'Game directory not found or inaccessible';
+    Exit;
+  end;
+
+  EffectiveCfg := ATarget.ConfigDir;
+  if EffectiveCfg = '' then
+    EffectiveCfg := IncludeTrailingPathDelimiter(GetGOverlayDataDir) + 'gameconfig/global/';
+
+  EffectiveUninst := Trim(AUninstallerBin);
+  if (EffectiveUninst = '') or (not FileExists(EffectiveUninst)) then
+  begin
+    if FileExists(IncludeTrailingPathDelimiter(EffectiveCfg) + 'bgmod-uninstaller') then
+      EffectiveUninst := IncludeTrailingPathDelimiter(EffectiveCfg) + 'bgmod-uninstaller'
+    else if FileExists(IncludeTrailingPathDelimiter(GetGOverlayDataDir) + 'gameconfig/global/bgmod-uninstaller') then
+      EffectiveUninst := IncludeTrailingPathDelimiter(GetGOverlayDataDir) + 'gameconfig/global/bgmod-uninstaller';
+  end;
+
+  TargetDirs := TStringList.Create;
+  try
+    ScanMarker('goverlay.vars');
+    ScanMarker('OptiScaler.dll');
+    ScanMarker('OptiScaler.ini');
+    ScanMarker('bgmod-uninstaller*');
+    ScanMarker('fgmod-uninstaller*');
+    ScanMarker('dlssnr-amd-install.txt');
+    AddUniqueDir(GamePath);
+
+    Ok := True;
+    for j := 0 to TargetDirs.Count - 1 do
+    begin
+      CandDir := IncludeTrailingPathDelimiter(TargetDirs[j]);
+
+      // Clean up DLSS-NR direct deployed files if install manifest is present
+      ManifestPath := CandDir + 'dlssnr-amd-install.txt';
+      if FileExists(ManifestPath) then
+      begin
+        Lines := TStringList.Create;
+        try
+          Lines.LoadFromFile(ManifestPath);
+          for i := 0 to Lines.Count - 1 do
+            if (Trim(Lines[i]) <> '') and FileExists(CandDir + Trim(Lines[i])) then
+              DeleteFile(CandDir + Trim(Lines[i]));
+          DeleteFile(ManifestPath);
+        finally
+          Lines.Free;
+        end;
+      end;
+
+      if (EffectiveUninst <> '') and FileExists(EffectiveUninst) then
+      begin
+        if ATarget.BackupsDir <> '' then
+        begin
+          if not RunUninst(TargetDirs[j], ATarget.BackupsDir) then
+            Ok := False;
+        end;
+        if (ATarget.LegacyBackupsDir <> '') and (ATarget.LegacyBackupsDir <> ATarget.BackupsDir) then
+        begin
+          if not RunUninst(TargetDirs[j], ATarget.LegacyBackupsDir) then
+            Ok := False;
+        end;
+        if (ATarget.BackupsDir = '') and (ATarget.LegacyBackupsDir = '') then
+        begin
+          if not RunUninst(TargetDirs[j], IncludeTrailingPathDelimiter(EffectiveCfg) + 'backups') then
+            Ok := False;
+        end;
+      end;
+    end;
+
+    Result := Ok;
+    if not Result then
+      AErrorMsg := 'Uninstaller returned a non-zero exit status';
+  finally
+    TargetDirs.Free;
+  end;
+  OutputStr := '';
 end;
 
 function IsVkBasaltBuiltInEffect(const AName: string): Boolean;

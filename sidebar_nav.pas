@@ -602,21 +602,7 @@ var
   Ini: TIniFile;
   DefaultVal: string;
 begin
-  if AGameName = '' then
-  begin
-    if AToolIdx = 0 then
-      DefaultVal := '1'
-    else if AToolIdx = 1 then
-      DefaultVal := '0'
-    else if AToolIdx = 2 then
-      DefaultVal := '0'
-    else if AToolIdx = 3 then
-      DefaultVal := '1'
-    else
-      DefaultVal := '0';
-  end
-  else
-    DefaultVal := '0';
+  DefaultVal := '0';
 
   Result := DefaultVal = '1';
   ConfigPath := FForm.GetGameConfigDir(AGameName) + 'bgmod.conf';

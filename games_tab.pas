@@ -4935,9 +4935,10 @@ end;
 procedure TGamesTabHelper.GameCardUninstallClick(Sender: TObject);
 var
   Panel: TPanel;
-  GameName, GameCfgDir, GamePath, UninstallerBin: string;
-  Lines, TargetDirs, MarkerFiles: TStringList;
-  i, j: Integer;
+  GameName, GameCfgDir, GamePath, UninstallerBin, RestoreErr: string;
+  Lines: TStringList;
+  i: Integer;
+  RestoreTarget: TGameCleanupTarget;
 begin
   with FForm do
   begin
@@ -4971,110 +4972,24 @@ begin
 
   GameCfgDir := GetGameConfigDir(GameName);
 
-  // Remove all OptiScaler/FGMod files from the game's install directory and subdirectories.
+  // Remove all OptiScaler/FGMod files from the game's install directory and subdirectories
+  // using the shared canonical restoration routine (same logic as Clear Config).
   if (GamePath <> '') and DirectoryExists(GamePath) then
   begin
-    GamePath := IncludeTrailingPathDelimiter(GamePath);
-    TargetDirs := TStringList.Create;
-    try
-      TargetDirs.Duplicates := dupIgnore;
-      TargetDirs.Sorted := True;
+    UninstallerBin := IncludeTrailingPathDelimiter(GameCfgDir) + 'bgmod-uninstaller';
+    if not FileExists(UninstallerBin) then
+      UninstallerBin := IncludeTrailingPathDelimiter(GetBGModPath) + 'bgmod-uninstaller';
+    if not FileExists(UninstallerBin) then
+      UninstallerBin := IncludeTrailingPathDelimiter(GetFGModOriginalPath) + 'bgmod-uninstaller';
 
-      MarkerFiles := FindAllFiles(GamePath, 'goverlay.vars', True);
-      try
-        for j := 0 to MarkerFiles.Count - 1 do
-          TargetDirs.Add(ExtractFilePath(MarkerFiles[j]));
-      finally
-        MarkerFiles.Free;
-      end;
+    RestoreTarget.GameKey := SanitizeFileName(GameName);
+    RestoreTarget.GameDir := GamePath;
+    RestoreTarget.ConfigDir := GameCfgDir;
+    RestoreTarget.BackupsDir := IncludeTrailingPathDelimiter(TConfigManager.GetHostDataDir) + 'goverlay/backups/' + SanitizeFileName(GameName);
+    RestoreTarget.LegacyBackupsDir := IncludeTrailingPathDelimiter(GameCfgDir) + 'backups';
 
-      MarkerFiles := FindAllFiles(GamePath, 'OptiScaler.dll', True);
-      try
-        for j := 0 to MarkerFiles.Count - 1 do
-          TargetDirs.Add(ExtractFilePath(MarkerFiles[j]));
-      finally
-        MarkerFiles.Free;
-      end;
-
-      MarkerFiles := FindAllFiles(GamePath, 'OptiScaler.ini', True);
-      try
-        for j := 0 to MarkerFiles.Count - 1 do
-          TargetDirs.Add(ExtractFilePath(MarkerFiles[j]));
-      finally
-        MarkerFiles.Free;
-      end;
-
-      MarkerFiles := FindAllFiles(GamePath, 'bgmod-uninstaller*', True);
-      try
-        for j := 0 to MarkerFiles.Count - 1 do
-          TargetDirs.Add(ExtractFilePath(MarkerFiles[j]));
-      finally
-        MarkerFiles.Free;
-      end;
-
-      MarkerFiles := FindAllFiles(GamePath, 'fgmod-uninstaller*', True);
-      try
-        for j := 0 to MarkerFiles.Count - 1 do
-          TargetDirs.Add(ExtractFilePath(MarkerFiles[j]));
-      finally
-        MarkerFiles.Free;
-      end;
-
-      MarkerFiles := FindAllFiles(GamePath, 'dlssnr-amd-install.txt', True);
-      try
-        for j := 0 to MarkerFiles.Count - 1 do
-          TargetDirs.Add(ExtractFilePath(MarkerFiles[j]));
-      finally
-        MarkerFiles.Free;
-      end;
-
-      // Always include top-level GamePath as baseline
-      TargetDirs.Add(GamePath);
-
-      // Invoke the canonical bgmod-uninstaller binary once per candidate
-      // directory instead of the legacy inline duplicate (RunFGModUninstallCommands).
-      // The binary shares the marker-based IsGOverlayProxyFile logic with bgmod,
-      // so cleanup correctness is identical across the launch-wrapper and GUI
-      // flows. We pass BGMOD_CONFIG_DIR and BGMOD_BACKUPS_DIR so the uninstaller
-      // can locate and restore native file backups before GameCfgDir is deleted.
-      UninstallerBin := IncludeTrailingPathDelimiter(GameCfgDir) + 'bgmod-uninstaller';
-      if not FileExists(UninstallerBin) then
-        UninstallerBin := IncludeTrailingPathDelimiter(GetBGModPath) + 'bgmod-uninstaller';
-      if not FileExists(UninstallerBin) then
-        UninstallerBin := IncludeTrailingPathDelimiter(GetFGModOriginalPath) + 'bgmod-uninstaller';
-      for j := 0 to TargetDirs.Count - 1 do
-      begin
-        if not DirectoryExists(TargetDirs[j]) then Continue;
-
-        // Clean up DLSS-NR direct deployed files if install manifest is present
-        if FileExists(IncludeTrailingPathDelimiter(TargetDirs[j]) + 'dlssnr-amd-install.txt') then
-        begin
-          Lines := TStringList.Create;
-          try
-            Lines.LoadFromFile(IncludeTrailingPathDelimiter(TargetDirs[j]) + 'dlssnr-amd-install.txt');
-            for i := 0 to Lines.Count - 1 do
-              if (Trim(Lines[i]) <> '') and FileExists(IncludeTrailingPathDelimiter(TargetDirs[j]) + Trim(Lines[i])) then
-                DeleteFile(IncludeTrailingPathDelimiter(TargetDirs[j]) + Trim(Lines[i]));
-            DeleteFile(IncludeTrailingPathDelimiter(TargetDirs[j]) + 'dlssnr-amd-install.txt');
-          finally
-            Lines.Free;
-          end;
-        end;
-
-        ExecuteShellCommand(
-          'BGMOD_CONFIG_DIR=' + ShellQuote(GameCfgDir) + ' ' +
-          'BGMOD_BACKUPS_DIR=' + ShellQuote(IncludeTrailingPathDelimiter(TConfigManager.GetHostDataDir) + 'goverlay/backups/' + SanitizeFileName(GameName)) + ' ' +
-          'STEAM_COMPAT_INSTALL_PATH=' + ShellQuote(TargetDirs[j]) + ' ' +
-          ShellQuote(UninstallerBin) + ' -- 2>/dev/null');
-        ExecuteShellCommand(
-          'BGMOD_CONFIG_DIR=' + ShellQuote(GameCfgDir) + ' ' +
-          'BGMOD_BACKUPS_DIR=' + ShellQuote(IncludeTrailingPathDelimiter(GameCfgDir) + 'backups') + ' ' +
-          'STEAM_COMPAT_INSTALL_PATH=' + ShellQuote(TargetDirs[j]) + ' ' +
-          ShellQuote(UninstallerBin) + ' -- 2>/dev/null');
-      end;
-    finally
-      TargetDirs.Free;
-    end;
+    if not RestoreGameDirectoryWithUninstaller(RestoreTarget, UninstallerBin, RestoreErr) then
+      WriteLn('[Uninstall] Warning restoring ', GameName, ': ', RestoreErr);
   end;
 
   if DirectoryExists(IncludeTrailingPathDelimiter(TConfigManager.GetHostDataDir) + 'goverlay/backups/' + SanitizeFileName(GameName)) then

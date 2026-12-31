@@ -899,7 +899,6 @@ type
     procedure OnSplashDetailsClick(Sender: TObject);
     procedure OnSplashLogFormClose(Sender: TObject; var CloseAction: TCloseAction);
     procedure SplashFormPaint(Sender: TObject);
-    procedure UpdateBootSplash(APercent: Integer; const AStatus: string);
     procedure LoadSteamGamesAsync(Data: PtrInt);
     procedure StartupDownloadsAsync(Data: PtrInt);
     procedure BuildVkSumiTab;
@@ -1498,6 +1497,7 @@ type
     procedure SyncMangoHudBackendToBgmodConfigs(AEngine: TMangoHudEngine);
     procedure EnsureActiveGameProfilePromoted;
     procedure ShowBootSplash(const AStatus: string);
+    procedure UpdateBootSplash(APercent: Integer; const AStatus: string);
     procedure HideBootSplash;
     destructor Destroy; override;
     procedure InvalidateDependenciesCache;
@@ -3699,7 +3699,8 @@ begin
   if Assigned(autoSaveTimer) and autoSaveTimer.Enabled then
   begin
     autoSaveTimer.Enabled := False;
-    TriggerAutoSave;
+    if not FClearedConfig then
+      TriggerAutoSave;
   end;
   if not FClearedConfig then
     SaveWindowGeometry;
@@ -9750,7 +9751,7 @@ end;
 
 procedure Tgoverlayform.TriggerAutoSave;
 begin
-  if (MANGOHUDCFGFILE = '') or FLoadingConfig or FClosing then Exit;
+  if (MANGOHUDCFGFILE = '') or FLoadingConfig or FClosing or FClearedConfig then Exit;
   saveBitBtnClick(nil);
   ShowSavedStatus;
   if Assigned(FFADock) then
@@ -9759,7 +9760,7 @@ end;
 
 procedure Tgoverlayform.StartAutoSaveTimer;
 begin
-  if FLoadingConfig then Exit;
+  if FLoadingConfig or FClearedConfig then Exit;
   if Assigned(autoSaveTimer) then
   begin
     autoSaveTimer.Enabled := False;
@@ -12862,7 +12863,11 @@ begin
   // Flush debounced MangoHud Next autosave so a just-selected theme/layout
   // is already in MangoHud.yml when the preview cube launches.
   if (FMangoHudEngine = mheNext) and Assigned(FMangoHudNextUi) then
+  begin
     FMangoHudNextUi.FlushPendingAutosave;
+    if not FileExists(TConfigManager.GetMangoHudNextYamlPath) then
+      FMangoHudNextUi.SaveConfig;
+  end;
 
   if IsPasCubeAvailable then
   begin

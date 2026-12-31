@@ -118,6 +118,8 @@ Classify each finding according to its impact:
   - Deprecated syntax in config files (e.g., options dropped or renamed).
   - New DLL naming conventions or environment variables needed for Wine/Proton.
   - Action: Immediately update the config reader/writer in `configmanager.pas`, `overlay_config.pas`, or launch script generators (`bgmod.lpr` / `configkeys.pas`).
+- **Uninstall / Clear Config Checklist (Mandatory)**:
+  - Whenever an upstream update introduces or renames Vulkan layer JSONs, libraries, caches, `.desktop` files, external config files, or game-folder payloads, verify and update `GetRegisteredUninstallModules` / `UninstallUserModule` (`optiscaler_update.pas`), `CleanManagedExternalConfigs` (`overlay_config.pas`), and `bgmod-uninstaller.lpr`.
 
 - **Type B: New Upstream Configuration Options**:
   - New metrics or graphs in MangoHud (e.g., `vulkan_present_mode`, `fps_sampling_period`).

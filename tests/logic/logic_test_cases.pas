@@ -132,6 +132,12 @@ type
     procedure TestRemovesDanglingSymlink;
     procedure TestRemovesValidAndDirectorySymlinks;
     procedure TestSymlinkDoesNotTouchTargetOrBackups;
+    procedure TestDefaultBgmodConfStartsClean;
+    procedure TestCleanManagedExternalConfigs;
+    procedure TestUninstallRegistryCoversAllModules;
+    procedure TestCollectModifiedGameTargetsAllSources;
+    procedure TestConditionalBackupPreservationAndDesktopIntact;
+    procedure TestResolveGOverlayCleanupPathsIncludesXdgAndCache;
   end;
 
   TMakoLogicTests = class(TTestCase)
@@ -444,6 +450,8 @@ implementation
 
 uses
   themeunit, configfile, configkeys, test_isolation, overlay_config, overlay_utils, configmanager, IniFiles, optiscaler_update, apputils, bgmod_resources, Process, BaseUnix, systemdetector, mangohud_ui, mangohud_next_config, mangohud_next_themes, mangohud_next_discovery, lossless_scaling_tab, Graphics, LCLType, FileUtil, constants, game_discovery, tzguard, gamepad_input, fpjson, appimage_manager;
+
+function libc_setenv(AName, AValue: PChar; AOverwrite: LongInt): LongInt; cdecl; external 'c' name 'setenv';
 
 procedure TDriverPreferenceTests.TestRoundTrip;
 begin
@@ -3279,6 +3287,256 @@ begin
   // Game2 and Game3 are completely removed
   AssertFalse('Game2 removed', DirectoryExists(GameEmptyBackup));
   AssertFalse('Game3 removed', DirectoryExists(GameNoBackup));
+end;
+
+procedure TClearConfigTests.TestDefaultBgmodConfStartsClean;
+var
+  ConfPath: string;
+  Ini: TIniFile;
+  EnvKeys: TStringList;
+begin
+  ConfPath := 'bgmod.conf';
+  if not FileExists(ConfPath) then
+    ConfPath := '../../bgmod.conf';
+  AssertTrue('bgmod.conf exists', FileExists(ConfPath));
+
+  Ini := TIniFile.Create(ConfPath);
+  EnvKeys := TStringList.Create;
+  try
+    AssertEquals('GOVERLAY_MANGOHUD defaults to 0', '0', Ini.ReadString('Config', 'GOVERLAY_MANGOHUD', '1'));
+    AssertEquals('GOVERLAY_TWEAKS defaults to 0', '0', Ini.ReadString('Config', 'GOVERLAY_TWEAKS', '1'));
+    Ini.ReadSection('Env', EnvKeys);
+    AssertEquals('[Env] section is empty by default', 0, EnvKeys.Count);
+  finally
+    EnvKeys.Free;
+    Ini.Free;
+  end;
+end;
+
+procedure TClearConfigTests.TestCleanManagedExternalConfigs;
+var
+  CfgDir, MangoDir, BasaltDir, PostDir, SumiDir, LsfgDir, EnvDir: string;
+  KeepFile: string;
+
+  procedure Touch(const APath: string);
+  var
+    F: TextFile;
+  begin
+    ForceDirectories(ExtractFilePath(APath));
+    AssignFile(F, APath);
+    Rewrite(F);
+    WriteLn(F, 'dummy');
+    CloseFile(F);
+  end;
+
+begin
+  CfgDir := IncludeTrailingPathDelimiter(IsolatedHome) + '.config';
+  MangoDir := CfgDir + '/MangoHud';
+  BasaltDir := CfgDir + '/vkBasalt';
+  PostDir := CfgDir + '/vkPost';
+  SumiDir := CfgDir + '/vkSumi';
+  LsfgDir := CfgDir + '/lsfg-vk';
+  EnvDir := CfgDir + '/environment.d';
+  KeepFile := MangoDir + '/custom_keep.txt';
+
+  Touch(MangoDir + '/MangoHud.conf');
+  Touch(MangoDir + '/MangoHud.yml');
+  Touch(KeepFile);
+  Touch(BasaltDir + '/vkBasalt.conf');
+  Touch(PostDir + '/vkPost.conf');
+  Touch(SumiDir + '/vkSumi.conf');
+  Touch(LsfgDir + '/conf.toml');
+  Touch(EnvDir + '/mangohud.conf');
+
+  CleanManagedExternalConfigs;
+
+  AssertFalse('MangoHud.conf removed', FileExists(MangoDir + '/MangoHud.conf'));
+  AssertFalse('MangoHud.yml removed', FileExists(MangoDir + '/MangoHud.yml'));
+  AssertFalse('vkBasalt.conf removed', FileExists(BasaltDir + '/vkBasalt.conf'));
+  AssertFalse('vkPost.conf removed', FileExists(PostDir + '/vkPost.conf'));
+  AssertFalse('vkSumi.conf removed', FileExists(SumiDir + '/vkSumi.conf'));
+  AssertFalse('lsfg-vk/conf.toml removed', FileExists(LsfgDir + '/conf.toml'));
+  AssertFalse('environment.d/mangohud.conf removed', FileExists(EnvDir + '/mangohud.conf'));
+  AssertTrue('Unrelated user file preserved', FileExists(KeepFile));
+end;
+
+procedure TClearConfigTests.TestUninstallRegistryCoversAllModules;
+const
+  EXPECTED: array[0..11] of string = (
+    MODULE_MANGOHUD,
+    MODULE_VKNEMU,
+    MODULE_VKBASALT,
+    MODULE_VKPOST,
+    MODULE_RESHADE,
+    MODULE_VKSUMI,
+    MODULE_OPTISCALER,
+    MODULE_DLSSENABLER,
+    MODULE_HELIXSR,
+    MODULE_LSFGVK,
+    MODULE_MAKO,
+    MODULE_AFMF
+  );
+var
+  SL: TStringList;
+  i: Integer;
+begin
+  SL := TStringList.Create;
+  try
+    GetRegisteredUninstallModules(SL);
+    for i := Low(EXPECTED) to High(EXPECTED) do
+      AssertTrue('Uninstall registry must include ' + EXPECTED[i], SL.IndexOf(EXPECTED[i]) >= 0);
+  finally
+    SL.Free;
+  end;
+end;
+
+procedure TClearConfigTests.TestCollectModifiedGameTargetsAllSources;
+var
+  DataRoot, GameADir, GameBDir, GameDDir: string;
+  KnownDirs: TStringList;
+  Targets: TGameCleanupTargetArray;
+  FoundA, FoundB, FoundC, FoundD: Boolean;
+  i: Integer;
+
+  procedure WriteTextFile(const APath, AContent: string);
+  var
+    F: TextFile;
+  begin
+    ForceDirectories(ExtractFilePath(APath));
+    AssignFile(F, APath);
+    Rewrite(F);
+    Write(F, AContent);
+    CloseFile(F);
+  end;
+
+begin
+  DataRoot := IsolatedHome + '/.local/share/goverlay_discover_test';
+  GameADir := IsolatedHome + '/games/GameA';
+  GameBDir := IsolatedHome + '/games/GameB';
+  GameDDir := IsolatedHome + '/games/GameD';
+  ForceDirectories(GameADir);
+  ForceDirectories(GameBDir);
+  ForceDirectories(GameDDir);
+
+  // Source 1: gameconfig/GameA/bgmod.conf
+  WriteTextFile(DataRoot + '/gameconfig/GameA/bgmod.conf',
+    '[Config]' + LineEnding + 'GAME_DIR=' + GameADir + LineEnding);
+  // Source 2: state/GameB/runtime.cache
+  WriteTextFile(DataRoot + '/state/GameB/runtime.cache',
+    '[Cache]' + LineEnding + 'GAME_DIR=' + GameBDir + LineEnding);
+  // Source 3: backups/GameC/orig.dll (no bgmod.conf or state)
+  WriteTextFile(DataRoot + '/backups/GameC/orig.dll', 'DLL');
+  // Source 4: global-profile known dir with OptiScaler.dll marker
+  WriteTextFile(GameDDir + '/OptiScaler.dll', 'MZ');
+
+  KnownDirs := TStringList.Create;
+  try
+    KnownDirs.Add(GameADir); // already known from source 1 (must deduplicate)
+    KnownDirs.Add(GameDDir);
+    Targets := CollectModifiedGameTargets(DataRoot, KnownDirs);
+
+    AssertEquals('4 unique targets discovered', 4, Length(Targets));
+    FoundA := False; FoundB := False; FoundC := False; FoundD := False;
+    for i := 0 to High(Targets) do
+    begin
+      if SameText(Targets[i].GameKey, 'GameA') and (Targets[i].GameDir = GameADir) then FoundA := True;
+      if SameText(Targets[i].GameKey, 'GameB') and (Targets[i].GameDir = GameBDir) then FoundB := True;
+      if SameText(Targets[i].GameKey, 'GameC') and (Targets[i].BackupsDir <> '') then FoundC := True;
+      if SameText(Targets[i].GameDir, GameDDir) then FoundD := True;
+    end;
+    AssertTrue('GameA discovered from bgmod.conf', FoundA);
+    AssertTrue('GameB discovered from runtime.cache', FoundB);
+    AssertTrue('GameC discovered from backups', FoundC);
+    AssertTrue('GameD discovered from marker scan', FoundD);
+  finally
+    KnownDirs.Free;
+  end;
+end;
+
+procedure TClearConfigTests.TestConditionalBackupPreservationAndDesktopIntact;
+var
+  BaseDir, KeepBackupDir, DropBackupDir, GOverlayDesktop, LsfgDesktop, VkPostCache: string;
+  Preserved: TStringList;
+
+  procedure Touch(const APath: string);
+  var
+    F: TextFile;
+  begin
+    ForceDirectories(ExtractFilePath(APath));
+    AssignFile(F, APath);
+    Rewrite(F);
+    WriteLn(F, 'x');
+    CloseFile(F);
+  end;
+
+begin
+  BaseDir := IsolatedHome + '/.local/share/goverlay_cond_test';
+  KeepBackupDir := BaseDir + '/backups/UnmountedGame';
+  DropBackupDir := BaseDir + '/backups/RestoredGame';
+  Touch(KeepBackupDir + '/orig.dll');
+  Touch(DropBackupDir + '/orig.dll');
+  Touch(BaseDir + '/goverlay.conf');
+
+  Preserved := TStringList.Create;
+  try
+    Preserved.Add(KeepBackupDir);
+    AssertTrue('CleanDirectoryWithPreservedBackups succeeds',
+      CleanDirectoryWithPreservedBackups(BaseDir, Preserved));
+  finally
+    Preserved.Free;
+  end;
+
+  AssertTrue('Preserved backup intact', FileExists(KeepBackupDir + '/orig.dll'));
+  AssertFalse('Resolved backup removed', DirectoryExists(DropBackupDir));
+  AssertFalse('Config file removed', FileExists(BaseDir + '/goverlay.conf'));
+
+  // Verify GOverlay's own .desktop stays intact while unsolicited tool desktop/cache are removed
+  GOverlayDesktop := IsolatedHome + '/.local/share/applications/io.github.benjamimgois.goverlay.desktop';
+  LsfgDesktop := IsolatedHome + '/.local/share/applications/lsfg-vk-ui.desktop';
+  VkPostCache := IsolatedHome + '/.cache/vkPost/shader.bin';
+  Touch(GOverlayDesktop);
+  Touch(LsfgDesktop);
+  Touch(VkPostCache);
+
+  UninstallAllUserModules;
+  CleanManagedExternalConfigs;
+
+  AssertTrue('GOverlay desktop shortcut remains intact', FileExists(GOverlayDesktop));
+  AssertFalse('lsfg-vk-ui.desktop removed', FileExists(LsfgDesktop));
+  AssertFalse('~/.cache/vkPost removed', DirectoryExists(IsolatedHome + '/.cache/vkPost'));
+end;
+
+procedure TClearConfigTests.TestResolveGOverlayCleanupPathsIncludesXdgAndCache;
+var
+  SL: TStringList;
+  OldCfg, OldData, OldCache: string;
+  XdgCfg, XdgData, XdgCache: string;
+begin
+  OldCfg := GetEnvironmentVariable('XDG_CONFIG_HOME');
+  OldData := GetEnvironmentVariable('XDG_DATA_HOME');
+  OldCache := GetEnvironmentVariable('XDG_CACHE_HOME');
+  XdgCfg := IsolatedHome + '/xdg_cfg';
+  XdgData := IsolatedHome + '/xdg_data';
+  XdgCache := IsolatedHome + '/xdg_cache';
+  libc_setenv('XDG_CONFIG_HOME', PChar(XdgCfg), 1);
+  libc_setenv('XDG_DATA_HOME', PChar(XdgData), 1);
+  libc_setenv('XDG_CACHE_HOME', PChar(XdgCache), 1);
+
+  SL := TStringList.Create;
+  try
+    ResolveGOverlayCleanupPaths(SL);
+    AssertTrue('Contains XDG config dir', SL.IndexOf(XdgCfg + '/goverlay') >= 0);
+    AssertTrue('Contains XDG data dir', SL.IndexOf(XdgData + '/goverlay') >= 0);
+    AssertTrue('Contains XDG cache dir', SL.IndexOf(XdgCache + '/goverlay') >= 0);
+    AssertTrue('Contains native cache dir', SL.IndexOf(IsolatedHome + '/.cache/goverlay') >= 0);
+    AssertTrue('Contains Flatpak cache dir',
+      SL.IndexOf(IsolatedHome + '/.var/app/io.github.benjamimgois.goverlay/cache/goverlay') >= 0);
+  finally
+    SL.Free;
+    libc_setenv('XDG_CONFIG_HOME', PChar(OldCfg), 1);
+    libc_setenv('XDG_DATA_HOME', PChar(OldData), 1);
+    libc_setenv('XDG_CACHE_HOME', PChar(OldCache), 1);
+  end;
 end;
 
 procedure TMakoLogicTests.TestMakoInstalledCheck;
@@ -10886,7 +11144,7 @@ begin
   AssertEquals('Faugus SubPath resolved to game dir', GameDir, Games[0].SubPath);
 end;
 
-function libc_setenv(AName, AValue: PChar; AOverwrite: LongInt): LongInt; cdecl; external 'c' name 'setenv';
+
 
 procedure TNonSteamDiscoveryTests.TestNonSteamHubHeroResolution;
 var

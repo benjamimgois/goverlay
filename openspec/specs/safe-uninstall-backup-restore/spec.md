@@ -65,3 +65,18 @@ The `bgmod` launcher wrapper SHALL gate OptiScaler and upscaler leftovers cleanu
 #### Scenario: Uninstaller removes HelixSR proxy and restores native DLL
 - **WHEN** "Uninstall changes" is invoked for a game configured with HelixSR
 - **THEN** `bgmod-uninstaller` identifies the HelixSR proxy DLL, removes it from the game root, and restores the original game DLL from backup.
+
+### Requirement: Batch Game Discovery and Restoration for Clear Configuration
+Before deleting any GOverlay configuration, state, or wrapper binaries, the system SHALL discover all modified game directories across configured profiles, runtime caches, backup folders, and discovered Steam/Non-Steam library paths containing GOverlay markers, and SHALL invoke `bgmod-uninstaller` and manifest cleanup on every accessible candidate directory.
+
+#### Scenario: Discovering custom-profile and global-profile modified games
+- **WHEN** clear configuration runs and games were modified using either custom profiles (`gameconfig/<Game>/bgmod.conf`, `state/<Game>/runtime.cache`, `backups/<Game>/`) or only the global profile (Steam/Non-Steam game folders containing `goverlay.vars`, `OptiScaler.dll`, `OptiScaler.ini`, `dlssnr-amd-install.txt`, `bgmod-uninstaller*`, or `fgmod-uninstaller*`)
+- **THEN** all unique candidate game directories are collected before any GOverlay configuration file is deleted
+
+#### Scenario: Restoring injected DLLs and manifests prior to cleanup
+- **WHEN** a candidate game directory is accessible during clear configuration
+- **THEN** the system executes `bgmod-uninstaller` with explicit `BGMOD_CONFIG_DIR`, `BGMOD_BACKUPS_DIR`, and `STEAM_COMPAT_INSTALL_PATH`, cleans any `dlssnr-amd-install.txt` tracked files, and only proceeds to delete GOverlay's configuration, state, and wrapper binaries after all restoration attempts finish
+
+#### Scenario: Preserving backups for missing or unmounted game folders
+- **WHEN** a game has stored backups but its game directory does not exist on disk or restoration exits with an error
+- **THEN** its backup folder is preserved intact and reported in the final uninstall summary

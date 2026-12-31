@@ -37,13 +37,18 @@ resourcestring
 
   // Home tab: clearing the configuration
   rsClearConfigTitle = 'Clear Configuration';
-  rsClearConfigPrompt = 'All files and settings will be removed and Goverlay '
-    + 'will return to its initial configuration. Original game backup files will be preserved.' + sLineBreak + sLineBreak
+  rsClearConfigPrompt = 'All GOverlay settings, caches, installed user-space tools, '
+    + 'and injected game modifications (OptiScaler, DLSS Enabler, HelixSR, DLSS-NR, ReShade) '
+    + 'will be removed and original game files will be restored.' + sLineBreak + sLineBreak
+    + 'GOverlay''s own desktop shortcut will remain intact, and backups for inaccessible games '
+    + 'will be preserved.' + sLineBreak + sLineBreak
     + 'Do you want to continue?';
   rsClearConfigDone = 'Configuration cleared successfully.' + sLineBreak
-    + 'Please restart Goverlay.';
+    + 'Goverlay will now close.';
   rsClearConfigPartial = 'Some configuration folders could not be removed.'
-    + sLineBreak + 'Please check file permissions and restart Goverlay.';
+    + sLineBreak + 'Please check file permissions. Goverlay will now close.';
+  rsClearConfigSteamReminder = 'If you are uninstalling Goverlay permanently, remember to '
+    + 'remove "bgmod %command%" from your Steam game launch options.';
 
   // Effects
   rsEffectSelectAvailable = 'Select at least one effect in "available effects".';

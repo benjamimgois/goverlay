@@ -868,15 +868,7 @@ begin
   Result := False;
   Path := GetBgmodConfPath;
 
-  if FIsGlobalMode or (not FForm.IsActiveGameUsingCustomProfile) then
-  begin
-    case AKey of
-      htkMangoHud, htkTweaks: DefaultVal := '1';
-      else DefaultVal := '0';
-    end;
-  end
-  else
-    DefaultVal := '0';
+  DefaultVal := '0';
 
   if not FileExists(Path) then
     Exit(DefaultVal = '1');

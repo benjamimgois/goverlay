@@ -6,8 +6,8 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, Buttons, Process, LCLIntf,
-  themeunit, constants, hintsunit, apputils, overlayunit, systemdetector, optiscaler_update, bgmod_resources, StrUtils, FileUtil, Types,
-  ComCtrls, goverlay_system, Math, goverlay_strings, overlay_config, configmanager;
+  themeunit, constants, hintsunit, apputils, overlayunit, overlay_utils, systemdetector, optiscaler_update, bgmod_resources, StrUtils, FileUtil, Types,
+  ComCtrls, goverlay_system, Math, goverlay_strings, overlay_config, configmanager, IniFiles;
 
 type
   THomeTabHelper = class
@@ -1206,58 +1206,358 @@ begin
     ExtCtrls.TPanel(Sender).Color := $00203020;
 end;
 
+type
+  TClearConfigThread = class(TThread)
+  private
+    FForm: Tgoverlayform;
+    FHelper: THomeTabHelper;
+    FPercent: Integer;
+    FStatus: string;
+    FRestoredCount: Integer;
+    FFailedGames: TStringList;
+    FAllCleaned: Boolean;
+    procedure ReportProgress(APercent: Integer; const AStatus: string);
+    procedure DoUpdateProgress;
+    procedure DoFinish;
+    procedure CollectKnownGameDirs(ADirs: TStrings);
+  protected
+    procedure Execute; override;
+  public
+    constructor Create(AForm: Tgoverlayform; AHelper: THomeTabHelper);
+    destructor Destroy; override;
+  end;
+
+{ TClearConfigThread }
+
+constructor TClearConfigThread.Create(AForm: Tgoverlayform; AHelper: THomeTabHelper);
+begin
+  inherited Create(True);
+  FreeOnTerminate := True;
+  FForm := AForm;
+  FHelper := AHelper;
+  FPercent := 0;
+  FStatus := '';
+  FRestoredCount := 0;
+  FFailedGames := TStringList.Create;
+  FAllCleaned := True;
+end;
+
+destructor TClearConfigThread.Destroy;
+begin
+  FFailedGames.Free;
+  inherited Destroy;
+end;
+
+procedure TClearConfigThread.DoUpdateProgress;
+begin
+  if Assigned(FForm) then
+    FForm.UpdateBootSplash(FPercent, FStatus);
+end;
+
+procedure TClearConfigThread.ReportProgress(APercent: Integer; const AStatus: string);
+begin
+  if Terminated then Exit;
+  FPercent := Max(0, Min(100, APercent));
+  FStatus := AStatus;
+  Synchronize(@DoUpdateProgress);
+end;
+
+procedure TClearConfigThread.CollectKnownGameDirs(ADirs: TStrings);
+var
+  UserDir, SteamRoot, CommonDir, VdfPath, Line, LibPath, NonSteamDir: string;
+  SR: TSearchRec;
+  SteamRoots, Lines: TStringList;
+  i, q1, q2, q3, q4: Integer;
+  Ini: TIniFile;
+
+  procedure AddUniqueDir(const APath: string);
+  var
+    Norm: string;
+    k: Integer;
+  begin
+    Norm := ExcludeTrailingPathDelimiter(Trim(APath));
+    if (Norm = '') or (not DirectoryExists(Norm)) then Exit;
+    for k := 0 to ADirs.Count - 1 do
+      if ExcludeTrailingPathDelimiter(ADirs[k]) = Norm then Exit;
+    ADirs.Add(Norm);
+  end;
+
+  procedure AddSubdirsOf(const ARoot: string);
+  var
+    Base: string;
+  begin
+    Base := IncludeTrailingPathDelimiter(ARoot);
+    if not DirectoryExists(Base) then Exit;
+    if FindFirst(Base + '*', faDirectory, SR) = 0 then
+    begin
+      try
+        repeat
+          if (SR.Name = '.') or (SR.Name = '..') then Continue;
+          if (SR.Attr and faDirectory) <> 0 then
+            AddUniqueDir(Base + SR.Name);
+        until FindNext(SR) <> 0;
+      finally
+        FindClose(SR);
+      end;
+    end;
+  end;
+
+  procedure AddSteamRoot(const ARoot: string);
+  var
+    Norm: string;
+    k: Integer;
+  begin
+    Norm := ExcludeTrailingPathDelimiter(Trim(ARoot));
+    if (Norm = '') or (not DirectoryExists(Norm)) then Exit;
+    for k := 0 to SteamRoots.Count - 1 do
+      if ExcludeTrailingPathDelimiter(SteamRoots[k]) = Norm then Exit;
+    SteamRoots.Add(Norm);
+  end;
+
+begin
+  UserDir := IncludeTrailingPathDelimiter(GetUserDir);
+  SteamRoots := TStringList.Create;
+  try
+    AddSteamRoot(UserDir + '.local/share/Steam');
+    AddSteamRoot(UserDir + '.steam/steam');
+    AddSteamRoot(UserDir + '.var/app/com.valvesoftware.Steam/.local/share/Steam');
+    AddSteamRoot(UserDir + '.var/app/com.valvesoftware.Steam/.steam/steam');
+
+    // Expand Steam library roots from libraryfolders.vdf
+    i := 0;
+    while i < SteamRoots.Count do
+    begin
+      SteamRoot := IncludeTrailingPathDelimiter(SteamRoots[i]);
+      VdfPath := SteamRoot + 'steamapps/libraryfolders.vdf';
+      if FileExists(VdfPath) then
+      begin
+        Lines := TStringList.Create;
+        try
+          Lines.LoadFromFile(VdfPath);
+          for q1 := 0 to Lines.Count - 1 do
+          begin
+            Line := Trim(Lines[q1]);
+            if Pos('"path"', LowerCase(Line)) = 1 then
+            begin
+              q2 := Pos('"', Copy(Line, 7, Length(Line)));
+              if q2 > 0 then
+              begin
+                q3 := 6 + q2;
+                q4 := Pos('"', Copy(Line, q3 + 1, Length(Line)));
+                if q4 > 0 then
+                begin
+                  LibPath := Copy(Line, q3 + 1, q4 - 1);
+                  LibPath := StringReplace(LibPath, '\\', '/', [rfReplaceAll]);
+                  AddSteamRoot(LibPath);
+                end;
+              end;
+            end;
+          end;
+        finally
+          Lines.Free;
+        end;
+      end;
+      Inc(i);
+    end;
+
+    for i := 0 to SteamRoots.Count - 1 do
+    begin
+      CommonDir := IncludeTrailingPathDelimiter(SteamRoots[i]) + 'steamapps/common';
+      AddSubdirsOf(CommonDir);
+    end;
+
+    // Include configured Non-Steam game folders from goverlay.conf
+    if FileExists(TConfigManager.GetConfigFilePath) then
+    begin
+      Ini := TIniFile.Create(TConfigManager.GetConfigFilePath);
+      Lines := TStringList.Create;
+      try
+        Ini.ReadSectionValues('NonSteamFolders', Lines);
+        for i := 0 to Lines.Count - 1 do
+        begin
+          NonSteamDir := Trim(Lines.ValueFromIndex[i]);
+          if NonSteamDir <> '' then
+          begin
+            AddUniqueDir(NonSteamDir);
+            AddSubdirsOf(NonSteamDir);
+          end;
+        end;
+      finally
+        Lines.Free;
+        Ini.Free;
+      end;
+    end;
+  finally
+    SteamRoots.Free;
+  end;
+end;
+
+procedure TClearConfigThread.Execute;
+var
+  KnownDirs, PreservedBackups, Modules, CleanupDirs: TStringList;
+  Targets: TGameCleanupTargetArray;
+  UninstallerBin, ErrMsg, LabelName: string;
+  DataRoot: string;
+  i, Pct: Integer;
+begin
+  KnownDirs := TStringList.Create;
+  PreservedBackups := TStringList.Create;
+  Modules := TStringList.Create;
+  CleanupDirs := TStringList.Create;
+  try
+    // Phase 1 (100..85%): Discover modified games before deleting anything
+    ReportProgress(95, 'Scanning for modified game folders...');
+    DataRoot := IncludeTrailingPathDelimiter(GetGOverlayDataDir);
+    CollectKnownGameDirs(KnownDirs);
+    Targets := CollectModifiedGameTargets(DataRoot, KnownDirs);
+
+    // Resolve canonical bgmod-uninstaller binary before cleaning GOverlay dirs
+    UninstallerBin := DataRoot + 'gameconfig/global/bgmod-uninstaller';
+    if not FileExists(UninstallerBin) then
+      UninstallerBin := IncludeTrailingPathDelimiter(GetBGModPath) + 'bgmod-uninstaller';
+    if not FileExists(UninstallerBin) then
+      UninstallerBin := IncludeTrailingPathDelimiter(GetFGModOriginalPath) + 'bgmod-uninstaller';
+
+    ReportProgress(85, Format('Found %d game target(s) to check.', [Length(Targets)]));
+
+    // Phase 2 (85..25%): Restore original game files via bgmod-uninstaller
+    for i := 0 to High(Targets) do
+    begin
+      if Terminated then Break;
+      LabelName := Targets[i].GameKey;
+      if LabelName = '' then
+        LabelName := ExtractFileName(ExcludeTrailingPathDelimiter(Targets[i].GameDir));
+      if LabelName = '' then
+        LabelName := 'Game #' + IntToStr(i + 1);
+
+      Pct := 85 - Round(((i + 0.5) / Max(1, Length(Targets))) * 60);
+      ReportProgress(Pct, 'Restoring game files: ' + LabelName + '...');
+
+      if RestoreGameDirectoryWithUninstaller(Targets[i], UninstallerBin, ErrMsg) then
+      begin
+        Inc(FRestoredCount);
+      end
+      else
+      begin
+        if (Targets[i].BackupsDir <> '') and DirectoryExists(Targets[i].BackupsDir) then
+          PreservedBackups.Add(Targets[i].BackupsDir);
+        if (Targets[i].LegacyBackupsDir <> '') and DirectoryExists(Targets[i].LegacyBackupsDir) then
+          PreservedBackups.Add(Targets[i].LegacyBackupsDir);
+        FFailedGames.Add(LabelName + ' (' + ErrMsg + ')');
+        WriteLn('[ClearConfig] Preserved backups for ', LabelName, ': ', ErrMsg);
+      end;
+    end;
+
+    // Phase 3 (25..10%): Centralized user-space tool uninstall
+    GetRegisteredUninstallModules(Modules);
+    for i := 0 to Modules.Count - 1 do
+    begin
+      if Terminated then Break;
+      Pct := 25 - Round(((i + 1) / Max(1, Modules.Count)) * 14);
+      ReportProgress(Pct, 'Removing installed tool: ' + Modules[i] + '...');
+      try
+        UninstallUserModule(Modules[i]);
+      except
+        on E: Exception do
+          WriteLn('[ClearConfig] ERROR uninstalling ', Modules[i], ': ', E.Message);
+      end;
+    end;
+    try
+      UninstallAllUserModules;
+    except
+      on E: Exception do
+        WriteLn('[ClearConfig] ERROR in UninstallAllUserModules: ', E.Message);
+    end;
+    ReportProgress(10, 'User-space tools removed.');
+
+    // Phase 4 (10..0%): External configs and GOverlay data/config/cache cleanup
+    ReportProgress(8, 'Cleaning external tool configurations...');
+    CleanManagedExternalConfigs;
+
+    ResolveGOverlayCleanupPaths(CleanupDirs);
+    for i := 0 to CleanupDirs.Count - 1 do
+    begin
+      if Terminated then Break;
+      Pct := 7 - Round(((i + 1) / Max(1, CleanupDirs.Count)) * 6);
+      ReportProgress(Pct, 'Cleaning ' + ExtractFileName(CleanupDirs[i]) + '...');
+      if DirectoryExists(CleanupDirs[i]) then
+      begin
+        try
+          if not CleanDirectoryWithPreservedBackups(CleanupDirs[i], PreservedBackups) then
+            FAllCleaned := False;
+        except
+          on E: Exception do
+          begin
+            WriteLn('[ClearConfig] ERROR cleaning ', CleanupDirs[i], ': ', E.Message);
+            FAllCleaned := False;
+          end;
+        end;
+      end;
+    end;
+
+    ReportProgress(0, 'Cleanup complete.');
+  finally
+    CleanupDirs.Free;
+    Modules.Free;
+    PreservedBackups.Free;
+    KnownDirs.Free;
+  end;
+
+  Synchronize(@DoFinish);
+end;
+
+procedure TClearConfigThread.DoFinish;
+var
+  Msg: string;
+  i: Integer;
+begin
+  if Assigned(FForm) then
+    FForm.HideBootSplash;
+
+  if FAllCleaned then
+    Msg := rsClearConfigDone
+  else
+    Msg := rsClearConfigPartial;
+
+  Msg := Msg + sLineBreak + sLineBreak +
+    Format('Games restored: %d', [FRestoredCount]);
+
+  if FFailedGames.Count > 0 then
+  begin
+    Msg := Msg + sLineBreak +
+      Format('Games skipped / backups preserved (%d):', [FFailedGames.Count]);
+    for i := 0 to FFailedGames.Count - 1 do
+      Msg := Msg + sLineBreak + '  - ' + FFailedGames[i];
+  end;
+
+  Msg := Msg + sLineBreak + sLineBreak + rsClearConfigSteamReminder;
+  ShowMessage(Msg);
+
+  if Assigned(FForm) then
+    FForm.Close;
+  Application.Terminate;
+end;
+
 procedure THomeTabHelper.ClearConfigBtnClick(Sender: TObject);
 var
-  UserDir: string;
-  Paths: array of string;
-  i: Integer;
-  AllDeleted: Boolean;
+  Worker: TClearConfigThread;
 begin
   if MessageDlg(rsClearConfigTitle, rsClearConfigPrompt,
     mtWarning, [mbYes, mbNo], 0) <> mrYes then
     Exit;
 
-  // Remove all user-space layers and binaries
-  UninstallAllUserModules;
-
-  UserDir := IncludeTrailingPathDelimiter(GetUserDir);
-  AllDeleted := True;
-
-  // Build list of paths to delete (regular + Flatpak)
-  SetLength(Paths, 4);
-  Paths[0] := UserDir + '.local/share/goverlay';
-  Paths[1] := UserDir + '.config/goverlay';
-  Paths[2] := UserDir + '.var/app/io.github.benjamimgois.goverlay/data/goverlay';
-  Paths[3] := UserDir + '.var/app/io.github.benjamimgois.goverlay/config/goverlay';
-
-  for i := 0 to High(Paths) do
+  if FForm is Tgoverlayform then
   begin
-    if DirectoryExists(Paths[i]) then
-    begin
-      try
-        if not CleanDirectoryPreservingBackups(Paths[i]) then
-          AllDeleted := False;
-        if FForm is Tgoverlayform then
-          Tgoverlayform(FForm).FClearedConfig := True;
-        WriteLn('[ClearConfig] Cleaned (preserving backups): ', Paths[i]);
-      except
-        on E: Exception do
-        begin
-          WriteLn('[ClearConfig] ERROR cleaning ', Paths[i], ': ', E.Message);
-          AllDeleted := False;
-        end;
-      end;
-    end;
+    Tgoverlayform(FForm).FClearedConfig := True;
+    if Assigned(Tgoverlayform(FForm).autoSaveTimer) then
+      Tgoverlayform(FForm).autoSaveTimer.Enabled := False;
+    FForm.Hide;
+    FForm.ShowBootSplash('Preparing complete cleanup...');
+    FForm.UpdateBootSplash(100, 'Preparing complete cleanup...');
   end;
 
-  Self.RefreshHomeModuleStatus;
-  Self.RefreshHomeDeps;
-  Self.RefreshHomeOptiStatus;
-
-  if AllDeleted then
-    ShowMessage(rsClearConfigDone)
-  else
-    ShowMessage(rsClearConfigPartial);
+  Worker := TClearConfigThread.Create(FForm, Self);
+  Worker.Start;
 end;
 
 procedure THomeTabHelper.ClearConfigBtnEnter(Sender: TObject);
