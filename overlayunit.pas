@@ -80,8 +80,10 @@ type
     FStatus:      string;
     FFailedFiles: TStringList;
     FNeedsDownload: Boolean;
+    FPendingUpdates: TPendingUpdateArray;
     FProgressMapper: TWeightedProgressMapper;
     procedure DoUpdateSplash;
+    procedure DoShowPendingUpdatesBanner;
     procedure OnDownloadProgress(APercent: Integer; const AStatus: string);
   protected
     procedure Execute; override;
@@ -90,6 +92,26 @@ type
     destructor Destroy; override;
     property FailedFiles: TStringList read FFailedFiles;
     property NeedsDownload: Boolean read FNeedsDownload;
+    property PendingUpdates: TPendingUpdateArray read FPendingUpdates;
+  end;
+
+  { TManualUpdateBatchThread - downloads and installs user-approved banner updates }
+  TManualUpdateBatchThread = class(TThread)
+  private
+    FOwner: TObject;
+    FItems: TPendingUpdateArray;
+    FPercent: Integer;
+    FStatus: string;
+    FFailedNames: TStringList;
+    FProgressMapper: TWeightedProgressMapper;
+    procedure DoUpdateProgress;
+    procedure OnStepProgress(APercent: Integer; const AStatus: string);
+  protected
+    procedure Execute; override;
+  public
+    constructor Create(AOwner: TObject; const AItems: TPendingUpdateArray);
+    destructor Destroy; override;
+    property FailedNames: TStringList read FFailedNames;
   end;
 
   { THelixSRCompileThread - runs HelixSR neural shader compilation in background
@@ -767,6 +789,8 @@ type
     FOsBgPanel:      TPanel;     // inner panel — paints BG color reliably in Qt6
     FOsGpuCard:      TPanel;
     FOsOptionsCard:  TPanel;
+    FOsBuildCard:    TPanel;
+    FOsBuildLbl:     TLabel;
     FOsStatusCard:   TPanel;
     FOsOptiSec:      TPanel;   // replaces optiscalerGroupBox as visual container
     FOsImgSec:       TPanel;   // replaces imgmenuGroupBox
@@ -1095,6 +1119,8 @@ type
     gpudriverComboBox: TComboBox;
     gpudriverLabel:  TLabel;
     FOsOptionsCard:  TPanel;
+    FOsBuildCard:    TPanel;
+    FOsBuildLbl:     TLabel;
     FOsStatusCard:   TPanel;
     FOsMainSec:      TPanel;
     FOsSpatialSec:   TPanel;
@@ -1476,6 +1502,17 @@ type
     FGameSpecificMenuItem: TMenuItem;
     FTweaksBannerPinned: Boolean;
     FDlssNrMissingBanner: TPanel;
+    // Global blue update notification banner (above goverlayPageControl)
+    FGlobalUpdateBanner: TPanel;
+    FGlobalUpdateAccentBar: TPanel;
+    FGlobalUpdateTitleLbl: TLabel;
+    FGlobalUpdateSubLbl: TLabel;
+    FGlobalUpdateBtn: TBitBtn;
+    FGlobalUpdateDismissBtn: TBitBtn;
+    FGlobalUpdateProgressBar: TProgressBar;
+    FGlobalUpdateStatusLbl: TLabel;
+    FPendingUpdates: TPendingUpdateArray;
+    FManualUpdateThread: TThread;
     FLosslessMissingBanner: TPanel;
     FOptiMissingBanner: TPanel;
     FCachedMissingDeps: TStringList;
@@ -1550,6 +1587,14 @@ type
     procedure UpdateToolMissingDependencyBanners;
     procedure RecheckDependenciesClick(Sender: TObject);
     procedure ViewStatusClick(Sender: TObject);
+    procedure EnsureGlobalUpdateBanner;
+    procedure ShowGlobalUpdateBanner(const AItems: TPendingUpdateArray);
+    procedure HideGlobalUpdateBanner;
+    procedure UpdateGlobalUpdateBannerTheme;
+    procedure ReflowGlobalUpdateBanner;
+    procedure GlobalUpdateBtnClick(Sender: TObject);
+    procedure GlobalUpdateDismissBtnClick(Sender: TObject);
+    procedure OnManualUpdateBatchTerminate(Sender: TObject);
     function CreateDependencyWarningBanner(AParent: TWinControl; const AToolName, AFlatpakCmd, ANativePkg: string; AOnRecheck, AOnStatus: TNotifyEvent): TPanel;
     procedure EnsureTweaksMissingBanner;
     procedure ShowTweaksMissingBanner(const ATitle, ADesc: string; APinned: Boolean = False);
@@ -4787,6 +4832,7 @@ begin
     FGameProfilePill.RefreshTheme;
   if Assigned(FMangoHudEnginePill) then
     FMangoHudEnginePill.RefreshTheme;
+  UpdateGlobalUpdateBannerTheme;
   if Assigned(FMangoHudNextUi) then
     FMangoHudNextUi.ApplyTheme;
   if Assigned(FGameHubHelper) then
@@ -6183,6 +6229,10 @@ begin
   UpdateGenericCardTheme(FOsUpscalerCard);
   UpdateGenericCardTheme(FOsGpuCard);
   UpdateGenericCardTheme(FOsOptionsCard);
+  if Assigned(FOsBuildCard) then
+    UpdateGenericCardTheme(FOsBuildCard);
+  if Assigned(FOsBuildLbl) then
+    FOsBuildLbl.Font.Color := IfThen(CurrentTheme = tmLight, LightTextColor, DarkTextColor);
   UpdateGenericCardTheme(FOsStatusCard);
 
   // Update vkBasalt tab cards
@@ -9238,6 +9288,7 @@ begin
     FGameProfilePill.RefreshTheme;
   if Assigned(FMangoHudEnginePill) then
     FMangoHudEnginePill.RefreshTheme;
+  UpdateGlobalUpdateBannerTheme;
   if Assigned(FMangoHudNextUi) then
     FMangoHudNextUi.ApplyTheme;
   if Assigned(FGameHubHelper) then
@@ -9982,6 +10033,7 @@ begin
 
   goverlayPanel.Left  := NavW;
   goverlayPanel.Width := ContentW;
+  ReflowGlobalUpdateBanner;
 
   if Length(FNavItems) > 0 then
   begin
@@ -14154,6 +14206,17 @@ begin
   Form.UpdateBootSplash(FPercent, FStatus);
 end;
 
+procedure TStartupDownloadThread.DoShowPendingUpdatesBanner;
+var
+  MainForm: Tgoverlayform;
+begin
+  if Assigned(FOwner) and (FOwner is Tgoverlayform) and (Length(FPendingUpdates) > 0) then
+  begin
+    MainForm := Tgoverlayform(FOwner);
+    MainForm.ShowGlobalUpdateBanner(FPendingUpdates);
+  end;
+end;
+
 procedure TStartupDownloadThread.OnDownloadProgress(APercent: Integer; const AStatus: string);
 begin
   if Terminated then Exit;
@@ -14242,6 +14305,21 @@ var
     Weights[Idx] := AWeight;
   end;
 
+  procedure CollectIfAvailable(AKind: TPendingUpdateKind);
+  var
+    Item: TPendingUpdateItem;
+    Idx: Integer;
+  begin
+    if Terminated then Exit;
+    if CheckModuleUpdateForBanner(AKind, Item) and
+       (not TConfigManager.IsUpdateDismissed(Item.ModuleKey, Item.RemoteVersion)) then
+    begin
+      Idx := Length(FPendingUpdates);
+      SetLength(FPendingUpdates, Idx + 1);
+      FPendingUpdates[Idx] := Item;
+    end;
+  end;
+
 begin
   try
     SanitizeImplicitVulkanLayers;
@@ -14263,230 +14341,568 @@ begin
     NeedLsfgVk := False;
     NeedAfmf := False;
 
-    // Gate first, on this worker thread: these checks talk to the network
-    // and used to run on the main thread before the splash existed,
-    // freezing the window for seconds at startup (forever, past the pipe
-    // buffer, in #522). The splash appears lazily via OnDownloadProgress
-    // once the gate decides downloads or updates are actually needed.
+    // Gate first, on this worker thread: only OptiPatcher and OptiScaler Nightly
+    // auto-update at startup (plus initial self-healing for missing mandatory libs).
+    // All other enabled modules are checked after auto-steps and surfaced via the
+    // global blue update notification banner.
     if not IsTestEnv then
     begin
       if TConfigManager.IsModuleEnabled(MODULE_OPTISCALER) then
       begin
-        NeedOptiStable := IsOptiScalerChannelUpdateAvailable(True);
         NeedOptiEdge := FileExists(IncludeTrailingPathDelimiter(GetBGModOriginalEdgePath) + 'OptiScaler.dll') and
                         IsOptiScalerChannelUpdateAvailable(False);
         NeedOptiPatcher := IsOptiPatcherUpdateAvailable;
       end;
-
-      if TConfigManager.IsModuleEnabled(MODULE_DLSSENABLER) then
-      begin
-        NeedDlssEnablerStable := IsDlssEnablerChannelUpdateAvailable(True);
-        NeedDlssEnablerEdge := FileExists(IncludeTrailingPathDelimiter(GetDlssEnablerPath(False)) + 'goverlay.vars') and
-                               IsDlssEnablerChannelUpdateAvailable(False);
-      end;
-
-      if TConfigManager.IsModuleEnabled(MODULE_HELIXSR) then
-        NeedHelixSR := IsHelixSRUpdateAvailable;
-
-      if TConfigManager.IsModuleEnabled(MODULE_UPSCALERS) then
-      begin
-        NeedDlssNrRdna3 := IsDlssNrArchUpdateAvailable('rdna3');
-        NeedDlssNrRdna4 := IsDlssNrArchUpdateAvailable('rdna4');
-      end;
-
-      if TConfigManager.IsModuleEnabled(MODULE_RESHADE) then
-        NeedReShade := IsReShadeUpdateAvailableNow;
-
-      if TConfigManager.IsModuleEnabled(MODULE_VKSUMI) then
-        NeedVkSumi := IsVkSumiUpdateAvailable;
-
-      if TConfigManager.IsModuleEnabled(MODULE_VKPOST) then
-        NeedVkPost := IsVkPostUpdateAvailable;
-
-      if TConfigManager.IsModuleEnabled(MODULE_VKNEMU) then
-        NeedVkNemu := IsVkNemuUpdateAvailable;
-
-      if TConfigManager.IsModuleEnabled(MODULE_MAKO) then
-        NeedMako := IsMakoUpdateAvailable;
-
-      if TConfigManager.IsModuleEnabled(MODULE_LSFGVK) then
-        NeedLsfgVk := IsLsfgVkUpdateAvailable;
-
-      if TConfigManager.IsModuleEnabled(MODULE_AFMF) then
-        NeedAfmf := IsAfmfUpdateAvailable;
     end;
 
-    FNeedsDownload := HasMissingMandatoryLibraries or
-      NeedOptiStable or NeedOptiEdge or NeedOptiPatcher or
-      NeedDlssEnablerStable or NeedDlssEnablerEdge or
-      NeedHelixSR or NeedDlssNrRdna3 or NeedDlssNrRdna4 or
-      NeedReShade or NeedVkSumi or NeedVkPost or NeedVkNemu or
-      NeedMako or NeedLsfgVk or NeedAfmf;
-    if not FNeedsDownload then Exit;
+    FNeedsDownload := HasMissingMandatoryLibraries or NeedOptiEdge or NeedOptiPatcher;
 
-    // Collect only pending steps so already-installed, up-to-date modules
-    // do not consume empty slices of the monotonic 0..98% progress bar.
-    Steps := nil;
-    Weights := nil;
-
-    OptiDir := IncludeTrailingPathDelimiter(GetBGModOriginalPath);
-    DlssEnablerDir := IncludeTrailingPathDelimiter(GetDlssEnablerPath(True));
-    FsrBase := IncludeTrailingPathDelimiter(GetFSR4BasePath);
-    ReShadeBin := IncludeTrailingPathDelimiter(GetReShadeBinPath);
-
-    if TConfigManager.IsModuleEnabled(MODULE_OPTISCALER) then
+    if FNeedsDownload then
     begin
-      MissingOptiCore :=
-        (not FileExists(OptiDir + 'OptiScaler.dll')) or
-        (not FileExists(OptiDir + 'amd_fidelityfx_upscaler_dx12.dll')) or
-        (not FileExists(OptiDir + 'nvngx_dlss.dll')) or
-        (not FileExists(OptiDir + 'nvngx_dlssd.dll')) or
-        (not FileExists(OptiDir + 'nvngx_dlssg.dll')) or
-        (not FileExists(OptiDir + 'dlssg_to_fsr3_amd_is_better.dll')) or
-        (not FileExists(OptiDir + 'fakenvapi.dll'));
+      // Collect only pending steps so already-installed, up-to-date modules
+      // do not consume empty slices of the monotonic 0..98% progress bar.
+      Steps := nil;
+      Weights := nil;
 
-      if NeedOptiStable or MissingOptiCore then
-        AddStep(skOptiScalerStable, 20);
-      if NeedOptiEdge then
-        AddStep(skOptiScalerEdge, 20);
-      if NeedOptiPatcher or
-         ((not FileExists(OptiDir + 'plugins' + PathDelim + 'OptiPatcher.asi')) and
-          (not FileExists(IncludeTrailingPathDelimiter(GetGOverlayDataDir) + 'optiscaler' + PathDelim + 'plugins' + PathDelim + 'OptiPatcher.asi'))) then
-        AddStep(skOptiPatcher, 2);
-      if NeedOptiStable or
-         (not FileExists(FsrBase + 'Latest' + PathDelim + 'amd_fidelityfx_upscaler_dx12.dll')) or
-         (not HasAnyFSR4VersionBuild(FsrBase)) then
-        AddStep(skFsr4, 14);
-    end;
+      OptiDir := IncludeTrailingPathDelimiter(GetBGModOriginalPath);
+      DlssEnablerDir := IncludeTrailingPathDelimiter(GetDlssEnablerPath(True));
+      FsrBase := IncludeTrailingPathDelimiter(GetFSR4BasePath);
+      ReShadeBin := IncludeTrailingPathDelimiter(GetReShadeBinPath);
 
-    if TConfigManager.IsModuleEnabled(MODULE_DLSSENABLER) then
-    begin
-      if NeedDlssEnablerStable or (not FileExists(DlssEnablerDir + 'version.dll')) then
+      if TConfigManager.IsModuleEnabled(MODULE_OPTISCALER) then
+      begin
+        MissingOptiCore :=
+          (not FileExists(OptiDir + 'OptiScaler.dll')) or
+          (not FileExists(OptiDir + 'amd_fidelityfx_upscaler_dx12.dll')) or
+          (not FileExists(OptiDir + 'nvngx_dlss.dll')) or
+          (not FileExists(OptiDir + 'nvngx_dlssd.dll')) or
+          (not FileExists(OptiDir + 'nvngx_dlssg.dll')) or
+          (not FileExists(OptiDir + 'dlssg_to_fsr3_amd_is_better.dll')) or
+          (not FileExists(OptiDir + 'fakenvapi.dll'));
+
+        if MissingOptiCore then
+          AddStep(skOptiScalerStable, 20);
+        if NeedOptiEdge then
+          AddStep(skOptiScalerEdge, 20);
+        if NeedOptiPatcher or
+           ((not FileExists(OptiDir + 'plugins' + PathDelim + 'OptiPatcher.asi')) and
+            (not FileExists(IncludeTrailingPathDelimiter(GetGOverlayDataDir) + 'optiscaler' + PathDelim + 'plugins' + PathDelim + 'OptiPatcher.asi'))) then
+          AddStep(skOptiPatcher, 2);
+        if (not FileExists(FsrBase + 'Latest' + PathDelim + 'amd_fidelityfx_upscaler_dx12.dll')) or
+           (not HasAnyFSR4VersionBuild(FsrBase)) then
+          AddStep(skFsr4, 14);
+      end;
+
+      if TConfigManager.IsModuleEnabled(MODULE_DLSSENABLER) and
+         (not FileExists(DlssEnablerDir + 'version.dll')) then
         AddStep(skDlssEnablerStable, 16);
-      if NeedDlssEnablerEdge then
-        AddStep(skDlssEnablerEdge, 16);
-    end;
 
-    if TConfigManager.IsModuleEnabled(MODULE_HELIXSR) and
-       (NeedHelixSR or (not FileExists(GetHelixSRDx12DllPath(GetBGModOriginalHelixSRPath)))) then
-      AddStep(skHelixSR, 16);
+      if TConfigManager.IsModuleEnabled(MODULE_HELIXSR) and
+         (not FileExists(GetHelixSRDx12DllPath(GetBGModOriginalHelixSRPath))) then
+        AddStep(skHelixSR, 16);
 
-    if TConfigManager.IsModuleEnabled(MODULE_VKSUMI) and
-       (NeedVkSumi or (not IsVkSumiInstalled)) then
-      AddStep(skVkSumi, 3);
+      if TConfigManager.IsModuleEnabled(MODULE_VKSUMI) and (not IsVkSumiInstalled) then
+        AddStep(skVkSumi, 3);
 
-    if TConfigManager.IsModuleEnabled(MODULE_RESHADE) and
-       (NeedReShade or
-        (not FileExists(ReShadeBin + 'ReShade64.dll')) or
-        (not FileExists(ReShadeBin + 'ReShade32.dll'))) then
-      AddStep(skReShade, 6);
+      if TConfigManager.IsModuleEnabled(MODULE_RESHADE) and
+         ((not FileExists(ReShadeBin + 'ReShade64.dll')) or
+          (not FileExists(ReShadeBin + 'ReShade32.dll'))) then
+        AddStep(skReShade, 6);
 
-    if TConfigManager.IsModuleEnabled(MODULE_VKBASALT) and (not IsVkBasaltInstalled) then
-      AddStep(skVkBasalt, 4);
+      if TConfigManager.IsModuleEnabled(MODULE_VKBASALT) and (not IsVkBasaltInstalled) then
+        AddStep(skVkBasalt, 4);
 
-    if (not IsTestEnv) and TConfigManager.IsModuleEnabled(MODULE_VKPOST) and
-       (NeedVkPost or (not IsVkPostInstalled)) then
-      AddStep(skVkPost, 5);
+      if (not IsTestEnv) and TConfigManager.IsModuleEnabled(MODULE_VKPOST) and (not IsVkPostInstalled) then
+        AddStep(skVkPost, 5);
 
-    if (TConfigManager.IsModuleEnabled(MODULE_RESHADE) or
-        TConfigManager.IsModuleEnabled(MODULE_VKBASALT) or
-        TConfigManager.IsModuleEnabled(MODULE_VKPOST)) and
-       (not AreSharedReShadeShadersInstalled) then
-      AddStep(skSharedShaders, 14);
+      if (TConfigManager.IsModuleEnabled(MODULE_RESHADE) or
+          TConfigManager.IsModuleEnabled(MODULE_VKBASALT) or
+          TConfigManager.IsModuleEnabled(MODULE_VKPOST)) and
+         (not AreSharedReShadeShadersInstalled) then
+        AddStep(skSharedShaders, 14);
 
-    if TConfigManager.IsModuleEnabled(MODULE_MAKO) and
-       (NeedMako or (not IsMakoInstalled)) then
-      AddStep(skMako, 5);
+      if TConfigManager.IsModuleEnabled(MODULE_MAKO) and (not IsMakoInstalled) then
+        AddStep(skMako, 5);
 
-    if TConfigManager.IsModuleEnabled(MODULE_LSFGVK) and
-       (NeedLsfgVk or (not IsLsfgVkInstalled)) then
-      AddStep(skLsfgVk, 5);
+      if TConfigManager.IsModuleEnabled(MODULE_LSFGVK) and (not IsLsfgVkInstalled) then
+        AddStep(skLsfgVk, 5);
 
-    if TConfigManager.IsModuleEnabled(MODULE_AFMF) and
-       (NeedAfmf or (not IsAfmfInstalled)) then
-      AddStep(skAfmf, 5);
+      if TConfigManager.IsModuleEnabled(MODULE_AFMF) and (not IsAfmfInstalled) then
+        AddStep(skAfmf, 5);
 
-    if (not IsTestEnv) and TConfigManager.IsModuleEnabled(MODULE_VKNEMU) and
-       (NeedVkNemu or (not IsVkNemuInstalled)) then
-      AddStep(skVkNemu, 3);
+      if (not IsTestEnv) and TConfigManager.IsModuleEnabled(MODULE_VKNEMU) and (not IsVkNemuInstalled) then
+        AddStep(skVkNemu, 3);
 
-    if not IsTestEnv then
-    begin
-      if NeedDlssNrRdna3 then
-        AddStep(skDlssNrRdna3, 14);
-      if NeedDlssNrRdna4 then
-        AddStep(skDlssNrRdna4, 14);
-
-      if IsDlssNrModelReady then
+      if (not IsTestEnv) and IsDlssNrModelReady then
       begin
-        if (IsDlssNrInstalled('rdna3') or NeedDlssNrRdna3) and
-           (NeedDlssNrRdna3 or (not IsDlssNr32Installed('rdna3'))) then
+        if IsDlssNrInstalled('rdna3') and (not IsDlssNr32Installed('rdna3')) then
           AddStep(skDlssNr32Rdna3, 6);
-        if (IsDlssNrInstalled('rdna4') or NeedDlssNrRdna4) and
-           (NeedDlssNrRdna4 or (not IsDlssNr32Installed('rdna4'))) then
+        if IsDlssNrInstalled('rdna4') and (not IsDlssNr32Installed('rdna4')) then
           AddStep(skDlssNr32Rdna4, 6);
       end;
-    end;
 
-    FProgressMapper.Init(Weights, 98);
+      FProgressMapper.Init(Weights, 98);
 
-    for i := 0 to High(Steps) do
-    begin
-      if Terminated then Break;
-      FProgressMapper.BeginStep(i);
-      case Steps[i] of
-        skOptiScalerStable:
-          CheckAndInstallOptiScaler(GetFGModPath, True, @OnDownloadProgress, FFailedFiles, NeedOptiStable);
-        skOptiScalerEdge:
-          CheckAndInstallOptiScaler(GetFGModPath, False, @OnDownloadProgress, FFailedFiles, True);
-        skOptiPatcher:
-          CheckAndInstallOptiPatcher(False, @OnDownloadProgress, FFailedFiles);
-        skFsr4:
-          CheckAndInstallFsr4(NeedOptiStable, @OnDownloadProgress, FFailedFiles);
-        skDlssEnablerStable:
-          CheckAndInstallDlssEnabler(True, NeedDlssEnablerStable, @OnDownloadProgress, FFailedFiles);
-        skDlssEnablerEdge:
-          CheckAndInstallDlssEnabler(False, True, @OnDownloadProgress, FFailedFiles);
-        skHelixSR:
-          CheckAndInstallHelixSR(NeedHelixSR, @OnDownloadProgress, FFailedFiles);
-        skVkSumi:
-          CheckAndInstallVkSumi(False, @OnDownloadProgress);
-        skReShade:
-          CheckAndInstallReShade(NeedReShade, @OnDownloadProgress, FFailedFiles);
-        skVkBasalt:
-          CheckAndInstallVkBasalt(False, @OnDownloadProgress);
-        skVkPost:
-          CheckAndInstallVkPost(False, @OnDownloadProgress);
-        skSharedShaders:
-          CheckAndInstallSharedReShadeShaders(False, @OnDownloadProgress, FFailedFiles);
-        skMako:
-          CheckAndInstallMako(NeedMako, @OnDownloadProgress);
-        skLsfgVk:
-          CheckAndInstallLsfgVk(NeedLsfgVk, @OnDownloadProgress);
-        skAfmf:
-          CheckAndInstallAfmf(NeedAfmf, @OnDownloadProgress);
-        skVkNemu:
-          CheckAndInstallVkNemu(False, @OnDownloadProgress);
-        skDlssNrRdna3:
-          CheckAndInstallDlssNr('rdna3', True, @OnDownloadProgress, FFailedFiles);
-        skDlssNrRdna4:
-          CheckAndInstallDlssNr('rdna4', True, @OnDownloadProgress, FFailedFiles);
-        skDlssNr32Rdna3:
-          CheckAndInstallDlssNr32('rdna3', NeedDlssNrRdna3, @OnDownloadProgress);
-        skDlssNr32Rdna4:
-          CheckAndInstallDlssNr32('rdna4', NeedDlssNrRdna4, @OnDownloadProgress);
+      for i := 0 to High(Steps) do
+      begin
+        if Terminated then Break;
+        FProgressMapper.BeginStep(i);
+        case Steps[i] of
+          skOptiScalerStable:
+            CheckAndInstallOptiScaler(GetFGModPath, True, @OnDownloadProgress, FFailedFiles, False);
+          skOptiScalerEdge:
+            CheckAndInstallOptiScaler(GetFGModPath, False, @OnDownloadProgress, FFailedFiles, True);
+          skOptiPatcher:
+            CheckAndInstallOptiPatcher(False, @OnDownloadProgress, FFailedFiles);
+          skFsr4:
+            CheckAndInstallFsr4(False, @OnDownloadProgress, FFailedFiles);
+          skDlssEnablerStable:
+            CheckAndInstallDlssEnabler(True, False, @OnDownloadProgress, FFailedFiles);
+          skDlssEnablerEdge:
+            CheckAndInstallDlssEnabler(False, True, @OnDownloadProgress, FFailedFiles);
+          skHelixSR:
+            CheckAndInstallHelixSR(False, @OnDownloadProgress, FFailedFiles);
+          skVkSumi:
+            CheckAndInstallVkSumi(False, @OnDownloadProgress);
+          skReShade:
+            CheckAndInstallReShade(False, @OnDownloadProgress, FFailedFiles);
+          skVkBasalt:
+            CheckAndInstallVkBasalt(False, @OnDownloadProgress);
+          skVkPost:
+            CheckAndInstallVkPost(False, @OnDownloadProgress);
+          skSharedShaders:
+            CheckAndInstallSharedReShadeShaders(False, @OnDownloadProgress, FFailedFiles);
+          skMako:
+            CheckAndInstallMako(False, @OnDownloadProgress);
+          skLsfgVk:
+            CheckAndInstallLsfgVk(False, @OnDownloadProgress);
+          skAfmf:
+            CheckAndInstallAfmf(False, @OnDownloadProgress);
+          skVkNemu:
+            CheckAndInstallVkNemu(False, @OnDownloadProgress);
+          skDlssNrRdna3:
+            CheckAndInstallDlssNr('rdna3', True, @OnDownloadProgress, FFailedFiles);
+          skDlssNrRdna4:
+            CheckAndInstallDlssNr('rdna4', True, @OnDownloadProgress, FFailedFiles);
+          skDlssNr32Rdna3:
+            CheckAndInstallDlssNr32('rdna3', False, @OnDownloadProgress);
+          skDlssNr32Rdna4:
+            CheckAndInstallDlssNr32('rdna4', False, @OnDownloadProgress);
+        end;
+        FProgressMapper.CompleteStep;
       end;
-      FProgressMapper.CompleteStep;
+
+      CleanupUnsolicitedDesktopFiles;
+
+      FProgressMapper.Deactivate;
+      OnDownloadProgress(100, 'Finishing setup...');
     end;
 
-    CleanupUnsolicitedDesktopFiles;
+    // Non-blocking background checks for notify-only modules -> global blue banner
+    if (not IsTestEnv) and (not Terminated) then
+    begin
+      FPendingUpdates := nil;
+      if TConfigManager.IsModuleEnabled(MODULE_OPTISCALER) then
+        CollectIfAvailable(pukOptiScalerStable);
+      if TConfigManager.IsModuleEnabled(MODULE_DLSSENABLER) then
+      begin
+        CollectIfAvailable(pukDlssEnablerStable);
+        CollectIfAvailable(pukDlssEnablerEdge);
+      end;
+      if TConfigManager.IsModuleEnabled(MODULE_HELIXSR) then
+        CollectIfAvailable(pukHelixSR);
+      if TConfigManager.IsModuleEnabled(MODULE_UPSCALERS) then
+      begin
+        CollectIfAvailable(pukDlssNrRdna3);
+        CollectIfAvailable(pukDlssNrRdna4);
+      end;
+      if TConfigManager.IsModuleEnabled(MODULE_RESHADE) then
+        CollectIfAvailable(pukReShade);
+      if TConfigManager.IsModuleEnabled(MODULE_VKSUMI) then
+        CollectIfAvailable(pukVkSumi);
+      if TConfigManager.IsModuleEnabled(MODULE_VKPOST) then
+        CollectIfAvailable(pukVkPost);
+      if TConfigManager.IsModuleEnabled(MODULE_VKNEMU) then
+        CollectIfAvailable(pukVkNemu);
+      if TConfigManager.IsModuleEnabled(MODULE_MAKO) then
+        CollectIfAvailable(pukMako);
+      if TConfigManager.IsModuleEnabled(MODULE_LSFGVK) then
+        CollectIfAvailable(pukLsfgVk);
+      if TConfigManager.IsModuleEnabled(MODULE_AFMF) then
+        CollectIfAvailable(pukAfmf);
 
-    FProgressMapper.Deactivate;
-    OnDownloadProgress(100, 'Finishing setup...');
+      if (Length(FPendingUpdates) > 0) and (not Terminated) then
+        Synchronize(@DoShowPendingUpdatesBanner);
+    end;
   except
     on E: Exception do
       WriteLn('[GOVERLAY] StartupDownload error: ', E.Message);
   end;
+end;
+
+{ TManualUpdateBatchThread }
+
+constructor TManualUpdateBatchThread.Create(AOwner: TObject; const AItems: TPendingUpdateArray);
+var
+  i: Integer;
+begin
+  inherited Create(True);
+  FOwner := AOwner;
+  FreeOnTerminate := True;
+  FFailedNames := TStringList.Create;
+  FProgressMapper := TWeightedProgressMapper.Create;
+  SetLength(FItems, Length(AItems));
+  for i := 0 to High(AItems) do
+    FItems[i] := AItems[i];
+  FPercent := 0;
+  FStatus := '';
+end;
+
+destructor TManualUpdateBatchThread.Destroy;
+begin
+  FProgressMapper.Free;
+  FFailedNames.Free;
+  inherited Destroy;
+end;
+
+procedure TManualUpdateBatchThread.DoUpdateProgress;
+var
+  MainForm: Tgoverlayform;
+begin
+  if Assigned(FOwner) and (FOwner is Tgoverlayform) then
+  begin
+    MainForm := Tgoverlayform(FOwner);
+    if Assigned(MainForm.FGlobalUpdateProgressBar) then
+      MainForm.FGlobalUpdateProgressBar.Position := FPercent;
+    if Assigned(MainForm.FGlobalUpdateStatusLbl) then
+      MainForm.FGlobalUpdateStatusLbl.Caption := FStatus;
+  end;
+end;
+
+procedure TManualUpdateBatchThread.OnStepProgress(APercent: Integer; const AStatus: string);
+begin
+  if Terminated then Exit;
+  FPercent := FProgressMapper.MapProgress(APercent);
+  if AStatus <> '' then
+    FStatus := AStatus;
+  Synchronize(@DoUpdateProgress);
+end;
+
+procedure TManualUpdateBatchThread.Execute;
+var
+  Weights: array of Integer;
+  i: Integer;
+  Ok: Boolean;
+  DummyFailed: TStringList;
+begin
+  if Length(FItems) = 0 then Exit;
+  try
+    SetLength(Weights, Length(FItems));
+    for i := 0 to High(FItems) do
+      Weights[i] := 10;
+    FProgressMapper.Init(Weights, 100);
+    DummyFailed := TStringList.Create;
+    try
+      for i := 0 to High(FItems) do
+      begin
+        if Terminated then Break;
+        FProgressMapper.BeginStep(i);
+        FStatus := 'Updating ' + FItems[i].DisplayName + '...';
+        FPercent := FProgressMapper.MapProgress(0);
+        Synchronize(@DoUpdateProgress);
+        Ok := False;
+        try
+          case FItems[i].Kind of
+            pukOptiScalerStable:  Ok := CheckAndInstallOptiScaler(GetFGModPath, True, @OnStepProgress, DummyFailed, True);
+            pukDlssEnablerStable: Ok := CheckAndInstallDlssEnabler(True, True, @OnStepProgress, DummyFailed);
+            pukDlssEnablerEdge:   Ok := CheckAndInstallDlssEnabler(False, True, @OnStepProgress, DummyFailed);
+            pukHelixSR:           Ok := CheckAndInstallHelixSR(True, @OnStepProgress, DummyFailed);
+            pukDlssNrRdna3:       Ok := CheckAndInstallDlssNr('rdna3', True, @OnStepProgress, DummyFailed);
+            pukDlssNrRdna4:       Ok := CheckAndInstallDlssNr('rdna4', True, @OnStepProgress, DummyFailed);
+            pukReShade:           Ok := CheckAndInstallReShade(True, @OnStepProgress, DummyFailed);
+            pukVkSumi:            Ok := CheckAndInstallVkSumi(True, @OnStepProgress);
+            pukVkPost:            Ok := CheckAndInstallVkPost(True, @OnStepProgress);
+            pukVkNemu:            Ok := CheckAndInstallVkNemu(True, @OnStepProgress);
+            pukMako:              Ok := CheckAndInstallMako(True, @OnStepProgress);
+            pukLsfgVk:            Ok := CheckAndInstallLsfgVk(True, @OnStepProgress);
+            pukAfmf:              Ok := CheckAndInstallAfmf(True, @OnStepProgress);
+          end;
+        except
+          Ok := False;
+        end;
+        if not Ok then
+          FFailedNames.Add(FItems[i].DisplayName);
+        FProgressMapper.CompleteStep;
+      end;
+      FPercent := 100;
+      FStatus := 'Done';
+      Synchronize(@DoUpdateProgress);
+    finally
+      DummyFailed.Free;
+    end;
+  except
+    on E: Exception do
+    begin
+      WriteLn('[GOVERLAY] ManualUpdateBatch error: ', E.Message);
+      if FFailedNames.Count = 0 then
+        FFailedNames.Add('Update batch error: ' + E.Message);
+    end;
+  end;
+end;
+
+procedure Tgoverlayform.EnsureGlobalUpdateBanner;
+begin
+  if Assigned(FGlobalUpdateBanner) then Exit;
+  if not Assigned(goverlayPanel) then Exit;
+
+  FGlobalUpdateBanner := TPanel.Create(Self);
+  FGlobalUpdateBanner.Parent := goverlayPanel;
+  FGlobalUpdateBanner.BevelOuter := bvNone;
+  FGlobalUpdateBanner.Caption := '';
+  FGlobalUpdateBanner.Visible := False;
+  FGlobalUpdateBanner.Height := 58;
+  FGlobalUpdateBanner.AnchorSideLeft.Control := goverlayPanel;
+  FGlobalUpdateBanner.AnchorSideTop.Control := goverlayPanel;
+  FGlobalUpdateBanner.AnchorSideRight.Control := goverlayPanel;
+  FGlobalUpdateBanner.AnchorSideRight.Side := asrBottom;
+  FGlobalUpdateBanner.Anchors := [akTop, akLeft, akRight];
+
+  FGlobalUpdateAccentBar := TPanel.Create(FGlobalUpdateBanner);
+  FGlobalUpdateAccentBar.Parent := FGlobalUpdateBanner;
+  FGlobalUpdateAccentBar.BevelOuter := bvNone;
+  FGlobalUpdateAccentBar.Caption := '';
+  FGlobalUpdateAccentBar.SetBounds(0, 0, 4, 58);
+  FGlobalUpdateAccentBar.Anchors := [akTop, akLeft, akBottom];
+
+  FGlobalUpdateTitleLbl := TLabel.Create(FGlobalUpdateBanner);
+  FGlobalUpdateTitleLbl.Parent := FGlobalUpdateBanner;
+  FGlobalUpdateTitleLbl.Font.Size := 10;
+  FGlobalUpdateTitleLbl.Font.Style := [fsBold];
+  FGlobalUpdateTitleLbl.Transparent := True;
+  FGlobalUpdateTitleLbl.AutoSize := False;
+  FGlobalUpdateTitleLbl.ShowAccelChar := False;
+
+  FGlobalUpdateSubLbl := TLabel.Create(FGlobalUpdateBanner);
+  FGlobalUpdateSubLbl.Parent := FGlobalUpdateBanner;
+  FGlobalUpdateSubLbl.Font.Size := 8;
+  FGlobalUpdateSubLbl.Transparent := True;
+  FGlobalUpdateSubLbl.AutoSize := False;
+  FGlobalUpdateSubLbl.ShowAccelChar := False;
+
+  FGlobalUpdateBtn := TBitBtn.Create(FGlobalUpdateBanner);
+  FGlobalUpdateBtn.Parent := FGlobalUpdateBanner;
+  FGlobalUpdateBtn.Caption := 'Update';
+  FGlobalUpdateBtn.Font.Size := 9;
+  FGlobalUpdateBtn.Font.Style := [fsBold];
+  FGlobalUpdateBtn.Cursor := crHandPoint;
+  FGlobalUpdateBtn.OnClick := @GlobalUpdateBtnClick;
+
+  FGlobalUpdateDismissBtn := TBitBtn.Create(FGlobalUpdateBanner);
+  FGlobalUpdateDismissBtn.Parent := FGlobalUpdateBanner;
+  FGlobalUpdateDismissBtn.Caption := 'Dismiss';
+  FGlobalUpdateDismissBtn.Font.Size := 9;
+  FGlobalUpdateDismissBtn.Cursor := crHandPoint;
+  FGlobalUpdateDismissBtn.OnClick := @GlobalUpdateDismissBtnClick;
+
+  FGlobalUpdateProgressBar := TProgressBar.Create(FGlobalUpdateBanner);
+  FGlobalUpdateProgressBar.Parent := FGlobalUpdateBanner;
+  FGlobalUpdateProgressBar.Min := 0;
+  FGlobalUpdateProgressBar.Max := 100;
+  FGlobalUpdateProgressBar.Position := 0;
+  FGlobalUpdateProgressBar.Visible := False;
+
+  FGlobalUpdateStatusLbl := TLabel.Create(FGlobalUpdateBanner);
+  FGlobalUpdateStatusLbl.Parent := FGlobalUpdateBanner;
+  FGlobalUpdateStatusLbl.Font.Size := 9;
+  FGlobalUpdateStatusLbl.Font.Style := [fsBold];
+  FGlobalUpdateStatusLbl.Transparent := True;
+  FGlobalUpdateStatusLbl.AutoSize := False;
+  FGlobalUpdateStatusLbl.Visible := False;
+  FGlobalUpdateStatusLbl.ShowAccelChar := False;
+
+  UpdateGlobalUpdateBannerTheme;
+  ReflowGlobalUpdateBanner;
+end;
+
+procedure Tgoverlayform.UpdateGlobalUpdateBannerTheme;
+var
+  IsLight: Boolean;
+  BgCol, AccCol, TitleCol, SubCol, BtnBg, GhostBg: TColor;
+begin
+  if not Assigned(FGlobalUpdateBanner) then Exit;
+  IsLight := CurrentTheme = tmLight;
+  if IsLight then
+  begin
+    BgCol    := RGBToColor(224, 242, 254);
+    AccCol   := RGBToColor(2, 132, 199);
+    TitleCol := RGBToColor(12, 74, 110);
+    SubCol   := RGBToColor(3, 105, 161);
+    BtnBg    := RGBToColor(2, 132, 199);
+    GhostBg  := RGBToColor(255, 255, 255);
+  end
+  else
+  begin
+    BgCol    := RGBToColor(22, 38, 58);
+    AccCol   := RGBToColor(48, 190, 240);
+    TitleCol := RGBToColor(230, 244, 255);
+    SubCol   := RGBToColor(156, 196, 228);
+    BtnBg    := RGBToColor(14, 165, 233);
+    GhostBg  := RGBToColor(32, 52, 76);
+  end;
+
+  FGlobalUpdateBanner.Color := BgCol;
+  if Assigned(FGlobalUpdateAccentBar) then
+    FGlobalUpdateAccentBar.Color := AccCol;
+  if Assigned(FGlobalUpdateTitleLbl) then
+    FGlobalUpdateTitleLbl.Font.Color := TitleCol;
+  if Assigned(FGlobalUpdateSubLbl) then
+    FGlobalUpdateSubLbl.Font.Color := SubCol;
+  if Assigned(FGlobalUpdateStatusLbl) then
+    FGlobalUpdateStatusLbl.Font.Color := TitleCol;
+  if Assigned(FGlobalUpdateBtn) then
+    StyleBitBtnTheme(FGlobalUpdateBtn, clWhite, BtnBg);
+  if Assigned(FGlobalUpdateDismissBtn) then
+    StyleBitBtnTheme(FGlobalUpdateDismissBtn, TitleCol, GhostBg);
+end;
+
+procedure Tgoverlayform.ReflowGlobalUpdateBanner;
+var
+  W, BtnW, DismissW, RightPad, TextW: Integer;
+begin
+  if not Assigned(FGlobalUpdateBanner) then Exit;
+  W := FGlobalUpdateBanner.ClientWidth;
+  if W < 200 then W := Max(200, goverlayPanel.ClientWidth);
+  BtnW := 96;
+  DismissW := 80;
+  RightPad := 14;
+  TextW := Max(100, W - 18 - BtnW - DismissW - 8 - RightPad - 12);
+
+  if Assigned(FGlobalUpdateAccentBar) then
+    FGlobalUpdateAccentBar.SetBounds(0, 0, 4, FGlobalUpdateBanner.Height);
+  if Assigned(FGlobalUpdateTitleLbl) then
+    FGlobalUpdateTitleLbl.SetBounds(16, 9, TextW, 20);
+  if Assigned(FGlobalUpdateSubLbl) then
+    FGlobalUpdateSubLbl.SetBounds(16, 31, TextW, 18);
+  if Assigned(FGlobalUpdateBtn) then
+    FGlobalUpdateBtn.SetBounds(W - RightPad - DismissW - 8 - BtnW, 15, BtnW, 28);
+  if Assigned(FGlobalUpdateDismissBtn) then
+    FGlobalUpdateDismissBtn.SetBounds(W - RightPad - DismissW, 15, DismissW, 28);
+  if Assigned(FGlobalUpdateStatusLbl) then
+    FGlobalUpdateStatusLbl.SetBounds(16, 10, Max(120, W - 32), 18);
+  if Assigned(FGlobalUpdateProgressBar) then
+    FGlobalUpdateProgressBar.SetBounds(16, 34, Max(120, W - 32), 12);
+end;
+
+procedure Tgoverlayform.ShowGlobalUpdateBanner(const AItems: TPendingUpdateArray);
+var
+  i: Integer;
+  ListText: string;
+begin
+  if Length(AItems) = 0 then
+  begin
+    HideGlobalUpdateBanner;
+    Exit;
+  end;
+  EnsureGlobalUpdateBanner;
+  if not Assigned(FGlobalUpdateBanner) then Exit;
+
+  SetLength(FPendingUpdates, Length(AItems));
+  for i := 0 to High(AItems) do
+    FPendingUpdates[i] := AItems[i];
+
+  if Length(AItems) = 1 then
+  begin
+    FGlobalUpdateTitleLbl.Caption := 'Update available: ' + AItems[0].DisplayName + ' (' + AItems[0].RemoteVersion + ')';
+    FGlobalUpdateSubLbl.Caption := 'A newer version is available. Automatic updates are disabled for this module.';
+    FGlobalUpdateBtn.Caption := 'Update';
+  end
+  else
+  begin
+    ListText := '';
+    for i := 0 to High(AItems) do
+    begin
+      if i > 0 then ListText := ListText + ', ';
+      ListText := ListText + AItems[i].DisplayName + ' (' + AItems[i].RemoteVersion + ')';
+    end;
+    FGlobalUpdateTitleLbl.Caption := Format('%d updates available', [Length(AItems)]);
+    FGlobalUpdateSubLbl.Caption := ListText;
+    FGlobalUpdateBtn.Caption := 'Update All';
+  end;
+
+  FGlobalUpdateTitleLbl.Visible := True;
+  FGlobalUpdateSubLbl.Visible := True;
+  FGlobalUpdateBtn.Visible := True;
+  FGlobalUpdateDismissBtn.Visible := True;
+  FGlobalUpdateProgressBar.Visible := False;
+  FGlobalUpdateStatusLbl.Visible := False;
+
+  FGlobalUpdateBanner.Visible := True;
+  FGlobalUpdateBanner.BringToFront;
+  goverlayPageControl.AnchorSideTop.Control := FGlobalUpdateBanner;
+  goverlayPageControl.AnchorSideTop.Side := asrBottom;
+  UpdateGlobalUpdateBannerTheme;
+  ReflowGlobalUpdateBanner;
+end;
+
+procedure Tgoverlayform.HideGlobalUpdateBanner;
+begin
+  if Assigned(FGlobalUpdateBanner) then
+    FGlobalUpdateBanner.Visible := False;
+  if Assigned(goverlayPageControl) and Assigned(goverlayPanel) then
+  begin
+    goverlayPageControl.AnchorSideTop.Control := goverlayPanel;
+    goverlayPageControl.AnchorSideTop.Side := asrTop;
+  end;
+end;
+
+procedure Tgoverlayform.GlobalUpdateBtnClick(Sender: TObject);
+begin
+  if Length(FPendingUpdates) = 0 then Exit;
+  if Assigned(FManualUpdateThread) then Exit;
+
+  FGlobalUpdateTitleLbl.Visible := False;
+  FGlobalUpdateSubLbl.Visible := False;
+  FGlobalUpdateBtn.Visible := False;
+  FGlobalUpdateDismissBtn.Visible := False;
+  FGlobalUpdateProgressBar.Position := 0;
+  FGlobalUpdateProgressBar.Visible := True;
+  FGlobalUpdateStatusLbl.Caption := 'Starting updates...';
+  FGlobalUpdateStatusLbl.Visible := True;
+  ReflowGlobalUpdateBanner;
+
+  FManualUpdateThread := TManualUpdateBatchThread.Create(Self, FPendingUpdates);
+  FManualUpdateThread.OnTerminate := @OnManualUpdateBatchTerminate;
+  FManualUpdateThread.Start;
+end;
+
+procedure Tgoverlayform.OnManualUpdateBatchTerminate(Sender: TObject);
+var
+  FailedCount: Integer;
+begin
+  FailedCount := 0;
+  if (Sender is TManualUpdateBatchThread) then
+    FailedCount := TManualUpdateBatchThread(Sender).FailedNames.Count;
+  FManualUpdateThread := nil;
+  FPendingUpdates := nil;
+  HideGlobalUpdateBanner;
+  if FailedCount = 0 then
+    ShowToast(ntSuccess, 'Updates installed successfully!', 3500)
+  else
+    ShowToast(ntWarning, Format('%d update(s) failed. Check Home tab for details.', [FailedCount]), 4500);
+  if Assigned(FHomeHelper) then
+    THomeTabHelper(FHomeHelper).RefreshHomeModuleStatus;
+  RefreshOsStatusDots;
+end;
+
+procedure Tgoverlayform.GlobalUpdateDismissBtnClick(Sender: TObject);
+var
+  i: Integer;
+begin
+  for i := 0 to High(FPendingUpdates) do
+    TConfigManager.SetDismissedUpdateVersion(FPendingUpdates[i].ModuleKey, FPendingUpdates[i].RemoteVersion);
+  FPendingUpdates := nil;
+  HideGlobalUpdateBanner;
+  ShowToast(ntInfo, 'Update notification dismissed — you can still update anytime in the Home tab.', 3500);
 end;
 
 { THelixSRCompileThread }

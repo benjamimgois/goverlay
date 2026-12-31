@@ -193,6 +193,11 @@ uses
   games_tab, game_discovery;
 
 const
+  HUB_PRIMARY_APPLY_QSS =
+    'QPushButton, QToolButton { background-color: rgb(32,120,180); color: white; border: 1px solid rgb(48,190,240); border-radius: 8px; padding: 4px 14px; font-weight: bold; }' +
+    'QPushButton:hover, QToolButton:hover { background-color: rgb(43,148,220); border-color: rgb(85,215,255); }' +
+    'QPushButton:pressed, QToolButton:pressed { background-color: rgb(24,95,155); border-color: rgb(32,120,180); }';
+
   HUB_HERO_H = 200;
   HUB_RIGHT_W = 248;
   HUB_STACK_BREAKPOINT = 780;
@@ -416,6 +421,11 @@ begin
   SetQtStyle(FRows[Idx].RowPanel,
     'QFrame { background-color: ' + BgStr + '; border: 1px solid ' + BrdStr + '; border-radius: 10px; }' +
     'QLabel { border: none; background: transparent; }');
+  if Assigned(FRows[Idx].Toggle) then
+  begin
+    SetQtStyle(FRows[Idx].Toggle, 'QFrame, QWidget { border: none; background: transparent; border-radius: 0px; }');
+    FRows[Idx].Toggle.Invalidate;
+  end;
 end;
 
 function TGameHubHelper.GetHeroCacheDir: string;
@@ -1537,6 +1547,7 @@ begin
   FHeroSubtitleLbl.ShowAccelChar := False;
 
   FHeroPrimaryBtn := TBitBtn.Create(FForm);
+  FHeroPrimaryBtn.Name := 'hubApplyBitBtn';
   FHeroPrimaryBtn.Parent := FHubContainer;
   FHeroPrimaryBtn.Caption := rsHubApply;
   FHeroPrimaryBtn.Font.Size := 9;
@@ -1545,9 +1556,7 @@ begin
   FHeroPrimaryBtn.Height := 32;
   FHeroPrimaryBtn.Width := 124;
   FHeroPrimaryBtn.OnClick := @ApplyClick;
-  SetQtStyle(FHeroPrimaryBtn,
-    'QPushButton { background-color: rgb(37,99,235); color: white; border: none; border-radius: 8px; padding: 4px 14px; font-weight: bold; }' +
-    'QPushButton:hover { background-color: rgb(59,130,246); }');
+  SetQtStyle(FHeroPrimaryBtn, HUB_PRIMARY_APPLY_QSS);
 
   FHeroCloneBtn := TBitBtn.Create(FForm);
   FHeroCloneBtn.Parent := FHubContainer;
@@ -1963,6 +1972,8 @@ begin
   FSideExtraHdr.Font.Color := Muted;
   FSideExtraVal.Font.Color := Txt;
 
+  if Assigned(FHeroPrimaryBtn) then
+    SetQtStyle(FHeroPrimaryBtn, HUB_PRIMARY_APPLY_QSS);
   SetQtStyle(FSideOpenFolderBtn, BtnStyle);
   SetQtStyle(FSideOpenPrefixBtn, BtnStyle);
   SetQtStyle(FSideOpenConfigBtn, BtnStyle);

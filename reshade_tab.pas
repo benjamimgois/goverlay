@@ -1452,7 +1452,7 @@ begin
       rmNone:
       begin
         if Assigned(FPlatformNoticePanel) then FPlatformNoticePanel.Visible := False;
-        if Assigned(FStatusCard) then FStatusCard.Visible := True;
+        if Assigned(FStatusCard) then FStatusCard.Visible := False;
         if Assigned(FConfigCard) then FConfigCard.Visible := False;
         if Assigned(FShadersCard) then FShadersCard.Visible := False;
         if Assigned(MainForm.FVkReshadeCard) then MainForm.FVkReshadeCard.Visible := False;
@@ -1792,7 +1792,7 @@ begin
       if Assigned(FPlatformNoticePanel) then
         FPlatformNoticePanel.Visible := False;
       if Assigned(FStatusCard) then
-        FStatusCard.Visible := True;
+        FStatusCard.Visible := False;
       if Assigned(FConfigCard) then
         FConfigCard.Visible := False;
       CurY := TopRowY + TOP_ROW_H + CARD_GAP;
@@ -1801,17 +1801,13 @@ begin
         FNoneNoticeLbl.SetBounds(MARGIN + 10, CurY + 10, TargetCardW - 20, 40);
         CurY := CurY + 60;
       end;
-      TotalH := Max(ClientH, CurY + STATUS_H + BOTTOM_M);
-      CardBottomTop := TotalH - BOTTOM_M - STATUS_H;
-      if Assigned(FStatusCard) then
-        FStatusCard.SetBounds(MARGIN, CardBottomTop, TargetCardW, STATUS_H);
-      CurY := CardBottomTop + STATUS_H + BOTTOM_M;
+      TotalH := Max(ClientH, CurY + BOTTOM_M);
     end;
 
     rmReshade:
     begin
       if Assigned(FStatusCard) then
-        FStatusCard.Visible := True;
+        FStatusCard.Visible := False;
       CurY := TopRowY + TOP_ROW_H + CARD_GAP;
 
       if Assigned(FPlatformNoticePanel) then
@@ -1855,12 +1851,11 @@ begin
 
       CurY := CurY + OPTIONS_H + CARD_GAP;
       MinShadersH := 280;
-      MinTotalH := CurY + MinShadersH + CARD_GAP + STATUS_H + BOTTOM_M;
+      MinTotalH := CurY + MinShadersH + BOTTOM_M;
       TotalH := Max(ClientH, MinTotalH);
-      CardBottomTop := TotalH - BOTTOM_M - STATUS_H;
-      ShadersH := CardBottomTop - CARD_GAP - CurY;
+      ShadersH := TotalH - BOTTOM_M - CurY;
 
-      // Shaders card expands vertically to take available space
+      // Shaders card expands vertically to fill reclaimed height
       if Assigned(FShadersCard) then
       begin
         FShadersCard.SetBounds(MARGIN, CurY, TargetCardW, ShadersH);
@@ -1868,11 +1863,7 @@ begin
           FOpenShadersBtn.Left := Max(150, TargetCardW - CARD_P - FOpenShadersBtn.Width);
       end;
 
-      // Software status card anchored to bottom
-      if Assigned(FStatusCard) then
-        FStatusCard.SetBounds(MARGIN, CardBottomTop, TargetCardW, STATUS_H);
-
-      CurY := CardBottomTop + STATUS_H + BOTTOM_M;
+      CurY := CurY + ShadersH + BOTTOM_M;
     end;
 
     rmVkBasalt:

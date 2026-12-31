@@ -557,6 +557,7 @@ begin
     else if ctrl is TBitBtn then
     begin
       if (ctrl.Name = 'saveBitBtn') or
+         (ctrl.Name = 'hubApplyBitBtn') or
          (ctrl.Name = 'gupdateBitBtn') or
          (ctrl.Name = 'updateBitBtn') then
         Continue;

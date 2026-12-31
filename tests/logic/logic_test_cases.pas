@@ -446,6 +446,11 @@ type
     procedure TestClampingOutsideBoundsAndStatusFormatting;
   end;
 
+  TDismissedUpdatesTests = class(TTestCase)
+  published
+    procedure TestDismissedUpdateVersionPersistence;
+  end;
+
 implementation
 
 uses
@@ -15852,6 +15857,25 @@ begin
   end;
 end;
 
+procedure TDismissedUpdatesTests.TestDismissedUpdateVersionPersistence;
+var
+  TmpCfg: string;
+begin
+  TmpCfg := IncludeTrailingPathDelimiter(GetTempDir) + 'goverlay_dismiss_test_' + IntToStr(GetTickCount64) + '.conf';
+  try
+    AssertFalse('Not dismissed by default', TConfigManager.IsUpdateDismissed('dlss-nr-rdna4', 'v0.1.2-z1e.1.3', TmpCfg));
+    TConfigManager.SetDismissedUpdateVersion('dlss-nr-rdna4', 'v0.1.2-z1e.1.3', TmpCfg);
+    AssertEquals('Saved version matches', 'v0.1.2-z1e.1.3', TConfigManager.GetDismissedUpdateVersion('dlss-nr-rdna4', TmpCfg));
+    AssertTrue('Exact version suppressed', TConfigManager.IsUpdateDismissed('dlss-nr-rdna4', 'v0.1.2-z1e.1.3', TmpCfg));
+    AssertTrue('Older version suppressed', TConfigManager.IsUpdateDismissed('dlss-nr-rdna4', 'v0.1.1', TmpCfg));
+    AssertFalse('Newer patch version reappears', TConfigManager.IsUpdateDismissed('dlss-nr-rdna4', 'v0.1.3-z1e.1.4', TmpCfg));
+    AssertFalse('Newer minor version reappears', TConfigManager.IsUpdateDismissed('dlss-nr-rdna4', 'v0.2.0', TmpCfg));
+    AssertFalse('Other module unaffected', TConfigManager.IsUpdateDismissed('mako', '5.9.1', TmpCfg));
+  finally
+    if FileExists(TmpCfg) then DeleteFile(TmpCfg);
+  end;
+end;
+
 initialization
   RegisterTest(TAppImageManagerTests);
   RegisterTest(TSubprocessCaptureTests);
@@ -15886,5 +15910,6 @@ initialization
   RegisterTest(TMangoHudNextDesignerModelTests);
   RegisterTest(TMangoHudNextDiscoveryTests);
   RegisterTest(TWeightedProgressMapperTests);
+  RegisterTest(TDismissedUpdatesTests);
 
 end.

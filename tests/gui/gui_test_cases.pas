@@ -139,6 +139,8 @@ type
     procedure TestHomeTabLibraries;
     procedure TestChunkedGameCardBuildAndCancel;
     procedure TestMethodCardsAndHeaderToggles;
+    procedure TestSoftwareStatusCardsRemovedAndControlsRelocated;
+    procedure TestGlobalUpdateBannerDisplayAndDismiss;
     procedure TestWindowResizabilityAndGeometry;
     procedure TestSidebarTabPathResetGlobalMode;
     procedure TestTweaksResetOnMissingConfig;
@@ -952,17 +954,17 @@ begin
   AssertTrue('ReshadeLogoImg is assigned', Assigned(Helper.ReshadeLogoImg));
   AssertTrue('VkBasaltLogoImg is assigned', Assigned(Helper.VkBasaltLogoImg));
 
-  // Verify None method hides effect cards but shows status card
+  // Verify None method hides effect cards and StatusCard remains hidden
   Helper.SelectMethod(rmNone);
   AssertFalse('ConfigCard is hidden for rmNone', Helper.ConfigCard.Visible);
   AssertFalse('ShadersCard is hidden for rmNone', Helper.ShadersCard.Visible);
-  AssertTrue('StatusCard is visible for rmNone', Helper.StatusCard.Visible);
+  AssertFalse('StatusCard is hidden for rmNone', Helper.StatusCard.Visible);
 
   // Select ReShade method to test ReShade card controls and ordering
   Helper.SelectMethod(rmReshade);
   AssertTrue('ConfigCard is visible for rmReshade', Helper.ConfigCard.Visible);
   AssertTrue('ShadersCard is visible for rmReshade', Helper.ShadersCard.Visible);
-  AssertTrue('StatusCard is visible for rmReshade', Helper.StatusCard.Visible);
+  AssertFalse('StatusCard is hidden for rmReshade', Helper.StatusCard.Visible);
 
   // Effect cards
   AssertTrue('StatusCard is assigned', Assigned(Helper.StatusCard));
@@ -8895,12 +8897,13 @@ begin
         AssertFalse('MAKO version does not start with v', (Helper.EngineStatusLabel.Caption[1] in ['v', 'V']));
     end;
 
+    Helper.SetInterpolationMethod(imMako);
     AssertTrue('MakoNoteLabel is assigned', Assigned(Helper.MakoNoteLabel));
     AssertEquals('MakoNoteLabel caption is (Wayland envvar is disabled with MAKO)',
       '(Wayland envvar is disabled with MAKO)', Helper.MakoNoteLabel.Caption);
-    AssertTrue('MakoNoteLabel is visible', Helper.MakoNoteLabel.Visible);
-    AssertTrue('MakoNoteLabel is to the right of EngineStatusLabel',
-      Helper.MakoNoteLabel.Left > Helper.EngineStatusLabel.Left);
+    AssertTrue('MakoNoteLabel is visible under MAKO', Helper.MakoNoteLabel.Visible);
+    AssertTrue('MakoNoteLabel parented to FrameGenCard',
+      Helper.MakoNoteLabel.Parent = Helper.FrameGenCard);
 
     if (Helper.LsfgStatusLabel.Caption <> '') and (Helper.LsfgStatusLabel.Caption <> 'Not installed') then
     begin
@@ -10719,7 +10722,7 @@ begin
     // 5. Verify Color Grading Software Status Card
     goverlayform.ReflowVkSumiTab(800);
     AssertNotNull('FVsStatusCard is created', goverlayform.FVsStatusCard);
-    AssertTrue('FVsStatusCard is visible', goverlayform.FVsStatusCard.Visible);
+    AssertFalse('FVsStatusCard is hidden', goverlayform.FVsStatusCard.Visible);
     AssertEquals('FVsStatusTitleLbl caption is Software Status', 'Software Status', goverlayform.FVsStatusTitleLbl.Caption);
     AssertEquals('FVsStatNameLbl caption is vkSumi', 'vkSumi', goverlayform.FVsStatNameLbl.Caption);
     AssertEquals('FVsStatVerLbl caption matches version', 'v0.1.0', goverlayform.FVsStatVerLbl.Caption);
@@ -14478,6 +14481,133 @@ begin
     AssertEquals('FL 1-click activates Gaming profile', 0, goverlayform.FChillActiveProfileIdx);
   finally
     goverlayform.FLoadingConfig := OldLoading;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestSoftwareStatusCardsRemovedAndControlsRelocated;
+var
+  LsHelper: TLosslessScalingTabHelper;
+  OsHelper: TOptiScalerTabHelper;
+  RsHelper: TReshadeTabHelper;
+  OldLoading: Boolean;
+begin
+  OldLoading := goverlayform.FLoadingConfig;
+  goverlayform.FLoadingConfig := False;
+  try
+    // 1. OptiScaler: FOsStatusCard hidden, FOsBuildCard only for OptiScaler,
+    //    DLSS-NR browse btn & HelixSR license btn in FOsFakeSec
+    NavigateOptiScalerTab;
+    OsHelper := TOptiScalerTabHelper(goverlayform.FOptiScalerHelper);
+    AssertNotNull('OsHelper assigned', OsHelper);
+    AssertNotNull('FOsBuildCard assigned', goverlayform.FOsBuildCard);
+    AssertFalse('FOsStatusCard hidden under OptiScaler', goverlayform.FOsStatusCard.Visible);
+
+    goverlayform.FOsMethodCards[0].OnClick(goverlayform.FOsMethodCards[0]); // OptiScaler
+    AssertTrue('FOsBuildCard visible under OptiScaler', goverlayform.FOsBuildCard.Visible);
+    AssertTrue('optversionComboBox parented to FOsBuildCard', goverlayform.optversionComboBox.Parent = goverlayform.FOsBuildCard);
+    AssertFalse('FDlssNrModelDllBrowseBtn hidden under OptiScaler', OsHelper.DlssNrModelDllBrowseBtn.Visible);
+    AssertFalse('FOsHelixLicenseBtn hidden under OptiScaler', OsHelper.OsHelixLicenseBtn.Visible);
+
+    goverlayform.FOsMethodCards[2].OnClick(goverlayform.FOsMethodCards[2]); // HelixSR
+    AssertFalse('FOsStatusCard hidden under HelixSR', goverlayform.FOsStatusCard.Visible);
+    AssertFalse('FOsBuildCard hidden under HelixSR', goverlayform.FOsBuildCard.Visible);
+    AssertTrue('FOsHelixLicenseBtn parented to FOsFakeSec', OsHelper.OsHelixLicenseBtn.Parent = goverlayform.FOsFakeSec);
+    AssertTrue('FOsHelixLicenseBtn visible under HelixSR', OsHelper.OsHelixLicenseBtn.Visible);
+
+    goverlayform.FOsMethodCards[3].OnClick(goverlayform.FOsMethodCards[3]); // DLSS-NR
+    AssertFalse('FOsStatusCard hidden under DLSS-NR', goverlayform.FOsStatusCard.Visible);
+    AssertFalse('FOsBuildCard hidden under DLSS-NR', goverlayform.FOsBuildCard.Visible);
+    AssertTrue('FDlssNrModelDllBrowseBtn parented to FOsFakeSec', OsHelper.DlssNrModelDllBrowseBtn.Parent = goverlayform.FOsFakeSec);
+    AssertTrue('FDlssNrModelDllBrowseBtn visible under DLSS-NR', OsHelper.DlssNrModelDllBrowseBtn.Visible);
+
+    // 2. Frame Interpolation: FLsStatusCard hidden, DLL row inside FrameGenCard
+    LsHelper := TLosslessScalingTabHelper(goverlayform.FLosslessScalingHelper);
+    AssertNotNull('LsHelper assigned', LsHelper);
+
+    LsHelper.LsfgCard.OnClick(LsHelper.LsfgCard);
+    AssertFalse('FLsStatusCard hidden under lsfg-vk', LsHelper.StatusCard.Visible);
+    AssertTrue('FLsDllPathEdit parented to FrameGenCard', LsHelper.DllPathEdit.Parent = LsHelper.FrameGenCard);
+    AssertTrue('FLsDllPathEdit visible under lsfg-vk', LsHelper.DllPathEdit.Visible);
+
+    LsHelper.MakoCard.OnClick(LsHelper.MakoCard);
+    AssertFalse('FLsStatusCard hidden under MAKO', LsHelper.StatusCard.Visible);
+    AssertTrue('FLsDllPathEdit visible under MAKO', LsHelper.DllPathEdit.Visible);
+
+    LsHelper.AfmfCard.OnClick(LsHelper.AfmfCard);
+    AssertFalse('FLsStatusCard hidden under AFMF', LsHelper.StatusCard.Visible);
+    AssertFalse('FLsDllPathEdit hidden under AFMF', LsHelper.DllPathEdit.Visible);
+
+    // 3. ReShade / Post-Processing: FStatusCard hidden across all modes
+    RsHelper := TReshadeTabHelper(goverlayform.FReshadeHelper);
+    AssertNotNull('RsHelper assigned', RsHelper);
+    RsHelper.SelectMethod(rmReshade);
+    AssertFalse('RS StatusCard hidden for rmReshade', RsHelper.StatusCard.Visible);
+    RsHelper.SelectMethod(rmVkBasalt);
+    AssertFalse('RS StatusCard hidden for rmVkBasalt', RsHelper.StatusCard.Visible);
+    RsHelper.SelectMethod(rmVkPost);
+    AssertFalse('RS StatusCard hidden for rmVkPost', RsHelper.StatusCard.Visible);
+    RsHelper.SelectMethod(rmNone);
+    AssertFalse('RS StatusCard hidden for rmNone', RsHelper.StatusCard.Visible);
+  finally
+    goverlayform.FLoadingConfig := OldLoading;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestGlobalUpdateBannerDisplayAndDismiss;
+var
+  Items: TPendingUpdateArray;
+  SavedTheme: TThemeMode;
+  OldVer: string;
+begin
+  SavedTheme := CurrentTheme;
+  OldVer := TConfigManager.GetDismissedUpdateVersion('dlss-nr-rdna4');
+  try
+    // 1. Single update
+    SetLength(Items, 1);
+    Items[0].Kind := pukDlssNrRdna4;
+    Items[0].ModuleKey := 'dlss-nr-rdna4';
+    Items[0].DisplayName := 'DLSS-NR (RDNA4)';
+    Items[0].RemoteVersion := 'v9.9.9';
+
+    goverlayform.ShowGlobalUpdateBanner(Items);
+    AssertTrue('Global banner visible for single item', goverlayform.FGlobalUpdateBanner.Visible);
+    AssertEquals('Single button caption is Update', 'Update', goverlayform.FGlobalUpdateBtn.Caption);
+    AssertTrue('Single title contains DLSS-NR', Pos('DLSS-NR (RDNA4)', goverlayform.FGlobalUpdateTitleLbl.Caption) > 0);
+    AssertTrue('PageControl anchored below banner', goverlayform.goverlayPageControl.AnchorSideTop.Control = goverlayform.FGlobalUpdateBanner);
+
+    // 2. Multiple grouped updates
+    SetLength(Items, 3);
+    Items[1].Kind := pukMako;
+    Items[1].ModuleKey := 'mako';
+    Items[1].DisplayName := 'MAKO';
+    Items[1].RemoteVersion := '9.9.9';
+    Items[2].Kind := pukVkPost;
+    Items[2].ModuleKey := 'vkpost';
+    Items[2].DisplayName := 'vkPost';
+    Items[2].RemoteVersion := '9.9.9';
+
+    goverlayform.ShowGlobalUpdateBanner(Items);
+    AssertEquals('Multi button caption is Update All', 'Update All', goverlayform.FGlobalUpdateBtn.Caption);
+    AssertEquals('Multi title count', '3 updates available', goverlayform.FGlobalUpdateTitleLbl.Caption);
+
+    // 3. Theme update does not crash and switches accent color
+    CurrentTheme := tmLight;
+    goverlayform.UpdateGlobalUpdateBannerTheme;
+    AssertEquals('Light theme banner bg', RGBToColor(224, 242, 254), goverlayform.FGlobalUpdateBanner.Color);
+    CurrentTheme := tmDark;
+    goverlayform.UpdateGlobalUpdateBannerTheme;
+    AssertEquals('Dark theme banner bg', RGBToColor(22, 38, 58), goverlayform.FGlobalUpdateBanner.Color);
+
+    // 4. Dismiss hides banner, restores PageControl anchor, persists dismissed versions
+    goverlayform.GlobalUpdateDismissBtnClick(goverlayform.FGlobalUpdateDismissBtn);
+    AssertFalse('Banner hidden after dismiss', goverlayform.FGlobalUpdateBanner.Visible);
+    AssertTrue('PageControl restored to goverlayPanel', goverlayform.goverlayPageControl.AnchorSideTop.Control = goverlayform.goverlayPanel);
+    AssertTrue('Dismissed version persisted for dlss-nr-rdna4', TConfigManager.IsUpdateDismissed('dlss-nr-rdna4', 'v9.9.9'));
+    AssertFalse('Newer version not dismissed for dlss-nr-rdna4', TConfigManager.IsUpdateDismissed('dlss-nr-rdna4', 'v10.0.0'));
+  finally
+    CurrentTheme := SavedTheme;
+    goverlayform.UpdateGlobalUpdateBannerTheme;
+    TConfigManager.SetDismissedUpdateVersion('dlss-nr-rdna4', OldVer);
   end;
 end;
 

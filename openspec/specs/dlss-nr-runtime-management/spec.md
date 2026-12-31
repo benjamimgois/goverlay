@@ -21,6 +21,7 @@ The system SHALL detect whether the active AMD graphics hardware is RDNA3 or RDN
 #### Scenario: User manually overrides architecture
 - **WHEN** the user manually changes the architecture selector to a specific generation (e.g. RDNA3 or RDNA4)
 - **THEN** the system switches the active download target, runtime directory, and configuration defaults to match the selected architecture.
+
 ### Requirement: Central Runtime Download and Storage
 The system SHALL download and cache the appropriate DLSS-NR release package into a central data directory for the selected architecture, recognizing both legacy and `0.0.9` runtime layouts. The system SHALL prevent redundant re-downloads when the current release is already cached and SHALL download the runtime matching the target architecture. The 64-bit runtime download SHALL NOT select an `i686` package.
 
@@ -36,6 +37,7 @@ The system SHALL download and cache the appropriate DLSS-NR release package into
 #### Scenario: Recognizing cached 0.0.9 runtime layout
 - **WHEN** the central DLSS-NR directory already contains `optiscaler/release/OptiScaler.dll` or `optiscaler/asi/dlssnr-amd.asi`
 - **THEN** the system treats the runtime cache as present and skips redundant re-downloads unless forced.
+
 ### Requirement: One-Time Neural Weights Extraction
 The system SHALL allow the user to select their own copy of `nvngx_dlssnr.dll` or a containing archive to extract the neural network weights into central storage. Extraction SHALL occur once and be verified against known SHA-256 checksums, enabling persistent offline installations.
 
@@ -48,6 +50,7 @@ The system SHALL allow the user to select their own copy of `nvngx_dlssnr.dll` o
 #### Scenario: User provides invalid or corrupted DLL
 - **WHEN** the user provides an incompatible DLL version or corrupted file
 - **THEN** the system notifies the user of the invalid checksum or unsupported version without corrupting central cache.
+
 ### Requirement: Direct File Deployment to Game Profiles
 The system SHALL synchronize DLSS-NR runtime files into the target game directory using direct file copies without invoking external installer shell scripts. When architecture is set to Auto-detect, the deployment launcher SHALL resolve the effective architecture from the active GPU. Under Flatpak, it SHALL resolve model weights from the sandboxed data directory. Deployment SHALL support `0.1.0-hotfix` (including `CC_SMALL_FP8_OPTIMIZED*` and named INT4 level folders), `0.0.9`, and legacy `0.0.6` layouts, activating `VK_LAYER_DLSSNR_int4` on ReShade routes for both `CC_SILVER_AARDWOLD_OPTIMIZED` and `CC_SMALL_FP8_OPTIMIZED` when their INT4 weights are present, while preserving unrelated plugins in `OptiScaler/plugins/`.
 
@@ -77,16 +80,20 @@ The system SHALL synchronize DLSS-NR runtime files into the target game director
 #### Scenario: Uninstalling DLSS-NR from game directory
 - **WHEN** the user requests to uninstall or remove DLSS-NR from a game profile
 - **THEN** the system removes only the files tracked in the install manifest and deletes the manifest file.
+
 ### Requirement: Software Status Version Reporting
-The system SHALL display the installed DLSS-NR version, target architecture, and model readiness status in the Home tab's Software Status section.
+The system SHALL display the installed DLSS-NR version, target architecture, and model readiness status in the **Home** tab's Software Status section (with `FOsStatusCard` hidden on the OptiScaler tab), and SHALL display a contextual `Model DLL` row (status dot, path/state, and `Select nvngx_dlssnr.dll...` button) at the top of the **DLSS-NR** options card only when the `DLSS-NR` method is active.
 
 #### Scenario: Displaying DLSS-NR status when installed and ready
 - **WHEN** DLSS-NR runtime is installed and valid model weights are cached
-- **THEN** the Software Status displays "DLSS-NR" with the installed version tag, target architecture (RDNA3/RDNA4), and a green status indicator.
+- **THEN** the Home tab displays "DLSS-NR" with the installed version tag, target architecture (RDNA3/RDNA4), and a green status indicator
+- **AND** when `DLSS-NR` is selected on the OptiScaler tab, its `Model DLL` row displays a green readiness indicator alongside the `Select nvngx_dlssnr.dll...` button.
 
 #### Scenario: Displaying DLSS-NR status when weights are missing
 - **WHEN** DLSS-NR runtime is present but model weights have not yet been extracted
-- **THEN** the Software Status displays "DLSS-NR" with an amber status indicator indicating that the model DLL needs to be provided.
+- **THEN** the Home tab displays "DLSS-NR" with an amber status indicator indicating that the model DLL needs to be provided
+- **AND** when `DLSS-NR` is selected on the OptiScaler tab, its `Model DLL` row displays an amber indicator and the `Select nvngx_dlssnr.dll...` button while `FOsStatusCard` remains hidden.
+
 ### Requirement: Configuration Options and INI Generation
 The system SHALL provide UI controls for Route, Model Version (offering `CC_SMALL_FP8_OPTIMIZED` with `CC_SMALL_FP8_EXPERIMENTAL` fallback), Model Resolution Scale, Int4 Mixed, RenoDX Style, Preprocess Auto-exposure, and `Frame Reuse`, writing the selections into `dlssnr-amd.ini` (`NRFrameReuse` under `[RenoDX]` and `FrameReuse` under `[wilsjo2]`) in the game directory.
 
@@ -101,6 +108,7 @@ The system SHALL provide UI controls for Route, Model Version (offering `CC_SMAL
 #### Scenario: Loading legacy CC_SMALL_FP8_EXPERIMENTAL configuration
 - **WHEN** an existing game configuration specifies `Model = CC_SMALL_FP8_EXPERIMENTAL`
 - **THEN** the Model Version selector resolves cleanly to index 1 without losing the selection.
+
 ### Requirement: DLSS-NR 0.1.0-hotfix Derived Network and INT4 Generation
 The system SHALL generate DLSS-NR derived networks using the `0.1.0-hotfix` layout (`<NETWORK>/delta_weights.py` and `int4/dlssnr-int4-weights --network <NETWORK>`, including `CC_SMALL_FP8_OPTIMIZED_INT4.bin` and `--sink` `CC_SMALL_FP8_OPTIMIZED_INT4_SINK.bin`) when present, and SHALL fall back to the `0.0.9` layout (`experimental/experimental_weights.py`, `optimized/experimental_weights.py`, and positional `dlssnr-int4-weights`) for RDNA3 `0.0.9` packages.
 
@@ -111,6 +119,7 @@ The system SHALL generate DLSS-NR derived networks using the `0.1.0-hotfix` layo
 #### Scenario: Falling back to 0.0.9 runtime layout for RDNA3
 - **WHEN** `MakeDlssNrDerivedNetworks` runs with a `0.0.9` runtime containing `experimental/experimental_weights.py` and `optimized/experimental_weights.py`
 - **THEN** it generates `CC_SMALL_FP8_EXPERIMENTAL.bin`, `CC_SILVER_AARDWOLD_OPTIMIZED.bin`, and `CC_SILVER_AARDWOLD_OPTIMIZED_INT4.bin` using the `0.0.9` invocation.
+
 ### Requirement: 32-bit Runtime Download
 The system SHALL download the i686 package of the selected DLSS-NR architecture into `dlss-nr-<arch>-i686` next to the 64-bit runtime. It SHALL take the newest release that has one, and SHALL skip checksum files and 64-bit packages. The download SHALL be best effort: a failure SHALL NOT fail model extraction or block startup.
 
@@ -122,6 +131,7 @@ The system SHALL download the i686 package of the selected DLSS-NR architecture 
 #### Scenario: Existing DLSS-NR install without the 32-bit runtime
 - **WHEN** GOverlay starts with the DLSS-NR model extracted and an architecture runtime installed, but without its i686 runtime
 - **THEN** the system downloads the i686 runtime for that architecture without showing a failure notice when it cannot.
+
 ### Requirement: ReShade Route for 32-bit DirectX 8/9 Games
 When DLSS-NR is selected for a 32-bit (i386) Windows game that draws with Direct3D 8 or 9, the launcher SHALL deploy DLSSNR-AMD's ReShade route from the i686 runtime instead of the OptiScaler route. Direct3D SHALL be detected from the executable's imports or, when it imports none, from a DLL next to the executable or one folder below that imports `d3d8.dll`/`d3d9.dll` or loads it at run time. A DLL that names several graphics runtimes, or that is named like a graphics runtime, SHALL NOT count. The deployment SHALL copy files directly, as the package installer's dx9 route does, and SHALL list them in `dlssnr-amd-install.txt`.
 
@@ -170,6 +180,7 @@ When DLSS-NR is selected for a 32-bit (i386) Windows game that draws with Direct
 - **WHEN** the game folder holds an install made by the package's installer, a GOverlay OptiScaler install, or a GOverlay ReShade proxy
 - **THEN** the launcher removes the installer's files by their manifest, purges the OptiScaler install, and removes the ReShade proxy before deploying the route
 - **AND** skips GOverlay's own ReShade deployment while the route is installed.
+
 ### Requirement: Derived DLSS-NR Networks
 The system SHALL make `CC_SMALL_FP8_EXPERIMENTAL`, `CC_SILVER_AARDWOLD_OPTIMIZED` and `CC_SILVER_AARDWOLD_OPTIMIZED_INT4` (the weights of `CC_SILVER_AARDWOLD_OPTIMIZED`'s int4 layers) from the extracted models, with the difference files and tools of an installed DLSS-NR runtime, into `dlss-nr-models`. It SHALL keep each only when its SHA-256 matches the checksum the package names, and SHALL make each once per package checksum. The launcher SHALL copy the networks in `dlss-nr-models` into the game's `dlssnr-amd/` in both DLSS-NR routes.
 
@@ -191,6 +202,7 @@ The system SHALL make `CC_SMALL_FP8_EXPERIMENTAL`, `CC_SILVER_AARDWOLD_OPTIMIZED
 - **WHEN** a game with the ReShade route and the int4 weights installed is launched
 - **THEN** the launcher appends `dlssnr-amd/int4/layer` to `VK_ADD_LAYER_PATH` and `VK_LAYER_DLSSNR_int4` to `VK_INSTANCE_LAYERS`, keeping the user's values
 - **AND** exports neither without the int4 weights.
+
 ### Requirement: ReShade Route Removal
 The launcher and `bgmod-uninstaller` SHALL remove a ReShade route that GOverlay installed (`dlssnrroute=reshade-dx9` in `goverlay.vars`) by its manifest. They SHALL ignore manifest entries outside the game folder.
 

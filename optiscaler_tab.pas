@@ -2137,10 +2137,30 @@ begin
     DarkCombo(reflexComboBox);
     DarkCombo(latencyflexComboBox);
 
-    // ── Card 2: Software Status ──────────────────────────────────────────
-    MakeCard(FOsStatusCard, 'Software Status');
+    // ── Card 1b: Compact Build Bar (OptiScaler method only) ───────────────
+    FOsBuildCard := TPanel.Create(FForm);
+    FOsBuildCard.Parent := FOsBgPanel;
+    FOsBuildCard.BevelOuter := bvNone;
+    FOsBuildCard.Caption := '';
+    FOsBuildCard.Color := DARK_CARD_BG;
+    FOsBuildCard.OnPaint := @SubCardPaint;
+    FOsBuildCard.Visible := False;
 
-    optversionComboBox.Parent  := FOsStatusCard;
+    FOsBuildLbl := TLabel.Create(FForm);
+    FOsBuildLbl.Parent := FOsBuildCard;
+    FOsBuildLbl.Caption := 'Build';
+    FOsBuildLbl.Font.Name := UI_FONT_FAMILY;
+    FOsBuildLbl.Font.Size := 9;
+    FOsBuildLbl.Font.Style := [fsBold];
+    FOsBuildLbl.Font.Color := IfThen(CurrentTheme = tmLight, LightTextColor, clWhite);
+    FOsBuildLbl.AutoSize := True;
+    FOsBuildLbl.Transparent := True;
+
+    // ── Card 2: Software Status (hidden; kept allocated for compatibility) ─
+    MakeCard(FOsStatusCard, 'Software Status');
+    FOsStatusCard.Visible := False;
+
+    optversionComboBox.Parent  := FOsBuildCard;
     optversionComboBox.Anchors := [akLeft, akTop];
     optversionComboBox.Visible := True;
     DarkCombo(optversionComboBox);
@@ -2153,14 +2173,14 @@ begin
       unmanagedIniCheckBox.Hint := 'Do not overwrite OptiScaler.ini from Goverlay (configure in-game instead)';
       unmanagedIniCheckBox.ShowHint := True;
       unmanagedIniCheckBox.Anchors := [akLeft, akTop];
-      unmanagedIniCheckBox.Parent := FOsStatusCard;
+      unmanagedIniCheckBox.Parent := FOsBuildCard;
       unmanagedIniCheckBox.OnChange := @UnmanagedIniToggleChange;
     end;
     DarkCheck(unmanagedIniCheckBox);
     unmanagedIniCheckBox.Visible := False;
     if FUnmanagedIniToggle = nil then
     begin
-      FUnmanagedIniToggle := PlaceOsToggle(unmanagedIniCheckBox, FOsStatusCard);
+      FUnmanagedIniToggle := PlaceOsToggle(unmanagedIniCheckBox, FOsBuildCard);
       FUnmanagedIniToggle.Hint := 'Do not overwrite OptiScaler.ini from Goverlay (configure in-game instead)';
       FUnmanagedIniToggle.ShowHint := True;
       FUnmanagedIniToggle.Visible := False;
@@ -2169,7 +2189,7 @@ begin
     if FOsCustomInfoLbl = nil then
     begin
       FOsCustomInfoLbl := TLabel.Create(FForm);
-      FOsCustomInfoLbl.Parent := FOsStatusCard;
+      FOsCustomInfoLbl.Parent := FOsBuildCard;
       FOsCustomInfoLbl.Caption := '* Missing companion libraries inherited from stable cache';
       FOsCustomInfoLbl.Font.Color := $888888;
       FOsCustomInfoLbl.Font.Size := 8;
@@ -2178,7 +2198,7 @@ begin
       FOsCustomInfoLbl.Visible := False;
     end;
 
-    updateBitBtn.Parent      := FOsStatusCard;
+    updateBitBtn.Parent      := FOsBuildCard;
     updateBitBtn.Anchors     := [akLeft, akTop];
     updateBitBtn.Visible     := True;
     updateBitBtn.Caption     := 'Update';
@@ -2201,7 +2221,7 @@ begin
     updateBitBtn.Layout  := blGlyphLeft;
     updateBitBtn.Spacing := 6;
 
-    checkupdBitBtn.Parent    := FOsStatusCard;
+    checkupdBitBtn.Parent    := FOsBuildCard;
     checkupdBitBtn.Anchors   := [akLeft, akTop];
     checkupdBitBtn.Visible   := True;
     checkupdBitBtn.Font.Color := clWhite;
@@ -2209,10 +2229,10 @@ begin
     checkupdBitBtn.Layout    := blGlyphLeft;
     checkupdBitBtn.Spacing   := 6;
 
-    updateProgressBar.Parent  := FOsStatusCard;
+    updateProgressBar.Parent  := FOsBuildCard;
     updateProgressBar.Anchors := [akLeft, akTop];
     updateProgressBar.Visible := False;   // shown only during update
-    updatestatusLabel.Parent  := FOsStatusCard;
+    updatestatusLabel.Parent  := FOsBuildCard;
     updatestatusLabel.Anchors := [akLeft, akTop];
     updatestatusLabel.Visible := False;   // shown only during update
     DarkLbl(updatestatusLabel, $AAAAAA);
@@ -2251,11 +2271,11 @@ begin
       FOsStatVerLbls[i] := VLbl;
     end;
 
-    // License button — shown only when HelixSR is the active upscaler
+    // License button — shown only in HelixSR options card header
     FOsHelixLicenseBtn := TBitBtn.Create(FForm);
-    FOsHelixLicenseBtn.Parent  := FOsStatusCard;
+    FOsHelixLicenseBtn.Parent  := FOsFakeSec;
     FOsHelixLicenseBtn.Name    := 'helixsrLicenseBtn';
-    FOsHelixLicenseBtn.Caption := 'License';
+    FOsHelixLicenseBtn.Caption := 'View License';
     FOsHelixLicenseBtn.Font.Size := 8;
     FOsHelixLicenseBtn.Font.Style := [fsBold];
     FOsHelixLicenseBtn.Cursor  := crHandPoint;
@@ -2265,7 +2285,7 @@ begin
     FDlssNrModelDllBrowseBtn := TBitBtn.Create(FForm);
     FDlssNrModelDllBrowseBtn.Name := 'FDlssNrModelDllBrowseBtn';
     FDlssNrModelDllBrowseBtn.Caption := 'Select nvngx_dlssnr.dll...';
-    FDlssNrModelDllBrowseBtn.Parent := FOsStatusCard;
+    FDlssNrModelDllBrowseBtn.Parent := FOsFakeSec;
     FDlssNrModelDllBrowseBtn.Font.Size := 8;
     FDlssNrModelDllBrowseBtn.Font.Style := [fsBold];
     FDlssNrModelDllBrowseBtn.Cursor := crHandPoint;
@@ -2660,8 +2680,8 @@ const
   IGAP    = 6;
 var
   W, CW, CardW, CardTop, Y, Row, DotY, TotalH, ItemW, LogoW: Integer;
-  StatH, BannerH, TopOffset: Integer;
-  IsCustom, IsUnmanaged: Boolean;
+  StatH, BannerH, TopOffset, BuildH: Integer;
+  IsCustom, IsUnmanaged, ShowBuildBar, HasBuildRow2: Boolean;
   IsHelixSrActive, IsDlssNrActive: Boolean;
   IsNoneActive: Boolean;
   IsNativeDlss: Boolean;
@@ -2716,11 +2736,18 @@ begin
     IsHelixSrActive := Assigned(helixsrRadioButton) and helixsrRadioButton.Checked;
     IsDlssNrActive := Assigned(dlssnrRadioButton) and dlssnrRadioButton.Checked;
     IsNoneActive := Assigned(noneUpscalerRadioButton) and noneUpscalerRadioButton.Checked;
+    ShowBuildBar := Assigned(optiscalerRadioButton) and optiscalerRadioButton.Checked;
 
-    if IsCustom then
-      StatH := HDR + 6 + BTN_H + 8 + 26 + STAT_ROWS * ROW_H + 12
+    // Software Status card hidden across all modes; versions live on Home tab.
+    StatH := 0;
+    if Assigned(FOsStatusCard) then
+      FOsStatusCard.Visible := False;
+
+    HasBuildRow2 := ShowBuildBar and (IsCustom or (Assigned(updateProgressBar) and updateProgressBar.Visible));
+    if ShowBuildBar then
+      BuildH := IfThen(HasBuildRow2, 68, 46)
     else
-      StatH := HDR + 6 + BTN_H + 8 + STAT_ROWS * ROW_H + 12;
+      BuildH := 0;
 
     MinOptH := 295;
     if IsNoneActive then
@@ -2728,7 +2755,7 @@ begin
     else if IsHelixSrActive then
       MinOptH := 325
     else if IsDlssNrActive then
-      MinOptH := 320;
+      MinOptH := 354;
 
     if Assigned(FOptiMissingBanner) and FOptiMissingBanner.Visible then
     begin
@@ -2746,17 +2773,18 @@ begin
       BannerH := 0;
     TopOffset := MARGIN + BannerH;
 
-    CardTop := TotalH - MARGIN - StatH;
-    if CardTop < TopOffset + GPU_H + GAP + MinOptH + GAP then
+    Y := TopOffset + GPU_H + GAP;
+    if ShowBuildBar then
+      Y := Y + BuildH + GAP;
+
+    if Y + MinOptH + MARGIN > TotalH then
     begin
       OptH := MinOptH;
-      CardTop := TopOffset + GPU_H + GAP + OptH + GAP;
-      TotalH := CardTop + StatH + MARGIN;
+      TotalH := Y + OptH + MARGIN;
     end
     else
-    begin
-      OptH := CardTop - GAP - (TopOffset + GPU_H + GAP);
-    end;
+      OptH := TotalH - MARGIN - Y;
+    CardTop := TotalH;
 
     FOsBgPanel.SetBounds(0, 0, W, Max(FOsScrollBox.ClientHeight, TotalH));
 
@@ -2818,8 +2846,58 @@ begin
     if Assigned(FOsGpuCard) then
       FOsGpuCard.Visible := False;
 
+    // ── Card 1b: Compact Build Bar (OptiScaler method only) ───────────────
+    if Assigned(FOsBuildCard) then
+    begin
+      if ShowBuildBar then
+      begin
+        FOsBuildCard.Visible := True;
+        FOsBuildCard.SetBounds(MARGIN, TopOffset + GPU_H + GAP, CW, BuildH);
+
+        if Assigned(FOsBuildLbl) then
+        begin
+          FOsBuildLbl.Visible := True;
+          FOsBuildLbl.SetBounds(PAD, 14, 42, 18);
+        end;
+
+        CheckW := 104;
+        ComboW := Min(280, Max(140, CW div 3));
+        optversionComboBox.Visible := True;
+        optversionComboBox.SetBounds(PAD + 46, 9, ComboW, 28);
+        checkupdBitBtn.SetBounds(PAD + 46 + ComboW + 8, 9, CheckW, 28);
+        updateBitBtn.SetBounds(PAD + 46 + ComboW + 8, 9, CheckW, 28);
+
+        if Assigned(FUnmanagedIniToggle) then
+        begin
+          FUnmanagedIniToggle.Visible := True;
+          ItemW := FUnmanagedIniToggle.GetOptimalWidth;
+          if ItemW < 120 then ItemW := 180;
+          X5 := Max(PAD + 46 + ComboW + 8 + CheckW + 16, CW - PAD - ItemW);
+          FUnmanagedIniToggle.SetBounds(X5, 13, ItemW, 20);
+        end;
+
+        if Assigned(updateProgressBar) and updateProgressBar.Visible then
+        begin
+          PB_W := Min(320, Max(160, (CW - 2 * PAD) div 2));
+          updateProgressBar.SetBounds(PAD, 43, PB_W, PB_H);
+          updatestatusLabel.SetBounds(PAD + PB_W + 12, 43, (CW - 2 * PAD) - PB_W - 12, PB_H);
+          if Assigned(FOsCustomInfoLbl) then
+            FOsCustomInfoLbl.Visible := False;
+        end
+        else if IsCustom and Assigned(FOsCustomInfoLbl) then
+        begin
+          FOsCustomInfoLbl.Visible := True;
+          FOsCustomInfoLbl.SetBounds(PAD + 46, 43, CW - PAD - (PAD + 46), 16);
+        end
+        else if Assigned(FOsCustomInfoLbl) then
+          FOsCustomInfoLbl.Visible := False;
+      end
+      else
+        FOsBuildCard.Visible := False;
+    end;
+
     // ── Card 1: Options (4 Equal Columns: Main 25%, Spatial 25%, Temporal 25%, Reflex/Antilag 25%) ──
-    FOsOptionsCard.SetBounds(MARGIN, TopOffset + GPU_H + GAP, CW, OptH);
+    FOsOptionsCard.SetBounds(MARGIN, Y, CW, OptH);
 
     if IsNoneActive then
     begin
@@ -3175,54 +3253,63 @@ begin
         if Assigned(FDlssNrPreprocessToggle) then FDlssNrPreprocessToggle.Visible := False;
         if Assigned(FDlssNrModelDllLabel) then FDlssNrModelDllLabel.Visible := False;
         if Assigned(FDlssNrModelStatusLabel) then FDlssNrModelStatusLabel.Visible := False;
+        if Assigned(FOsHelixLicenseBtn) then FOsHelixLicenseBtn.Visible := False;
 
-        // Show and layout DLSS-NR controls (stacked comboboxes + toggles + advanced button)
-        // Row 1: Architecture (aligned with Row 1 of other cards: Label Y0, Combo Y0+22)
+        // Relocated Model DLL selector button at top of DLSS-NR card
+        if Assigned(FDlssNrModelDllBrowseBtn) then
+        begin
+          FDlssNrModelDllBrowseBtn.Parent := FOsFakeSec;
+          FDlssNrModelDllBrowseBtn.Visible := True;
+          FDlssNrModelDllBrowseBtn.SetBounds(10, Y0, FakeW, 26);
+        end;
+
+        // Show and layout DLSS-NR controls shifted below Model DLL button
+        // Row 1: Architecture
         if Assigned(FDlssNrArchLabel) then
         begin
           FDlssNrArchLabel.Visible := True;
-          FDlssNrArchLabel.SetBounds(10, Y0, FakeW, 16);
+          FDlssNrArchLabel.SetBounds(10, Y0 + 34, FakeW, 16);
         end;
         if Assigned(FDlssNrArchComboBox) then
         begin
           FDlssNrArchComboBox.Visible := True;
-          FDlssNrArchComboBox.SetBounds(10, Y0 + 22, FakeW, 26);
+          FDlssNrArchComboBox.SetBounds(10, Y0 + 56, FakeW, 26);
         end;
 
-        // Row 2: Model Version (aligned with Row 2 of other cards: Label Y0+56, Combo Y0+78)
+        // Row 2: Model Version
         if Assigned(FDlssNrModelVerLabel) then
         begin
           FDlssNrModelVerLabel.Visible := True;
-          FDlssNrModelVerLabel.SetBounds(10, Y0 + 56, FakeW, 16);
+          FDlssNrModelVerLabel.SetBounds(10, Y0 + 90, FakeW, 16);
         end;
         if Assigned(FDlssNrModelVerComboBox) then
         begin
           FDlssNrModelVerComboBox.Visible := True;
-          FDlssNrModelVerComboBox.SetBounds(10, Y0 + 78, FakeW, 26);
+          FDlssNrModelVerComboBox.SetBounds(10, Y0 + 112, FakeW, 26);
         end;
 
         // Row 3: Model Scale
         if Assigned(FDlssNrScaleLabel) then
         begin
           FDlssNrScaleLabel.Visible := True;
-          FDlssNrScaleLabel.SetBounds(10, Y0 + 112, FakeW, 16);
+          FDlssNrScaleLabel.SetBounds(10, Y0 + 146, FakeW, 16);
         end;
         if Assigned(FDlssNrScaleComboBox) then
         begin
           FDlssNrScaleComboBox.Visible := True;
-          FDlssNrScaleComboBox.SetBounds(10, Y0 + 134, FakeW, 26);
+          FDlssNrScaleComboBox.SetBounds(10, Y0 + 168, FakeW, 26);
         end;
 
         // Row 4: Passes
         if Assigned(FDlssNrPassesLabel) then
         begin
           FDlssNrPassesLabel.Visible := True;
-          FDlssNrPassesLabel.SetBounds(10, Y0 + 168, FakeW, 16);
+          FDlssNrPassesLabel.SetBounds(10, Y0 + 202, FakeW, 16);
         end;
         if Assigned(FDlssNrPassesComboBox) then
         begin
           FDlssNrPassesComboBox.Visible := True;
-          FDlssNrPassesComboBox.SetBounds(10, Y0 + 190, FakeW, 26);
+          FDlssNrPassesComboBox.SetBounds(10, Y0 + 224, FakeW, 26);
         end;
 
         // Int4 mixed Precision, Run before SR, and Advanced Settings are hidden
@@ -3234,7 +3321,7 @@ begin
         if Assigned(FDlssNrFrameReuseToggle) then
         begin
           FDlssNrFrameReuseToggle.Visible := True;
-          FDlssNrFrameReuseToggle.SetBounds(10, Y0 + 224, FakeW, 20);
+          FDlssNrFrameReuseToggle.SetBounds(10, Y0 + 258, FakeW, 20);
         end;
       end
       else if IsHelixSrActive then
@@ -3273,6 +3360,12 @@ begin
         if Assigned(FDlssNrModelDllLabel) then FDlssNrModelDllLabel.Visible := False;
         if Assigned(FDlssNrModelDllBrowseBtn) then FDlssNrModelDllBrowseBtn.Visible := False;
         if Assigned(FDlssNrModelStatusLabel) then FDlssNrModelStatusLabel.Visible := False;
+        if Assigned(FOsHelixLicenseBtn) then
+        begin
+          FOsHelixLicenseBtn.Parent := FOsFakeSec;
+          FOsHelixLicenseBtn.Visible := True;
+          FOsHelixLicenseBtn.SetBounds(Max(68, FOsFakeSec.Width - 10 - 92), 3, 92, 22);
+        end;
 
         // Show and layout HelixSR controls inside FOsFakeSec
         // Row 1: Wave size (aligned with Row 1 of other cards: Label Y0, Combo Y0+22)
@@ -3380,6 +3473,7 @@ begin
         if Assigned(FDlssNrModelDllLabel) then FDlssNrModelDllLabel.Visible := False;
         if Assigned(FDlssNrModelDllBrowseBtn) then FDlssNrModelDllBrowseBtn.Visible := False;
         if Assigned(FDlssNrModelStatusLabel) then FDlssNrModelStatusLabel.Visible := False;
+        if Assigned(FOsHelixLicenseBtn) then FOsHelixLicenseBtn.Visible := False;
 
         // Hide HelixSR controls
         if Assigned(FHelixsrSharpenerLabel) then FHelixsrSharpenerLabel.Visible := False;
@@ -3440,45 +3534,9 @@ begin
 
     Self.SyncAllToggles;
 
-    // ── Card 2: Software Status (Anchored to Bottom) ─────────────────────
-    FOsStatusCard.SetBounds(MARGIN, CardTop, CW, StatH);
-
-    CheckW := 130;
-    ComboW := CW - 2 * PAD - 8 - CheckW;
-    if ComboW < 80 then ComboW := 80;
-    Y := HDR + 6;
-    optversionComboBox.SetBounds(PAD, Y + (BTN_H - 28) div 2, ComboW, 28);
-    checkupdBitBtn.SetBounds(PAD + ComboW + 8, Y + (BTN_H - 28) div 2, CheckW, 28);
-    updateBitBtn.SetBounds(PAD + ComboW + 8, Y + (BTN_H - 28) div 2, CheckW, 28);
-
-    PB_W := (CW - 2 * PAD) div 2;
-    if PB_W > 320 then PB_W := 320;
-    if PB_W < 160 then PB_W := 160;
-    updateProgressBar.SetBounds(PAD, Y + (BTN_H - PB_H) div 2, PB_W, PB_H);
-    updatestatusLabel.SetBounds(PAD + PB_W + 12, Y + (BTN_H - PB_H) div 2, (CW - 2 * PAD) - PB_W - 12, PB_H);
-
-    if IsCustom then
-    begin
-      if Assigned(FUnmanagedIniToggle) then
-      begin
-        FUnmanagedIniToggle.Visible := True;
-        FUnmanagedIniToggle.SetBounds(PAD, Y + BTN_H + 4, FUnmanagedIniToggle.GetOptimalWidth, 20);
-      end;
-      if Assigned(FOsCustomInfoLbl) then
-      begin
-        FOsCustomInfoLbl.Visible := True;
-        FOsCustomInfoLbl.SetBounds(PAD + FUnmanagedIniToggle.GetOptimalWidth + 14, Y + BTN_H + 7, CW - PAD - (PAD + FUnmanagedIniToggle.GetOptimalWidth + 14), 16);
-      end;
-      Y := Y + BTN_H + 8 + 26;
-    end
-    else
-    begin
-      if Assigned(FUnmanagedIniToggle) then
-        FUnmanagedIniToggle.Visible := False;
-      if Assigned(FOsCustomInfoLbl) then
-        FOsCustomInfoLbl.Visible := False;
-      Y := Y + BTN_H + 8;
-    end;
+    // ── Card 2: Software Status (Hidden; versions live on Home tab) ──────
+    if Assigned(FOsStatusCard) then
+      FOsStatusCard.Visible := False;
 
     if IsUnmanaged then
     begin
@@ -3520,38 +3578,13 @@ begin
 
       FOsStatVerLbls[i].Left := ColX[Col] + DOT_SZ + 6 + MaxNameW[Col] + 12;
       FOsStatVerLbls[i].Top  := Row + (ROW_H - 16) div 2;
-
-      if Assigned(FOsHelixLicenseBtn) and (i = 2) then
-      begin
-        if IsHelixSrActive then
-        begin
-          FOsHelixLicenseBtn.Visible := True;
-          FOsHelixLicenseBtn.SetBounds(FOsStatVerLbls[2].Left + FOsStatVerLbls[2].Width + 8,
-            Row + (ROW_H - 22) div 2, 62, 22);
-          if (not FHasStyledReflowBtns) or (FLastStyledTheme <> CurrentTheme) then
-            StyleBitBtnTheme(FOsHelixLicenseBtn,
-              IfThen(CurrentTheme = tmLight, LightTextColor, clWhite), FOsStatusCard.Color);
-        end
-        else
-          FOsHelixLicenseBtn.Visible := False;
-      end;
-
-      if Assigned(FDlssNrModelDllBrowseBtn) and (i = 2) then
-      begin
-        if IsDlssNrActive then
-        begin
-          FOsStatVerLbls[2].AdjustSize;
-          FDlssNrModelDllBrowseBtn.Visible := True;
-          FDlssNrModelDllBrowseBtn.SetBounds(FOsStatVerLbls[2].Left + FOsStatVerLbls[2].Width + 8,
-            Row + (ROW_H - 22) div 2, 160, 22);
-          if (not FHasStyledReflowBtns) or (FLastStyledTheme <> CurrentTheme) then
-            StyleBitBtnTheme(FDlssNrModelDllBrowseBtn,
-              IfThen(CurrentTheme = tmLight, LightTextColor, clWhite), FOsStatusCard.Color);
-        end
-        else
-          FDlssNrModelDllBrowseBtn.Visible := False;
-      end;
     end;
+    if IsHelixSrActive and Assigned(FOsHelixLicenseBtn) and ((not FHasStyledReflowBtns) or (FLastStyledTheme <> CurrentTheme)) then
+      StyleBitBtnTheme(FOsHelixLicenseBtn,
+        IfThen(CurrentTheme = tmLight, LightTextColor, clWhite), FOsFakeSec.Color);
+    if IsDlssNrActive and Assigned(FDlssNrModelDllBrowseBtn) and ((not FHasStyledReflowBtns) or (FLastStyledTheme <> CurrentTheme)) then
+      StyleBitBtnTheme(FDlssNrModelDllBrowseBtn,
+        IfThen(CurrentTheme = tmLight, LightTextColor, clWhite), FOsFakeSec.Color);
     if IsHelixSrActive or IsDlssNrActive then
     begin
       FHasStyledReflowBtns := True;

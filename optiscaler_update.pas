@@ -262,6 +262,23 @@ function GetAfmfLatestRemoteVersion(out AUrl: string): string;
 function CheckAndInstallAfmf(AForce: Boolean = False; AOnProgress: TDownloadProgressProc = nil): Boolean;
 
 // Silent startup update-check helpers (return False on missing install or network error)
+type
+  TPendingUpdateKind = (
+    pukOptiScalerStable, pukDlssEnablerStable, pukDlssEnablerEdge,
+    pukHelixSR, pukDlssNrRdna3, pukDlssNrRdna4,
+    pukReShade, pukVkSumi, pukVkPost, pukVkNemu,
+    pukMako, pukLsfgVk, pukAfmf
+  );
+
+  TPendingUpdateItem = record
+    Kind: TPendingUpdateKind;
+    ModuleKey: string;
+    DisplayName: string;
+    RemoteVersion: string;
+  end;
+
+  TPendingUpdateArray = array of TPendingUpdateItem;
+
 function IsOptiScalerChannelUpdateAvailable(AIsStable: Boolean): Boolean;
 function IsDlssEnablerChannelUpdateAvailable(AIsStable: Boolean): Boolean;
 function IsHelixSRUpdateAvailable: Boolean;
@@ -270,6 +287,7 @@ function IsReShadeUpdateAvailableNow: Boolean;
 function IsMakoUpdateAvailable: Boolean;
 function IsLsfgVkUpdateAvailable: Boolean;
 function IsAfmfUpdateAvailable: Boolean;
+function CheckModuleUpdateForBanner(AKind: TPendingUpdateKind; out AItem: TPendingUpdateItem): Boolean;
 
 // Check and automatically install ReShade runtime and standard shaders
 function ExtractArchive7z(const A7zFile, ADestPath: string): Boolean;
@@ -11689,6 +11707,167 @@ begin
   CleanRemote := StripLeadingVersionV(GetAfmfLatestRemoteVersion(DummyUrl));
   CleanLocal := StripLeadingVersionV(GetAfmfInstalledVersion);
   Result := (CleanRemote <> '') and (CleanLocal <> '') and (CompareVersions(CleanRemote, CleanLocal) > 0);
+end;
+
+function CheckModuleUpdateForBanner(AKind: TPendingUpdateKind; out AItem: TPendingUpdateItem): Boolean;
+var
+  RemoteTag, DummyUrl, LocalVer, VarsFilePath, NormRemote, NormLocal: string;
+  VarsList: TStringList;
+  Tab: TOptiscalerTab;
+begin
+  Result := False;
+  AItem := Default(TPendingUpdateItem);
+  AItem.Kind := AKind;
+  RemoteTag := '';
+  DummyUrl := '';
+
+  try
+    case AKind of
+      pukOptiScalerStable:
+      begin
+        AItem.ModuleKey := 'optiscaler-stable';
+        AItem.DisplayName := 'OptiScaler';
+        if not IsOptiScalerChannelUpdateAvailable(True) then Exit;
+        Tab := TOptiscalerTab.Create;
+        try
+          RemoteTag := Trim(Tab.GetOptiScalerStableTag(True));
+        finally
+          Tab.Free;
+        end;
+        AItem.RemoteVersion := RemoteTag;
+        Result := True;
+      end;
+      pukDlssEnablerStable:
+      begin
+        AItem.ModuleKey := 'dlss-enabler-stable';
+        AItem.DisplayName := 'DLSS Enabler';
+        if not IsDlssEnablerChannelUpdateAvailable(True) then Exit;
+        Tab := TOptiscalerTab.Create;
+        try
+          RemoteTag := Trim(Tab.GetDlssEnablerLatestTag(True, True, True));
+        finally
+          Tab.Free;
+        end;
+        AItem.RemoteVersion := RemoteTag;
+        Result := True;
+      end;
+      pukDlssEnablerEdge:
+      begin
+        AItem.ModuleKey := 'dlss-enabler-nightly';
+        AItem.DisplayName := 'DLSS Enabler Nightly';
+        VarsFilePath := IncludeTrailingPathDelimiter(GetDlssEnablerPath(False)) + 'goverlay.vars';
+        if not FileExists(VarsFilePath) then Exit;
+        if not IsDlssEnablerChannelUpdateAvailable(False) then Exit;
+        Tab := TOptiscalerTab.Create;
+        try
+          RemoteTag := Trim(Tab.GetDlssEnablerLatestTag(False, True, True));
+        finally
+          Tab.Free;
+        end;
+        AItem.RemoteVersion := RemoteTag;
+        Result := True;
+      end;
+      pukHelixSR:
+      begin
+        AItem.ModuleKey := 'helixsr';
+        AItem.DisplayName := 'HelixSR';
+        if not IsHelixSRUpdateAvailable then Exit;
+        if not FetchHelixSRLatestRelease(RemoteTag, DummyUrl) then Exit;
+        AItem.RemoteVersion := Trim(RemoteTag);
+        Result := True;
+      end;
+      pukDlssNrRdna3:
+      begin
+        AItem.ModuleKey := 'dlss-nr-rdna3';
+        AItem.DisplayName := 'DLSS-NR (RDNA3)';
+        if not (IsDlssNrInstalled('rdna3') or (DetectRDNAArchitecture = rdna3)) then Exit;
+        if (not FetchDlssNrLatestRelease('rdna3', RemoteTag, DummyUrl)) or (Trim(RemoteTag) = '') then Exit;
+        if not IsDlssNrUpdateAvailable(RemoteTag, GetDlssNrVersion('rdna3')) then Exit;
+        AItem.RemoteVersion := Trim(RemoteTag);
+        Result := True;
+      end;
+      pukDlssNrRdna4:
+      begin
+        AItem.ModuleKey := 'dlss-nr-rdna4';
+        AItem.DisplayName := 'DLSS-NR (RDNA4)';
+        if not (IsDlssNrInstalled('rdna4') or (DetectRDNAArchitecture = rdna4)) then Exit;
+        if (not FetchDlssNrLatestRelease('rdna4', RemoteTag, DummyUrl)) or (Trim(RemoteTag) = '') then Exit;
+        if not IsDlssNrUpdateAvailable(RemoteTag, GetDlssNrVersion('rdna4')) then Exit;
+        AItem.RemoteVersion := Trim(RemoteTag);
+        Result := True;
+      end;
+      pukReShade:
+      begin
+        AItem.ModuleKey := 'reshade';
+        AItem.DisplayName := 'ReShade';
+        if not IsReShadeUpdateAvailableNow then Exit;
+        AItem.RemoteVersion := Trim(GetReShadeLatestRemoteVersion(DummyUrl));
+        Result := True;
+      end;
+      pukVkSumi:
+      begin
+        AItem.ModuleKey := 'vksumi';
+        AItem.DisplayName := 'vkSumi';
+        if not IsVkSumiUpdateAvailable then Exit;
+        AItem.RemoteVersion := 'latest';
+        Result := True;
+      end;
+      pukVkPost:
+      begin
+        AItem.ModuleKey := 'vkpost';
+        AItem.DisplayName := 'vkPost';
+        if not IsVkPostUpdateAvailable then Exit;
+        AItem.RemoteVersion := 'latest';
+        Result := True;
+      end;
+      pukVkNemu:
+      begin
+        AItem.ModuleKey := 'vknemu';
+        AItem.DisplayName := 'vkNemu';
+        if not IsVkNemuUpdateAvailable then Exit;
+        AItem.RemoteVersion := 'latest';
+        Result := True;
+      end;
+      pukMako:
+      begin
+        AItem.ModuleKey := 'mako';
+        AItem.DisplayName := 'MAKO';
+        if not IsMakoInstalled then Exit;
+        RemoteTag := StripLeadingVersionV(GetMakoLatestRemoteVersion(DummyUrl));
+        LocalVer := StripLeadingVersionV(GetMakoInstalledVersion);
+        if (RemoteTag = '') or (LocalVer = '') or (CompareVersions(RemoteTag, LocalVer) <= 0) then Exit;
+        AItem.RemoteVersion := RemoteTag;
+        Result := True;
+      end;
+      pukLsfgVk:
+      begin
+        AItem.ModuleKey := 'lsfg-vk';
+        AItem.DisplayName := 'lsfg-vk';
+        if not IsLsfgVkInstalled then Exit;
+        RemoteTag := StripLeadingVersionV(GetLsfgVkLatestRemoteVersion(DummyUrl));
+        LocalVer := StripLeadingVersionV(GetLsfgVkInstalledVersion);
+        if (RemoteTag = '') or (LocalVer = '') or (CompareVersions(RemoteTag, LocalVer) <= 0) then Exit;
+        AItem.RemoteVersion := RemoteTag;
+        Result := True;
+      end;
+      pukAfmf:
+      begin
+        AItem.ModuleKey := 'afmf';
+        AItem.DisplayName := 'AFMF';
+        if not IsAfmfInstalled then Exit;
+        RemoteTag := StripLeadingVersionV(GetAfmfLatestRemoteVersion(DummyUrl));
+        LocalVer := StripLeadingVersionV(GetAfmfInstalledVersion);
+        if (RemoteTag = '') or (LocalVer = '') or (CompareVersions(RemoteTag, LocalVer) <= 0) then Exit;
+        AItem.RemoteVersion := RemoteTag;
+        Result := True;
+      end;
+    end;
+  except
+    Result := False;
+  end;
+  // Silence unused-variable hints cleanly
+  VarsList := nil; NormRemote := ''; NormLocal := '';
+  if (VarsList <> nil) or (NormRemote <> '') or (NormLocal <> '') then ;
 end;
 
 initialization

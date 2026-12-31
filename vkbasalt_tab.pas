@@ -933,8 +933,9 @@ begin
       if Assigned(FVsTrackbars[i]) then
         VkSumiSliderChange(FVsTrackbars[i]);
 
-    // ── Software status card ─────────────────────────────────────────────
+    // ── Software status card (hidden; versions live on Home tab) ─────────
     Card := MkCard(0, 70);
+    Card.Visible := False;
     FVsCards[3] := Card;
     FVsStatusCard := Card;
 
@@ -990,7 +991,7 @@ const
   ROW_H    = 32;
 var
   CW, CardWidth, i, BannerOffset: Integer;
-  R0_H, R1_H, OptTop, MinOptH, OptH, StatH, MinTotalH, ClientH, TotalH, StatusTop: Integer;
+  R0_H, R1_H, OptTop, MinOptH, OptH, MinTotalH, ClientH, TotalH: Integer;
   AvailH, RowGap, Row1_Y, Row2_Y, BtnW, BtnRightX, ComboX, ComboW: Integer;
   Col0_X: Integer;
   Card: TPanel;
@@ -1082,19 +1083,15 @@ begin
   if Assigned(GainSec) then
     GainSec.SetBounds(CARD_P + HalfW + GAP, CARD_P + 30, HalfW, 128);
 
-  // Card 0 (Options card) & Card 3 (Software status card)
+  // Card 0 (Options card) expands to fill reclaimed space (Software Status card is hidden)
   OptTop := MARGIN + BannerOffset + R0_H + GAP + R1_H + GAP;
   MinOptH := 116;
-  StatH := 70;
-  MinTotalH := OptTop + MinOptH + GAP + StatH + MARGIN;
+  MinTotalH := OptTop + MinOptH + MARGIN;
   ClientH := 0;
   if Assigned(FVsScrollBox) then
     ClientH := FVsScrollBox.ClientHeight;
   TotalH := Max(ClientH, MinTotalH);
-  StatusTop := TotalH - MARGIN - StatH;
-
-  // Options card expands to fill the space down to Software Status!
-  OptH := (StatusTop - GAP) - OptTop;
+  OptH := (TotalH - MARGIN) - OptTop;
   if OptH < MinOptH then
     OptH := MinOptH;
 
@@ -1140,18 +1137,9 @@ begin
       FVsRestoreBtn.SetBounds(BtnRightX, Row2_Y, BtnW, 28);
   end;
 
-  // Position Card 3 (Software status card) anchored to bottom
+  // Keep Card 3 (Software status card) hidden; versions live on Home tab
   if Assigned(FVsCards[3]) then
-  begin
-    FVsCards[3].Visible := True;
-    FVsCards[3].SetBounds(Col0_X, StatusTop, CardWidth, StatH);
-    if Assigned(FVsStatDot) then
-      FVsStatDot.SetBounds(CARD_P, 42, 8, 8);
-    if Assigned(FVsStatNameLbl) then
-      FVsStatNameLbl.SetBounds(CARD_P + 14, 38, FVsStatNameLbl.Width, FVsStatNameLbl.Height);
-    if Assigned(FVsStatVerLbl) and Assigned(FVsStatNameLbl) then
-      FVsStatVerLbl.SetBounds(FVsStatNameLbl.Left + FVsStatNameLbl.Width + 12, 38, FVsStatVerLbl.Width, FVsStatVerLbl.Height);
-  end;
+    FVsCards[3].Visible := False;
 
   UpdateVkSumiStatus;
 

@@ -4422,8 +4422,19 @@ begin
   FLsStatusTitleLbl.Parent := FLsStatusCard;
   FLsStatusTitleLbl.ShowAccelChar := False;
   StyleMainCard(FLsStatusCard, FLsStatusTitleLbl, 'Software Status');
+  FLsStatusCard.Visible := False;
   FLsGeneralCard := FLsStatusCard;
-  FLsDllTitleLbl := FLsStatusTitleLbl;
+
+  FLsDllTitleLbl := TLabel.Create(FLsFrameGenCard);
+  FLsDllTitleLbl.Parent := FLsFrameGenCard;
+  FLsDllTitleLbl.Caption := 'Lossless DLL';
+  FLsDllTitleLbl.Font.Name := UI_FONT_FAMILY;
+  FLsDllTitleLbl.Font.Size := 9;
+  FLsDllTitleLbl.Font.Style := [fsBold];
+  FLsDllTitleLbl.Font.Color := IfThen(CurrentTheme = tmLight, LightTextColor, clWhite);
+  FLsDllTitleLbl.AutoSize := True;
+  FLsDllTitleLbl.Transparent := True;
+  FLsDllTitleLbl.Visible := False;
 
   for i := 0 to 3 do
   begin
@@ -4450,9 +4461,9 @@ begin
     FLsStatNameLbls[i] := NLbl;
   end;
 
-  // Row 0: Lossless.dll
-  FLsDllPathEdit := TEdit.Create(FLsStatusCard);
-  FLsDllPathEdit.Parent := FLsStatusCard;
+  // Row 0: Lossless.dll (reparented into Frame Generation card for LSFG-VK / MAKO)
+  FLsDllPathEdit := TEdit.Create(FLsFrameGenCard);
+  FLsDllPathEdit.Parent := FLsFrameGenCard;
   FLsDllPathEdit.Font.Name := 'DejaVu Sans Mono';
   FLsDllPathEdit.Font.Height := -13;
   FLsDllPathEdit.Font.Quality := fqAntialiased;
@@ -4463,8 +4474,8 @@ begin
   FLsDllPathEdit.OnChange := @DllPathChange;
   StyleInputControl(FLsDllPathEdit);
 
-  FLsBrowseDllBtn := TBitBtn.Create(FLsStatusCard);
-  FLsBrowseDllBtn.Parent := FLsStatusCard;
+  FLsBrowseDllBtn := TBitBtn.Create(FLsFrameGenCard);
+  FLsBrowseDllBtn.Parent := FLsFrameGenCard;
   FLsBrowseDllBtn.Caption := '';
   FLsBrowseDllBtn.Images := Tgoverlayform(FForm).iconsImageList;
   FLsBrowseDllBtn.ImageIndex := 24;
@@ -4474,8 +4485,8 @@ begin
   FLsBrowseDllBtn.ShowHint := True;
   StyleActionButton(FLsBrowseDllBtn);
 
-  FLsDllStatusLabel := TLabel.Create(FLsStatusCard);
-  FLsDllStatusLabel.Parent := FLsStatusCard;
+  FLsDllStatusLabel := TLabel.Create(FLsFrameGenCard);
+  FLsDllStatusLabel.Parent := FLsFrameGenCard;
   FLsDllStatusLabel.Caption := '● DLL file located';
   FLsDllStatusLabel.Font.Style := [fsBold];
   FLsDllStatusLabel.Font.Size := 9;
@@ -4501,15 +4512,16 @@ begin
   FLsEngineStatusLabel.Font.Size := 9;
   FLsEngineStatusLabel.Font.Color := CLR_TEXT_ACCENT;
 
-  FLsMakoNoteLabel := TLabel.Create(FLsStatusCard);
-  FLsMakoNoteLabel.Parent := FLsStatusCard;
+  FLsMakoNoteLabel := TLabel.Create(FLsFrameGenCard);
+  FLsMakoNoteLabel.Parent := FLsFrameGenCard;
   FLsMakoNoteLabel.Caption := '(Wayland envvar is disabled with MAKO)';
   FLsMakoNoteLabel.Font.Name := UI_FONT_FAMILY;
   FLsMakoNoteLabel.Font.Style := [];
-  FLsMakoNoteLabel.Font.Size := 9;
+  FLsMakoNoteLabel.Font.Size := 8;
   FLsMakoNoteLabel.Font.Color := CLR_TEXT_MUTED;
   FLsMakoNoteLabel.ShowAccelChar := False;
   FLsMakoNoteLabel.AutoSize := True;
+  FLsMakoNoteLabel.Visible := False;
 
   FLsCheckUpdatesBtn := TBitBtn.Create(FLsStatusCard);
   FLsCheckUpdatesBtn.Parent := FLsStatusCard;
@@ -4741,13 +4753,13 @@ begin
   Y2 := Y1 + ROW_H + 6;
   Y3 := Y2 + ROW_H + 6;
   Y4 := Y3 + ROW_H + 6;
-  if Assigned(FLsProgressBar) and FLsProgressBar.Visible then
-    StatusCardH := Y4 + 36
-  else
-    StatusCardH := Y3 + ROW_H + 10;
+  // Software Status card hidden across all modes; versions live on Home tab.
+  StatusCardH := 0;
+  if Assigned(FLsStatusCard) then
+    FLsStatusCard.Visible := False;
 
-  CardTop := TotalH - MARGIN - StatusCardH;
-  AvailMiddleH := CardTop - GAP - TopCardsBottom;
+  CardTop := TotalH - MARGIN;
+  AvailMiddleH := CardTop - TopCardsBottom;
 
   // ── Middle Area: Dynamic Configuration Cards ─────────────────────────────
   if FInterpolationMethod = imNone then
@@ -4755,6 +4767,12 @@ begin
     FLsFrameGenCard.Visible := True;
     FLsSpatialCard.Visible := False;
     if Assigned(FLsMakoExtrasCard) then FLsMakoExtrasCard.Visible := False;
+    if Assigned(FLsDllTitleLbl) then FLsDllTitleLbl.Visible := False;
+    if Assigned(FLsDllPathEdit) then FLsDllPathEdit.Visible := False;
+    if Assigned(FLsBrowseDllBtn) then FLsBrowseDllBtn.Visible := False;
+    if Assigned(FLsDllStatusLabel) then FLsDllStatusLabel.Visible := False;
+    if Assigned(FLsLsfgAssistantBtn) then FLsLsfgAssistantBtn.Visible := False;
+    if Assigned(FLsMakoNoteLabel) then FLsMakoNoteLabel.Visible := False;
 
     // Hide other Frame Gen controls
     if Assigned(FLsGpuTitleLbl) then FLsGpuTitleLbl.Visible := False;
@@ -4851,43 +4869,74 @@ begin
     if Assigned(FLsGpuHeadroomComboBox) then FLsGpuHeadroomComboBox.Visible := False;
     if Assigned(FLsGpuHeadroomWarnLbl) then FLsGpuHeadroomWarnLbl.Visible := False;
 
+    // Row 0: Inline Lossless DLL + Browse + lsfg-vk Assistant
+    BrowseW := 32;
+    if Assigned(FLsDllTitleLbl) then
+    begin
+      FLsDllTitleLbl.Parent := FLsFrameGenCard;
+      FLsDllTitleLbl.Visible := True;
+      FLsDllTitleLbl.SetBounds(PAD, 42, 90, 18);
+    end;
+    if Assigned(FLsLsfgAssistantBtn) then
+    begin
+      FLsLsfgAssistantBtn.Parent := FLsFrameGenCard;
+      FLsLsfgAssistantBtn.Visible := True;
+      EditW := Max(100, CW - 2 * PAD - 94 - BrowseW - 6 - 140 - 8);
+      FLsLsfgAssistantBtn.SetBounds(CW - PAD - 140, 38, 140, ROW_H);
+    end
+    else
+      EditW := Max(100, CW - 2 * PAD - 94 - BrowseW - 6);
+    if Assigned(FLsDllPathEdit) then
+    begin
+      FLsDllPathEdit.Parent := FLsFrameGenCard;
+      FLsDllPathEdit.Visible := True;
+      FLsDllPathEdit.SetBounds(PAD + 94, 38, EditW, ROW_H);
+    end;
+    if Assigned(FLsBrowseDllBtn) then
+    begin
+      FLsBrowseDllBtn.Parent := FLsFrameGenCard;
+      FLsBrowseDllBtn.Visible := True;
+      FLsBrowseDllBtn.SetBounds(PAD + 94 + EditW + 6, 38, BrowseW, ROW_H);
+    end;
+    if Assigned(FLsMakoNoteLabel) then FLsMakoNoteLabel.Visible := False;
+
     // Row 1: Sliders
     FLsMultiplierTitleLbl.Visible := True;
-    FLsMultiplierTitleLbl.SetBounds(PAD, 38, Col2W, 18);
+    FLsMultiplierTitleLbl.SetBounds(PAD, 76, Col2W, 18);
     FLsMultiplierTrackBar.Visible := True;
-    FLsMultiplierTrackBar.SetBounds(PAD, 58, Col2W - 85, ROW_H);
+    FLsMultiplierTrackBar.SetBounds(PAD, 96, Col2W - 85, ROW_H);
     FLsMultiplierValueLabel.Visible := True;
-    FLsMultiplierValueLabel.SetBounds(PAD + Col2W - 80, 62, 80, 20);
+    FLsMultiplierValueLabel.SetBounds(PAD + Col2W - 80, 100, 80, 20);
 
     FLsFlowScaleTitleLbl.Visible := True;
-    FLsFlowScaleTitleLbl.SetBounds(RightColX, 38, Col2W, 18);
+    FLsFlowScaleTitleLbl.SetBounds(RightColX, 76, Col2W, 18);
     FLsFlowScaleTrackBar.Visible := True;
-    FLsFlowScaleTrackBar.SetBounds(RightColX, 58, Col2W - 55, ROW_H);
+    FLsFlowScaleTrackBar.SetBounds(RightColX, 96, Col2W - 55, ROW_H);
     FLsFlowScaleValueLabel.Visible := True;
-    FLsFlowScaleValueLabel.SetBounds(RightColX + Col2W - 50, 62, 50, 20);
+    FLsFlowScaleValueLabel.SetBounds(RightColX + Col2W - 50, 100, 50, 20);
 
     // Row 2: Frame Gen Toggles (2 columns)
     if Assigned(FLsPerfModeToggle) then
     begin
       FLsPerfModeToggle.Visible := True;
-      FLsPerfModeToggle.SetBounds(PAD, 102, Col2W, 24);
+      FLsPerfModeToggle.SetBounds(PAD, 140, Col2W, 24);
     end;
     if Assigned(FLsAllowFp16Toggle) then
     begin
       FLsAllowFp16Toggle.Visible := True;
-      FLsAllowFp16Toggle.SetBounds(RightColX, 102, Col2W, 24);
+      FLsAllowFp16Toggle.SetBounds(RightColX, 140, Col2W, 24);
     end;
 
     // Row 3: Quirks Toggles (2 columns)
     if Assigned(FLsOverridePresentModeToggle) then
     begin
       FLsOverridePresentModeToggle.Visible := True;
-      FLsOverridePresentModeToggle.SetBounds(PAD, 136, Col2W, 24);
+      FLsOverridePresentModeToggle.SetBounds(PAD, 174, Col2W, 24);
     end;
     if Assigned(FLsPreserveSwapchainToggle) then
     begin
       FLsPreserveSwapchainToggle.Visible := True;
-      FLsPreserveSwapchainToggle.SetBounds(RightColX, 136, Col2W, 24);
+      FLsPreserveSwapchainToggle.SetBounds(RightColX, 174, Col2W, 24);
     end;
 
     if Assigned(FLsHdrModeToggle) then FLsHdrModeToggle.Visible := False;
@@ -4895,27 +4944,27 @@ begin
 
     // Row 4: Pacing dropdown (left) and Target GPU Device (right)
     FLsPacingTitleLbl.Visible := True;
-    FLsPacingTitleLbl.SetBounds(PAD, 172, Col2W, 18);
+    FLsPacingTitleLbl.SetBounds(PAD, 210, Col2W, 18);
     FLsPacingComboBox.Visible := True;
-    FLsPacingComboBox.SetBounds(PAD, 192, Col2W, ROW_H);
+    FLsPacingComboBox.SetBounds(PAD, 230, Col2W, ROW_H);
 
     if Assigned(FLsGpuTitleLbl) then
     begin
       FLsGpuTitleLbl.Visible := True;
-      FLsGpuTitleLbl.SetBounds(RightColX, 172, Col2W, 18);
+      FLsGpuTitleLbl.SetBounds(RightColX, 210, Col2W, 18);
     end;
     if Assigned(FLsGpuComboBox) then
     begin
       FLsGpuComboBox.Visible := True;
-      FLsGpuComboBox.SetBounds(RightColX, 192, Col2W, ROW_H);
+      FLsGpuComboBox.SetBounds(RightColX, 230, Col2W, ROW_H);
     end;
 
-    MinFgH := 240;
+    MinFgH := 280;
     if AvailMiddleH < MinFgH then
     begin
       FgH := MinFgH;
       CardTop := TopCardsBottom + FgH + GAP;
-      TotalH := CardTop + StatusCardH + MARGIN;
+      TotalH := CardTop + MARGIN;
     end
     else
       FgH := AvailMiddleH;
@@ -4934,55 +4983,84 @@ begin
     CardInnerW := CW - (PAD * 2);
 
     // ── Card 1: Frame Generation (Full Width) ───────────────────────────────
-    // Row 1: 3 Dropdowns (FG Mode, FG Model, MAKO FG Mode)
+    // Row 0: Inline Lossless DLL + Browse + Wayland note (no lsfg-vk Assistant)
+    BrowseW := 32;
+    EditW := Max(100, CardInnerW - 94 - BrowseW - 6);
+    if Assigned(FLsDllTitleLbl) then
+    begin
+      FLsDllTitleLbl.Parent := FLsFrameGenCard;
+      FLsDllTitleLbl.Visible := True;
+      FLsDllTitleLbl.SetBounds(PAD, 42, 90, 18);
+    end;
+    if Assigned(FLsDllPathEdit) then
+    begin
+      FLsDllPathEdit.Parent := FLsFrameGenCard;
+      FLsDllPathEdit.Visible := True;
+      FLsDllPathEdit.SetBounds(PAD + 94, 38, EditW, ROW_H);
+    end;
+    if Assigned(FLsBrowseDllBtn) then
+    begin
+      FLsBrowseDllBtn.Parent := FLsFrameGenCard;
+      FLsBrowseDllBtn.Visible := True;
+      FLsBrowseDllBtn.SetBounds(PAD + 94 + EditW + 6, 38, BrowseW, ROW_H);
+    end;
+    if Assigned(FLsLsfgAssistantBtn) then FLsLsfgAssistantBtn.Visible := False;
+    if Assigned(FLsMakoNoteLabel) then
+    begin
+      FLsMakoNoteLabel.Parent := FLsFrameGenCard;
+      FLsMakoNoteLabel.Visible := True;
+      FLsMakoNoteLabel.SetBounds(PAD + 94, 68, CardInnerW - 94, 16);
+    end;
+
+    // Row 1: 3 Dropdowns (FG Mode, FG Model, MAKO FG Mode) — shifted down by 56px
     FLsFgModeTitleLbl.Visible := True;
-    FLsFgModeTitleLbl.SetBounds(PAD, 38, Col3W, 18);
+    FLsFgModeTitleLbl.SetBounds(PAD, 94, Col3W, 18);
     FLsFgModeComboBox.Visible := True;
-    FLsFgModeComboBox.SetBounds(PAD, 58, Col3W, ROW_H);
+    FLsFgModeComboBox.SetBounds(PAD, 114, Col3W, ROW_H);
 
     if Assigned(FLsFgModelTitleLbl) then
     begin
       FLsFgModelTitleLbl.Visible := True;
-      FLsFgModelTitleLbl.SetBounds(PAD + Col3W + 12, 38, Col3W, 18);
+      FLsFgModelTitleLbl.SetBounds(PAD + Col3W + 12, 94, Col3W, 18);
     end;
     if Assigned(FLsFgModelComboBox) then
     begin
       FLsFgModelComboBox.Visible := True;
-      FLsFgModelComboBox.SetBounds(PAD + Col3W + 12, 58, Col3W, ROW_H);
+      FLsFgModelComboBox.SetBounds(PAD + Col3W + 12, 114, Col3W, ROW_H);
     end;
 
     if Assigned(FLsMakoFgModeTitleLbl) then
     begin
       FLsMakoFgModeTitleLbl.Visible := True;
-      FLsMakoFgModeTitleLbl.SetBounds(PAD + (Col3W + 12) * 2, 38, Col3W, 18);
+      FLsMakoFgModeTitleLbl.SetBounds(PAD + (Col3W + 12) * 2, 94, Col3W, 18);
     end;
     if Assigned(FLsMakoFgModeComboBox) then
     begin
       FLsMakoFgModeComboBox.Visible := True;
-      FLsMakoFgModeComboBox.SetBounds(PAD + (Col3W + 12) * 2, 58, Col3W, ROW_H);
+      FLsMakoFgModeComboBox.SetBounds(PAD + (Col3W + 12) * 2, 114, Col3W, ROW_H);
     end;
 
     // Row 2: 2 Dropdowns (1/3 GPU Headroom + 2/3 Target GPU Device)
     if Assigned(FLsGpuHeadroomTitleLbl) then
     begin
       FLsGpuHeadroomTitleLbl.Visible := True;
-      FLsGpuHeadroomTitleLbl.SetBounds(PAD, 96, Col3W, 18);
+      FLsGpuHeadroomTitleLbl.SetBounds(PAD, 152, Col3W, 18);
     end;
     if Assigned(FLsGpuHeadroomComboBox) then
     begin
       FLsGpuHeadroomComboBox.Visible := True;
-      FLsGpuHeadroomComboBox.SetBounds(PAD, 116, Col3W, ROW_H);
+      FLsGpuHeadroomComboBox.SetBounds(PAD, 172, Col3W, ROW_H);
     end;
 
     if Assigned(FLsGpuTitleLbl) then
     begin
       FLsGpuTitleLbl.Visible := True;
-      FLsGpuTitleLbl.SetBounds(PAD + Col3W + 12, 96, CardInnerW - Col3W - 12, 18);
+      FLsGpuTitleLbl.SetBounds(PAD + Col3W + 12, 152, CardInnerW - Col3W - 12, 18);
     end;
     if Assigned(FLsGpuComboBox) then
     begin
       FLsGpuComboBox.Visible := True;
-      FLsGpuComboBox.SetBounds(PAD + Col3W + 12, 116, CardInnerW - Col3W - 12, ROW_H);
+      FLsGpuComboBox.SetBounds(PAD + Col3W + 12, 172, CardInnerW - Col3W - 12, ROW_H);
     end;
 
     ShowHeadroomWarn := FIsHandheldOrAPU and Assigned(FLsGpuHeadroomComboBox) and
@@ -4991,12 +5069,12 @@ begin
     begin
       FLsGpuHeadroomWarnLbl.Visible := ShowHeadroomWarn;
       if ShowHeadroomWarn then
-        FLsGpuHeadroomWarnLbl.SetBounds(PAD, 146, CardInnerW, 30);
+        FLsGpuHeadroomWarnLbl.SetBounds(PAD, 202, CardInnerW, 30);
     end;
     if ShowHeadroomWarn then
-      WarnOffsetY := 34
+      WarnOffsetY := 90
     else
-      WarnOffsetY := 0;
+      WarnOffsetY := 56;
 
     // Row 3: Multiplier (if fixed) or Target FPS (if adaptive) on left, Flow Scale on right
     FLsMultiplierTitleLbl.Visible := not IsAdaptive;
@@ -5256,109 +5334,21 @@ begin
     if Assigned(FAfmfPacingCard) then FAfmfPacingCard.Visible := False;
     if Assigned(FAfmfOptCard) then FAfmfOptCard.Visible := False;
     if Assigned(FAfmfDiagCard) then FAfmfDiagCard.Visible := False;
-  end;
-
-  // ── Card 3: Software Status (Anchored to Bottom, 4 Vertical Rows) ─────────
-  EditLeft := PAD + 10 + 6 + 160;
-  BrowseW := 32;
-  EditW := Min(CW - EditLeft - PAD - BrowseW - 6, 460);
-  if EditW < 100 then EditW := 100;
-
-  // Row 0: Lossless Scaling
-  if Assigned(FLsStatDots[0]) then
-    FLsStatDots[0].SetBounds(PAD, Y0 + (ROW_H - 10) div 2, 10, 10);
-  if Assigned(FLsStatNameLbls[0]) then
-    FLsStatNameLbls[0].SetBounds(PAD + 16, Y0 + (ROW_H - 16) div 2, 160, 16);
-  if Assigned(FLsDllPathEdit) then
-    FLsDllPathEdit.SetBounds(EditLeft, Y0, EditW, ROW_H);
-  if Assigned(FLsBrowseDllBtn) then
-    FLsBrowseDllBtn.SetBounds(EditLeft + EditW + 6, Y0, BrowseW, ROW_H);
-  if Assigned(FLsDllStatusLabel) then
-    FLsDllStatusLabel.Visible := False;
-
-  // Row 1: MAKO Renderer
-  if Assigned(FLsStatDots[1]) then
-    FLsStatDots[1].SetBounds(PAD, Y1 + (ROW_H - 10) div 2, 10, 10);
-  if Assigned(FLsStatNameLbls[1]) then
-    FLsStatNameLbls[1].SetBounds(PAD + 16, Y1 + (ROW_H - 16) div 2, 160, 16);
-
-  if Assigned(FLsInstallBtn) and FLsInstallBtn.Visible then
-    FLsInstallBtn.SetBounds(CW - PAD - 120, Y1, 120, ROW_H);
-
-  if Assigned(FLsEngineStatusLabel) then
+  end
+  else
   begin
-    FLsEngineStatusLabel.AutoSize := True;
-    FLsEngineStatusLabel.AdjustSize;
-    FLsEngineStatusLabel.SetBounds(EditLeft, Y1 + (ROW_H - 18) div 2, FLsEngineStatusLabel.Width, 18);
+    // AFMF hides all Lossless DLL / Assistant / MAKO note controls
+    if Assigned(FLsDllTitleLbl) then FLsDllTitleLbl.Visible := False;
+    if Assigned(FLsDllPathEdit) then FLsDllPathEdit.Visible := False;
+    if Assigned(FLsBrowseDllBtn) then FLsBrowseDllBtn.Visible := False;
+    if Assigned(FLsDllStatusLabel) then FLsDllStatusLabel.Visible := False;
+    if Assigned(FLsLsfgAssistantBtn) then FLsLsfgAssistantBtn.Visible := False;
+    if Assigned(FLsMakoNoteLabel) then FLsMakoNoteLabel.Visible := False;
   end;
 
-  if Assigned(FLsMakoNoteLabel) and Assigned(FLsEngineStatusLabel) then
-  begin
-    FLsMakoNoteLabel.AutoSize := True;
-    FLsMakoNoteLabel.AdjustSize;
-    FLsMakoNoteLabel.SetBounds(EditLeft + FLsEngineStatusLabel.Width + 8, Y1 + (ROW_H - 18) div 2, FLsMakoNoteLabel.Width, 18);
-  end;
-
-  // Row 2: lsfg-vk Vulkan Layer
-  if Assigned(FLsStatDots[2]) then
-    FLsStatDots[2].SetBounds(PAD, Y2 + (ROW_H - 10) div 2, 10, 10);
-  if Assigned(FLsStatNameLbls[2]) then
-    FLsStatNameLbls[2].SetBounds(PAD + 16, Y2 + (ROW_H - 16) div 2, 160, 16);
-
-  if Assigned(FLsLsfgInstallBtn) and FLsLsfgInstallBtn.Visible then
-    FLsLsfgInstallBtn.SetBounds(CW - PAD - 120, Y2, 120, ROW_H);
-
-  if Assigned(FLsLsfgStatusLabel) then
-  begin
-    FLsLsfgStatusLabel.AutoSize := True;
-    FLsLsfgStatusLabel.AdjustSize;
-    FLsLsfgStatusLabel.SetBounds(EditLeft, Y2 + (ROW_H - 18) div 2, FLsLsfgStatusLabel.Width, 18);
-  end;
-
-  if Assigned(FLsLsfgAssistantBtn) and FLsLsfgAssistantBtn.Visible then
-  begin
-    BtnLeft := EditLeft;
-    if Assigned(FLsLsfgStatusLabel) then
-      BtnLeft := EditLeft + FLsLsfgStatusLabel.Width + 12;
-    if Assigned(FLsLsfgInstallBtn) and FLsLsfgInstallBtn.Visible then
-    begin
-      if BtnLeft + 150 > CW - PAD - 120 - 8 then
-        BtnLeft := CW - PAD - 120 - 8 - 150;
-    end
-    else
-    begin
-      if BtnLeft + 150 > CW - PAD then
-        BtnLeft := CW - PAD - 150;
-    end;
-    if BtnLeft < EditLeft then
-      BtnLeft := EditLeft;
-    FLsLsfgAssistantBtn.SetBounds(BtnLeft, Y2, 150, ROW_H);
-  end;
-
-  // Row 3: AFMF Vulkan Layer
-  if Assigned(FLsStatDots[3]) then
-    FLsStatDots[3].SetBounds(PAD, Y3 + (ROW_H - 10) div 2, 10, 10);
-  if Assigned(FLsStatNameLbls[3]) then
-    FLsStatNameLbls[3].SetBounds(PAD + 16, Y3 + (ROW_H - 16) div 2, 160, 16);
-
-  if Assigned(FLsAfmfInstallBtn) and FLsAfmfInstallBtn.Visible then
-    FLsAfmfInstallBtn.SetBounds(CW - PAD - 120, Y3, 120, ROW_H);
-
-  if Assigned(FLsAfmfStatusLabel) then
-  begin
-    FLsAfmfStatusLabel.AutoSize := True;
-    FLsAfmfStatusLabel.AdjustSize;
-    FLsAfmfStatusLabel.SetBounds(EditLeft, Y3 + (ROW_H - 18) div 2, FLsAfmfStatusLabel.Width, 18);
-  end;
-
-  // Row 4 (Optional): Progress bar during installation
-  if Assigned(FLsProgressBar) and FLsProgressBar.Visible then
-  begin
-    FLsProgressBar.SetBounds(PAD, Y4, CW - 2 * PAD, 10);
-    FLsProgressLabel.SetBounds(PAD, Y4 + 14, CW - 2 * PAD, 18);
-  end;
-
-  FLsStatusCard.SetBounds(MARGIN, CardTop, CW, StatusCardH);
+  // ── Card 3: Software Status (Hidden; versions live on Home tab) ──────────
+  if Assigned(FLsStatusCard) then
+    FLsStatusCard.Visible := False;
 
   FLsBgPanel.SetBounds(0, 0, W, Max(FLsScrollBox.ClientHeight, TotalH));
   finally

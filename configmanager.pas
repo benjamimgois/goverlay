@@ -262,6 +262,13 @@ type
     /// <param name="FilePath">File path to backup</param>
     /// <returns>True if backup was created successfully</returns>
     class function BackupConfigFile(const FilePath: string): Boolean;
+
+    // ============================================================================
+    // Dismissed Update Notifications
+    // ============================================================================
+    class function GetDismissedUpdateVersion(const AModuleKey: string; const AConfigFile: string = ''): string;
+    class procedure SetDismissedUpdateVersion(const AModuleKey, AVersion: string; const AConfigFile: string = '');
+    class function IsUpdateDismissed(const AModuleKey, ARemoteVersion: string; const AConfigFile: string = ''): Boolean;
   end;
 
 implementation
@@ -836,6 +843,106 @@ begin
       Result := False;
     end;
   end;
+end;
+
+function NormalizeVerForCompare(const AVer: string): string;
+var
+  i: Integer;
+  S: string;
+begin
+  S := Trim(AVer);
+  if (Length(S) > 1) and ((S[1] = 'v') or (S[1] = 'V')) and (S[2] in ['0'..'9']) then
+    Delete(S, 1, 1);
+  Result := '';
+  for i := 1 to Length(S) do
+    if S[i] in ['-', '_'] then
+      Result := Result + '.'
+    else
+      Result := Result + S[i];
+end;
+
+function CompareSimpleVersions(const V1, V2: string): Integer;
+var
+  P1, P2: TStringArray;
+  MaxLen, i, N1, N2: Integer;
+  S1, S2: string;
+begin
+  S1 := NormalizeVerForCompare(V1);
+  S2 := NormalizeVerForCompare(V2);
+  if SameText(S1, S2) then Exit(0);
+  P1 := S1.Split(['.']);
+  P2 := S2.Split(['.']);
+  MaxLen := Length(P1);
+  if Length(P2) > MaxLen then MaxLen := Length(P2);
+  for i := 0 to MaxLen - 1 do
+  begin
+    N1 := -1; N2 := -1;
+    if i < Length(P1) then N1 := StrToIntDef(P1[i], -1);
+    if i < Length(P2) then N2 := StrToIntDef(P2[i], -1);
+    if (N1 >= 0) and (N2 >= 0) then
+    begin
+      if N1 < N2 then Exit(-1);
+      if N1 > N2 then Exit(1);
+    end
+    else
+    begin
+      S1 := ''; S2 := '';
+      if i < Length(P1) then S1 := P1[i];
+      if i < Length(P2) then S2 := P2[i];
+      if S1 < S2 then Exit(-1);
+      if S1 > S2 then Exit(1);
+    end;
+  end;
+  Result := 0;
+end;
+
+const
+  SECTION_DISMISSED_UPDATES = 'DismissedUpdates';
+
+class function TConfigManager.GetDismissedUpdateVersion(const AModuleKey: string; const AConfigFile: string): string;
+var
+  CfgPath: string;
+  Ini: TIniFile;
+begin
+  Result := '';
+  if Trim(AModuleKey) = '' then Exit;
+  if AConfigFile <> '' then CfgPath := AConfigFile else CfgPath := GetConfigFilePath;
+  if not FileExists(CfgPath) then Exit;
+  Ini := TIniFile.Create(CfgPath);
+  try
+    Result := Trim(Ini.ReadString(SECTION_DISMISSED_UPDATES, Trim(AModuleKey), ''));
+  finally
+    Ini.Free;
+  end;
+end;
+
+class procedure TConfigManager.SetDismissedUpdateVersion(const AModuleKey, AVersion: string; const AConfigFile: string);
+var
+  CfgPath: string;
+  Ini: TIniFile;
+begin
+  if Trim(AModuleKey) = '' then Exit;
+  if AConfigFile <> '' then CfgPath := AConfigFile else CfgPath := GetConfigFilePath;
+  EnsureDirectoryExists(ExtractFilePath(CfgPath));
+  Ini := TIniFile.Create(CfgPath);
+  try
+    Ini.WriteString(SECTION_DISMISSED_UPDATES, Trim(AModuleKey), Trim(AVersion));
+    Ini.UpdateFile;
+  finally
+    Ini.Free;
+  end;
+end;
+
+class function TConfigManager.IsUpdateDismissed(const AModuleKey, ARemoteVersion: string; const AConfigFile: string): Boolean;
+var
+  Saved: string;
+begin
+  Result := False;
+  if (Trim(AModuleKey) = '') or (Trim(ARemoteVersion) = '') then Exit;
+  Saved := GetDismissedUpdateVersion(AModuleKey, AConfigFile);
+  if Saved = '' then Exit;
+  if SameText(Trim(ARemoteVersion), Saved) then Exit(True);
+  Result := CompareSimpleVersions(ARemoteVersion, Saved) <= 0;
 end;
 
 end.

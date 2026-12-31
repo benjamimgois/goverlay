@@ -115,31 +115,31 @@ The system SHALL dynamically update visible controls and card states based on th
 - **THEN** system disables all controls on the Frame Interpolation tab.
 
 ### Requirement: Unified Software Status Card
-The system SHALL render a Software Status card anchored at the bottom of the Lossless Scaling tab, displaying status dots, component names, and detected versions/paths for the active Lossless Scaling library, MAKO engine, lsfg-vk layer, and AFMF layer. When MAKO is active with built-in `mako-fg` and `mako` or `native` scaling, `Lossless.dll` SHALL be presented as optional; all runtime update indicators SHALL enforce `CompareVersions > 0`.
+The system SHALL hide the bottom `Software Status` card (`FLsStatusCard`, `Visible := False`) on the Frame Interpolation tab (leaving passive version/status reporting for `MAKO`, `lsfg-vk`, and `AFMF` centralized on the **Home** tab), and SHALL present library path/helper controls contextually inside each active method's card: `Lossless.dll` path, Browse button, and `lsfg-vk Assistant` for `lsfg-vk`; `Lossless.dll` path, Browse button, and Wayland note for `MAKO` (preserving optional-DLL semantics when using `mako-fg` without `ls1` scaling); and no DLL/Assistant controls for `AFMF`. All runtime update indicators on Home SHALL enforce `CompareVersions > 0`.
 
 #### Scenario: Viewing software status
-- **WHEN** user views the Lossless Scaling tab
-- **THEN** system renders status dots for the active Lossless Scaling library (`lsfg-vk.dll` when lsfg-vk is selected, `Lossless.dll` when MAKO is selected), the installed MAKO engine (`libmako-render.so`), and the lsfg-vk Vulkan layer (`VkLayer_LSFGVK_frame_generation.json` with fallback to legacy layer manifests), displaying the appropriate library path with a Browse button and the installed/remote versions.
+- **WHEN** user views the Frame Interpolation tab
+- **THEN** `FLsStatusCard` is hidden, reclaiming its vertical height for the active method's configuration cards, while passive component versions and update checks remain accessible on the **Home** tab.
 
 #### Scenario: Viewing software status with lsfg-vk selected
-- **WHEN** user views the Lossless Scaling tab with interpolation method set to lsfg-vk
-- **THEN** the Software Status card displays the path to `lsfg-vk.dll` with a Browse button and updates the status dot based on whether `lsfg-vk.dll` exists.
+- **WHEN** user views the Frame Interpolation tab with interpolation method set to `lsfg-vk`
+- **THEN** the `Frame Generation` card displays the `Lossless.dll`/`lsfg-vk.dll` path edit, Browse button, and `lsfg-vk Assistant` button inline.
 
 #### Scenario: Viewing software status with MAKO selected
-- **WHEN** user views the Lossless Scaling tab with interpolation method set to MAKO
-- **THEN** the Software Status card displays the path to `Lossless.dll` with a Browse button and updates the status dot based on whether `Lossless.dll` exists or is optional for the active model/scaler.
+- **WHEN** user views the Frame Interpolation tab with interpolation method set to `MAKO`
+- **THEN** the `Frame Generation` card displays the `Lossless.dll` path edit, Browse button, and the inline Wayland note (`Wayland envvar is disabled with MAKO`), without the `lsfg-vk Assistant` button.
 
 #### Scenario: Viewing software status with MAKO FG selected and no Lossless.dll
-- **WHEN** user views the Lossless Scaling tab with MAKO selected, `frame_generation_model = "mako-fg"`, and `scaling_method` not requiring `ls1`
-- **THEN** the Software Status card indicates `Lossless.dll` is optional (needed only for LSFG models or LS1 scaling) rather than blocking frame generation.
+- **WHEN** user views the Frame Interpolation tab with MAKO selected, `frame_generation_model = "mako-fg"`, and `scaling_method` not requiring `ls1`
+- **THEN** the inline DLL row indicates `Lossless.dll` is optional (needed only for LSFG models or LS1 scaling) rather than blocking frame generation.
 
 #### Scenario: Viewing software status with LSFG model or LS1 scaling selected
 - **WHEN** user selects `LSFG Quality`, `LSFG Performance`, or `ls1`/`ls1-performance` scaling under MAKO without a valid `Lossless.dll`
-- **THEN** the Software Status card highlights `Lossless.dll` as required/missing with the Browse button.
+- **THEN** the inline DLL row highlights `Lossless.dll` as required/missing with the Browse button.
 
 #### Scenario: Update check evaluates remote version older or equal to local
-- **WHEN** an update check completes for any runtime component (MAKO, lsfg-vk, or AFMF) and remote version is less than or equal to local
-- **THEN** system SHALL NOT display an update arrow (`→`) in the status card, SHALL NOT show "Install update", and SHALL keep the status label clean.
+- **WHEN** an update check completes for any runtime component (`MAKO`, `lsfg-vk`, or `AFMF`) and remote version is less than or equal to local
+- **THEN** system SHALL NOT display an update arrow (`→`) in the Home status row, SHALL NOT show "Install update", and SHALL keep the status label clean.
 
 ### Requirement: MAKO Launch Environment and Layer Isolation
 The system SHALL configure the launch environment with `ENABLE_MAKO=1`, `MAKO_CONFIG`, `DISABLE_GAMESCOPE_WSI=1` (with `ENABLE_GAMESCOPE_WSI` unset), `WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK=1` (unless set by caller), conditional HDR exposure (`MAKO_DISABLE_HDR_EXPOSURE=0` + `DXVK_HDR=1` when enabled, `MAKO_DISABLE_HDR_EXPOSURE=1` when off), Anti-Lag variables when `anti_lag` is enabled, and `DISABLE_LSFG=1`, `DISABLE_LSFGVK=1`, and `DISABLE_AFMF=1` for MAKO, while configuring `LSFGVK_CONFIG` for `lsfg-vk` and omitting flags for "None". Unless the caller explicitly sets `MAKO_DISABLE_STEAM_OVERLAY=0`, `bgmod` SHALL isolate the Steam Overlay by exporting `DISABLE_VK_LAYER_VALVE_steam_overlay_1=1`, unsetting `ENABLE_VK_LAYER_VALVE_steam_overlay_1`, removing `VK_LAYER_VALVE_steam_overlay_64` and `VK_LAYER_VALVE_steam_overlay_32` from `VK_INSTANCE_LAYERS` (unsetting if empty), and removing any `gameoverlayrenderer.so` entry from `LD_PRELOAD` while preserving other preload entries. When MAKO's private implicit-layer manifest directory exists (`$XDG_DATA_HOME/mako-render/vulkan/implicit_layer.d` or `~/.local/share/mako-render/vulkan/implicit_layer.d`, with fallback to `/usr/share/mako-render/vulkan/implicit_layer.d` and `/usr/local/share/mako-render/vulkan/implicit_layer.d`) and no additional Goverlay-managed Vulkan implicit layers (`MangoHud`, `vkBasalt`, `vkSumi`, `vkNemu`, or `DLSS-NR`) are enabled for the launch, `bgmod` SHALL set `VK_IMPLICIT_LAYER_PATH` exclusively to MAKO's private directory (appending `mako-render/vulkan/spatial_scaling.d` when `ENABLE_MAKO_SPATIAL_SCALING=1` and present) and unset `VK_ADD_IMPLICIT_LAYER_PATH`. When additional Goverlay-managed Vulkan layers ARE enabled alongside MAKO (or the private directory is absent), `bgmod` SHALL preserve implicit-layer discovery and explicitly export `DISABLE_VK_LAYER_VALVE_steam_fossilize_1=1`. Under an active Gamescope session (`GAMESCOPE_WAYLAND_DISPLAY` set and matching `WAYLAND_DISPLAY` or `WAYLAND_DISPLAY` empty), `bgmod` SHALL invoke `~/.local/bin/mako-vrr-lease` on a best-effort, non-fatal basis when executable, and log all applied isolation actions to `bgmod.log`.

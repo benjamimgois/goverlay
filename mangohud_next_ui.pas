@@ -8114,9 +8114,9 @@ begin
   // content height on every layout pass.
   if Assigned(FPresetsScrollBox) then
   begin
-    FPresetsScrollBox.VertScrollBar.Range := FPresetsWrapper.Height;
+    FPresetsScrollBox.VertScrollBar.Range := Max(0, FPresetsWrapper.Height);
     FPresetsScrollBox.VertScrollBar.Page :=
-      FPresetsScrollBox.ClientHeight;
+      Max(1, Min(32767, FPresetsScrollBox.ClientHeight));
     FPresetsScrollBox.VertScrollBar.Visible :=
       FPresetsWrapper.Height > FPresetsScrollBox.ClientHeight + 4;
     MaxScrollPos := Max(0, FPresetsWrapper.Height -
