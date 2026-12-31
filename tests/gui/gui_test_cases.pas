@@ -141,6 +141,7 @@ type
     procedure TestMethodCardsAndHeaderToggles;
     procedure TestSoftwareStatusCardsRemovedAndControlsRelocated;
     procedure TestGlobalUpdateBannerDisplayAndDismiss;
+    procedure TestMangoHudVkSumiTweaksMasterToggles;
     procedure TestWindowResizabilityAndGeometry;
     procedure TestSidebarTabPathResetGlobalMode;
     procedure TestTweaksResetOnMissingConfig;
@@ -14608,6 +14609,102 @@ begin
     CurrentTheme := SavedTheme;
     goverlayform.UpdateGlobalUpdateBannerTheme;
     TConfigManager.SetDismissedUpdateVersion('dlss-nr-rdna4', OldVer);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestMangoHudVkSumiTweaksMasterToggles;
+var
+  CfgPath, SavedActive: string;
+  Ini: TIniFile;
+begin
+  SavedActive := goverlayform.FActiveGameName;
+  goverlayform.FActiveGameName := '';
+  CfgPath := goverlayform.GetGameConfigDir('') + 'bgmod.conf';
+  try
+    AssertNotNull('FMangoHudNextUi.MasterToggle created', goverlayform.FMangoHudNextUi.MasterToggle);
+    AssertNotNull('FMhClassicMasterToggle created', goverlayform.FMhClassicMasterToggle);
+    AssertNotNull('FVsMasterToggle created', goverlayform.FVsMasterToggle);
+    AssertNotNull('FTweaksMasterToggle created', goverlayform.FTweaksMasterToggle);
+    AssertNotNull('FTweaksHeaderBar created', goverlayform.FTweaksHeaderBar);
+
+    // MangoHud Next toggle -> writes GOVERLAY_MANGOHUD and syncs Classic
+    goverlayform.FMangoHudNextUi.MasterToggle.Checked := True;
+    goverlayform.MangoHudMasterToggleChange(goverlayform.FMangoHudNextUi.MasterToggle);
+    AssertTrue('Classic toggle synced ON', goverlayform.FMhClassicMasterToggle.Checked);
+    Ini := TIniFile.Create(CfgPath);
+    try
+      AssertEquals('GOVERLAY_MANGOHUD written as 1', '1', Ini.ReadString('Config', 'GOVERLAY_MANGOHUD', '0'));
+    finally
+      Ini.Free;
+    end;
+
+    goverlayform.FMhClassicMasterToggle.Checked := False;
+    goverlayform.MangoHudMasterToggleChange(goverlayform.FMhClassicMasterToggle);
+    AssertFalse('Next toggle synced OFF', goverlayform.FMangoHudNextUi.MasterToggle.Checked);
+    AssertFalse('FNavToolEnabled[0] is False when MangoHud OFF', goverlayform.FNavToolEnabled[0]);
+    AssertTrue('FPresetsWrapper stays enabled when MangoHud OFF', goverlayform.FPresetsWrapper.Enabled);
+    AssertTrue('FMhClassicMasterToggle stays enabled when MangoHud OFF', goverlayform.FMhClassicMasterToggle.Enabled);
+    AssertTrue('visualTabSheet stays enabled when MangoHud OFF', goverlayform.visualTabSheet.Enabled);
+    AssertTrue('performanceTabSheet stays enabled when MangoHud OFF', goverlayform.performanceTabSheet.Enabled);
+    Ini := TIniFile.Create(CfgPath);
+    try
+      AssertEquals('GOVERLAY_MANGOHUD written as 0', '0', Ini.ReadString('Config', 'GOVERLAY_MANGOHUD', '1'));
+    finally
+      Ini.Free;
+    end;
+
+    // vkSumi toggle -> writes GOVERLAY_VKSUMI, keeps parent card enabled, disables inner controls, and syncs back
+    goverlayform.FVsMasterToggle.Checked := True;
+    goverlayform.VkSumiMasterToggleChange(goverlayform.FVsMasterToggle);
+    Ini := TIniFile.Create(CfgPath);
+    try
+      AssertEquals('GOVERLAY_VKSUMI written as 1', '1', Ini.ReadString('Config', 'GOVERLAY_VKSUMI', '0'));
+    finally
+      Ini.Free;
+    end;
+    goverlayform.FVsMasterToggle.Checked := False;
+    goverlayform.VkSumiMasterToggleChange(goverlayform.FVsMasterToggle);
+    AssertFalse('IsVkSumiActive False when FVsMasterToggle OFF', goverlayform.IsVkSumiActive);
+    AssertTrue('FVsCards[1] stays enabled when FVsMasterToggle OFF', goverlayform.FVsCards[1].Enabled);
+    AssertTrue('FVsCards[2] stays enabled when FVsMasterToggle OFF', goverlayform.FVsCards[2].Enabled);
+    if Assigned(goverlayform.FVsTrackbars[0]) then
+      AssertFalse('FVsTrackbars[0] disabled when FVsMasterToggle OFF', goverlayform.FVsTrackbars[0].Enabled);
+    goverlayform.FVsMasterToggle.Checked := True;
+    goverlayform.VkSumiMasterToggleChange(goverlayform.FVsMasterToggle);
+    goverlayform.FLoadingConfig := True;
+    try
+      goverlayform.FVsMasterToggle.Checked := False;
+    finally
+      goverlayform.FLoadingConfig := False;
+    end;
+    goverlayform.SyncVkSumiMasterToggle;
+    AssertTrue('SyncVkSumiMasterToggle reads ON', goverlayform.FVsMasterToggle.Checked);
+
+    // Tweaks toggle -> writes GOVERLAY_TWEAKS, updates FNavToolEnabled[3], and syncs back
+    goverlayform.FTweaksMasterToggle.Checked := True;
+    goverlayform.TweaksMasterToggleChange(goverlayform.FTweaksMasterToggle);
+    AssertTrue('FNavToolEnabled[3] is True when Tweaks ON', goverlayform.FNavToolEnabled[3]);
+    Ini := TIniFile.Create(CfgPath);
+    try
+      AssertEquals('GOVERLAY_TWEAKS written as 1', '1', Ini.ReadString('Config', 'GOVERLAY_TWEAKS', '0'));
+    finally
+      Ini.Free;
+    end;
+    goverlayform.FTweaksMasterToggle.Checked := False;
+    goverlayform.TweaksMasterToggleChange(goverlayform.FTweaksMasterToggle);
+    AssertFalse('FNavToolEnabled[3] is False when Tweaks OFF', goverlayform.FNavToolEnabled[3]);
+    goverlayform.FTweaksMasterToggle.Checked := True;
+    goverlayform.TweaksMasterToggleChange(goverlayform.FTweaksMasterToggle);
+    goverlayform.FLoadingConfig := True;
+    try
+      goverlayform.FTweaksMasterToggle.Checked := False;
+    finally
+      goverlayform.FLoadingConfig := False;
+    end;
+    goverlayform.SyncTweaksMasterToggle;
+    AssertTrue('SyncTweaksMasterToggle reads ON', goverlayform.FTweaksMasterToggle.Checked);
+  finally
+    goverlayform.FActiveGameName := SavedActive;
   end;
 end;
 

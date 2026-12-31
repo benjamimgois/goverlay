@@ -5,7 +5,7 @@ unit tweaks_md3;
 interface
 
 uses
-  Classes, SysUtils, Controls, StdCtrls, ExtCtrls, Buttons, Grids, Graphics, Types, Dialogs, Math, Forms, IniFiles, Clipbrd, goverlay_system, apputils, overlayunit, goverlay_strings, themeunit;
+  Classes, SysUtils, Controls, StdCtrls, ExtCtrls, Buttons, Grids, Graphics, Types, Dialogs, Math, Forms, IniFiles, Clipbrd, goverlay_system, apputils, overlayunit, goverlay_strings, themeunit, toggle_switch;
 
 type
   TTweakRow = record
@@ -701,6 +701,30 @@ begin
   FForm.tweaksLabel.Visible := False;
   FForm.customenvEdit.Visible := False;
 
+  // Header bar with master ON/OFF toggle (created before Align=alClient PaintBox)
+  FForm.FTweaksHeaderBar := TPanel.Create(FForm);
+  FForm.FTweaksHeaderBar.Parent := FForm.tweaksTabSheet;
+  FForm.FTweaksHeaderBar.Align := alTop;
+  FForm.FTweaksHeaderBar.Height := 32;
+  FForm.FTweaksHeaderBar.BevelOuter := bvNone;
+  FForm.FTweaksHeaderBar.BorderStyle := bsNone;
+  FForm.FTweaksHeaderBar.Caption := '';
+  FForm.FTweaksHeaderBar.Color := DARK_TAB_BG;
+
+  FForm.FTweaksHeaderTitleLbl := TLabel.Create(FForm);
+  FForm.FTweaksHeaderTitleLbl.Parent := FForm.FTweaksHeaderBar;
+  FForm.FTweaksHeaderTitleLbl.Caption := '';
+  FForm.FTweaksHeaderTitleLbl.Visible := False;
+
+  FForm.FTweaksMasterToggle := TToggleSwitch.Create(FForm);
+  FForm.FTweaksMasterToggle.Parent := FForm.FTweaksHeaderBar;
+  FForm.FTweaksMasterToggle.Caption := '';
+  FForm.FTweaksMasterToggle.Hint := 'Enable or disable Tweaks';
+  FForm.FTweaksMasterToggle.ShowHint := True;
+  FForm.FTweaksMasterToggle.OnChange := @FForm.TweaksMasterToggleChange;
+  FForm.FTweaksMasterToggle.Anchors := [akTop, akRight];
+  FForm.FTweaksMasterToggle.SetBounds(Max(60, FForm.FTweaksHeaderBar.ClientWidth - 60), 6, 44, 22);
+
   // PaintBox fills the tab client area
   FForm.FTweaksPaintBox := TPaintBox.Create(FForm);
   FForm.FTweaksPaintBox.Parent      := FForm.tweaksTabSheet;
@@ -1100,12 +1124,18 @@ procedure TTweaksMD3Helper.Paint(Sender: TObject);
     BadgeW := TxtW + 12;
     TX     := ARight - BadgeW;
 
-    ACanvas.Brush.Color := RGBToColor(22, 48, 36);
-    ACanvas.Pen.Color   := RGBToColor(36, 120, 75);
+    ACanvas.Brush.Color := IfThen(
+      (not Assigned(FForm.FTweaksMasterToggle)) or FForm.FTweaksMasterToggle.Checked,
+      RGBToColor(22, 48, 36), RGBToColor(32, 36, 48));
+    ACanvas.Pen.Color   := IfThen(
+      (not Assigned(FForm.FTweaksMasterToggle)) or FForm.FTweaksMasterToggle.Checked,
+      RGBToColor(36, 120, 75), RGBToColor(52, 58, 72));
     ACanvas.Pen.Width   := 1;
     ACanvas.RoundRect(TX, AY, TX + BadgeW, AY + BADGE_H, BADGE_H, BADGE_H);
 
-    ACanvas.Font.Color  := RGBToColor(74, 222, 128);
+    ACanvas.Font.Color  := IfThen(
+      (not Assigned(FForm.FTweaksMasterToggle)) or FForm.FTweaksMasterToggle.Checked,
+      RGBToColor(74, 222, 128), RGBToColor(120, 128, 145));
     ACanvas.Brush.Style := bsClear;
     TY := AY + (BADGE_H - ACanvas.TextHeight(AText)) div 2;
     ACanvas.TextOut(TX + PAD_H, TY, AText);
@@ -1602,6 +1632,7 @@ var
   Chk: TCheckBox;
   Is2Col: Boolean;
   IsRowEnabled: Boolean;
+  TweaksMasterOn: Boolean;
   GamemodeInstalled: Boolean;
   ActiveStr, ItemVarName: string;
 
@@ -1681,7 +1712,7 @@ var
       begin
         if FForm.FTweaksGrid.Cells[1, k] <> CatName then Continue;
         ItemR := Rect(InnerLeft, Y + CARD_HDR_H + (OrdIdx * ITEM_H), InnerRight, Y + CARD_HDR_H + ((OrdIdx + 1) * ITEM_H));
-        ItemRowEnabled := not ((ACategory = TWEAK_CAT_WRAPPERS) and SameText(FForm.FTweaksGrid.Cells[2, k], 'gamemoderun') and (not FForm.IsGamemodeInstalled));
+        ItemRowEnabled := TweaksMasterOn and (not ((ACategory = TWEAK_CAT_WRAPPERS) and SameText(FForm.FTweaksGrid.Cells[2, k], 'gamemoderun') and (not FForm.IsGamemodeInstalled)));
         DrawItem(PB.Canvas, ItemR, FForm.FTweaksGrid.Cells[2, k], FForm.FTweaksGrid.Cells[3, k],
                  FForm.FTweaksGrid.Cells[0, k] = '1', HoverIdx = RowIdx, True, False, ItemRowEnabled, ACategory,
                  True, OrdIdx > 0, OrdIdx < TotalInCat - 1,
@@ -1706,6 +1737,27 @@ begin
   PB := Sender as TPaintBox;
   PB.Canvas.Brush.Color := DARK_TAB_BG;
   PB.Canvas.FillRect(PB.ClientRect);
+  TweaksMasterOn := (not Assigned(FForm.FTweaksMasterToggle)) or FForm.FTweaksMasterToggle.Checked;
+
+  if Assigned(FForm.FTweaksHeaderBar) then
+  begin
+    if CurrentTheme = tmLight then
+    begin
+      FForm.FTweaksHeaderBar.Color := LightBackgroundColor;
+      if Assigned(FForm.FTweaksHeaderTitleLbl) then
+        FForm.FTweaksHeaderTitleLbl.Font.Color := LightTextColor;
+    end
+    else
+    begin
+      FForm.FTweaksHeaderBar.Color := DARK_TAB_BG;
+      if Assigned(FForm.FTweaksHeaderTitleLbl) then
+        FForm.FTweaksHeaderTitleLbl.Font.Color := clWhite;
+    end;
+    if Assigned(FForm.FTweaksMasterToggle) then
+      FForm.FTweaksMasterToggle.SetBounds(
+        Max(60, FForm.FTweaksHeaderBar.ClientWidth - 16 - Max(44, FForm.FTweaksMasterToggle.GetOptimalWidth)),
+        6, Max(44, FForm.FTweaksMasterToggle.GetOptimalWidth), 22);
+  end;
 
   {$IFDEF LCLqt6}
   if PB.Canvas.Handle <> 0 then
@@ -1809,7 +1861,7 @@ begin
       end;
 
       DrawItem(PB.Canvas, R, PREDEFINED_ARGS[i].Arg, PREDEFINED_ARGS[i].Description,
-               IsRowEnabled, HoverIdx = RowIdx, False, True, True, TWEAK_CAT_ARGS,
+               IsRowEnabled, HoverIdx = RowIdx, False, True, TweaksMasterOn, TWEAK_CAT_ARGS,
                False, False, False, (FForm.FTweaksCopiedRowIdx = RowIdx) and FForm.FTweaksCopiedIsArgs);
       Inc(RowIdx);
     end;
@@ -1884,7 +1936,7 @@ begin
           R := Rect(InnerLeft, Y + CARD_HDR_H + (ArgItemCount * ITEM_H), InnerRight, Y + CARD_HDR_H + ((ArgItemCount + 1) * ITEM_H));
 
         DrawItem(PB.Canvas, R, FForm.FTweaksGrid.Cells[2, i], FForm.FTweaksGrid.Cells[3, i],
-                 FForm.FTweaksGrid.Cells[0, i] = '1', HoverIdx = RowIdx, True, True, True, TWEAK_CAT_ARGS,
+                 FForm.FTweaksGrid.Cells[0, i] = '1', HoverIdx = RowIdx, True, True, TweaksMasterOn, TWEAK_CAT_ARGS,
                  False, False, False, (FForm.FTweaksCopiedRowIdx = RowIdx) and FForm.FTweaksCopiedIsArgs);
         Inc(ArgItemCount);
         Inc(RowIdx);
@@ -2069,7 +2121,7 @@ begin
       end;
 
       DrawItem(PB.Canvas, R, ItemVarName, TWEAK_ROWS[i].Description,
-               Assigned(Chk) and Chk.Checked, HoverIdx = RowIdx, False, False, IsRowEnabled, CatIdx,
+               Assigned(Chk) and Chk.Checked, HoverIdx = RowIdx, False, False, IsRowEnabled and TweaksMasterOn, CatIdx,
                False, False, False, (FForm.FTweaksCopiedRowIdx = RowIdx) and (not FForm.FTweaksCopiedIsArgs));
       Inc(CatItemCount);
       Inc(RowIdx);
@@ -2854,6 +2906,7 @@ var
   end;
 begin
   if Button <> mbLeft then Exit;
+  if Assigned(FForm.FTweaksMasterToggle) and (not FForm.FTweaksMasterToggle.Checked) then Exit;
   PB := Sender as TPaintBox;
 
   if PB = FForm.FArgsPaintBox then
@@ -3748,7 +3801,10 @@ begin
   Ini := TIniFile.Create(ConfigPath);
   try
     // 1. Write Config section
-    Ini.WriteString('Config', 'GOVERLAY_TWEAKS', '1');
+    if (not Assigned(FForm.FTweaksMasterToggle)) or FForm.FTweaksMasterToggle.Checked then
+      Ini.WriteString('Config', 'GOVERLAY_TWEAKS', '1')
+    else
+      Ini.WriteString('Config', 'GOVERLAY_TWEAKS', '0');
     if FForm.GetPerformanceCheckBox(0).Checked then
       Ini.WriteString('Config', 'gamemode', '1')
     else

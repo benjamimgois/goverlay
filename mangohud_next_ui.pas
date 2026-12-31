@@ -57,6 +57,8 @@ type
     FMuralToolbar: TPanel;
     FMuralSearchEdit: TEdit;
     FMuralChips: array[0..3] of TBitBtn;
+    FMasterToggle: TToggleSwitch;
+    FOnMasterToggleChange: TNotifyEvent;
     FMuralHintPanel: TPanel;
     FMuralFocusThemeId: string;
     FMuralNavActive: Boolean;
@@ -523,6 +525,7 @@ type
     procedure GlobalScaleTrackChanged(Sender: TObject);
     procedure LiveHudControlClick(Sender: TObject);
     procedure OpenYamlEditorBtnClick(Sender: TObject);
+    procedure MasterToggleChanged(Sender: TObject);
     procedure ModalApplyYaml(Sender: TObject);
     procedure ModalResetYaml(Sender: TObject);
     procedure OpenYamlBtnClick(Sender: TObject);
@@ -554,6 +557,8 @@ type
     function SaveAsUserPreset(const AName: string): Boolean;
     function OwnsTabSheet(ATab: TTabSheet): Boolean;
     function GetThemeCardId(AIndex: Integer): string;
+    procedure SetMasterToggleChecked(AChecked: Boolean);
+    procedure SetContentEnabled(AEnabled: Boolean);
 
     property PresetTabSheet: TTabSheet read FPresetTab;
     property DesignerTabSheet: TTabSheet read FDesignerTab;
@@ -563,6 +568,8 @@ type
     property CanvasCtrl: TMhDesignerCanvas read FCanvasCtrl;
     property UndoStack: TMhUndoStack read FUndoStack;
     property PresetBrowseThemesBtn: TBitBtn read FPresetBrowseThemesBtn;
+    property MasterToggle: TToggleSwitch read FMasterToggle;
+    property OnMasterToggleChange: TNotifyEvent read FOnMasterToggleChange write FOnMasterToggleChange;
     property MuralSearchEdit: TEdit read FMuralSearchEdit;
     property PaletteSearchEdit: TEdit read FPaletteSearchEdit;
     property MuralVisibleCardCount: Integer read FMuralVisibleCount;
@@ -1025,6 +1032,14 @@ begin
     FMuralChips[i].SetBounds(270 + i * 84, 9, 78, 28);
     FMuralChips[i].OnClick := @MuralChipClick;
   end;
+
+  FMasterToggle := TToggleSwitch.Create(FMuralToolbar);
+  FMasterToggle.Parent := FMuralToolbar;
+  FMasterToggle.Caption := '';
+  FMasterToggle.Hint := 'Enable or disable MangoHud overlay';
+  FMasterToggle.ShowHint := True;
+  FMasterToggle.SetBounds(FMuralToolbar.ClientWidth - 56, 12, 44, 22);
+  FMasterToggle.OnChange := @MasterToggleChanged;
 
   // Keyboard/gamepad navigation hint bar (shown only in nav mode).
   FMuralHintPanel := TPanel.Create(FPresetTab);
@@ -5190,6 +5205,53 @@ begin
     ((ATab = FPresetTab) or (ATab = FDesignerTab) or (ATab = FSettingsTab));
 end;
 
+procedure TMangoHudNextUiHelper.MasterToggleChanged(Sender: TObject);
+begin
+  if Assigned(FOnMasterToggleChange) then
+    FOnMasterToggleChange(Sender);
+end;
+
+procedure TMangoHudNextUiHelper.SetMasterToggleChecked(AChecked: Boolean);
+begin
+  if Assigned(FMasterToggle) then
+  begin
+    FMasterToggle.Checked := AChecked;
+    FMasterToggle.Invalidate;
+  end;
+end;
+
+procedure TMangoHudNextUiHelper.SetContentEnabled(AEnabled: Boolean);
+  procedure SetTree(ACtrl: TWinControl);
+  var
+    i: Integer;
+    C: TControl;
+  begin
+    if not Assigned(ACtrl) then Exit;
+    for i := 0 to ACtrl.ControlCount - 1 do
+    begin
+      C := ACtrl.Controls[i];
+      if C = FMasterToggle then Continue;
+      C.Enabled := AEnabled;
+      if C is TWinControl then
+        SetTree(TWinControl(C));
+    end;
+  end;
+begin
+  if Assigned(FMuralSearchEdit) then FMuralSearchEdit.Enabled := AEnabled;
+  if Assigned(FMuralChips[0]) then FMuralChips[0].Enabled := AEnabled;
+  if Assigned(FMuralChips[1]) then FMuralChips[1].Enabled := AEnabled;
+  if Assigned(FMuralChips[2]) then FMuralChips[2].Enabled := AEnabled;
+  if Assigned(FMuralChips[3]) then FMuralChips[3].Enabled := AEnabled;
+  if Assigned(FPresetsScrollBox) then
+    SetTree(FPresetsScrollBox);
+  if Assigned(FDesignerTab) then
+    SetTree(FDesignerTab);
+  if Assigned(FSettingsTab) then
+    SetTree(FSettingsTab);
+  if Assigned(FMasterToggle) then
+    FMasterToggle.Enabled := True;
+end;
+
 function TMangoHudNextUiHelper.GetThemeCardId(AIndex: Integer): string;
 begin
   if AIndex = 0 then
@@ -8019,10 +8081,17 @@ begin
     GridW := Max(680, ViewW - 2 * PRESET_OUTER_PAD);
 
   // Single toolbar row: search flexes to fill the space left by the
-  // fixed chips (4*84).
+  // fixed chips (4*84) and the right-aligned master toggle.
   if Assigned(FMuralToolbar) and Assigned(FMuralSearchEdit) then
   begin
-    SearchW := Max(140, FMuralToolbar.ClientWidth - 360);
+    if Assigned(FMasterToggle) then
+    begin
+      CW := Max(44, FMasterToggle.GetOptimalWidth);
+      SearchW := Max(120, FMuralToolbar.ClientWidth - 360 - CW - 16);
+      FMasterToggle.SetBounds(FMuralToolbar.ClientWidth - 12 - CW, 12, CW, 22);
+    end
+    else
+      SearchW := Max(140, FMuralToolbar.ClientWidth - 360);
     FMuralSearchEdit.SetBounds(12, 9, SearchW, 28);
     for i := 0 to 3 do
       if Assigned(FMuralChips[i]) then

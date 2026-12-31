@@ -623,6 +623,12 @@ type
     procedure OsMethodCardPaint(Sender: TObject);
     procedure OsMethodHeaderToggleChange(Sender: TObject);
     procedure SyncOsMethodToggleUI;
+    procedure SyncMangoHudMasterToggle;
+    procedure MangoHudMasterToggleChange(Sender: TObject);
+    procedure SyncVkSumiMasterToggle;
+    procedure VkSumiMasterToggleChange(Sender: TObject);
+    procedure SyncTweaksMasterToggle;
+    procedure TweaksMasterToggleChange(Sender: TObject);
     procedure helixsrNativeDlssCheckBoxChange(Sender: TObject);
     procedure UpdateUpscalerImageOpacity;
     procedure optiscalerLabelClick(Sender: TObject);
@@ -1246,6 +1252,9 @@ type
     FLastChillProfileIdx: Integer;
     FSavedChillMaxFps: Integer;
     FSyncingFrameLimiterToggle: Boolean;
+    FSyncingMangoHudToggle: Boolean;
+    FSyncingVkSumiToggle: Boolean;
+    FSyncingTweaksToggle: Boolean;
     FChillLimitsCard: TPanel;
     FChillLimitsHdr: TLabel;
     FChillMinTitleLbl: TLabel;
@@ -1325,6 +1334,11 @@ type
     FVsDaltonizeCombo: TComboBox;
     FLastVkSumiLsfgWarnTick: QWord;
     FVsStatusCard:      TPanel;
+    FMhClassicMasterToggle: TToggleSwitch;
+    FVsMasterToggle:    TToggleSwitch;
+    FTweaksHeaderBar:   TPanel;
+    FTweaksHeaderTitleLbl: TLabel;
+    FTweaksMasterToggle: TToggleSwitch;
     FVsStatusTitleLbl:  TLabel;
     FVsStatDot:         TShape;
     FVsStatNameLbl:     TLabel;
@@ -2920,6 +2934,7 @@ procedure Tgoverlayform.LoadMangoHudConfig;
 begin
   TMangoHudUiHelper(FMangoHelper).LoadMangoHudConfig;
   LoadVkNemuConfig;
+  SyncMangoHudMasterToggle;
 end;
 
 
@@ -3247,6 +3262,222 @@ begin
     TMangoHudUiHelper(FMangoHelper).SyncAllToggles;
   if Assigned(FOptiScalerHelper) then
     TOptiScalerTabHelper(FOptiScalerHelper).SyncAllToggles;
+  SyncMangoHudMasterToggle;
+  SyncVkSumiMasterToggle;
+  SyncTweaksMasterToggle;
+end;
+
+procedure SetChildrenEnabled(AParent: TWinControl; AEnabled: Boolean;
+  AExclude1: TControl = nil; AExclude2: TControl = nil);
+  procedure ApplyChildren(ANode: TWinControl);
+  var
+    i: Integer;
+    C: TControl;
+  begin
+    for i := 0 to ANode.ControlCount - 1 do
+    begin
+      C := ANode.Controls[i];
+      if (C = AExclude1) or (C = AExclude2) then Continue;
+      C.Enabled := AEnabled;
+      if C is TWinControl then
+        ApplyChildren(TWinControl(C));
+    end;
+  end;
+begin
+  if not Assigned(AParent) then Exit;
+  AParent.Enabled := True;
+  ApplyChildren(AParent);
+end;
+
+procedure Tgoverlayform.SyncMangoHudMasterToggle;
+var
+  CfgPath: string;
+  Ini: TIniFile;
+  IsOn: Boolean;
+begin
+  IsOn := False;
+  CfgPath := GetGameConfigDir(FActiveGameName) + 'bgmod.conf';
+  if FileExists(CfgPath) then
+  begin
+    Ini := TIniFile.Create(CfgPath);
+    try
+      IsOn := Ini.ReadString('Config', 'GOVERLAY_MANGOHUD', '0') = '1';
+    finally
+      Ini.Free;
+    end;
+  end;
+  FNavToolEnabled[0] := IsOn;
+  FSyncingMangoHudToggle := True;
+  try
+    if Assigned(FMhClassicMasterToggle) then
+      FMhClassicMasterToggle.Checked := IsOn;
+    if Assigned(FMangoHudNextUi) then
+      FMangoHudNextUi.SetMasterToggleChecked(IsOn);
+  finally
+    FSyncingMangoHudToggle := False;
+  end;
+  if Assigned(FMangoHudNextUi) then
+    FMangoHudNextUi.SetContentEnabled(IsOn);
+  SetChildrenEnabled(FPresetsWrapper, IsOn, FMhClassicMasterToggle, layoutsLabel);
+  if Assigned(FMhClassicMasterToggle) then
+    FMhClassicMasterToggle.Enabled := True;
+  SetChildrenEnabled(visualTabSheet, IsOn);
+  SetChildrenEnabled(performanceTabSheet, IsOn);
+  SetChildrenEnabled(metricsTabSheet, IsOn);
+  SetChildrenEnabled(extrasTabSheet, IsOn);
+end;
+
+procedure Tgoverlayform.MangoHudMasterToggleChange(Sender: TObject);
+var
+  CfgPath: string;
+  Ini: TIniFile;
+  IsOn: Boolean;
+begin
+  if FLoadingConfig or FSyncingMangoHudToggle then Exit;
+  if not (Sender is TToggleSwitch) then Exit;
+  IsOn := TToggleSwitch(Sender).Checked;
+  EnsureActiveGameProfilePromoted;
+  CfgPath := GetGameConfigDir(FActiveGameName) + 'bgmod.conf';
+  ForceDirectories(ExtractFilePath(CfgPath));
+  Ini := TIniFile.Create(CfgPath);
+  try
+    Ini.WriteString('Config', 'GOVERLAY_MANGOHUD', IfThen(IsOn, '1', '0'));
+  finally
+    Ini.Free;
+  end;
+  FNavToolEnabled[0] := IsOn;
+  FSyncingMangoHudToggle := True;
+  try
+    if Assigned(FMhClassicMasterToggle) and (Sender <> FMhClassicMasterToggle) then
+      FMhClassicMasterToggle.Checked := IsOn;
+    if Assigned(FMangoHudNextUi) and (Sender <> FMangoHudNextUi.MasterToggle) then
+      FMangoHudNextUi.SetMasterToggleChecked(IsOn);
+  finally
+    FSyncingMangoHudToggle := False;
+  end;
+  if Assigned(FMangoHudNextUi) then
+    FMangoHudNextUi.SetContentEnabled(IsOn);
+  SetChildrenEnabled(FPresetsWrapper, IsOn, FMhClassicMasterToggle, layoutsLabel);
+  if Assigned(FMhClassicMasterToggle) then
+    FMhClassicMasterToggle.Enabled := True;
+  SetChildrenEnabled(visualTabSheet, IsOn);
+  SetChildrenEnabled(performanceTabSheet, IsOn);
+  SetChildrenEnabled(metricsTabSheet, IsOn);
+  SetChildrenEnabled(extrasTabSheet, IsOn);
+end;
+
+procedure Tgoverlayform.SyncVkSumiMasterToggle;
+var
+  CfgPath: string;
+  Ini: TIniFile;
+  IsOn, CanEnable: Boolean;
+begin
+  IsOn := False;
+  CfgPath := GetGameConfigDir(FActiveGameName) + 'bgmod.conf';
+  if FileExists(CfgPath) then
+  begin
+    Ini := TIniFile.Create(CfgPath);
+    try
+      IsOn := Ini.ReadString('Config', 'GOVERLAY_VKSUMI', '0') = '1';
+    finally
+      Ini.Free;
+    end;
+  end;
+  FSyncingVkSumiToggle := True;
+  try
+    if Assigned(FVsMasterToggle) then
+      FVsMasterToggle.Checked := IsOn;
+  finally
+    FSyncingVkSumiToggle := False;
+  end;
+  if Assigned(FVsEnabledCB) then
+    FVsEnabledCB.Checked := IsOn;
+  CanEnable := IsOn and TConfigManager.IsModuleEnabled(MODULE_VKSUMI) and IsVkSumiInstalled;
+  SetChildrenEnabled(FVsCards[1], CanEnable, FVsMasterToggle, FVsLuminanceTitleLbl);
+  SetChildrenEnabled(FVsCards[2], CanEnable);
+  SetChildrenEnabled(FVsCards[0], CanEnable);
+  if Assigned(FVsMasterToggle) then
+    FVsMasterToggle.Enabled := TConfigManager.IsModuleEnabled(MODULE_VKSUMI) and IsVkSumiInstalled;
+end;
+
+procedure Tgoverlayform.VkSumiMasterToggleChange(Sender: TObject);
+var
+  CfgPath: string;
+  Ini: TIniFile;
+  IsOn, CanEnable: Boolean;
+begin
+  if FLoadingConfig or FSyncingVkSumiToggle then Exit;
+  if not (Sender is TToggleSwitch) then Exit;
+  IsOn := TToggleSwitch(Sender).Checked;
+  EnsureActiveGameProfilePromoted;
+  CfgPath := GetGameConfigDir(FActiveGameName) + 'bgmod.conf';
+  ForceDirectories(ExtractFilePath(CfgPath));
+  Ini := TIniFile.Create(CfgPath);
+  try
+    Ini.WriteString('Config', 'GOVERLAY_VKSUMI', IfThen(IsOn, '1', '0'));
+  finally
+    Ini.Free;
+  end;
+  if Assigned(FVsEnabledCB) then
+    FVsEnabledCB.Checked := IsOn;
+  CanEnable := IsOn and TConfigManager.IsModuleEnabled(MODULE_VKSUMI) and IsVkSumiInstalled;
+  SetChildrenEnabled(FVsCards[1], CanEnable, FVsMasterToggle, FVsLuminanceTitleLbl);
+  SetChildrenEnabled(FVsCards[2], CanEnable);
+  SetChildrenEnabled(FVsCards[0], CanEnable);
+  if Assigned(FVsMasterToggle) then
+    FVsMasterToggle.Enabled := TConfigManager.IsModuleEnabled(MODULE_VKSUMI) and IsVkSumiInstalled;
+end;
+
+procedure Tgoverlayform.SyncTweaksMasterToggle;
+var
+  CfgPath: string;
+  Ini: TIniFile;
+  IsOn: Boolean;
+begin
+  IsOn := False;
+  CfgPath := GetGameConfigDir(FActiveGameName) + 'bgmod.conf';
+  if FileExists(CfgPath) then
+  begin
+    Ini := TIniFile.Create(CfgPath);
+    try
+      IsOn := Ini.ReadString('Config', 'GOVERLAY_TWEAKS', '0') = '1';
+    finally
+      Ini.Free;
+    end;
+  end;
+  FNavToolEnabled[3] := IsOn;
+  FSyncingTweaksToggle := True;
+  try
+    if Assigned(FTweaksMasterToggle) then
+      FTweaksMasterToggle.Checked := IsOn;
+  finally
+    FSyncingTweaksToggle := False;
+  end;
+  if Assigned(FTweaksPaintBox) then FTweaksPaintBox.Invalidate;
+  if Assigned(FArgsPaintBox) then FArgsPaintBox.Invalidate;
+end;
+
+procedure Tgoverlayform.TweaksMasterToggleChange(Sender: TObject);
+var
+  CfgPath: string;
+  Ini: TIniFile;
+  IsOn: Boolean;
+begin
+  if FLoadingConfig or FSyncingTweaksToggle then Exit;
+  if not (Sender is TToggleSwitch) then Exit;
+  IsOn := TToggleSwitch(Sender).Checked;
+  EnsureActiveGameProfilePromoted;
+  CfgPath := GetGameConfigDir(FActiveGameName) + 'bgmod.conf';
+  ForceDirectories(ExtractFilePath(CfgPath));
+  Ini := TIniFile.Create(CfgPath);
+  try
+    Ini.WriteString('Config', 'GOVERLAY_TWEAKS', IfThen(IsOn, '1', '0'));
+  finally
+    Ini.Free;
+  end;
+  FNavToolEnabled[3] := IsOn;
+  if Assigned(FTweaksPaintBox) then FTweaksPaintBox.Invalidate;
+  if Assigned(FArgsPaintBox) then FArgsPaintBox.Invalidate;
 end;
 
 procedure Tgoverlayform.LoadVkBasaltConfig;
@@ -3427,6 +3658,7 @@ begin
   end;
 
   LoadVkSumiConfig;
+  SyncVkSumiMasterToggle;
   // Reflow vkSumi tab with correct width when tab becomes visible
   if Assigned(FVsScrollBox) then
     ContentW := FVsScrollBox.ClientWidth
@@ -3517,6 +3749,7 @@ end;
 procedure Tgoverlayform.tweaksTabSheetShow(Sender: TObject);
 begin
   LoadTweaksFromFGMod;
+  SyncTweaksMasterToggle;
   UpdateToolMissingDependencyBanners;
   if Assigned(FTweaksPaintBox) then
     FTweaksPaintBox.Invalidate;
@@ -3903,6 +4136,7 @@ begin
   // MangoHud Next 3-tab UI
   FMangoHudNextUi := TMangoHudNextUiHelper.Create(Self, goverlayPageControl);
   FMangoHudNextUi.OnConfigSaved := @MangoHudNextConfigSaved;
+  FMangoHudNextUi.OnMasterToggleChange := @MangoHudMasterToggleChange;
   nextPresetTabSheet := FMangoHudNextUi.PresetTabSheet;
   nextDesignerTabSheet := FMangoHudNextUi.DesignerTabSheet;
   nextSettingsTabSheet := FMangoHudNextUi.SettingsTabSheet;
@@ -6400,6 +6634,7 @@ begin
   finally
     FLoadingConfig := False;
   end;
+  SyncTweaksMasterToggle;
 end;
 
 procedure Tgoverlayform.mangocolorBitBtnClick(Sender: TObject);
@@ -8354,6 +8589,8 @@ var
   i: Integer;
   DaltonizeActive, CompareActive: Boolean;
 begin
+  if Assigned(FVsMasterToggle) and (not FVsMasterToggle.Checked) then
+    Exit(False);
   if (not FNavToolEnabled[1]) or (not TConfigManager.IsModuleEnabled(MODULE_VKSUMI)) then
     Exit(False);
 
@@ -8522,9 +8759,18 @@ begin
   Settings.SumiCfgFile := VKSUMICFGFILE;
   Settings.Version := GVERSION;
   Settings.Channel := GCHANNEL;
-  if Assigned(FVsEnabledCB) then
-    FVsEnabledCB.Checked := True;
-  Settings.Enabled := True;
+  if Assigned(FVsMasterToggle) then
+  begin
+    if Assigned(FVsEnabledCB) then
+      FVsEnabledCB.Checked := FVsMasterToggle.Checked;
+    Settings.Enabled := FVsMasterToggle.Checked;
+  end
+  else
+  begin
+    if Assigned(FVsEnabledCB) then
+      FVsEnabledCB.Checked := True;
+    Settings.Enabled := True;
+  end;
 
   if Assigned(FVsToggleEdit) and (Trim(FVsToggleEdit.Text) <> '') then
     Settings.ToggleKeys := FVsToggleEdit.Text
@@ -8622,6 +8868,7 @@ begin
   finally
     FLoadingConfig := False;
   end;
+  SyncVkSumiMasterToggle;
 end;
 
 procedure Tgoverlayform.VsRestoreBtnClick(Sender: TObject);
@@ -10122,6 +10369,8 @@ begin
   // ── Section 1: Layouts ───────────────────────────────────────────────────
   layoutsLabel.Left := 4;
   layoutsLabel.Top  := TopPad;
+  if Assigned(FMhClassicMasterToggle) then
+    FMhClassicMasterToggle.SetBounds(W - 4 - Max(44, FMhClassicMasterToggle.GetOptimalWidth), TopPad, Max(44, FMhClassicMasterToggle.GetOptimalWidth), 22);
   LayoutTop         := TopPad + HDR_H + CARD_PAD_T;
 
   Gap5    := Max(PC_MIN_GAP, (W - 5 * PC_W) div 6);

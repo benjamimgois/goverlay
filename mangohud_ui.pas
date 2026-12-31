@@ -683,6 +683,16 @@ begin
   layoutsLabel.Transparent := True;
   layoutsLabel.AutoSize    := True;
 
+  if not Assigned(FMhClassicMasterToggle) then
+  begin
+    FMhClassicMasterToggle := TToggleSwitch.Create(FForm);
+    FMhClassicMasterToggle.Parent := FPresetsWrapper;
+    FMhClassicMasterToggle.Caption := '';
+    FMhClassicMasterToggle.Hint := 'Enable or disable MangoHud overlay';
+    FMhClassicMasterToggle.ShowHint := True;
+    FMhClassicMasterToggle.OnChange := @FForm.MangoHudMasterToggleChange;
+  end;
+
   colorthemeLabel.Font.Size   := 10;
   colorthemeLabel.Font.Style  := [fsBold];
   colorthemeLabel.Transparent := True;

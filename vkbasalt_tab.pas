@@ -900,6 +900,16 @@ begin
     FVsLuminanceTitleLbl.Parent      := Card;
     StyleMainCard(Card, FVsLuminanceTitleLbl, 'Luminance');
 
+    if not Assigned(FVsMasterToggle) then
+    begin
+      FVsMasterToggle := TToggleSwitch.Create(FForm);
+      FVsMasterToggle.Parent := Card;
+      FVsMasterToggle.Caption := '';
+      FVsMasterToggle.Hint := 'Enable or disable vkSumi color grading';
+      FVsMasterToggle.ShowHint := True;
+      FVsMasterToggle.OnChange := @FForm.VkSumiMasterToggleChange;
+    end;
+
     ToneSec := MkSection(Card, 'Tone', CARD_P + 30, 4 * ROW_H + 32);
     RowY := 24;
     for i := 0 to 3 do AddSliderLine(ToneSec, PARAMS[i], i, RowY);
@@ -1070,6 +1080,11 @@ begin
   // Position Card 1 and its sections side-by-side
   Card := FVsCards[1];
   Card.SetBounds(Col0_X, MARGIN + BannerOffset, CardWidth, R0_H);
+  if Assigned(FVsMasterToggle) then
+  begin
+    BtnW := Max(44, FVsMasterToggle.GetOptimalWidth);
+    FVsMasterToggle.SetBounds(CardWidth - CARD_P - BtnW, 10, BtnW, 22);
+  end;
   if Assigned(ToneSec) then
     ToneSec.SetBounds(CARD_P, CARD_P + 30, HalfW, 160);
   if Assigned(BandSec) then
