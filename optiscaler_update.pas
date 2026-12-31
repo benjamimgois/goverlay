@@ -30,6 +30,10 @@ function FetchDlssNrLatestRelease(const AArch: string; out ATag, AUrl: string): 
 // or GitLab (RDNA4) release JSON payload. Ignores .sha256 checksums and i686 archives.
 function ParseDlssNrLatestRelease(const AReleasesJson, AArch: string; out ATag, AUrl: string): Boolean;
 
+// Parse the 64-bit RDNA3 .tar.gz download URL from GitHub's expanded_assets HTML page.
+// Ignores .sha256 checksums and i686 archives.
+function ParseDlssNrExpandedAssetsHtml(const AHtml: string; out AUrl: string): Boolean;
+
 // Return True when ALatestTag represents a newer DLSS-NR release than ACurrentTag
 // (handles tags such as v0.0.9-linux-rdna3, v0.1.1-z1e.6, v0.1.0-hotfix, v0.1.1-alpha-hotfix).
 function IsDlssNrUpdateAvailable(const ALatestTag, ACurrentTag: string): Boolean;
@@ -9964,9 +9968,36 @@ begin
   Result := (ATag <> '') and (AUrl <> '');
 end;
 
+function ParseDlssNrExpandedAssetsHtml(const AHtml: string; out AUrl: string): Boolean;
+var
+  HrefPos, ValStart, QuoteEnd: Integer;
+  Candidate: string;
+begin
+  Result := False;
+  AUrl := '';
+  HrefPos := Pos('href="', AHtml);
+  while HrefPos > 0 do
+  begin
+    ValStart := HrefPos + 6;
+    QuoteEnd := PosEx('"', AHtml, ValStart);
+    if QuoteEnd <= ValStart then Break;
+    Candidate := Copy(AHtml, ValStart, QuoteEnd - ValStart);
+    if (Pos('/releases/download/', Candidate) > 0) and
+       IsDlssNr64AssetUrl(LowerCase(Candidate), True) then
+    begin
+      if (Length(Candidate) > 0) and (Candidate[1] = '/') then
+        AUrl := 'https://github.com' + Candidate
+      else
+        AUrl := Candidate;
+      Exit(True);
+    end;
+    HrefPos := PosEx('href="', AHtml, QuoteEnd + 1);
+  end;
+end;
+
 function FetchDlssNrLatestRelease(const AArch: string; out ATag, AUrl: string): Boolean;
 var
-  Owner, Repo, TmpFile, ApiUrl, RespText: string;
+  Owner, Repo, TmpFile, ApiUrl, RespText, AtomTag, AssetsUrl: string;
   Process: TProcess;
   OutputList: TStringList;
   IsRdna3: Boolean;
@@ -10043,6 +10074,48 @@ begin
     if ParseDlssNrLatestRelease(RespText, AArch, ATag, AUrl) then Break;
   end;
 
+  // Non-API fallback for GitHub (RDNA3): avoids api.github.com 60 req/hr rate limits
+  if IsRdna3 and ((ATag = '') or (AUrl = '')) then
+  begin
+    AtomTag := Trim(FetchLatestReleaseTagFromAtom(Owner, Repo));
+    if AtomTag <> '' then
+    begin
+      AssetsUrl := URL_DLSSNR_RDNA3_REPO + '/releases/expanded_assets/' + AtomTag;
+      Process := TProcess.Create(nil);
+      try
+        Process.Executable := 'curl';
+        Process.Parameters.Add('--max-time');
+        Process.Parameters.Add('15');
+        Process.Parameters.Add('-sL');
+        Process.Parameters.Add('-H');
+        Process.Parameters.Add('User-Agent: goverlay');
+        Process.Parameters.Add('-o');
+        Process.Parameters.Add(TmpFile);
+        Process.Parameters.Add(AssetsUrl);
+        Process.Options := [poWaitOnExit];
+        Process.Execute;
+      finally
+        Process.Free;
+      end;
+
+      RespText := '';
+      if FileExists(TmpFile) then
+      begin
+        OutputList := TStringList.Create;
+        try
+          OutputList.LoadFromFile(TmpFile);
+          RespText := OutputList.Text;
+        finally
+          OutputList.Free;
+          DeleteFile(TmpFile);
+        end;
+      end;
+
+      if (RespText <> '') and ParseDlssNrExpandedAssetsHtml(RespText, AUrl) then
+        ATag := AtomTag;
+    end;
+  end;
+
   // Fallback baseline URLs when the API is unavailable, rate limited or offline
   if (ATag = '') or (AUrl = '') then
   begin
@@ -10056,6 +10129,7 @@ begin
       ATag := 'v' + FALLBACK_DLSSNR_RDNA4_VERSION;
       AUrl := URL_DLSSNR_RDNA4_REPO + '/-/releases/v' + FALLBACK_DLSSNR_RDNA4_VERSION + '/downloads/DLSSNR-AMD-Vulkan-Linux-' + FALLBACK_DLSSNR_RDNA4_VERSION + '-x86_64.tar.gz';
     end;
+    WriteLn('[AUTO-INSTALL] WARNING: DLSS-NR remote lookup failed for ', AArch, '; using static fallback ', ATag);
   end;
 
   Result := (ATag <> '') and (AUrl <> '');

@@ -11246,6 +11246,7 @@ var
   CurWake: string;
   PresetMin, PresetMax, PresetTo: array[0..2] of Integer;
   AccentTxt, NormalTxt, MutedTxt: TColor;
+  HintText: string;
 begin
   R := GetPrimaryMonitorRefreshHz;
   PresetMin[0] := Max(30, Round(R / 2)); PresetMax[0] := R;              PresetTo[0] := 5;  // Gaming
@@ -11310,25 +11311,35 @@ begin
     if not Assigned(FChillProfileCards[i]) then Continue;
     if i <= 2 then
     begin
-      if Assigned(FChillProfileSubs[i]) then
-      begin
-        if PresetMin[i] = PresetMax[i] then
-          FChillProfileSubs[i].Caption := Format('%d FPS', [PresetMin[i]])
-        else
-          FChillProfileSubs[i].Caption := Format('%d–%d FPS', [PresetMin[i], PresetMax[i]]);
-      end;
+      if PresetMin[i] = PresetMax[i] then
+        HintText := Format('%d FPS', [PresetMin[i]])
+      else
+        HintText := Format('%d–%d FPS', [PresetMin[i], PresetMax[i]]);
     end
     else
+      HintText := 'Manual values';
+
+    FChillProfileCards[i].Hint := HintText;
+    FChillProfileCards[i].ShowHint := True;
+    if Assigned(FChillProfileSubs[i]) then
     begin
-      if Assigned(FChillProfileSubs[i]) then
-        FChillProfileSubs[i].Caption := 'Manual values';
+      FChillProfileSubs[i].Caption := HintText;
+      FChillProfileSubs[i].Visible := False;
     end;
 
     IsActive := (i = ActiveIdx);
     if Assigned(FChillProfileIcons[i]) then
+    begin
       FChillProfileIcons[i].Font.Color := IfThen(IsActive, AccentTxt, MutedTxt);
+      FChillProfileIcons[i].Hint := HintText;
+      FChillProfileIcons[i].ShowHint := True;
+    end;
     if Assigned(FChillProfileTitles[i]) then
+    begin
       FChillProfileTitles[i].Font.Color := IfThen(IsActive, AccentTxt, NormalTxt);
+      FChillProfileTitles[i].Hint := HintText;
+      FChillProfileTitles[i].ShowHint := True;
+    end;
     if Assigned(FChillProfileSubs[i]) then
       FChillProfileSubs[i].Font.Color := IfThen(IsActive, AccentTxt, MutedTxt);
 
@@ -11438,11 +11449,11 @@ begin
       begin
         FChillProfileCards[i].SetBounds(16 + i * (CardW + CardGap), 36, CardW, 82);
         if Assigned(FChillProfileIcons[i]) then
-          FChillProfileIcons[i].SetBounds(4, 10, CardW - 8, 28);
+          FChillProfileIcons[i].SetBounds(4, 10, CardW - 8, 40);
         if Assigned(FChillProfileTitles[i]) then
-          FChillProfileTitles[i].SetBounds(4, 42, CardW - 8, 18);
+          FChillProfileTitles[i].SetBounds(4, 52, CardW - 8, 20);
         if Assigned(FChillProfileSubs[i]) then
-          FChillProfileSubs[i].SetBounds(4, 60, CardW - 8, 14);
+          FChillProfileSubs[i].Visible := False;
         FChillProfileCards[i].Invalidate;
       end;
     end;
@@ -14617,8 +14628,20 @@ begin
             pukDlssEnablerStable: Ok := CheckAndInstallDlssEnabler(True, True, @OnStepProgress, DummyFailed);
             pukDlssEnablerEdge:   Ok := CheckAndInstallDlssEnabler(False, True, @OnStepProgress, DummyFailed);
             pukHelixSR:           Ok := CheckAndInstallHelixSR(True, @OnStepProgress, DummyFailed);
-            pukDlssNrRdna3:       Ok := CheckAndInstallDlssNr('rdna3', True, @OnStepProgress, DummyFailed);
-            pukDlssNrRdna4:       Ok := CheckAndInstallDlssNr('rdna4', True, @OnStepProgress, DummyFailed);
+            pukDlssNrRdna3:
+            begin
+              Ok := CheckAndInstallDlssNr('rdna3', True, @OnStepProgress, DummyFailed);
+              if Ok and (FItems[i].RemoteVersion <> '') and
+                 IsDlssNrUpdateAvailable(FItems[i].RemoteVersion, GetDlssNrVersion('rdna3')) then
+                Ok := False;
+            end;
+            pukDlssNrRdna4:
+            begin
+              Ok := CheckAndInstallDlssNr('rdna4', True, @OnStepProgress, DummyFailed);
+              if Ok and (FItems[i].RemoteVersion <> '') and
+                 IsDlssNrUpdateAvailable(FItems[i].RemoteVersion, GetDlssNrVersion('rdna4')) then
+                Ok := False;
+            end;
             pukReShade:           Ok := CheckAndInstallReShade(True, @OnStepProgress, DummyFailed);
             pukVkSumi:            Ok := CheckAndInstallVkSumi(True, @OnStepProgress);
             pukVkPost:            Ok := CheckAndInstallVkPost(True, @OnStepProgress);

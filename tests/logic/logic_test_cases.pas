@@ -1330,6 +1330,17 @@ begin
   AssertFalse('RDNA4 rejects rdna3 package',
     ParseDlssNrLatestRelease(StringReplace(GitHubRdna3MixedJson, 'browser_download_url', 'direct_asset_url', [rfReplaceAll]), 'rdna4', Tag, Url));
 
+  // Verify expanded_assets HTML fallback parsing skips .sha256 and i686 links
+  AssertTrue('RDNA3 expanded_assets HTML: finds 64-bit tar.gz',
+    ParseDlssNrExpandedAssetsHtml(
+      '<a href="/saaaaaaaaaaaaaaaaaas/DLSSNR-RDNA3/releases/download/v0.1.2-z1e.1.3/DLSS-NR-AMD-Vulcan-Linux-0.1.2-z1e.1.2-3-g31ea13b-Z1E-Turbo-Temporal-RDNA-3.tar.gz.sha256">sha</a>' +
+      '<a href="/saaaaaaaaaaaaaaaaaas/DLSSNR-RDNA3/releases/download/v0.1.2-z1e.1.3/DLSS-NR-AMD-Vulcan-Linux-0.1.2-i686-rdna3.tar.gz">i686</a>' +
+      '<a href="/saaaaaaaaaaaaaaaaaas/DLSSNR-RDNA3/releases/download/v0.1.2-z1e.1.3/DLSS-NR-AMD-Vulcan-Linux-0.1.2-z1e.1.2-3-g31ea13b-Z1E-Turbo-Temporal-RDNA-3.tar.gz">x64</a>',
+      Url));
+  AssertEquals('RDNA3 expanded_assets HTML: full GitHub URL',
+    'https://github.com/saaaaaaaaaaaaaaaaaas/DLSSNR-RDNA3/releases/download/v0.1.2-z1e.1.3/DLSS-NR-AMD-Vulcan-Linux-0.1.2-z1e.1.2-3-g31ea13b-Z1E-Turbo-Temporal-RDNA-3.tar.gz',
+    Url);
+
   // Verify updated fallback baseline constants
   AssertEquals('FALLBACK_DLSSNR_RDNA3_VERSION updated', '0.1.2-z1e.1.2', FALLBACK_DLSSNR_RDNA3_VERSION);
   AssertEquals('FALLBACK_DLSSNR_RDNA4_VERSION updated', '0.1.2-alpha-hotfix', FALLBACK_DLSSNR_RDNA4_VERSION);

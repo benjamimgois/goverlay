@@ -3329,7 +3329,7 @@ begin
       FChillProfileIcons[i].Layout := tlCenter;
       FChillProfileIcons[i].Transparent := True;
       FChillProfileIcons[i].Font.Name := 'Noto Sans';
-      FChillProfileIcons[i].Font.Size := 16;
+      FChillProfileIcons[i].Font.Size := 24;
       FChillProfileIcons[i].Tag := i;
       FChillProfileIcons[i].Cursor := crHandPoint;
       FChillProfileIcons[i].OnClick := @FForm.ChillProfileCardClick;
@@ -3347,7 +3347,7 @@ begin
       FChillProfileTitles[i].Layout := tlCenter;
       FChillProfileTitles[i].Transparent := True;
       FChillProfileTitles[i].Font.Name := 'Noto Sans';
-      FChillProfileTitles[i].Font.Size := 9;
+      FChillProfileTitles[i].Font.Size := 10;
       FChillProfileTitles[i].Font.Style := [fsBold];
       FChillProfileTitles[i].Tag := i;
       FChillProfileTitles[i].Cursor := crHandPoint;
@@ -3368,6 +3368,7 @@ begin
       FChillProfileSubs[i].Font.Name := 'Noto Sans';
       FChillProfileSubs[i].Font.Size := 7;
       FChillProfileSubs[i].Caption := '';
+      FChillProfileSubs[i].Visible := False;
       FChillProfileSubs[i].Tag := i;
       FChillProfileSubs[i].Cursor := crHandPoint;
       FChillProfileSubs[i].OnClick := @FForm.ChillProfileCardClick;
