@@ -2,7 +2,8 @@ prefix = /usr/local
 bindir = /bin
 libexecdir = /libexec
 datadir = /share
-LAZBUILDOPTS ?= --ws=qt6
+LAZARUS_DIR ?= $(shell for d in /usr/lib/lazarus /usr/share/lazarus /usr/local/lib/lazarus; do if [ -d "$$d/lcl" ]; then echo "$$d"; break; fi; done)
+LAZBUILDOPTS ?= --ws=qt6 $(if $(LAZARUS_DIR),--lazarusdir=$(LAZARUS_DIR))
 
 all: goverlay start_goverlay.sh bgmod bgmod-uninstaller pascube bgmod-splash
 

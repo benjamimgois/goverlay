@@ -127,7 +127,36 @@ Goverlay includes a built-in **Setup Wizard** to install and update optional too
 
 ## Building from Source
 
-Requires **Lazarus IDE** (with Qt6 widgetset), **Qt6 development libraries** (`qt6-base-dev` or equivalent), **`make`**, and **`git`**.
+### Build Dependencies
+
+- **Free Pascal Compiler (FPC)** 3.2.0+ (`fpc` and `fpc-src`)
+- **Lazarus IDE** with the **Qt6 widgetset** (provides `lazbuild`), or a Qt6-enabled Lazarus package
+- **Qt6 bindings for Pascal** (`qt6pas`) and **Qt6 development libraries** (`qt6-base-dev` / `qt6-base`)
+- **`make`** and **`git`**
+
+Install them for your distribution:
+
+```bash
+# Arch / CachyOS / Manjaro
+sudo pacman -S --needed base-devel fpc fpc-src lazarus-qt6 qt6pas qt6-base make git
+
+# Debian / Ubuntu
+sudo apt install fp-compiler fpc-source lazarus-qt6 qt6pas qt6-base-dev make git
+
+# Fedora
+sudo dnf install fpc fpc-src lazarus qt6pas qt6-qtbase-devel make git
+```
+
+Optional packages used by the integrated **PasCube** Vulkan preview/benchmark and at runtime:
+
+```bash
+# Arch / CachyOS
+sudo pacman -S --needed sdl2-compat mesa glu hicolor-icon-theme clang
+```
+
+> `clang` is only needed if you have to rebuild `lzmadec_linux_x86_64.o`; a prebuilt object file is already included in the repository.
+
+### Build
 
 ```bash
 git clone https://github.com/benjamimgois/goverlay.git
@@ -136,7 +165,7 @@ make
 ./start_goverlay.sh
 ```
 
-`make` compiles `goverlay`, `pascube`, `bgmod`, `bgmod-uninstaller`, and `bgmod-splash`. To install system-wide:
+`make` compiles `goverlay`, `pascube`, `bgmod`, `bgmod-uninstaller`, and `bgmod-splash`. The build uses `lazbuild --ws=qt6` by default; override it with `LAZBUILDOPTS` (e.g. `LAZBUILDOPTS="--lazarusdir=/usr/lib/lazarus --widgetset=qt6"`). To install system-wide:
 
 ```bash
 sudo make install
