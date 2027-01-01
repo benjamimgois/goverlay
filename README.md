@@ -138,7 +138,7 @@ Install them for your distribution:
 
 ```bash
 # Arch / CachyOS / Manjaro
-sudo pacman -S --needed base-devel fpc fpc-src lazarus-qt6 qt6pas qt6-base make git
+sudo pacman -S --needed base-devel fpc fpc-src lazarus qt6pas qt6-base make git
 
 # Debian / Ubuntu
 sudo apt install fp-compiler fpc-source lazarus-qt6 qt6pas qt6-base-dev make git
