@@ -19,7 +19,7 @@ uses
   configkeys, configfile, uihelpers, apputils, overlay_config, overlay_utils,
   goverlay_strings, toggle_switch,
   floating_dock, finish_dialog, floating_overlay, pasplot_form, first_run_dialog, profile_pill,
-  gamepad_input, gamepad_nav, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, tab_anim, appimage_manager;
+  gamepad_input, gamepad_nav, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, tab_anim, appimage_manager, scroll_router;
 
 
 
@@ -4147,6 +4147,7 @@ begin
     FGamepadPollTimer.Enabled := False;
   FreeAndNil(FGamepadNav);
   FreeAndNil(FGamepadInput);
+  ScrollRouter.Uninstall;
   FreeAndNil(FNavHelper);
   FreeAndNil(FTweaksHelper);
   FreeAndNil(FTabAnimator);
@@ -4162,6 +4163,7 @@ end;
 
 destructor Tgoverlayform.Destroy;
 begin
+  ScrollRouter.Uninstall;
   if Assigned(FMangoHudEnginePill) then
     FreeAndNil(FMangoHudEnginePill);
   if Assigned(FMangoHudNextUi) then
@@ -5184,6 +5186,9 @@ begin
 
   // Create the floating action dock (replaces goverlaybarPanel for actions)
   InitFloatingDock;
+
+  // Install application-wide high-resolution wheel routing (Qt6 pixelDelta).
+  ScrollRouter.Install;
 
   // Initialize gamepad navigation subsystem (zero hard dependencies; idle until controller active)
   FGamepadInput := TGamepadInput.Create(GetEnvironmentVariable('GOVERLAY_TEST') <> '1');
@@ -10530,6 +10535,8 @@ begin
     FFloatingProgress.Reposition;
     FFloatingProgress.BringToFront;
   end;
+  if Assigned(FGamepadNav) and Assigned(FGamepadNav.HintBar) then
+    FGamepadNav.HintBar.Reposition;
 end;
 
 // ============================================================================
@@ -12172,6 +12179,8 @@ begin
   UpdateToolMissingDependencyBanners;
   if Assigned(FFADock) and FFADock.Visible then
     FFADock.BringToFront;
+  if Assigned(FGamepadNav) and Assigned(FGamepadNav.HintBar) then
+    FGamepadNav.HintBar.Reposition;
   TriggerTabEntranceAnimation;
 end;
 
@@ -14272,8 +14281,7 @@ begin
   for i := 0 to High(Actions) do
     FGamepadNav.HandleAction(Actions[i]);
 
-  if (Abs(RX) > 0.01) or (Abs(RY) > 0.01) then
-    FGamepadNav.HandleRightStick(RX, RY);
+  FGamepadNav.HandleRightStick(RX, RY);
 end;
 
 procedure Tgoverlayform.UpdateGameProfileStatusUI;

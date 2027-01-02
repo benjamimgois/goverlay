@@ -128,6 +128,7 @@ type
     FTweaksFocusProvider: TGamepadFocusProvider;
     FArgsFocusProvider: TGamepadFocusProvider;
     function IsTweakRowFocusEnabled(AIndex: Integer): Boolean;
+    function HandleCustomWheel(AControl: TControl; ADeltaX, ADeltaY: Integer): Boolean;
   public
     constructor Create(AForm: Tgoverlayform);
     destructor Destroy; override;
@@ -179,10 +180,11 @@ implementation
 uses
   {$IFDEF LCLqt6}
   qt6,
-  qtobjects;
+  qtobjects,
   {$ELSE}
-  qt5;
+  qt5,
   {$ENDIF}
+  scroll_input, scroll_router;
 
 const
   CARD_MARGIN_X      = 4;
@@ -840,6 +842,13 @@ end;
 
 destructor TTweaksMD3Helper.Destroy;
 begin
+  if Assigned(FForm) then
+  begin
+    if Assigned(FForm.FTweaksPaintBox) then
+      ScrollRouter.UnregisterCustomScroller(FForm.FTweaksPaintBox);
+    if Assigned(FForm.FArgsPaintBox) then
+      ScrollRouter.UnregisterCustomScroller(FForm.FArgsPaintBox);
+  end;
   if Assigned(FForm) and Assigned(FForm.FGamepadNav) then
   begin
     if Assigned(FTweaksFocusProvider) then
@@ -1403,6 +1412,12 @@ begin
     FTweaksFocusProvider := TTweaksFocusProviderImpl.Create(Self, FForm.FTweaksPaintBox, False);
   if Assigned(FForm.FArgsPaintBox) and not Assigned(FArgsFocusProvider) then
     FArgsFocusProvider := TTweaksFocusProviderImpl.Create(Self, FForm.FArgsPaintBox, True);
+
+  // Route high-resolution touchpad scrolling through the shared normalizer.
+  if Assigned(FForm.FTweaksPaintBox) then
+    ScrollRouter.RegisterCustomScroller(FForm.FTweaksPaintBox, @HandleCustomWheel);
+  if Assigned(FForm.FArgsPaintBox) then
+    ScrollRouter.RegisterCustomScroller(FForm.FArgsPaintBox, @HandleCustomWheel);
 
   // Hidden checkbox for AMD Anti-Lag 2 (not in LFM — created dynamically)
   FForm.FAntilagCheckBox := TCheckBox.Create(FForm);
@@ -3782,31 +3797,55 @@ begin
     CardH := CARD_HDR_H + 36;
 end;
 
-procedure TTweaksMD3Helper.MouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+function TTweaksMD3Helper.HandleCustomWheel(AControl: TControl;
+  ADeltaX, ADeltaY: Integer): Boolean;
 var
-  MaxScroll: Integer;
+  MaxScroll, Delta: Integer;
 begin
-  if (Sender = FForm.FArgsPaintBox) and Assigned(FForm.FArgsScrollBar) then
+  Result := True;
+  Delta := ADeltaY;
+  if Delta = 0 then
+    Delta := ADeltaX;
+
+  if AControl = FForm.FArgsPaintBox then
   begin
-    if not FForm.FArgsScrollBar.Visible then Exit;
+    if not Assigned(FForm.FArgsScrollBar) or not FForm.FArgsScrollBar.Visible then
+      Exit;
     MaxScroll := FForm.FArgsScrollBar.Max;
-    FForm.FArgsScrollPos := FForm.FArgsScrollPos - WheelDelta div 4;
-    if FForm.FArgsScrollPos < 0 then FForm.FArgsScrollPos := 0;
-    if FForm.FArgsScrollPos > MaxScroll then FForm.FArgsScrollPos := MaxScroll;
+    FForm.FArgsScrollPos := ScrollPositionAfterWheel(FForm.FArgsScrollPos, Delta, MaxScroll);
     FForm.FArgsScrollBar.Position := FForm.FArgsScrollPos;
     FForm.FArgsPaintBox.Invalidate;
-    Handled := True;
     Exit;
   end;
 
-  if not FForm.FTweaksScrollBar.Visible then Exit;
-  MaxScroll := FForm.FTweaksScrollBar.Max;
-  FForm.FTweaksScrollPos := FForm.FTweaksScrollPos - WheelDelta div 4;
-  if FForm.FTweaksScrollPos < 0 then FForm.FTweaksScrollPos := 0;
-  if FForm.FTweaksScrollPos > MaxScroll then FForm.FTweaksScrollPos := MaxScroll;
-  FForm.FTweaksScrollBar.Position := FForm.FTweaksScrollPos;
-  FForm.FTweaksPaintBox.Invalidate;
-  Handled := True;
+  if AControl = FForm.FTweaksPaintBox then
+  begin
+    if not Assigned(FForm.FTweaksScrollBar) or not FForm.FTweaksScrollBar.Visible then
+      Exit;
+    MaxScroll := FForm.FTweaksScrollBar.Max;
+    FForm.FTweaksScrollPos := ScrollPositionAfterWheel(FForm.FTweaksScrollPos, Delta, MaxScroll);
+    FForm.FTweaksScrollBar.Position := FForm.FTweaksScrollPos;
+    FForm.FTweaksPaintBox.Invalidate;
+    Exit;
+  end;
+
+  Result := False;
+end;
+
+procedure TTweaksMD3Helper.MouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+var
+  Pixels: Integer;
+begin
+  Pixels := WheelDeltaToPixels(WheelDelta);
+  if (Sender = FForm.FArgsPaintBox) and Assigned(FForm.FArgsScrollBar) then
+  begin
+    if not FForm.FArgsScrollBar.Visible then Exit;
+    Handled := HandleCustomWheel(FForm.FArgsPaintBox, 0, Pixels);
+    Exit;
+  end;
+
+  if Assigned(FForm.FTweaksScrollBar) and FForm.FTweaksScrollBar.Visible then
+    Handled := HandleCustomWheel(FForm.FTweaksPaintBox, 0, Pixels);
 end;
 
 procedure TTweaksMD3Helper.ScrollChange(Sender: TObject);

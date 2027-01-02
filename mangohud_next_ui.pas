@@ -390,6 +390,7 @@ type
     procedure UpdateMuralActiveState;
     procedure MuralMouseWheel(Sender: TObject; Shift: TShiftState;
       WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+    function HandleCustomWheel(AControl: TControl; ADeltaX, ADeltaY: Integer): Boolean;
     procedure MuralCardPaint(Sender: TObject);
     procedure DrawMuralMatte(P: TPanel; const R: TRect);
     procedure MuralSearchChange(Sender: TObject);
@@ -634,6 +635,7 @@ uses
   overlayunit,
   overlay_utils,
   apputils,
+  scroll_input, scroll_router,
   FileUtil;
 
 const
@@ -842,6 +844,8 @@ end;
 
 destructor TMangoHudNextUiHelper.Destroy;
 begin
+  if Assigned(FPresetsScrollBox) then
+    ScrollRouter.UnregisterCustomScroller(FPresetsScrollBox);
   if Assigned(FDiscoveryThread) then
     FDiscoveryThread.CancelCallback;
   FDiscoveryState.Free;
@@ -1071,6 +1075,7 @@ begin
   FPresetsScrollBox.Color := DesignerTokens(CurrentTheme = tmLight).Bg;
   ApplyModernScrollBarStylesheet(FPresetsScrollBox);
   FPresetsScrollBox.OnResize := @PresetsScrollBoxResize;
+  ScrollRouter.RegisterCustomScroller(FPresetsScrollBox, @HandleCustomWheel);
 
   FPresetsWrapper := TPanel.Create(FPresetsScrollBox);
   FPresetsWrapper.Parent := FPresetsScrollBox;
@@ -8253,22 +8258,40 @@ begin
   end;
 end;
 
+function TMangoHudNextUiHelper.HandleCustomWheel(AControl: TControl;
+  ADeltaX, ADeltaY: Integer): Boolean;
+var
+  NewPos, MaxPos, Delta: Integer;
+begin
+  Result := True;
+  if not Assigned(FPresetsScrollBox) then
+    Exit(False);
+  Delta := ADeltaY;
+  if Delta = 0 then
+    Delta := ADeltaX;
+  MaxPos := Max(0, FPresetsScrollBox.VertScrollBar.Range -
+    FPresetsScrollBox.VertScrollBar.Page);
+  NewPos := ScrollPositionAfterWheel(
+    FPresetsScrollBox.VertScrollBar.Position, Delta, MaxPos);
+  if NewPos <> FPresetsScrollBox.VertScrollBar.Position then
+    FPresetsScrollBox.VertScrollBar.Position := NewPos;
+  ClearMuralNavMode;
+end;
+
 procedure TMangoHudNextUiHelper.MuralMouseWheel(Sender: TObject;
   Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
 var
-  Lines, NewPos, MaxPos: Integer;
+  NewPos, MaxPos, Pixels: Integer;
 begin
   Handled := False;
   if not Assigned(FPresetsScrollBox) then Exit;
-  Lines := WheelDelta div 120;
-  if Lines = 0 then
-    Lines := IfThen(WheelDelta > 0, 1, -1);
+  Pixels := WheelDeltaToPixels(WheelDelta);
   MaxPos := Max(0, FPresetsScrollBox.VertScrollBar.Range -
     FPresetsScrollBox.VertScrollBar.Page);
-  NewPos := FPresetsScrollBox.VertScrollBar.Position - Lines * 48;
-  if NewPos < 0 then NewPos := 0;
-  if NewPos > MaxPos then NewPos := MaxPos;
-  FPresetsScrollBox.VertScrollBar.Position := NewPos;
+  NewPos := ScrollPositionAfterWheel(
+    FPresetsScrollBox.VertScrollBar.Position, Pixels, MaxPos);
+  if NewPos <> FPresetsScrollBox.VertScrollBar.Position then
+    FPresetsScrollBox.VertScrollBar.Position := NewPos;
   ClearMuralNavMode;
   Handled := True;
 end;

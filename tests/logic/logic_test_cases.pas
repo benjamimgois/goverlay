@@ -26,6 +26,14 @@ type
     procedure TestLowercasesValue;
   end;
 
+  TScrollInputTests = class(TTestCase)
+  published
+    procedure TestNormalizePixelAndAngleDeltas;
+    procedure TestAccumulatorFractionsAndSignChange;
+    procedure TestWheelDeltaPixelConversion;
+    procedure TestScrollPositionClamping;
+  end;
+
   TOptiScalerIniTests = class(TTestCase)
   published
     procedure TestIniRoundTrip;
@@ -454,7 +462,7 @@ type
 implementation
 
 uses
-  themeunit, configfile, configkeys, test_isolation, overlay_config, overlay_utils, configmanager, IniFiles, optiscaler_update, apputils, bgmod_resources, Process, BaseUnix, systemdetector, mangohud_ui, mangohud_next_config, mangohud_next_themes, mangohud_next_discovery, lossless_scaling_tab, Graphics, LCLType, FileUtil, constants, game_discovery, tzguard, gamepad_input, fpjson, appimage_manager;
+  themeunit, configfile, configkeys, test_isolation, overlay_config, overlay_utils, configmanager, IniFiles, optiscaler_update, apputils, bgmod_resources, Process, BaseUnix, systemdetector, mangohud_ui, mangohud_next_config, mangohud_next_themes, mangohud_next_discovery, lossless_scaling_tab, Graphics, LCLType, FileUtil, constants, game_discovery, tzguard, gamepad_input, fpjson, appimage_manager, scroll_input;
 
 function libc_setenv(AName, AValue: PChar; AOverwrite: LongInt): LongInt; cdecl; external 'c' name 'setenv';
 
@@ -470,6 +478,60 @@ procedure TDriverPreferenceTests.TestLowercasesValue;
 begin
   SaveOptiScalerDriverPreference('MESA');
   AssertEquals('stored value is lowercased', 'mesa', LoadOptiScalerDriverPreference);
+end;
+
+procedure TScrollInputTests.TestNormalizePixelAndAngleDeltas;
+begin
+  AssertEquals('pixel delta wins over angle delta', -12,
+    NormalizeWheelDelta(120, -12));
+  AssertEquals('pixel delta only', 7, NormalizeWheelDelta(0, 7));
+  AssertEquals('angle notch maps to 48 px', 48, NormalizeWheelDelta(120, 0));
+  AssertEquals('negative angle notch maps to -48 px', -48,
+    NormalizeWheelDelta(-120, 0));
+  AssertEquals('no delta produces zero', 0, NormalizeWheelDelta(0, 0));
+end;
+
+procedure TScrollInputTests.TestAccumulatorFractionsAndSignChange;
+var
+  Acc: TWheelDeltaAccumulator;
+begin
+  Acc.Reset;
+  AssertEquals('angle fraction 1/3 px yields 0', 0, Acc.Feed(1, 0));
+  AssertEquals('angle fraction 2/3 px yields 0', 0, Acc.Feed(1, 0));
+  AssertEquals('angle fraction reaches 1 px', 1, Acc.Feed(1, 0));
+  AssertEquals('fraction 0.2 px remains', 0, Acc.Feed(0, 0));
+  AssertEquals('sign change discards positive residue', 0, Acc.Feed(-1, 0));
+  AssertEquals('negative accumulation continues', -1, Acc.Feed(-2, 0));
+  AssertEquals('one-pixel pixelDelta yields immediate movement', 1,
+    Acc.Feed(0, 1));
+  AssertEquals('negative pixelDelta yields immediate movement', -1,
+    Acc.Feed(0, -1));
+end;
+
+procedure TScrollInputTests.TestWheelDeltaPixelConversion;
+begin
+  AssertEquals('120 delta -> 48 px', 48, WheelDeltaToPixels(120));
+  AssertEquals('-120 delta -> -48 px', -48, WheelDeltaToPixels(-120));
+  AssertEquals('tiny positive delta keeps minimum step', 1,
+    WheelDeltaToPixels(1));
+  AssertEquals('tiny negative delta keeps minimum step', -1,
+    WheelDeltaToPixels(-1));
+  AssertEquals('zero stays zero', 0, WheelDeltaToPixels(0));
+  AssertEquals('48 px -> 120 delta', 120, WheelPixelsToDelta(48));
+  AssertTrue('tiny pixels keep positive delta', WheelPixelsToDelta(1) > 0);
+  AssertTrue('negative tiny pixels keep sign', WheelPixelsToDelta(-1) < 0);
+end;
+
+procedure TScrollInputTests.TestScrollPositionClamping;
+begin
+  AssertEquals('negative pixel delta scrolls down', 48,
+    ScrollPositionAfterWheel(0, -48, 100));
+  AssertEquals('positive pixel delta scrolls up', 0,
+    ScrollPositionAfterWheel(0, 48, 100));
+  AssertEquals('upper bound clamped', 100,
+    ScrollPositionAfterWheel(90, -48, 100));
+  AssertEquals('negative max treated as zero', 0,
+    ScrollPositionAfterWheel(10, -5, -1));
 end;
 
 procedure TOptiScalerIniTests.TestIniRoundTrip;
@@ -15891,6 +15953,7 @@ initialization
   RegisterTest(TAppImageManagerTests);
   RegisterTest(TSubprocessCaptureTests);
   RegisterTest(TDriverPreferenceTests);
+  RegisterTest(TScrollInputTests);
   RegisterTest(TOptiScalerIniTests);
   RegisterTest(TSandboxIsolationTests);
   RegisterTest(TVkSumiLogicTests);

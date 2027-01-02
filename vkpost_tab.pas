@@ -426,6 +426,7 @@ type
     procedure PipelinePBMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure PipelinePBMouseLeave(Sender: TObject);
     procedure PipelinePBMouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+    function HandleCustomWheel(AControl: TControl; ADeltaX, ADeltaY: Integer): Boolean;
     procedure PipelineSBScroll(Sender: TObject; ScrollCode: TScrollCode; var ScrollPos: Integer);
     procedure OnFxFilterChange(Sender: TObject);
     procedure OnPathsToggleClick(Sender: TObject);
@@ -478,7 +479,7 @@ uses
   {$ELSE}
   qt5,
   {$ENDIF}
-  qtwidgets;
+  qtwidgets, scroll_input, scroll_router;
 
 const
   CARD_PAD = 12;
@@ -560,6 +561,8 @@ end;
 
 destructor TVkPostTabHelper.Destroy;
 begin
+  if Assigned(FPipelinePB) then
+    ScrollRouter.UnregisterCustomScroller(FPipelinePB);
   FreeAndNil(FSubTabAnimator);
   FFxUniformCachePaths.Free;
   FPresetsRaw.Free;
@@ -1758,6 +1761,7 @@ begin
   FPipelinePB.OnMouseUp := @PipelinePBMouseUp;
   FPipelinePB.OnMouseLeave := @PipelinePBMouseLeave;
   FPipelinePB.OnMouseWheel := @PipelinePBMouseWheel;
+  ScrollRouter.RegisterCustomScroller(FPipelinePB, @HandleCustomWheel);
 
   FPipelineSB := TScrollBar.Create(FPipelineCard);
   FPipelineSB.Parent := FPipelineCard;
@@ -2894,22 +2898,29 @@ begin
   end;
 end;
 
-procedure TVkPostTabHelper.PipelinePBMouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+function TVkPostTabHelper.HandleCustomWheel(AControl: TControl;
+  ADeltaX, ADeltaY: Integer): Boolean;
 var
-  MaxScroll: Integer;
+  MaxScroll, Delta: Integer;
 begin
-  if not Assigned(FPipelineSB) or not FPipelineSB.Visible then Exit;
+  Result := True;
+  if AControl <> FPipelinePB then
+    Exit(False);
+  if not Assigned(FPipelineSB) or not FPipelineSB.Visible then
+    Exit;
+  Delta := ADeltaY;
+  if Delta = 0 then
+    Delta := ADeltaX;
   MaxScroll := FPipelineSB.Max;
-  if WheelDelta > 0 then
-    Dec(FPipelineScrollPos, 32)
-  else
-    Inc(FPipelineScrollPos, 32);
-  if FPipelineScrollPos < 0 then FPipelineScrollPos := 0;
-  if FPipelineScrollPos > MaxScroll then FPipelineScrollPos := MaxScroll;
+  FPipelineScrollPos := ScrollPositionAfterWheel(FPipelineScrollPos, Delta, MaxScroll);
   FPipelineSB.Position := FPipelineScrollPos;
   if Assigned(FPipelinePB) then
     FPipelinePB.Invalidate;
-  Handled := True;
+end;
+
+procedure TVkPostTabHelper.PipelinePBMouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+begin
+  Handled := HandleCustomWheel(FPipelinePB, 0, WheelDeltaToPixels(WheelDelta));
 end;
 
 procedure TVkPostTabHelper.PipelineSBScroll(Sender: TObject; ScrollCode: TScrollCode; var ScrollPos: Integer);

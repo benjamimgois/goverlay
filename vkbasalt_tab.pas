@@ -65,6 +65,7 @@ type
     procedure RemoveEffectFromPipeline(const AEffectName: string);
     procedure DisablePipelineEffect(const AEffectName: string);
     procedure MovePipelineEffect(FromIdx, ToIdx: Integer);
+    function HandleCustomWheel(AControl: TControl; ADeltaX, ADeltaY: Integer): Boolean;
   end;
 
 implementation
@@ -77,7 +78,7 @@ uses
   {$ELSE}
   qt5,
   {$ENDIF}
-  qtwidgets;
+  qtwidgets, scroll_input, scroll_router;
 
 constructor TVkBasaltTabHelper.Create(AForm: Tgoverlayform);
 begin
@@ -89,7 +90,14 @@ end;
 
 destructor TVkBasaltTabHelper.Destroy;
 begin
-  FreeAndNil(FForm.FPipelineEffects);
+  if Assigned(FForm) then
+  begin
+    if Assigned(FForm.FVkReshadePB) then
+      ScrollRouter.UnregisterCustomScroller(FForm.FVkReshadePB);
+    if Assigned(FForm.FVkPipelinePB) then
+      ScrollRouter.UnregisterCustomScroller(FForm.FVkPipelinePB);
+    FreeAndNil(FForm.FPipelineEffects);
+  end;
   inherited Destroy;
 end;
 
@@ -153,6 +161,7 @@ begin
   FVkReshadePB.OnMouseMove := @VkReshadeMD3MouseMove;
   FVkReshadePB.OnMouseDown := @VkReshadeMD3MouseDown;
   FVkReshadePB.OnMouseWheel:= @VkReshadeMD3MouseWheel;
+  ScrollRouter.RegisterCustomScroller(FVkReshadePB, @HandleCustomWheel);
 
   FVkReshadeSB := TScrollBar.Create(FForm);
   FVkReshadeSB.Parent      := FVkReshadeCard;
@@ -343,6 +352,7 @@ begin
   FVkPipelinePB.OnMouseMove := @VkPipelineCardMouseMove;
   FVkPipelinePB.OnMouseUp   := @VkPipelineCardMouseUp;
   FVkPipelinePB.OnMouseWheel:= @VkPipelineCardMouseWheel;
+  ScrollRouter.RegisterCustomScroller(FVkPipelinePB, @HandleCustomWheel);
 
   FVkPipelineSB := TScrollBar.Create(FForm);
   FVkPipelineSB.Parent      := FVkPipelineCard;
@@ -1912,21 +1922,42 @@ begin
   end;
 end;
 
-procedure TVkBasaltTabHelper.VkReshadeMD3MouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+function TVkBasaltTabHelper.HandleCustomWheel(AControl: TControl;
+  ADeltaX, ADeltaY: Integer): Boolean;
 var
-  MaxScroll: Integer;
+  MaxScroll, Delta: Integer;
 begin
+  Result := True;
+  Delta := ADeltaY;
+  if Delta = 0 then
+    Delta := ADeltaX;
   with FForm do
   begin
-    if not FVkReshadeSB.Visible then Exit;
-    MaxScroll := FVkReshadeSB.Max;
-    FVkReshadeScrollPos := FVkReshadeScrollPos - WheelDelta div 4;
-    if FVkReshadeScrollPos < 0 then FVkReshadeScrollPos := 0;
-    if FVkReshadeScrollPos > MaxScroll then FVkReshadeScrollPos := MaxScroll;
-    FVkReshadeSB.Position := FVkReshadeScrollPos;
-    if Assigned(FVkReshadePB) then FVkReshadePB.Invalidate;
-    Handled := True;
+    if AControl = FVkReshadePB then
+    begin
+      if not Assigned(FVkReshadeSB) or not FVkReshadeSB.Visible then Exit;
+      MaxScroll := FVkReshadeSB.Max;
+      FVkReshadeScrollPos := ScrollPositionAfterWheel(FVkReshadeScrollPos, Delta, MaxScroll);
+      FVkReshadeSB.Position := FVkReshadeScrollPos;
+      if Assigned(FVkReshadePB) then FVkReshadePB.Invalidate;
+      Exit;
+    end;
+    if AControl = FVkPipelinePB then
+    begin
+      if not Assigned(FVkPipelineSB) or not FVkPipelineSB.Visible then Exit;
+      MaxScroll := FVkPipelineSB.Max;
+      FVkPipelineScrollPos := ScrollPositionAfterWheel(FVkPipelineScrollPos, Delta, MaxScroll);
+      FVkPipelineSB.Position := FVkPipelineScrollPos;
+      if Assigned(FVkPipelinePB) then FVkPipelinePB.Invalidate;
+      Exit;
+    end;
   end;
+  Result := False;
+end;
+
+procedure TVkBasaltTabHelper.VkReshadeMD3MouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+begin
+  Handled := HandleCustomWheel(FForm.FVkReshadePB, 0, WheelDeltaToPixels(WheelDelta));
 end;
 
 procedure TVkBasaltTabHelper.VkReshadeMD3ScrollChange(Sender: TObject);
@@ -2324,20 +2355,8 @@ begin
 end;
 
 procedure TVkBasaltTabHelper.VkPipelineCardMouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
-var
-  MaxScroll: Integer;
 begin
-  with FForm do
-  begin
-    if not Assigned(FVkPipelineSB) or not FVkPipelineSB.Visible then Exit;
-    MaxScroll := FVkPipelineSB.Max;
-    FVkPipelineScrollPos := FVkPipelineScrollPos - WheelDelta div 3;
-    if FVkPipelineScrollPos < 0 then FVkPipelineScrollPos := 0;
-    if FVkPipelineScrollPos > MaxScroll then FVkPipelineScrollPos := MaxScroll;
-    FVkPipelineSB.Position := FVkPipelineScrollPos;
-    if Assigned(FVkPipelinePB) then FVkPipelinePB.Invalidate;
-    Handled := True;
-  end;
+  Handled := HandleCustomWheel(FForm.FVkPipelinePB, 0, WheelDeltaToPixels(WheelDelta));
 end;
 
 procedure TVkBasaltTabHelper.VkPipelineScrollChange(Sender: TObject);

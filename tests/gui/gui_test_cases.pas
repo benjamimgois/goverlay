@@ -250,6 +250,9 @@ type
     procedure TestGamepadTweaksVirtualRowsAndMasterState;
     procedure TestGamepadLaunchArgsVirtualRows;
     procedure TestGamepadTweaksEnsureVisibleAndInvalidation;
+    procedure TestScrollRouterSyntheticWheel;
+    procedure TestRightStickScrollsFocusedSurface;
+    procedure TestHintPillFloatingClickThroughAndDockAvoidance;
     procedure TestMangoHudEnginePillPositionThemeAndTabSwitching;
     procedure TestMangoHudNextPresetsYamlAndCustomMode;
     procedure TestMangoHudNextMissingDependencyBanner;
@@ -279,8 +282,9 @@ implementation
 uses
   overlayunit, games_tab, game_discovery, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, mangohud_next_themes, mangohud_next_yaml_editor, mangohud_next_designer_canvas, mangohud_next_designer_model, mangohud_next_discovery, optiscaler_tab, dlssnr_advanced_dialog, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys, profile_pill,
   {$IFDEF LCLqt6}
-  qt6, qtwidgets,
+  qt6, qtobjects, qtwidgets, qtint,
   {$ENDIF}
+  scroll_input, scroll_router, Types,
   game_hub, Spin, sidebar_nav, tab_anim, IntfGraphics;
 
 {$IFDEF UNIX}
@@ -450,6 +454,57 @@ begin
     end;
   end;
 end;
+
+type
+  TTestWheelScroller = class
+  public
+    Calls: Integer;
+    LastX: Integer;
+    LastY: Integer;
+    function Handle(AControl: TControl; ADeltaX, ADeltaY: Integer): Boolean;
+  end;
+
+function TTestWheelScroller.Handle(AControl: TControl;
+  ADeltaX, ADeltaY: Integer): Boolean;
+begin
+  Inc(Calls);
+  LastX := ADeltaX;
+  LastY := ADeltaY;
+  Result := True;
+end;
+
+{$IFDEF LCLqt6}
+function SendSyntheticQtWheel(AWidget: TWinControl;
+  const AGlobal: TPoint; AAngleY, APixelY: Integer): Boolean;
+var
+  Local: TPoint;
+  PosF, GlobalF: TQtPointF;
+  PixelPt, AnglePt: TQtPoint;
+  Event: QWheelEventH;
+begin
+  Local := AWidget.ScreenToClient(AGlobal);
+  PosF.x := Local.X;
+  PosF.y := Local.Y;
+  GlobalF.x := AGlobal.X;
+  GlobalF.y := AGlobal.Y;
+  PixelPt.x := 0;
+  PixelPt.y := APixelY;
+  AnglePt.x := 0;
+  AnglePt.y := AAngleY;
+  Event := QWheelEvent_Create(@PosF, @GlobalF, @PixelPt, @AnglePt,
+    0, 0, NoScrollPhase, False, MouseEventNotSynthesized);
+  if Event = nil then
+    Exit(False);
+  try
+    if Assigned(QtWidgetSet) then
+      QtWidgetSet.InvalidateWidgetAtCache;
+    Result := QCoreApplication_sendEvent(
+      QWidgetH(TQtWidget(AWidget.Handle).Widget), QEventH(Event));
+  finally
+    QWheelEvent_Destroy(Event);
+  end;
+end;
+{$ENDIF}
 
 function ReadNativeWidgetStyleSheet(ACtrl: TWinControl): string;
 {$IFDEF LCLqt6}
@@ -7676,6 +7731,13 @@ begin
   AssertTrue('Wheel scrolling was handled', Handled);
   AssertTrue('Scroll position increased after wheel event', goverlayform.FVkPipelineScrollPos > 0);
 
+  // Small high-resolution deltas must not truncate to zero.
+  goverlayform.FVkPipelineScrollPos := 0;
+  Handled := False;
+  Helper.VkPipelineCardMouseWheel(goverlayform.FVkPipelinePB, [], -4, Point(100, 10), Handled);
+  AssertTrue('Small wheel delta handled', Handled);
+  AssertEquals('Small wheel delta still advances one pixel', 1, goverlayform.FVkPipelineScrollPos);
+
   // Restore defaults cleans up scrollbar and list
   Helper.VkRestoreBtnClick(goverlayform.FVkRestoreBtn);
   AssertEquals('Pipeline scroll pos reset to 0', 0, goverlayform.FVkPipelineScrollPos);
@@ -13287,14 +13349,12 @@ begin
     AssertTrue('gaConfirm toggles TToggleSwitch', Nav.HandleAction(gaConfirm));
     AssertEquals('TToggleSwitch Checked toggled', not PrevChecked, Helper.PerfModeToggle.Checked);
 
-    // 7. Right Stick virtual mouse fallback + D-Pad return to spatial focus
-    Nav.HandleRightStick(0.8, 0.2);
-    AssertTrue('VirtualMouseActive becomes True on Right Stick', Nav.VirtualMouseActive);
-    AssertFalse('FocusRing hides in virtual mouse mode', Nav.FocusRing.Visible);
-    AssertTrue('HintBar mentions Click in virtual mouse mode', Pos('Click', Nav.HintBar.HintText) > 0);
+    // 7. Right Stick scroll keeps spatial focus active (no virtual mouse mode)
+    Nav.HandleRightStick(0, 0.8);
+    AssertTrue('FocusRing stays visible during right-stick scroll', Nav.FocusRing.Visible);
+    Nav.HandleRightStick(0, 0);
     Nav.HandleAction(gaDown);
-    AssertFalse('D-Pad exits VirtualMouseActive back to spatial focus', Nav.VirtualMouseActive);
-    AssertTrue('FocusRing re-appears in spatial focus', Nav.FocusRing.Visible);
+    AssertTrue('FocusRing remains visible after right-stick scroll', Nav.FocusRing.Visible);
 
     // 8. Sub-tab switching on MangoHud tabs (LB/RB)
     goverlayform.mangohudLabelClick(nil);
@@ -16522,6 +16582,271 @@ begin
     TVkBasaltTabHelper(goverlayform.FBasaltHelper).UpdateVkBasaltTheme;
     TReshadeTabHelper(goverlayform.FReshadeHelper).UpdateReShadeTheme;
     Dummy.Free;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestScrollRouterSyntheticWheel;
+{$IFDEF LCLqt6}
+var
+  Host: TForm;
+  SB: TScrollBox;
+  Content: TPanel;
+  Paint: TPaintBox;
+  Custom: TTestWheelScroller;
+  Pt: TPoint;
+  PosBefore, PosAfter: Integer;
+  Hit: TControl;
+{$ENDIF}
+begin
+  {$IFDEF LCLqt6}
+  AssertTrue('ScrollRouter installed on Qt application',
+    Assigned(ScrollRouter) and ScrollRouter.Installed);
+
+  Host := TForm.CreateNew(nil);
+  Custom := TTestWheelScroller.Create;
+  try
+    Host.Position := poDesigned;
+    Host.Left := 40;
+    Host.Top := 40;
+    Host.Width := 420;
+    Host.Height := 320;
+    Host.BorderStyle := bsNone;
+    Host.Show;
+
+    SB := TScrollBox.Create(Host);
+    SB.Parent := Host;
+    SB.Align := alClient;
+    SB.BorderStyle := bsNone;
+    SB.AutoScroll := False;
+    SB.HorzScrollBar.Visible := False;
+    SB.VertScrollBar.Range := 1400;
+    SB.VertScrollBar.Page := 240;
+
+    Content := TPanel.Create(SB);
+    Content.Parent := SB;
+    Content.BevelOuter := bvNone;
+    Content.SetBounds(0, 0, 360, 1400);
+
+    Paint := TPaintBox.Create(Content);
+    Paint.Parent := Content;
+    Paint.SetBounds(12, 12, 160, 90);
+
+    Application.ProcessMessages;
+    SB.UpdateScrollbars;
+    Application.ProcessMessages;
+
+    AssertTrue('synthetic scrollbox has vertical range',
+      SB.VertScrollBar.Range > SB.VertScrollBar.Page);
+    AssertTrue('scrollbox handle allocated', SB.HandleAllocated);
+    AssertTrue('paintbox handle allocated', Paint.Parent.HandleAllocated);
+
+    // High-resolution / pixelDelta-only touchpad event over the scrollbox.
+    SB.VertScrollBar.Position := 0;
+    ScrollRouter.ResetAccumulators;
+    Pt := Content.ClientToScreen(Point(40, 40));
+    SendSyntheticQtWheel(SB, Pt, 0, -12);
+    Application.ProcessMessages;
+    AssertEquals('pixelDelta-only wheel scrolls standard scrollbox by 12px',
+      12, SB.VertScrollBar.Position);
+
+    // Ordinary wheel notch: one normalized 48px step, no double scroll.
+    SB.VertScrollBar.Position := 0;
+    ScrollRouter.ResetAccumulators;
+    SendSyntheticQtWheel(SB, Pt, -120, 0);
+    Application.ProcessMessages;
+    AssertEquals('one wheel notch scrolls exactly 48px once',
+      48, SB.VertScrollBar.Position);
+
+    // Tiny angle delta accumulates and still scrolls.
+    SB.VertScrollBar.Position := 0;
+    ScrollRouter.ResetAccumulators;
+    PosBefore := SB.VertScrollBar.Position;
+    SendSyntheticQtWheel(SB, Pt, -3, 0);
+    SendSyntheticQtWheel(SB, Pt, -3, 0);
+    Application.ProcessMessages;
+    PosAfter := SB.VertScrollBar.Position;
+    AssertTrue('small high-resolution angle deltas accumulate into movement',
+      PosAfter > PosBefore);
+
+    // Registered custom-painted scroller receives normalized pixel delta.
+    ScrollRouter.RegisterCustomScroller(Paint, @Custom.Handle);
+    try
+      ScrollRouter.ResetAccumulators;
+      Pt := Paint.ClientToScreen(Point(20, 20));
+      if Assigned(QtWidgetSet) then
+        QtWidgetSet.InvalidateWidgetAtCache;
+      Hit := FindControlAtPosition(Pt, False);
+      AssertTrue('hit-test resolves paintbox graphic control',
+        Hit = Paint);
+      SendSyntheticQtWheel(SB, Pt, 0, -7);
+      AssertEquals('custom scroller called once', 1, Custom.Calls);
+      AssertEquals('custom scroller receives vertical pixel delta',
+        -7, Custom.LastY);
+    finally
+      ScrollRouter.UnregisterCustomScroller(Paint);
+    end;
+
+    // Unrelated point without a scroll target is not consumed.
+    AssertFalse('no scroll target returns unhandled',
+      ScrollRouter.RouteWheelToControl(nil, 0, -10));
+  finally
+    ScrollRouter.ResetAccumulators;
+    Custom.Free;
+    Host.Free;
+  end;
+  {$ENDIF}
+end;
+
+procedure TGoverlayGuiTests.TestRightStickScrollsFocusedSurface;
+var
+  Nav: TGamepadNavManager;
+  OrigEngine: TMangoHudEngine;
+  Card: TPanel;
+  SB: TScrollBox;
+  PosDown, i: Integer;
+begin
+  Nav := goverlayform.FGamepadNav;
+  OrigEngine := goverlayform.FMangoHudEngine;
+  try
+    Nav.ActiveWindowOverride := 1;
+    goverlayform.FMangoHudEnginePill.SetEngine(mheNext, True);
+    goverlayform.mangohudLabelClick(nil);
+    Application.ProcessMessages;
+    goverlayform.FMangoHudNextUi.ReloadThemes;
+    Application.ProcessMessages;
+
+    SB := goverlayform.FMangoHudNextUi.MuralScrollBox;
+    Card := goverlayform.FMangoHudNextUi.GetMuralCardPanel('horizontal-clean');
+    AssertTrue('Mural card resolves for right-stick scroll test', Assigned(Card));
+    AssertTrue('Mural has vertical scroll range',
+      SB.VertScrollBar.Range > SB.VertScrollBar.Page);
+
+    SB.VertScrollBar.Position := 0;
+    Nav.FocusControlExplicit(Card);
+    Nav.HandleRightStick(0, 0);
+    for i := 1 to 6 do
+      Nav.HandleRightStick(0, 0.8);
+    Application.ProcessMessages;
+    AssertTrue('Right Stick down scrolls focused scrollable surface',
+      SB.VertScrollBar.Position > 0);
+    AssertTrue('FocusRing remains in spatial mode while scrolling',
+      Nav.FocusRing.Visible);
+
+    PosDown := SB.VertScrollBar.Position;
+    for i := 1 to 3 do
+      Nav.HandleRightStick(0, -0.8);
+    Application.ProcessMessages;
+    AssertTrue('Right Stick up scrolls back',
+      SB.VertScrollBar.Position < PosDown);
+    AssertTrue('Hint bar advertises Right Stick Scroll',
+      Pos('Scroll', Nav.HintBar.HintText) > 0);
+    AssertFalse('Hint bar no longer advertises virtual mouse',
+      Pos('Mouse', Nav.HintBar.HintText) > 0);
+
+    // Fallback: with no focused control (e.g. focus on sidebar), Right Stick
+    // scrolls the primary visible scrollable surface of the active tab.
+    SB.VertScrollBar.Position := 0;
+    Nav.FocusControlExplicit(nil);
+    Nav.HandleRightStick(0, 0);
+    for i := 1 to 4 do
+      Nav.HandleRightStick(0, 0.8);
+    Application.ProcessMessages;
+    AssertTrue('Right Stick scrolls primary tab surface without focused control',
+      SB.VertScrollBar.Position > 0);
+  finally
+    Nav.HandleRightStick(0, 0);
+    Nav.ActiveWindowOverride := -1;
+    Nav.NotifyRealMouseMove;
+    goverlayform.FMangoHudEnginePill.SetEngine(OrigEngine, True);
+    goverlayform.gamesLabelClick(nil);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestHintPillFloatingClickThroughAndDockAvoidance;
+var
+  Nav: TGamepadNavManager;
+  Bar: TGamepadHintBar;
+  Panel: TPanel;
+  Dock: TPanel;
+  ClientHBefore: Integer;
+  DockTL, DockBR: TPoint;
+  DockRect, PillRect: TRect;
+  Hit: TControl;
+  Pt: TPoint;
+  LongText: string;
+begin
+  Nav := goverlayform.FGamepadNav;
+  AssertTrue('FGamepadNav assigned', Assigned(Nav));
+  Bar := Nav.HintBar;
+  Panel := Bar.Panel;
+  try
+    Nav.ActiveWindowOverride := 1;
+    goverlayform.mangohudLabelClick(nil);
+    Application.ProcessMessages;
+    Nav.HandleAction(gaDown);
+    Application.ProcessMessages;
+
+    AssertTrue('Hint pill visible after gamepad input', Bar.Visible);
+    AssertTrue('Hint pill is not aligned in form layout',
+      Panel.Align = alNone);
+    AssertTrue('Hint pill parent is main form', Panel.Parent = goverlayform);
+    AssertTrue('Hint pill parsed icon/label items', Bar.HintItemCount >= 4);
+    Panel.Repaint;
+    Application.ProcessMessages;
+
+    // Click-through in Qt: panel widget ignores pointer events.
+    AssertTrue('Hint pill panel handle allocated', Panel.HandleAllocated);
+    AssertTrue('Hint pill panel has Qt transparent-for-mouse attribute',
+      QWidget_testAttribute(TQtWidget(Panel.Handle).Widget,
+        QtWA_TransparentForMouseEvents));
+
+    Pt := Panel.ClientToScreen(Point(Panel.Width div 2, Panel.Height div 2));
+    if Assigned(QtWidgetSet) then
+      QtWidgetSet.InvalidateWidgetAtCache;
+    Hit := FindControlAtPosition(Pt, False);
+    AssertTrue('Hit test over hint pill resolves underlying control',
+      Assigned(Hit) and (Hit <> Panel) and (Hit <> Bar.LabelControl));
+
+    // Showing/hiding the pill does not reserve or alter content layout height.
+    ClientHBefore := goverlayform.goverlayPanel.ClientHeight;
+    Bar.Hide;
+    Application.ProcessMessages;
+    AssertEquals('Hiding hint pill does not change content height',
+      ClientHBefore, goverlayform.goverlayPanel.ClientHeight);
+    Bar.ShowHints(
+      '[A] Select   [B] Back   [LB/RB] Sub-tabs   [X] Toggle   [Start] Save   [RS] Scroll');
+    Application.ProcessMessages;
+    AssertEquals('Showing hint pill does not change content height',
+      ClientHBefore, goverlayform.goverlayPanel.ClientHeight);
+
+    // Long hint text must still avoid the floating action dock and stay in bounds.
+    AssertTrue('Floating dock visible on MangoHud', goverlayform.FFADock.Visible);
+    LongText := StringOfChar('W', 240);
+    Bar.ShowHints(LongText);
+    Application.ProcessMessages;
+    Dock := goverlayform.FFADock.ContainerPanel;
+    AssertTrue('Dock container assigned', Assigned(Dock));
+    DockTL := goverlayform.ScreenToClient(Dock.ClientToScreen(Point(0, 0)));
+    DockBR := goverlayform.ScreenToClient(
+      Dock.ClientToScreen(Point(Dock.Width, Dock.Height)));
+    DockRect := Rect(DockTL.X, DockTL.Y, DockBR.X, DockBR.Y);
+    PillRect := Rect(Panel.Left, Panel.Top,
+      Panel.Left + Panel.Width, Panel.Top + Panel.Height);
+    AssertFalse('Hint pill avoids overlapping floating action dock',
+      IntersectRect(PillRect, PillRect, DockRect));
+    AssertTrue('Hint pill stays horizontally within form',
+      (Panel.Left >= 0) and (Panel.Left + Panel.Width <= goverlayform.ClientWidth));
+    AssertTrue('Hint pill stays vertically within form',
+      (Panel.Top >= 0) and (Panel.Top + Panel.Height <= goverlayform.ClientHeight));
+    AssertTrue('Hint pill stays compact (not full-width bar)',
+      Panel.Width < goverlayform.ClientWidth - 16);
+
+    Nav.NotifyContextChanged;
+    Application.ProcessMessages;
+  finally
+    Nav.ActiveWindowOverride := -1;
+    Nav.NotifyRealMouseMove;
+    Bar.Hide;
   end;
 end;
 

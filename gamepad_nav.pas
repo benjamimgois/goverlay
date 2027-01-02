@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, ExtCtrls, StdCtrls, Buttons,
-  ComCtrls, Spin, Menus, LCLType, LCLIntf, Types, dynlibs, Math, Process,
+  ComCtrls, Spin, Menus, LCLType, LCLIntf, Types, Math, Process,
   gamepad_input;
 
 const
@@ -14,6 +14,18 @@ const
   GAMEPAD_FOCUS_COLOR_EDIT = $0000A5FF; // Amber RGB(255, 165, 0) in BGR
   GAMEPAD_RING_THICKNESS   = 3;
   GAMEPAD_RSTICK_DEADZONE  = 0.25;
+  GAMEPAD_RSTICK_SCROLL_MIN_PX = 1.0;
+  GAMEPAD_RSTICK_SCROLL_MAX_PX = 16.0;
+
+  GAMEPAD_HINT_HEIGHT        = 30;
+  GAMEPAD_HINT_PAD_X         = 14;
+  GAMEPAD_HINT_PAD_Y         = 6;
+  GAMEPAD_HINT_BOTTOM_MARGIN = 14;
+  GAMEPAD_HINT_SIDE_MARGIN   = 16;
+  GAMEPAD_HINT_DOCK_GAP      = 8;
+  GAMEPAD_HINT_MIN_WIDTH     = 80;
+  GAMEPAD_HINT_ITEM_GAP      = 16;
+  GAMEPAD_HINT_GLYPH_GAP     = 6;
 
 type
   { TGamepadControlRef - holds a control and drops it when the control is freed }
@@ -99,14 +111,29 @@ type
     property TargetRect: TRect read FTargetRect;
   end;
 
+  TGamepadHintItem = record
+    Token: string;
+    LabelText: string;
+  end;
+
   { TGamepadHintBar }
   TGamepadHintBar = class
   private
     FPanel: TPanel;
     FLabel: TLabel;
+    FParentForm: TForm;
+    FMeasureBmp: TBitmap;
     FIsDark: Boolean;
+    FHintText: string;
+    FItems: array of TGamepadHintItem;
     function GetVisible: Boolean;
     function GetHintText: string;
+    function GetHintItemCount: Integer;
+    procedure PaintPill(Sender: TObject);
+    procedure FormResizeHandler(Sender: TObject);
+    procedure ParseHintText(const AText: string);
+    procedure UpdateLayout(const AText: string);
+    procedure ApplyClickThrough;
   public
     constructor Create(AParentForm: TForm);
     destructor Destroy; override;
@@ -114,52 +141,13 @@ type
     procedure ShowHints(const AText: string);
     procedure Hide;
     procedure ApplyTheme(AIsDark: Boolean);
+    procedure Reposition;
 
     property Visible: Boolean read GetVisible;
     property HintText: string read GetHintText;
+    property HintItemCount: Integer read GetHintItemCount;
     property Panel: TPanel read FPanel;
-  end;
-
-  TXOpenDisplayFunc = function(display_name: PChar): Pointer; cdecl;
-  TXCloseDisplayFunc = function(display: Pointer): LongInt; cdecl;
-  TXFlushFunc = function(display: Pointer): LongInt; cdecl;
-  TXTestFakeRelativeMotionEventFunc = function(display: Pointer; x, y: LongInt; delay: LongWord): LongInt; cdecl;
-  TXTestFakeButtonEventFunc = function(display: Pointer; button: LongWord; is_press: LongInt; delay: LongWord): LongInt; cdecl;
-
-  { TGamepadVirtualMouse }
-  TGamepadVirtualMouse = class
-  private
-    FX11Lib: TLibHandle;
-    FXtstLib: TLibHandle;
-    FXDisplay: Pointer;
-    FXTestReady: Boolean;
-    FXTestChecked: Boolean;
-    FXOpenDisplay: TXOpenDisplayFunc;
-    FXCloseDisplay: TXCloseDisplayFunc;
-    FXFlush: TXFlushFunc;
-    FXTestFakeRelativeMotionEvent: TXTestFakeRelativeMotionEventFunc;
-    FXTestFakeButtonEvent: TXTestFakeButtonEventFunc;
-
-    FFallbackCursor: TShape;
-    FVirtualPos: TPoint;
-    FHasVirtualPos: Boolean;
-
-    procedure EnsureXTestLoaded;
-    procedure EnsureFallbackPos(AActiveForm: TCustomForm);
-    procedure UpdateFallbackCursorVisual(AActiveForm: TCustomForm; AShow: Boolean);
-    procedure DispatchFallbackClick(AActiveForm: TCustomForm; ARightClick: Boolean);
-  public
-    constructor Create;
-    destructor Destroy; override;
-
-    procedure MoveBy(ARightX, ARightY: Single; AActiveForm: TCustomForm);
-    procedure ClickLeft(AActiveForm: TCustomForm);
-    procedure ClickRight(AActiveForm: TCustomForm);
-    procedure HidePointer;
-    function OwnsControl(ACtrl: TControl): Boolean;
-
-    property VirtualPos: TPoint read FVirtualPos;
-    property XTestReady: Boolean read FXTestReady;
+    property LabelControl: TLabel read FLabel;
   end;
 
   { TGamepadNavManager }
@@ -172,8 +160,10 @@ type
     FVirtualFocusProvider: TGamepadFocusProvider;
     FVirtualFocusKey: string;
     FEditMode: Boolean;
-    FVirtualMouseActive: Boolean;
     FGamepadActive: Boolean;
+    FRightStickAccumX: Single;
+    FRightStickAccumY: Single;
+    FRightStickScrolling: Boolean;
     FActiveWindowOverride: Integer; // -1: auto, 0: force inactive, 1: force active
     FApplicationActiveOverride: Integer; // -1: auto, 0: force inactive, 1: force active
     FSimulateNoActiveFormForTest: Boolean;
@@ -182,7 +172,6 @@ type
 
     FFocusRing: TGamepadFocusRing;
     FHintBar: TGamepadHintBar;
-    FVirtualMouse: TGamepadVirtualMouse;
 
     procedure SetEnabled(AValue: Boolean);
     function GetFocusedControl: TControl;
@@ -222,6 +211,7 @@ type
     procedure TriggerSteamOSVirtualKeyboard;
     procedure RefreshFocusVisuals;
     procedure UpdateHintBarText;
+    procedure ResetRightStickScroll;
   public
     constructor Create(AMainForm: TForm);
     destructor Destroy; override;
@@ -251,7 +241,6 @@ type
     property FocusedVirtualTarget: TGamepadVirtualTarget read GetFocusedVirtualTarget;
     property FocusedVirtualTargetKey: string read GetFocusedVirtualTargetKey;
     property EditMode: Boolean read FEditMode;
-    property VirtualMouseActive: Boolean read FVirtualMouseActive;
     property GamepadActive: Boolean read FGamepadActive;
     property FocusRing: TGamepadFocusRing read FFocusRing;
     property HintBar: TGamepadHintBar read FHintBar;
@@ -268,7 +257,13 @@ function IsApplicationWindowActive(AApplicationActive, AHasActiveForm,
 implementation
 
 uses
-  overlayunit, toggle_switch, systemdetector;
+  overlayunit, toggle_switch, systemdetector, scroll_router,
+  {$IFDEF LCLqt6}
+  qt6, qtobjects, qtwidgets
+  {$ELSE}
+  qt5, qtobjects, qtwidgets
+  {$ENDIF}
+  ;
 
 type
   TControlCrack = class(TControl);
@@ -574,33 +569,170 @@ end;
 
 { TGamepadHintBar }
 
+function HintFillColor(AIsDark: Boolean): TColor;
+begin
+  if AIsDark then
+    Result := RGBToColor(24, 30, 42)
+  else
+    Result := RGBToColor(245, 247, 250);
+end;
+
+function HintBorderColor(AIsDark: Boolean): TColor;
+begin
+  if AIsDark then
+    Result := RGBToColor(46, 58, 80)
+  else
+    Result := RGBToColor(180, 190, 206);
+end;
+
+function HintTextColor(AIsDark: Boolean): TColor;
+begin
+  if AIsDark then
+    Result := $00E8E8E8
+  else
+    Result := $00202020;
+end;
+
+function HintBadgeFillColor: TColor;
+begin
+  Result := RGBToColor(40, 44, 52);
+end;
+
+function HintBadgeBorderColor: TColor;
+begin
+  Result := RGBToColor(86, 92, 104);
+end;
+
+function HintBadgeTextColor: TColor;
+begin
+  Result := RGBToColor(234, 236, 240);
+end;
+
+function HintButtonLetterColor(const ALetter: string): TColor;
+begin
+  if ALetter = 'A' then
+    Result := RGBToColor(112, 206, 86)
+  else if ALetter = 'B' then
+    Result := RGBToColor(230, 86, 78)
+  else if ALetter = 'X' then
+    Result := RGBToColor(72, 164, 240)
+  else if ALetter = 'Y' then
+    Result := RGBToColor(240, 190, 62)
+  else
+    Result := HintBadgeTextColor;
+end;
+
+function TokenPartCount(const AToken: string): Integer;
+var
+  i: Integer;
+begin
+  Result := 1;
+  for i := 1 to Length(AToken) do
+    if AToken[i] = '/' then
+      Inc(Result);
+end;
+
+function TokenPartAt(const AToken: string; AIndex: Integer): string;
+var
+  i, Part: Integer;
+  StartPos: Integer;
+begin
+  Part := 1;
+  StartPos := 1;
+  for i := 1 to Length(AToken) do
+  begin
+    if AToken[i] = '/' then
+    begin
+      if Part = AIndex then
+        Exit(Trim(Copy(AToken, StartPos, i - StartPos)));
+      Inc(Part);
+      StartPos := i + 1;
+    end;
+  end;
+  if Part = AIndex then
+    Result := Trim(Copy(AToken, StartPos, Length(AToken) - StartPos + 1))
+  else
+    Result := '';
+end;
+
+function GlyphPartWidth(const AGlyph: string): Integer;
+begin
+  if (AGlyph = 'D-Pad') or (AGlyph = 'Start') or (AGlyph = 'Left') or
+     (AGlyph = 'Right') or (AGlyph = 'RS') or (AGlyph = 'R3') or
+     (AGlyph = 'L') or (AGlyph = 'R') then
+    Exit(18);
+  if (AGlyph = 'LB') or (AGlyph = 'RB') or (AGlyph = 'LT') or (AGlyph = 'RT') then
+    Exit(24);
+  if Length(AGlyph) = 1 then
+    Exit(18);
+  Result := Max(18, Length(AGlyph) * 7 + 8);
+end;
+
+function TokenGlyphWidth(const AToken: string): Integer;
+var
+  i, Count: Integer;
+begin
+  Count := TokenPartCount(AToken);
+  Result := 0;
+  for i := 1 to Count do
+  begin
+    Inc(Result, GlyphPartWidth(TokenPartAt(AToken, i)));
+    if i < Count then
+      Inc(Result, 2);
+  end;
+end;
+
 constructor TGamepadHintBar.Create(AParentForm: TForm);
 begin
   inherited Create;
+  FParentForm := AParentForm;
   FIsDark := True;
+  FHintText := '';
+  SetLength(FItems, 0);
+
+  // Floating pill overlay: never participates in the form layout, so showing
+  // or hiding it cannot shift or cover the content area as a full-width bar.
   FPanel := TPanel.Create(AParentForm);
   FPanel.Parent := AParentForm;
-  FPanel.Align := alBottom;
-  FPanel.Height := 28;
+  FPanel.Align := alNone;
   FPanel.BevelOuter := bvNone;
+  FPanel.BevelInner := bvNone;
+  FPanel.BorderStyle := bsNone;
   FPanel.ParentBackground := False;
   FPanel.ParentColor := False;
   FPanel.Caption := '';
   FPanel.Visible := False;
+  FPanel.OnPaint := @PaintPill;
 
+  // Hidden text holder kept for compatibility; glyphs + labels are painted
+  // directly into the pill canvas so button badges render like Steam Deck.
   FLabel := TLabel.Create(FPanel);
   FLabel.Parent := FPanel;
-  FLabel.Align := alClient;
+  FLabel.Align := alNone;
+  FLabel.AutoSize := False;
   FLabel.Alignment := taCenter;
   FLabel.Layout := tlCenter;
+  FLabel.Font.Name := 'Noto Sans';
   FLabel.Font.Size := 8;
-  FLabel.Font.Style := [fsBold];
+  FLabel.Font.Style := [];
   FLabel.ShowAccelChar := False;
+  FLabel.Transparent := True;
+  FLabel.Visible := False;
+
+  FMeasureBmp := TBitmap.Create;
+  FPanel.SetBounds(0, 0, 120, GAMEPAD_HINT_HEIGHT);
+  FLabel.SetBounds(GAMEPAD_HINT_PAD_X, 0, 92, GAMEPAD_HINT_HEIGHT);
+
+  if Assigned(FParentForm) then
+    FParentForm.AddHandlerOnResize(@FormResizeHandler);
   ApplyTheme(True);
 end;
 
 destructor TGamepadHintBar.Destroy;
 begin
+  if Assigned(FParentForm) then
+    FParentForm.RemoveHandlerOnResize(@FormResizeHandler);
+  FreeAndNil(FMeasureBmp);
   FPanel.Free;
   inherited Destroy;
 end;
@@ -608,28 +740,466 @@ end;
 procedure TGamepadHintBar.ApplyTheme(AIsDark: Boolean);
 begin
   FIsDark := AIsDark;
-  if AIsDark then
+  FPanel.Color := HintFillColor(AIsDark);
+  FLabel.Font.Color := HintTextColor(AIsDark);
+  FPanel.Invalidate;
+end;
+
+procedure TGamepadHintBar.ParseHintText(const AText: string);
+var
+  Idx, L, EndBracket, LabelStart, NextStart, Count: Integer;
+  Token, LabelText: string;
+
+  procedure AddItem(const AToken, ALabel: string);
   begin
-    FPanel.Color := $00231712;
-    FLabel.Font.Color := $00E8E8E8;
-  end
-  else
-  begin
-    FPanel.Color := $00E8E8E8;
-    FLabel.Font.Color := $00202020;
+    if Length(FItems) <= Count then
+      SetLength(FItems, Count + 8);
+    FItems[Count].Token := AToken;
+    FItems[Count].LabelText := ALabel;
+    Inc(Count);
   end;
+
+begin
+  SetLength(FItems, 0);
+  Count := 0;
+  L := Length(AText);
+  Idx := 1;
+  while Idx <= L do
+  begin
+    while (Idx <= L) and (AText[Idx] = ' ') do
+      Inc(Idx);
+    if Idx > L then
+      Break;
+    if AText[Idx] = '[' then
+    begin
+      EndBracket := Idx + 1;
+      while (EndBracket <= L) and (AText[EndBracket] <> ']') do
+        Inc(EndBracket);
+      if EndBracket <= L then
+      begin
+        Token := Trim(Copy(AText, Idx + 1, EndBracket - Idx - 1));
+        LabelStart := EndBracket + 1;
+        NextStart := LabelStart;
+        while (NextStart <= L) and (AText[NextStart] <> '[') do
+          Inc(NextStart);
+        LabelText := Trim(Copy(AText, LabelStart, NextStart - LabelStart));
+        AddItem(Token, LabelText);
+        Idx := NextStart;
+      end
+      else
+      begin
+        AddItem('', Trim(Copy(AText, Idx, L - Idx + 1)));
+        Break;
+      end;
+    end
+    else
+    begin
+      NextStart := Idx;
+      while (NextStart <= L) and (AText[NextStart] <> '[') do
+        Inc(NextStart);
+      LabelText := Trim(Copy(AText, Idx, NextStart - Idx));
+      if LabelText <> '' then
+        AddItem('', LabelText);
+      Idx := NextStart;
+    end;
+  end;
+  SetLength(FItems, Count);
+end;
+
+procedure TGamepadHintBar.PaintPill(Sender: TObject);
+var
+  R: TRect;
+  Corner, X, CY, i, PartIdx, PartCount, TW, TH: Integer;
+  C: TCanvas;
+  Item: TGamepadHintItem;
+  Part: string;
+  Pts: array[0..2] of TPoint;
+
+  procedure DrawCircleBadge(AX, ACenterY: Integer; const AText: string;
+    AColor: TColor; ADiameter: Integer);
+  var
+    Rad, TextW, TextH: Integer;
+  begin
+    Rad := ADiameter div 2;
+    C.Brush.Style := bsSolid;
+    C.Brush.Color := HintBadgeFillColor;
+    C.Pen.Style := psSolid;
+    C.Pen.Width := 1;
+    C.Pen.Color := HintBadgeBorderColor;
+    C.Ellipse(AX, ACenterY - Rad, AX + ADiameter, ACenterY + Rad);
+    if AText <> '' then
+    begin
+      C.Font.Name := 'Noto Sans';
+      if Length(AText) > 1 then
+        C.Font.Size := 6
+      else
+        C.Font.Size := 7;
+      C.Font.Style := [fsBold];
+      C.Font.Color := AColor;
+      C.Brush.Style := bsClear;
+      TextW := C.TextWidth(AText);
+      TextH := C.TextHeight(AText);
+      C.TextOut(AX + (ADiameter - TextW) div 2,
+        ACenterY - TextH div 2, AText);
+    end;
+  end;
+
+  procedure DrawRectBadge(AX, ACenterY: Integer; const AText: string;
+    ABadgeW, ABadgeH: Integer; AColor: TColor);
+  var
+    BadgeRect: TRect;
+    TextW, TextH: Integer;
+  begin
+    BadgeRect := Rect(AX, ACenterY - ABadgeH div 2,
+      AX + ABadgeW, ACenterY + ABadgeH div 2 + 1);
+    C.Brush.Style := bsSolid;
+    C.Brush.Color := HintBadgeFillColor;
+    C.Pen.Style := psSolid;
+    C.Pen.Width := 1;
+    C.Pen.Color := HintBadgeBorderColor;
+    C.RoundRect(BadgeRect, 8, 8);
+    if AText <> '' then
+    begin
+      C.Font.Name := 'Noto Sans';
+      C.Font.Size := 6;
+      C.Font.Style := [fsBold];
+      C.Font.Color := AColor;
+      C.Brush.Style := bsClear;
+      TextW := C.TextWidth(AText);
+      TextH := C.TextHeight(AText);
+      C.TextOut(AX + (ABadgeW - TextW) div 2,
+        ACenterY - TextH div 2, AText);
+    end;
+  end;
+
+  procedure DrawDpadGlyph(AX, ACenterY: Integer);
+  var
+    CX, CY: Integer;
+  begin
+    CX := AX + 9;
+    CY := ACenterY;
+    C.Brush.Style := bsSolid;
+    C.Brush.Color := HintBadgeTextColor;
+    C.Pen.Style := psClear;
+    C.FillRect(Rect(CX - 2, CY - 9, CX + 3, CY + 9));
+    C.FillRect(Rect(CX - 9, CY - 2, CX + 9, CY + 3));
+  end;
+
+  procedure DrawArrowGlyph(AX, ACenterY: Integer; ALeft: Boolean);
+  var
+    CX, CY: Integer;
+  begin
+    DrawCircleBadge(AX, ACenterY, '', HintBadgeTextColor, 18);
+    CX := AX + 9;
+    CY := ACenterY;
+    C.Brush.Style := bsSolid;
+    C.Brush.Color := HintBadgeTextColor;
+    C.Pen.Style := psClear;
+    if ALeft then
+    begin
+      Pts[0] := Point(CX + 3, CY - 4);
+      Pts[1] := Point(CX + 3, CY + 4);
+      Pts[2] := Point(CX - 4, CY);
+    end
+    else
+    begin
+      Pts[0] := Point(CX - 3, CY - 4);
+      Pts[1] := Point(CX - 3, CY + 4);
+      Pts[2] := Point(CX + 4, CY);
+    end;
+    C.Polygon(Pts);
+  end;
+
+  procedure DrawStartGlyph(AX, ACenterY: Integer);
+  var
+    CX, CY, k: Integer;
+  begin
+    DrawCircleBadge(AX, ACenterY, '', HintBadgeTextColor, 18);
+    CX := AX + 9;
+    CY := ACenterY;
+    C.Brush.Style := bsSolid;
+    C.Brush.Color := HintBadgeTextColor;
+    C.Pen.Style := psClear;
+    for k := -1 to 1 do
+      C.FillRect(Rect(CX - 5, CY + k * 4 - 1, CX + 5, CY + k * 4 + 1));
+  end;
+
+  procedure DrawGlyphPart(const AGlyph: string; AX, ACenterY: Integer);
+  var
+    G: string;
+    BadgeW: Integer;
+  begin
+    G := AGlyph;
+    if G = '' then
+      Exit;
+    if Length(G) = 1 then
+    begin
+      case UpCase(G[1]) of
+        'A', 'B', 'X', 'Y':
+          begin
+            DrawCircleBadge(AX, ACenterY, G, HintButtonLetterColor(G), 18);
+            Exit;
+          end;
+        'L', 'R':
+          begin
+            DrawCircleBadge(AX, ACenterY, G, HintBadgeTextColor, 18);
+            Exit;
+          end;
+      end;
+    end;
+    if G = 'D-Pad' then
+    begin
+      DrawDpadGlyph(AX, ACenterY);
+      Exit;
+    end;
+    if G = 'Start' then
+    begin
+      DrawStartGlyph(AX, ACenterY);
+      Exit;
+    end;
+    if G = 'Left' then
+    begin
+      DrawArrowGlyph(AX, ACenterY, True);
+      Exit;
+    end;
+    if G = 'Right' then
+    begin
+      DrawArrowGlyph(AX, ACenterY, False);
+      Exit;
+    end;
+    if (G = 'LB') or (G = 'RB') or (G = 'LT') or (G = 'RT') then
+    begin
+      DrawRectBadge(AX, ACenterY, G, 24, 17, HintBadgeTextColor);
+      Exit;
+    end;
+    if (G = 'RS') or (G = 'R3') then
+    begin
+      DrawCircleBadge(AX, ACenterY, G, HintBadgeTextColor, 20);
+      Exit;
+    end;
+    BadgeW := Max(20, Length(G) * 7 + 10);
+    DrawRectBadge(AX, ACenterY, G, BadgeW, 17, HintBadgeTextColor);
+  end;
+
+  procedure DrawToken(const AToken: string; AX, ACenterY: Integer);
+  var
+    PartIndex, Parts, CurX: Integer;
+  begin
+    Parts := TokenPartCount(AToken);
+    CurX := AX;
+    for PartIndex := 1 to Parts do
+    begin
+      Part := TokenPartAt(AToken, PartIndex);
+      if Part = '' then
+        Continue;
+      DrawGlyphPart(Part, CurX, ACenterY);
+      Inc(CurX, GlyphPartWidth(Part));
+      if PartIndex < Parts then
+        Inc(CurX, 2);
+    end;
+  end;
+
+begin
+  if (not Assigned(FPanel)) or (FPanel.Width <= 0) or (FPanel.Height <= 0) then
+    Exit;
+  C := FPanel.Canvas;
+  {$IFDEF LCLqt6}
+  if C.Handle <> 0 then
+    TQtDeviceContext(C.Handle).setRenderHint(QPainterAntialiasing, True);
+  {$ENDIF}
+
+  R := Rect(1, 1, FPanel.Width - 1, FPanel.Height - 1);
+  Corner := Min(FPanel.Height, 20);
+  C.Brush.Style := bsSolid;
+  C.Brush.Color := HintFillColor(FIsDark);
+  C.Pen.Style := psSolid;
+  C.Pen.Color := HintBorderColor(FIsDark);
+  C.Pen.Width := 1;
+  C.RoundRect(R, Corner, Corner);
+
+  X := GAMEPAD_HINT_PAD_X;
+  CY := FPanel.Height div 2;
+  for i := 0 to High(FItems) do
+  begin
+    Item := FItems[i];
+    if Item.Token <> '' then
+    begin
+      DrawToken(Item.Token, X, CY);
+      if Item.LabelText <> '' then
+        Inc(X, TokenGlyphWidth(Item.Token) + GAMEPAD_HINT_GLYPH_GAP)
+      else
+        Inc(X, TokenGlyphWidth(Item.Token));
+    end;
+    if Item.LabelText <> '' then
+    begin
+      C.Font.Name := 'Noto Sans';
+      C.Font.Size := 8;
+      C.Font.Style := [];
+      C.Font.Color := HintTextColor(FIsDark);
+      C.Brush.Style := bsClear;
+      TW := C.TextWidth(Item.LabelText);
+      TH := C.TextHeight(Item.LabelText);
+      C.TextOut(X, CY - TH div 2, Item.LabelText);
+      Inc(X, TW);
+    end;
+    if i < High(FItems) then
+      Inc(X, GAMEPAD_HINT_ITEM_GAP);
+  end;
+end;
+
+procedure TGamepadHintBar.ApplyClickThrough;
+{$IFDEF LCLqt6}
+var
+  SS: WideString;
+{$ENDIF}
+begin
+  if not Assigned(FPanel) then
+    Exit;
+  {$IFDEF LCLqt6}
+  if not FPanel.HandleAllocated then
+    FPanel.HandleNeeded;
+  if FPanel.HandleAllocated then
+  begin
+    QWidget_setAttribute(TQtWidget(FPanel.Handle).Widget,
+      QtWA_TranslucentBackground, True);
+    QWidget_setAttribute(TQtWidget(FPanel.Handle).Widget,
+      QtWA_TransparentForMouseEvents, True);
+    QFrame_setFrameStyle(QFrameH(TQtWidget(FPanel.Handle).Widget), 0);
+    SS := 'QFrame, QWidget { border: none; background: transparent; }';
+    QWidget_setStyleSheet(TQtWidget(FPanel.Handle).Widget, @SS);
+  end;
+  {$ENDIF}
+end;
+
+procedure TGamepadHintBar.UpdateLayout(const AText: string);
+var
+  TextH, PillW, PillH, MaxW, TotalW, ItemW, i: Integer;
+begin
+  if (not Assigned(FPanel)) or (not Assigned(FLabel)) or
+     (not Assigned(FParentForm)) then
+    Exit;
+  FHintText := AText;
+  FLabel.Caption := AText;
+  ParseHintText(AText);
+
+  FMeasureBmp.Canvas.Font.Name := 'Noto Sans';
+  FMeasureBmp.Canvas.Font.Size := 8;
+  FMeasureBmp.Canvas.Font.Style := [];
+  FMeasureBmp.Canvas.Font.Color := HintTextColor(FIsDark);
+  TextH := FMeasureBmp.Canvas.TextHeight('Ag');
+  if TextH <= 0 then
+    TextH := 14;
+
+  TotalW := 0;
+  for i := 0 to High(FItems) do
+  begin
+    ItemW := 0;
+    if FItems[i].Token <> '' then
+      Inc(ItemW, TokenGlyphWidth(FItems[i].Token));
+    if FItems[i].LabelText <> '' then
+    begin
+      if ItemW > 0 then
+        Inc(ItemW, GAMEPAD_HINT_GLYPH_GAP);
+      Inc(ItemW, FMeasureBmp.Canvas.TextWidth(FItems[i].LabelText));
+    end;
+    Inc(TotalW, ItemW);
+    if i < High(FItems) then
+      Inc(TotalW, GAMEPAD_HINT_ITEM_GAP);
+  end;
+
+  PillW := Max(GAMEPAD_HINT_MIN_WIDTH, TotalW + 2 * GAMEPAD_HINT_PAD_X);
+  PillH := Max(GAMEPAD_HINT_HEIGHT, TextH + 2 * GAMEPAD_HINT_PAD_Y);
+  MaxW := Max(GAMEPAD_HINT_MIN_WIDTH,
+    FParentForm.ClientWidth - 2 * GAMEPAD_HINT_SIDE_MARGIN);
+  if PillW > MaxW then
+    PillW := MaxW;
+
+  FPanel.Width := PillW;
+  FPanel.Height := PillH;
+  FLabel.SetBounds(GAMEPAD_HINT_PAD_X,
+    Max(0, (PillH - TextH) div 2),
+    Max(1, PillW - 2 * GAMEPAD_HINT_PAD_X), TextH);
+end;
+
+procedure TGamepadHintBar.Reposition;
+var
+  PW, PH, Left, Top, MaxLeft, NewLeft, NewTop: Integer;
+  Dock: TPanel;
+  DockTL, DockBR: TPoint;
+  DockRect, PillRect: TRect;
+  GF: Tgoverlayform;
+begin
+  if (not Assigned(FPanel)) or (not Assigned(FParentForm)) then
+    Exit;
+  PW := FPanel.Width;
+  PH := FPanel.Height;
+  Left := Max(GAMEPAD_HINT_SIDE_MARGIN,
+    (FParentForm.ClientWidth - PW) div 2);
+  Top := Max(GAMEPAD_HINT_SIDE_MARGIN,
+    FParentForm.ClientHeight - PH - GAMEPAD_HINT_BOTTOM_MARGIN);
+
+  // Keep the hint pill clear of the floating action dock (bottom-right).
+  if (FParentForm is Tgoverlayform) then
+  begin
+    GF := Tgoverlayform(FParentForm);
+    if Assigned(GF.FFADock) and GF.FFADock.Visible then
+    begin
+      Dock := GF.FFADock.ContainerPanel;
+      if Assigned(Dock) then
+      begin
+        DockTL := FParentForm.ScreenToClient(Dock.ClientToScreen(Point(0, 0)));
+        DockBR := FParentForm.ScreenToClient(
+          Dock.ClientToScreen(Point(Dock.Width, Dock.Height)));
+        DockRect := Rect(DockTL.X, DockTL.Y, DockBR.X, DockBR.Y);
+        PillRect := Rect(Left, Top, Left + PW, Top + PH);
+        if IntersectRect(PillRect, PillRect, DockRect) then
+        begin
+          NewLeft := DockRect.Left - GAMEPAD_HINT_DOCK_GAP - PW;
+          if NewLeft >= GAMEPAD_HINT_SIDE_MARGIN then
+            Left := NewLeft
+          else
+          begin
+            NewTop := DockRect.Top - GAMEPAD_HINT_DOCK_GAP - PH;
+            if NewTop >= GAMEPAD_HINT_SIDE_MARGIN then
+              Top := NewTop;
+          end;
+        end;
+      end;
+    end;
+  end;
+
+  MaxLeft := Max(GAMEPAD_HINT_SIDE_MARGIN,
+    FParentForm.ClientWidth - PW - GAMEPAD_HINT_SIDE_MARGIN);
+  if Left > MaxLeft then
+    Left := MaxLeft;
+  if Left < GAMEPAD_HINT_SIDE_MARGIN then
+    Left := GAMEPAD_HINT_SIDE_MARGIN;
+  if Top < GAMEPAD_HINT_SIDE_MARGIN then
+    Top := GAMEPAD_HINT_SIDE_MARGIN;
+
+  FPanel.SetBounds(Left, Top, PW, PH);
+end;
+
+procedure TGamepadHintBar.FormResizeHandler(Sender: TObject);
+begin
+  if Visible then
+    Reposition;
 end;
 
 procedure TGamepadHintBar.ShowHints(const AText: string);
 begin
-  FLabel.Caption := AText;
+  UpdateLayout(AText);
+  Reposition;
+  ApplyClickThrough;
   if not FPanel.Visible then
     FPanel.Visible := True;
+  FPanel.BringToFront;
 end;
 
 procedure TGamepadHintBar.Hide;
 begin
-  FPanel.Visible := False;
+  if Assigned(FPanel) then
+    FPanel.Visible := False;
 end;
 
 function TGamepadHintBar.GetVisible: Boolean;
@@ -639,216 +1209,12 @@ end;
 
 function TGamepadHintBar.GetHintText: string;
 begin
-  if Assigned(FLabel) then
-    Result := FLabel.Caption
-  else
-    Result := '';
+  Result := FHintText;
 end;
 
-{ TGamepadVirtualMouse }
-
-constructor TGamepadVirtualMouse.Create;
+function TGamepadHintBar.GetHintItemCount: Integer;
 begin
-  inherited Create;
-  FX11Lib := NilHandle;
-  FXtstLib := NilHandle;
-  FXDisplay := nil;
-  FXTestReady := False;
-  FXTestChecked := False;
-  FFallbackCursor := nil;
-  FVirtualPos := Point(200, 200);
-  FHasVirtualPos := False;
-end;
-
-destructor TGamepadVirtualMouse.Destroy;
-begin
-  HidePointer;
-  FFallbackCursor.Free;
-  if (FXDisplay <> nil) and Assigned(FXCloseDisplay) then
-  begin
-    FXCloseDisplay(FXDisplay);
-    FXDisplay := nil;
-  end;
-  if FXtstLib <> NilHandle then
-  begin
-    UnloadLibrary(FXtstLib);
-    FXtstLib := NilHandle;
-  end;
-  if FX11Lib <> NilHandle then
-  begin
-    UnloadLibrary(FX11Lib);
-    FX11Lib := NilHandle;
-  end;
-  inherited Destroy;
-end;
-
-procedure TGamepadVirtualMouse.EnsureXTestLoaded;
-begin
-  if FXTestChecked then Exit;
-  FXTestChecked := True;
-  if (GetEnvironmentVariable('DISPLAY') = '') or (GetEnvironmentVariable('GOVERLAY_TEST') = '1') then
-    Exit;
-
-  FX11Lib := LoadLibrary('libX11.so.6');
-  FXtstLib := LoadLibrary('libXtst.so.6');
-  if (FX11Lib = NilHandle) or (FXtstLib = NilHandle) then
-    Exit;
-
-  Pointer(FXOpenDisplay) := GetProcedureAddress(FX11Lib, 'XOpenDisplay');
-  Pointer(FXCloseDisplay) := GetProcedureAddress(FX11Lib, 'XCloseDisplay');
-  Pointer(FXFlush) := GetProcedureAddress(FX11Lib, 'XFlush');
-  Pointer(FXTestFakeRelativeMotionEvent) := GetProcedureAddress(FXtstLib, 'XTestFakeRelativeMotionEvent');
-  Pointer(FXTestFakeButtonEvent) := GetProcedureAddress(FXtstLib, 'XTestFakeButtonEvent');
-
-  if Assigned(FXOpenDisplay) and Assigned(FXCloseDisplay) and Assigned(FXFlush) and
-     Assigned(FXTestFakeRelativeMotionEvent) and Assigned(FXTestFakeButtonEvent) then
-  begin
-    FXDisplay := FXOpenDisplay(nil);
-    FXTestReady := (FXDisplay <> nil);
-  end;
-end;
-
-procedure TGamepadVirtualMouse.EnsureFallbackPos(AActiveForm: TCustomForm);
-begin
-  if not Assigned(AActiveForm) then Exit;
-  if not FHasVirtualPos then
-  begin
-    FVirtualPos := Point(AActiveForm.ClientWidth div 2, AActiveForm.ClientHeight div 2);
-    FHasVirtualPos := True;
-  end;
-end;
-
-procedure TGamepadVirtualMouse.UpdateFallbackCursorVisual(AActiveForm: TCustomForm; AShow: Boolean);
-begin
-  if not AShow or not Assigned(AActiveForm) then
-  begin
-    if Assigned(FFallbackCursor) then
-      FFallbackCursor.Visible := False;
-    Exit;
-  end;
-
-  if not Assigned(FFallbackCursor) then
-  begin
-    FFallbackCursor := TShape.Create(nil);
-    FFallbackCursor.Shape := stCircle;
-    FFallbackCursor.Width := 10;
-    FFallbackCursor.Height := 10;
-    FFallbackCursor.Brush.Color := GAMEPAD_FOCUS_COLOR_NAV;
-    FFallbackCursor.Pen.Color := clWhite;
-    FFallbackCursor.Pen.Width := 2;
-    FFallbackCursor.Enabled := False;
-  end;
-
-  if FFallbackCursor.Parent <> AActiveForm then
-    FFallbackCursor.Parent := AActiveForm;
-  FFallbackCursor.SetBounds(FVirtualPos.X - 5, FVirtualPos.Y - 5, 10, 10);
-  FFallbackCursor.Visible := True;
-  FFallbackCursor.BringToFront;
-end;
-
-procedure TGamepadVirtualMouse.MoveBy(ARightX, ARightY: Single; AActiveForm: TCustomForm);
-var
-  Mag, Speed: Single;
-  DX, DY: Integer;
-begin
-  Mag := Sqrt(ARightX * ARightX + ARightY * ARightY);
-  if Mag < GAMEPAD_RSTICK_DEADZONE then
-    Exit;
-
-  Speed := 14.0 * Mag;
-  DX := Round((ARightX / Mag) * Speed);
-  DY := Round((ARightY / Mag) * Speed);
-  if (DX = 0) and (DY = 0) then
-    Exit;
-
-  EnsureXTestLoaded;
-  if FXTestReady and (FXDisplay <> nil) then
-  begin
-    FXTestFakeRelativeMotionEvent(FXDisplay, DX, DY, 0);
-    FXFlush(FXDisplay);
-    UpdateFallbackCursorVisual(AActiveForm, False);
-  end
-  else if Assigned(AActiveForm) then
-  begin
-    EnsureFallbackPos(AActiveForm);
-    FVirtualPos.X := EnsureRange(FVirtualPos.X + DX, 0, Max(1, AActiveForm.ClientWidth - 1));
-    FVirtualPos.Y := EnsureRange(FVirtualPos.Y + DY, 0, Max(1, AActiveForm.ClientHeight - 1));
-    UpdateFallbackCursorVisual(AActiveForm, True);
-  end;
-end;
-
-procedure TGamepadVirtualMouse.DispatchFallbackClick(AActiveForm: TCustomForm; ARightClick: Boolean);
-var
-  Target: TControl;
-  ScrPt, LocalPt: TPoint;
-begin
-  if not Assigned(AActiveForm) then Exit;
-  EnsureFallbackPos(AActiveForm);
-  Target := AActiveForm.ControlAtPos(FVirtualPos, [capfRecursive, capfOnlyClientAreas, capfAllowWinControls]);
-  if not Assigned(Target) then Exit;
-
-  if ARightClick then
-  begin
-    if Assigned(TControlCrack(Target).PopupMenu) then
-    begin
-      ScrPt := AActiveForm.ClientToScreen(FVirtualPos);
-      TControlCrack(Target).PopupMenu.Popup(ScrPt.X, ScrPt.Y);
-    end;
-  end
-  else
-  begin
-    if Target is TToggleSwitch then
-      TToggleSwitch(Target).Checked := not TToggleSwitch(Target).Checked
-    else if Target is TCheckBox then
-      TCheckBox(Target).Checked := not TCheckBox(Target).Checked
-    else if Target is TRadioButton then
-      TRadioButton(Target).Checked := True
-    else if Assigned(TControlCrack(Target).OnClick) then
-      TControlCrack(Target).OnClick(Target)
-    else
-    begin
-      LocalPt := Target.ScreenToClient(AActiveForm.ClientToScreen(FVirtualPos));
-      TControlCrack(Target).MouseDown(mbLeft, [], LocalPt.X, LocalPt.Y);
-      TControlCrack(Target).MouseUp(mbLeft, [], LocalPt.X, LocalPt.Y);
-    end;
-  end;
-end;
-
-procedure TGamepadVirtualMouse.ClickLeft(AActiveForm: TCustomForm);
-begin
-  EnsureXTestLoaded;
-  if FXTestReady and (FXDisplay <> nil) then
-  begin
-    FXTestFakeButtonEvent(FXDisplay, 1, 1, 0);
-    FXTestFakeButtonEvent(FXDisplay, 1, 0, 0);
-    FXFlush(FXDisplay);
-  end
-  else
-    DispatchFallbackClick(AActiveForm, False);
-end;
-
-procedure TGamepadVirtualMouse.ClickRight(AActiveForm: TCustomForm);
-begin
-  EnsureXTestLoaded;
-  if FXTestReady and (FXDisplay <> nil) then
-  begin
-    FXTestFakeButtonEvent(FXDisplay, 3, 1, 0);
-    FXTestFakeButtonEvent(FXDisplay, 3, 0, 0);
-    FXFlush(FXDisplay);
-  end
-  else
-    DispatchFallbackClick(AActiveForm, True);
-end;
-
-procedure TGamepadVirtualMouse.HidePointer;
-begin
-  if Assigned(FFallbackCursor) then
-    FFallbackCursor.Visible := False;
-end;
-
-function TGamepadVirtualMouse.OwnsControl(ACtrl: TControl): Boolean;
-begin
-  Result := Assigned(FFallbackCursor) and (ACtrl = FFallbackCursor);
+  Result := Length(FItems);
 end;
 
 { TGamepadNavManager }
@@ -863,8 +1229,10 @@ begin
   FVirtualFocusProvider := nil;
   FVirtualFocusKey := '';
   FEditMode := False;
-  FVirtualMouseActive := False;
   FGamepadActive := False;
+  FRightStickAccumX := 0;
+  FRightStickAccumY := 0;
+  FRightStickScrolling := False;
   FActiveWindowOverride := -1;
   FApplicationActiveOverride := -1;
   FSimulateNoActiveFormForTest := False;
@@ -873,12 +1241,10 @@ begin
 
   FFocusRing := TGamepadFocusRing.Create(nil);
   FHintBar := TGamepadHintBar.Create(AMainForm);
-  FVirtualMouse := TGamepadVirtualMouse.Create;
 end;
 
 destructor TGamepadNavManager.Destroy;
 begin
-  FVirtualMouse.Free;
   FHintBar.Free;
   FFocusRing.Free;
   FFocusRef.Free;
@@ -892,10 +1258,9 @@ begin
   if not FEnabled then
   begin
     FEditMode := False;
-    FVirtualMouseActive := False;
+    ResetRightStickScroll;
     FFocusRing.Hide;
     FHintBar.Hide;
-    FVirtualMouse.HidePointer;
   end;
 end;
 
@@ -1053,8 +1418,7 @@ function TGamepadNavManager.IsFocusableControl(ACtrl: TControl): Boolean;
 begin
   Result := False;
   if not Assigned(ACtrl) then Exit;
-  if FFocusRing.OwnsControl(ACtrl) or FVirtualMouse.OwnsControl(ACtrl) or
-     (ACtrl = FHintBar.Panel) then
+  if FFocusRing.OwnsControl(ACtrl) or (ACtrl = FHintBar.Panel) then
     Exit;
   if not ACtrl.Visible or not ACtrl.Enabled then Exit;
   if (ACtrl.Width <= 0) or (ACtrl.Height <= 0) then Exit;
@@ -1686,7 +2050,7 @@ var
   TargetForm: TCustomForm;
   R: TRect;
 begin
-  if not FEnabled or FVirtualMouseActive or not FGamepadActive then
+  if not FEnabled or not FGamepadActive then
   begin
     FFocusRing.Hide;
     Exit;
@@ -1730,18 +2094,16 @@ begin
     Exit;
   end;
 
-  if FVirtualMouseActive then
-    Txt := '[RS] Cursor   [RT/R3] Left Click   [LT] Right Click   [D-Pad] Focus Mode'
-  else if FEditMode then
+  if FEditMode then
     Txt := '[Left/Right] Adjust   [A/B] Done'
   else if Assigned(GetFocusedVirtualTarget) then
-    Txt := '[A] Toggle   [B] Back   [LB/RB] Sub-tabs   [Start] Save   [RS] Mouse'
+    Txt := '[A] Toggle   [B] Back   [LB/RB] Sub-tabs   [Start] Save   [RS] Scroll'
   else if Assigned(CurrentFocus) and ((CurrentFocus is TTrackBar) or (CurrentFocus is TComboBox) or (CurrentFocus is TSpinEdit)) then
-    Txt := '[A] Edit   [B] Back   [LB/RB] Sub-tabs   [Start] Save   [RS] Mouse'
+    Txt := '[A] Edit   [B] Back   [LB/RB] Sub-tabs   [Start] Save   [RS] Scroll'
   else if Assigned(CurrentFocus) and (CurrentFocus is TCustomEdit) then
-    Txt := '[A] Keyboard   [B] Unfocus   [LB/RB] Sub-tabs   [RS] Mouse'
+    Txt := '[A] Keyboard   [B] Unfocus   [LB/RB] Sub-tabs   [RS] Scroll'
   else
-    Txt := '[A] Select   [B] Back   [LB/RB] Sub-tabs   [X] Toggle   [Start] Save   [RS] Mouse';
+    Txt := '[A] Select   [B] Back   [LB/RB] Sub-tabs   [X] Toggle   [Start] Save   [RS] Scroll';
 
   FHintBar.ShowHints(Txt);
 end;
@@ -1761,29 +2123,6 @@ begin
 
   FGamepadActive := True;
   ActiveForm := GetActiveTargetForm;
-
-  // Virtual mouse click actions
-  if FVirtualMouseActive then
-  begin
-    if AAction = gaMouseLeftClick then
-    begin
-      FVirtualMouse.ClickLeft(ActiveForm);
-      UpdateHintBarText;
-      Exit(True);
-    end
-    else if AAction = gaMouseRightClick then
-    begin
-      FVirtualMouse.ClickRight(ActiveForm);
-      UpdateHintBarText;
-      Exit(True);
-    end
-    else if AAction in [gaUp, gaDown, gaLeft, gaRight] then
-    begin
-      // D-Pad or Left Stick exits virtual mouse back to spatial focus mode
-      FVirtualMouseActive := False;
-      FVirtualMouse.HidePointer;
-    end;
-  end;
 
   // Ensure focused target is still valid on the active form
   if Assigned(FVirtualFocusProvider) then
@@ -1905,34 +2244,117 @@ begin
   UpdateHintBarText;
 end;
 
+procedure TGamepadNavManager.ResetRightStickScroll;
+begin
+  FRightStickAccumX := 0;
+  FRightStickAccumY := 0;
+  FRightStickScrolling := False;
+end;
+
 procedure TGamepadNavManager.HandleRightStick(AX, AY: Single);
 var
-  Mag: Single;
+  Mag, Norm, Speed, StepX, StepY: Single;
+  DeltaX, DeltaY: Integer;
+  Anchor, Primary, Target: TControl;
   ActiveForm: TCustomForm;
+  Handled: Boolean;
+  VirtualTarget: TGamepadVirtualTarget;
 begin
-  if (not FEnabled) or (not IsApplicationActive) then Exit;
-  Mag := Sqrt(AX * AX + AY * AY);
-  if Mag < GAMEPAD_RSTICK_DEADZONE then Exit;
-
-  FGamepadActive := True;
-  if not FVirtualMouseActive then
+  if (not FEnabled) or (not IsApplicationActive) then
   begin
-    FVirtualMouseActive := True;
-    FEditMode := False;
-    FFocusRing.Hide;
+    ResetRightStickScroll;
+    Exit;
   end;
 
-  ActiveForm := GetActiveTargetForm;
-  FVirtualMouse.MoveBy(AX, AY, ActiveForm);
-  UpdateHintBarText;
+  Mag := Sqrt(AX * AX + AY * AY);
+  if Mag < GAMEPAD_RSTICK_DEADZONE then
+  begin
+    ResetRightStickScroll;
+    Exit;
+  end;
+
+  Norm := (Mag - GAMEPAD_RSTICK_DEADZONE) / (1.0 - GAMEPAD_RSTICK_DEADZONE);
+  if Norm < 0 then
+    Norm := 0
+  else if Norm > 1 then
+    Norm := 1;
+  Speed := GAMEPAD_RSTICK_SCROLL_MIN_PX +
+    Norm * Norm * (GAMEPAD_RSTICK_SCROLL_MAX_PX - GAMEPAD_RSTICK_SCROLL_MIN_PX);
+
+  if not FRightStickScrolling then
+  begin
+    FRightStickScrolling := True;
+    FGamepadActive := True;
+    RefreshFocusVisuals;
+    UpdateHintBarText;
+  end;
+
+  DeltaX := 0;
+  DeltaY := 0;
+  if Abs(AY) >= Abs(AX) then
+  begin
+    // Right Stick down (positive AY) scrolls the content down.
+    if AY > 0 then
+      StepY := -Speed
+    else
+      StepY := Speed;
+    if (FRightStickAccumY <> 0) and
+       (((StepY > 0) and (FRightStickAccumY < 0)) or
+        ((StepY < 0) and (FRightStickAccumY > 0))) then
+      FRightStickAccumY := 0;
+    FRightStickAccumY := FRightStickAccumY + StepY;
+    DeltaY := Trunc(FRightStickAccumY);
+    FRightStickAccumY := FRightStickAccumY - DeltaY;
+  end
+  else
+  begin
+    // Right Stick right (positive AX) scrolls horizontal content right.
+    if AX > 0 then
+      StepX := -Speed
+    else
+      StepX := Speed;
+    if (FRightStickAccumX <> 0) and
+       (((StepX > 0) and (FRightStickAccumX < 0)) or
+        ((StepX < 0) and (FRightStickAccumX > 0))) then
+      FRightStickAccumX := 0;
+    FRightStickAccumX := FRightStickAccumX + StepX;
+    DeltaX := Trunc(FRightStickAccumX);
+    FRightStickAccumX := FRightStickAccumX - DeltaX;
+  end;
+
+  if (DeltaX = 0) and (DeltaY = 0) then
+    Exit;
+
+  Handled := False;
+  Anchor := nil;
+  if Assigned(FVirtualFocusProvider) then
+  begin
+    VirtualTarget := GetFocusedVirtualTarget;
+    if Assigned(VirtualTarget) then
+      Anchor := VirtualTarget.Anchor;
+  end;
+  if not Assigned(Anchor) then
+    Anchor := CurrentFocus;
+  if Assigned(Anchor) then
+    Handled := ScrollRouter.RouteWheelToControl(Anchor, DeltaX, DeltaY);
+
+  if not Handled then
+  begin
+    ActiveForm := GetActiveTargetForm;
+    if Assigned(ActiveForm) then
+    begin
+      Primary := ScrollRouter.FindPrimaryScrollable(ActiveForm);
+      if Assigned(Primary) then
+        ScrollRouter.RouteWheelToControl(Primary, DeltaX, DeltaY);
+    end;
+  end;
 end;
 
 procedure TGamepadNavManager.FocusControlExplicit(ACtrl: TControl);
 begin
   CurrentFocus := ACtrl;
   FEditMode := False;
-  FVirtualMouseActive := False;
-  FVirtualMouse.HidePointer;
+  ResetRightStickScroll;
   if FGamepadActive then
   begin
     RefreshFocusVisuals;
@@ -1963,8 +2385,7 @@ begin
   else
     ClearCurrentFocus;
   FEditMode := False;
-  FVirtualMouseActive := False;
-  FVirtualMouse.HidePointer;
+  ResetRightStickScroll;
   if FGamepadActive then
   begin
     RefreshFocusVisuals;
@@ -2008,21 +2429,15 @@ procedure TGamepadNavManager.NotifyDisconnected;
 begin
   FGamepadActive := False;
   FEditMode := False;
-  FVirtualMouseActive := False;
+  ResetRightStickScroll;
   FFocusRing.Hide;
   FHintBar.Hide;
-  FVirtualMouse.HidePointer;
 end;
 
 procedure TGamepadNavManager.NotifyRealMouseMove;
 begin
   if FFocusRing.Visible then
     FFocusRing.Hide;
-  if FVirtualMouseActive then
-  begin
-    FVirtualMouseActive := False;
-    FVirtualMouse.HidePointer;
-  end;
 end;
 
 procedure TGamepadNavManager.ApplyTheme(AIsDark: Boolean);

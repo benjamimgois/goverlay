@@ -97,6 +97,7 @@ type
     FGlobalScale: Double;
     FPanX: Integer;
     FPanY: Integer;
+    FScrollAccum: Integer;
     FDraggingPan: Boolean;
     FPanLastMouse: TPoint;
 
@@ -142,6 +143,7 @@ type
     procedure PaintBoxMouseLeave(Sender: TObject);
     procedure PaintBoxMouseWheel(Sender: TObject; Shift: TShiftState;
       WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+    function HandleCustomWheel(AControl: TControl; ADeltaX, ADeltaY: Integer): Boolean;
 
     function SelectedLevelRect(out ARect: TRect): Boolean;
     function ResizeEdgeAt(X, Y: Integer): Integer;
@@ -222,6 +224,9 @@ procedure RecalculateAnchoredWindows(ADoc: TMhDesignerDoc; ACanvasW, ACanvasH: I
 function ParseHexToTColor(const AHex: string; AFallback: TColor; out AAlpha: Byte): TColor;
 
 implementation
+
+uses
+  scroll_input, scroll_router;
 
 function ParseHexToTColor(const AHex: string; AFallback: TColor; out AAlpha: Byte): TColor;
 var
@@ -616,6 +621,7 @@ begin
   FContextDocX := 0; FContextDocY := 0; FContextDocValid := False;
   FPanX := 0;
   FPanY := 0;
+  FScrollAccum := 0;
   FDraggingPan := False;
   FDraggingWin := False;
   FDraggingChip := False;
@@ -632,6 +638,7 @@ begin
     FPaintBox.OnDragDrop := @PaintBoxDragDrop;
     FPaintBox.OnMouseWheel := @PaintBoxMouseWheel;
     FPaintBox.OnMouseLeave := @PaintBoxMouseLeave;
+    ScrollRouter.RegisterCustomScroller(FPaintBox, @HandleCustomWheel);
   end;
 end;
 
@@ -639,6 +646,7 @@ destructor TMhDesignerCanvas.Destroy;
 begin
   if Assigned(FPaintBox) then
   begin
+    ScrollRouter.UnregisterCustomScroller(FPaintBox);
     FPaintBox.OnPaint := nil;
     FPaintBox.OnMouseDown := nil;
     FPaintBox.OnMouseMove := nil;
@@ -836,14 +844,47 @@ end;
 
 procedure TMhDesignerCanvas.PaintBoxMouseWheel(Sender: TObject; Shift: TShiftState;
   WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+var
+  Pixels: Integer;
 begin
-  if WheelDelta > 0 then
+  Pixels := WheelDeltaToPixels(WheelDelta);
+  if Pixels > 0 then
     ZoomStep(1)
-  else if WheelDelta < 0 then
+  else if Pixels < 0 then
     ZoomStep(-1)
   else
     Exit;
   Handled := True;
+end;
+
+function TMhDesignerCanvas.HandleCustomWheel(AControl: TControl;
+  ADeltaX, ADeltaY: Integer): Boolean;
+var
+  Delta: Integer;
+begin
+  Result := True;
+  if AControl <> FPaintBox then
+    Exit(False);
+  Delta := ADeltaY;
+  if Delta = 0 then
+    Delta := ADeltaX;
+  if Delta = 0 then
+    Exit;
+  FScrollAccum := FScrollAccum + Delta;
+  // One zoom step per half wheel notch (24 px) keeps touchpad zoom calm.
+  while Abs(FScrollAccum) >= 24 do
+  begin
+    if FScrollAccum > 0 then
+    begin
+      ZoomStep(1);
+      Dec(FScrollAccum, 24);
+    end
+    else
+    begin
+      ZoomStep(-1);
+      Inc(FScrollAccum, 24);
+    end;
+  end;
 end;
 
 procedure TMhDesignerCanvas.Invalidate;
