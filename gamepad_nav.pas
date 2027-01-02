@@ -27,6 +27,47 @@ type
     property Control: TControl read FControl write SetControl;
   end;
 
+  TGamepadFocusProvider = class;
+
+  { TGamepadVirtualTarget - one focusable item painted by a custom control }
+  TGamepadVirtualTarget = class
+  private
+    FProvider: TGamepadFocusProvider;
+    FKey: string;
+    FAnchorRef: TGamepadControlRef;
+    function GetAnchor: TControl;
+  public
+    constructor Create(AProvider: TGamepadFocusProvider; const AKey: string;
+      AAnchor: TControl);
+    destructor Destroy; override;
+
+    function GetBounds: TRect; virtual; abstract; // anchor client coordinates
+    function IsEnabled: Boolean; virtual;
+    function Activate: Boolean; virtual;
+    procedure EnsureVisible; virtual;
+
+    property Provider: TGamepadFocusProvider read FProvider;
+    property Key: string read FKey;
+    property Anchor: TControl read GetAnchor;
+  end;
+
+  { TGamepadFocusProvider - supplies virtual focus targets for custom-painted UI }
+  TGamepadFocusProvider = class
+  private
+    FTargets: TList;
+  protected
+    procedure ClearTargets;
+    procedure AddTarget(ATarget: TGamepadVirtualTarget);
+    procedure RebuildTargets; virtual; abstract;
+    property Targets: TList read FTargets;
+  public
+    constructor Create;
+    destructor Destroy; override;
+
+    procedure CollectTargets(AList: TList);
+    function FindTarget(const AKey: string): TGamepadVirtualTarget; virtual;
+  end;
+
   { TGamepadFocusRing }
   TGamepadFocusRing = class
   private
@@ -37,6 +78,7 @@ type
     FVisible: Boolean;
     FCurrentColor: TColor;
     FTargetRef: TGamepadControlRef;
+    FTargetRect: TRect;
     function GetTargetControl: TControl;
     function CreateStrip(AOwner: TComponent): TPanel;
     procedure SetStripBounds(AStrip: TPanel; AParentForm: TCustomForm;
@@ -46,12 +88,15 @@ type
     destructor Destroy; override;
 
     procedure AttachTo(ATarget: TControl; AEditMode: Boolean);
+    procedure AttachToRect(AParentForm: TCustomForm; const ARectInForm: TRect;
+      AEditMode: Boolean; AClipControl: TControl = nil);
     procedure Hide;
     function OwnsControl(ACtrl: TControl): Boolean;
 
     property Visible: Boolean read FVisible;
     property CurrentColor: TColor read FCurrentColor;
     property TargetControl: TControl read GetTargetControl;
+    property TargetRect: TRect read FTargetRect;
   end;
 
   { TGamepadHintBar }
@@ -123,10 +168,15 @@ type
     FMainForm: TForm;
     FEnabled: Boolean;
     FFocusRef: TGamepadControlRef;
+    FVirtualProviders: TList;
+    FVirtualFocusProvider: TGamepadFocusProvider;
+    FVirtualFocusKey: string;
     FEditMode: Boolean;
     FVirtualMouseActive: Boolean;
     FGamepadActive: Boolean;
     FActiveWindowOverride: Integer; // -1: auto, 0: force inactive, 1: force active
+    FApplicationActiveOverride: Integer; // -1: auto, 0: force inactive, 1: force active
+    FSimulateNoActiveFormForTest: Boolean;
     FLastVirtualKeyboardTriggered: Boolean;
     FSimulatedHandheldForTest: Integer; // -1: auto, 0: false, 1: true
 
@@ -138,13 +188,31 @@ type
     function GetFocusedControl: TControl;
     procedure SetFocusedControl(AValue: TControl);
     property CurrentFocus: TControl read GetFocusedControl write SetFocusedControl;
+    function GetFocusedVirtualTarget: TGamepadVirtualTarget;
+    function GetFocusedVirtualTargetKey: string;
+    procedure ClearCurrentFocus;
+    procedure SetCurrentFocusObject(ATarget: TObject);
     function IsControlAliveAndVisible(ACtrl: TControl): Boolean;
+    function IsVirtualTargetValid(ATarget: TGamepadVirtualTarget;
+      ARefForm: TCustomForm): Boolean;
     function IsMainForm(AForm: TCustomForm): Boolean;
     function GetActiveTargetForm: TCustomForm;
     function IsClickableCustomPanel(ACtrl: TControl): Boolean;
     function IsFocusableControl(ACtrl: TControl): Boolean;
     function GetControlRectInForm(ACtrl: TControl; ARefForm: TCustomForm): TRect;
+    function GetVirtualTargetRectInForm(ATarget: TGamepadVirtualTarget;
+      ARefForm: TCustomForm): TRect;
+    function GetTargetRectInForm(ATarget: TObject; ARefForm: TCustomForm): TRect;
     function FindInitialControl(ARefForm: TCustomForm): TControl;
+    function FindInitialTarget(ARefForm: TCustomForm): TObject;
+    function FindInitialTargetInList(ACandidates: TList;
+      ARefForm: TCustomForm): TObject;
+    function FindVirtualTargetInList(ACandidates: TList;
+      AProvider: TGamepadFocusProvider;
+      const AKey: string): TGamepadVirtualTarget;
+    function HasCurrentFocus: Boolean;
+    function FindBestNeighborObject(ACurrent: TObject; ADir: TGamepadAction;
+      ACandidates: TList; ARefForm: TCustomForm): TObject;
     function StepEditControl(ADir: TGamepadAction): Boolean;
     function ActivateControl(ACtrl: TControl): Boolean;
     function HandleBackAction: Boolean;
@@ -159,7 +227,11 @@ type
     destructor Destroy; override;
 
     function IsApplicationActive: Boolean;
+    procedure RegisterFocusProvider(AProvider: TGamepadFocusProvider);
+    procedure UnregisterFocusProvider(AProvider: TGamepadFocusProvider);
     procedure CollectFocusableControls(ARoot: TWinControl; AList: TList);
+    procedure CollectVirtualTargets(ARefForm: TCustomForm; AList: TList);
+    procedure CollectFocusTargets(ARefForm: TCustomForm; AList: TList);
     function FindBestNeighbor(ACurrent: TControl; ADir: TGamepadAction;
       ACandidates: TList; ARefForm: TCustomForm): TControl;
     procedure ScrollControlIntoView(ACtrl: TControl);
@@ -167,21 +239,31 @@ type
     function HandleAction(AAction: TGamepadAction): Boolean;
     procedure HandleRightStick(AX, AY: Single);
     procedure FocusControlExplicit(ACtrl: TControl);
+    procedure FocusVirtualTargetExplicit(AProvider: TGamepadFocusProvider;
+      const AKey: string);
+    procedure NotifyContextChanged;
     procedure NotifyRealMouseMove;
     procedure NotifyDisconnected;
     procedure ApplyTheme(AIsDark: Boolean);
 
     property Enabled: Boolean read FEnabled write SetEnabled;
     property FocusedControl: TControl read GetFocusedControl;
+    property FocusedVirtualTarget: TGamepadVirtualTarget read GetFocusedVirtualTarget;
+    property FocusedVirtualTargetKey: string read GetFocusedVirtualTargetKey;
     property EditMode: Boolean read FEditMode;
     property VirtualMouseActive: Boolean read FVirtualMouseActive;
     property GamepadActive: Boolean read FGamepadActive;
     property FocusRing: TGamepadFocusRing read FFocusRing;
     property HintBar: TGamepadHintBar read FHintBar;
     property ActiveWindowOverride: Integer read FActiveWindowOverride write FActiveWindowOverride;
+    property ApplicationActiveOverride: Integer read FApplicationActiveOverride write FApplicationActiveOverride;
+    property SimulateNoActiveFormForTest: Boolean read FSimulateNoActiveFormForTest write FSimulateNoActiveFormForTest;
     property LastVirtualKeyboardTriggered: Boolean read FLastVirtualKeyboardTriggered;
     property SimulatedHandheldForTest: Integer read FSimulatedHandheldForTest write FSimulatedHandheldForTest;
   end;
+
+function IsApplicationWindowActive(AApplicationActive, AHasActiveForm,
+  AMainFormVisible: Boolean): Boolean;
 
 implementation
 
@@ -190,6 +272,14 @@ uses
 
 type
   TControlCrack = class(TControl);
+
+function IsApplicationWindowActive(AApplicationActive, AHasActiveForm,
+  AMainFormVisible: Boolean): Boolean;
+begin
+  Result := AApplicationActive;
+  if Result and not AHasActiveForm then
+    Result := AMainFormVisible;
+end;
 
 { TGamepadControlRef }
 
@@ -210,6 +300,103 @@ begin
     FControl := nil;
 end;
 
+{ TGamepadVirtualTarget }
+
+constructor TGamepadVirtualTarget.Create(AProvider: TGamepadFocusProvider;
+  const AKey: string; AAnchor: TControl);
+begin
+  inherited Create;
+  FProvider := AProvider;
+  FKey := AKey;
+  FAnchorRef := TGamepadControlRef.Create(nil);
+  FAnchorRef.Control := AAnchor;
+end;
+
+destructor TGamepadVirtualTarget.Destroy;
+begin
+  FAnchorRef.Free;
+  inherited Destroy;
+end;
+
+function TGamepadVirtualTarget.GetAnchor: TControl;
+begin
+  Result := FAnchorRef.Control;
+end;
+
+function TGamepadVirtualTarget.IsEnabled: Boolean;
+begin
+  Result := True;
+end;
+
+function TGamepadVirtualTarget.Activate: Boolean;
+begin
+  Result := False;
+end;
+
+procedure TGamepadVirtualTarget.EnsureVisible;
+begin
+end;
+
+{ TGamepadFocusProvider }
+
+constructor TGamepadFocusProvider.Create;
+begin
+  inherited Create;
+  FTargets := TList.Create;
+end;
+
+destructor TGamepadFocusProvider.Destroy;
+begin
+  ClearTargets;
+  FTargets.Free;
+  inherited Destroy;
+end;
+
+procedure TGamepadFocusProvider.ClearTargets;
+var
+  i: Integer;
+begin
+  if not Assigned(FTargets) then Exit;
+  for i := 0 to FTargets.Count - 1 do
+    TObject(FTargets[i]).Free;
+  FTargets.Clear;
+end;
+
+procedure TGamepadFocusProvider.AddTarget(ATarget: TGamepadVirtualTarget);
+begin
+  if Assigned(FTargets) and Assigned(ATarget) then
+    FTargets.Add(ATarget);
+end;
+
+procedure TGamepadFocusProvider.CollectTargets(AList: TList);
+var
+  i: Integer;
+begin
+  if not Assigned(AList) then Exit;
+  ClearTargets;
+  RebuildTargets;
+  for i := 0 to FTargets.Count - 1 do
+    AList.Add(FTargets[i]);
+end;
+
+function TGamepadFocusProvider.FindTarget(const AKey: string): TGamepadVirtualTarget;
+var
+  i: Integer;
+  T: TGamepadVirtualTarget;
+begin
+  Result := nil;
+  if not Assigned(FTargets) then Exit;
+  for i := 0 to FTargets.Count - 1 do
+  begin
+    T := TGamepadVirtualTarget(FTargets[i]);
+    if T.Key = AKey then
+    begin
+      Result := T;
+      Exit;
+    end;
+  end;
+end;
+
 { TGamepadFocusRing }
 
 constructor TGamepadFocusRing.Create(AOwner: TComponent);
@@ -222,6 +409,7 @@ begin
   FVisible := False;
   FCurrentColor := GAMEPAD_FOCUS_COLOR_NAV;
   FTargetRef := TGamepadControlRef.Create(nil);
+  FTargetRect := Rect(0, 0, 0, 0);
 end;
 
 destructor TGamepadFocusRing.Destroy;
@@ -269,7 +457,6 @@ var
   TopLeftScr, BotRightScr: TPoint;
   R, ClipR, VpRect: TRect;
   Walk: TWinControl;
-  T: Integer;
 begin
   if not Assigned(ATarget) or not ATarget.Visible then
   begin
@@ -308,6 +495,45 @@ begin
     Walk := Walk.Parent;
   end;
 
+  AttachToRect(TargetForm, R, AEditMode, nil);
+  if FVisible then
+    FTargetRef.Control := ATarget;
+end;
+
+procedure TGamepadFocusRing.AttachToRect(AParentForm: TCustomForm;
+  const ARectInForm: TRect; AEditMode: Boolean; AClipControl: TControl);
+var
+  R, ClipR, VpRect: TRect;
+  TL, BR: TPoint;
+  T: Integer;
+begin
+  if not Assigned(AParentForm) then
+  begin
+    Hide;
+    Exit;
+  end;
+
+  R := ARectInForm;
+  if Assigned(AClipControl) then
+  begin
+    if not AClipControl.Visible then
+    begin
+      Hide;
+      Exit;
+    end;
+    TL := AParentForm.ScreenToClient(AClipControl.ClientToScreen(Point(0, 0)));
+    BR := AParentForm.ScreenToClient(AClipControl.ClientToScreen(
+      Point(AClipControl.ClientWidth, AClipControl.ClientHeight)));
+    VpRect := Rect(TL.X, TL.Y, BR.X, BR.Y);
+    if IntersectRect(ClipR, R, VpRect) then
+      R := ClipR
+    else
+    begin
+      Hide;
+      Exit;
+    end;
+  end;
+
   if (R.Right <= R.Left) or (R.Bottom <= R.Top) then
   begin
     Hide;
@@ -320,12 +546,13 @@ begin
     FCurrentColor := GAMEPAD_FOCUS_COLOR_NAV;
 
   T := GAMEPAD_RING_THICKNESS;
-  SetStripBounds(FTop, TargetForm, R.Left - T, R.Top - T, (R.Right - R.Left) + 2 * T, T, FCurrentColor);
-  SetStripBounds(FBottom, TargetForm, R.Left - T, R.Bottom, (R.Right - R.Left) + 2 * T, T, FCurrentColor);
-  SetStripBounds(FLeft, TargetForm, R.Left - T, R.Top, T, R.Bottom - R.Top, FCurrentColor);
-  SetStripBounds(FRight, TargetForm, R.Right, R.Top, T, R.Bottom - R.Top, FCurrentColor);
+  SetStripBounds(FTop, AParentForm, R.Left - T, R.Top - T, (R.Right - R.Left) + 2 * T, T, FCurrentColor);
+  SetStripBounds(FBottom, AParentForm, R.Left - T, R.Bottom, (R.Right - R.Left) + 2 * T, T, FCurrentColor);
+  SetStripBounds(FLeft, AParentForm, R.Left - T, R.Top, T, R.Bottom - R.Top, FCurrentColor);
+  SetStripBounds(FRight, AParentForm, R.Right, R.Top, T, R.Bottom - R.Top, FCurrentColor);
 
-  FTargetRef.Control := ATarget;
+  FTargetRef.Control := nil;
+  FTargetRect := R;
   FVisible := True;
 end;
 
@@ -337,6 +564,7 @@ begin
   FRight.Visible := False;
   FVisible := False;
   FTargetRef.Control := nil;
+  FTargetRect := Rect(0, 0, 0, 0);
 end;
 
 function TGamepadFocusRing.OwnsControl(ACtrl: TControl): Boolean;
@@ -631,10 +859,15 @@ begin
   FMainForm := AMainForm;
   FEnabled := True;
   FFocusRef := TGamepadControlRef.Create(nil);
+  FVirtualProviders := TList.Create;
+  FVirtualFocusProvider := nil;
+  FVirtualFocusKey := '';
   FEditMode := False;
   FVirtualMouseActive := False;
   FGamepadActive := False;
   FActiveWindowOverride := -1;
+  FApplicationActiveOverride := -1;
+  FSimulateNoActiveFormForTest := False;
   FLastVirtualKeyboardTriggered := False;
   FSimulatedHandheldForTest := -1;
 
@@ -649,6 +882,7 @@ begin
   FHintBar.Free;
   FFocusRing.Free;
   FFocusRef.Free;
+  FVirtualProviders.Free;
   inherited Destroy;
 end;
 
@@ -670,16 +904,70 @@ begin
   Result := FFocusRef.Control;
 end;
 
+procedure TGamepadNavManager.ClearCurrentFocus;
+begin
+  FFocusRef.Control := nil;
+  FVirtualFocusProvider := nil;
+  FVirtualFocusKey := '';
+end;
+
 procedure TGamepadNavManager.SetFocusedControl(AValue: TControl);
 begin
-  FFocusRef.Control := AValue;
+  if AValue = nil then
+    ClearCurrentFocus
+  else
+  begin
+    FVirtualFocusProvider := nil;
+    FVirtualFocusKey := '';
+    FFocusRef.Control := AValue;
+  end;
+end;
+
+procedure TGamepadNavManager.SetCurrentFocusObject(ATarget: TObject);
+begin
+  if ATarget is TControl then
+    SetFocusedControl(TControl(ATarget))
+  else if ATarget is TGamepadVirtualTarget then
+  begin
+    FFocusRef.Control := nil;
+    FVirtualFocusProvider := TGamepadVirtualTarget(ATarget).Provider;
+    FVirtualFocusKey := TGamepadVirtualTarget(ATarget).Key;
+  end
+  else
+    ClearCurrentFocus;
+end;
+
+function TGamepadNavManager.GetFocusedVirtualTarget: TGamepadVirtualTarget;
+begin
+  Result := nil;
+  if Assigned(FVirtualFocusProvider) and (FVirtualFocusKey <> '') then
+    Result := FVirtualFocusProvider.FindTarget(FVirtualFocusKey);
+end;
+
+function TGamepadNavManager.GetFocusedVirtualTargetKey: string;
+begin
+  Result := FVirtualFocusKey;
 end;
 
 function TGamepadNavManager.IsApplicationActive: Boolean;
+var
+  AppActive, HasActiveForm, MainVisible: Boolean;
 begin
   if FActiveWindowOverride = 0 then Exit(False);
   if FActiveWindowOverride = 1 then Exit(True);
-  Result := Assigned(Application) and Application.Active and Assigned(Screen.ActiveForm);
+  // LCL leaves Screen.ActiveForm nil until a native control receives focus.
+  // The initial Library tab has no focused native control, but the visible
+  // main form is still the active application window.
+  AppActive := Assigned(Application) and Application.Active;
+  if FApplicationActiveOverride = 0 then
+    AppActive := False
+  else if FApplicationActiveOverride = 1 then
+    AppActive := True;
+  HasActiveForm := Assigned(Screen) and Assigned(Screen.ActiveForm);
+  if FSimulateNoActiveFormForTest then
+    HasActiveForm := False;
+  MainVisible := Assigned(FMainForm) and FMainForm.Visible;
+  Result := IsApplicationWindowActive(AppActive, HasActiveForm, MainVisible);
 end;
 
 function TGamepadNavManager.IsMainForm(AForm: TCustomForm): Boolean;
@@ -719,6 +1007,21 @@ begin
     W := W.Parent;
   end;
   Result := True;
+end;
+
+function TGamepadNavManager.IsVirtualTargetValid(ATarget: TGamepadVirtualTarget;
+  ARefForm: TCustomForm): Boolean;
+var
+  R: TRect;
+begin
+  Result := False;
+  if not Assigned(ATarget) or not Assigned(ARefForm) then Exit;
+  if not Assigned(ATarget.Anchor) then Exit;
+  if not IsControlAliveAndVisible(ATarget.Anchor) then Exit;
+  if GetParentForm(ATarget.Anchor) <> ARefForm then Exit;
+  if not ATarget.IsEnabled then Exit;
+  R := GetVirtualTargetRectInForm(ATarget, ARefForm);
+  Result := (R.Right > R.Left) and (R.Bottom > R.Top);
 end;
 
 function TGamepadNavManager.IsClickableCustomPanel(ACtrl: TControl): Boolean;
@@ -802,6 +1105,60 @@ begin
   end;
 end;
 
+procedure TGamepadNavManager.RegisterFocusProvider(AProvider: TGamepadFocusProvider);
+begin
+  if not Assigned(AProvider) or not Assigned(FVirtualProviders) then Exit;
+  if FVirtualProviders.IndexOf(AProvider) < 0 then
+    FVirtualProviders.Add(AProvider);
+end;
+
+procedure TGamepadNavManager.UnregisterFocusProvider(AProvider: TGamepadFocusProvider);
+begin
+  if not Assigned(AProvider) or not Assigned(FVirtualProviders) then Exit;
+  if FVirtualFocusProvider = AProvider then
+  begin
+    ClearCurrentFocus;
+    FEditMode := False;
+    if FGamepadActive then
+      RefreshFocusVisuals;
+  end;
+  FVirtualProviders.Remove(AProvider);
+end;
+
+procedure TGamepadNavManager.CollectVirtualTargets(ARefForm: TCustomForm; AList: TList);
+var
+  i, j: Integer;
+  PT: TList;
+  Provider: TGamepadFocusProvider;
+  Target: TGamepadVirtualTarget;
+begin
+  if not Assigned(ARefForm) or not Assigned(AList) or not Assigned(FVirtualProviders) then Exit;
+  PT := TList.Create;
+  try
+    for i := 0 to FVirtualProviders.Count - 1 do
+    begin
+      Provider := TGamepadFocusProvider(FVirtualProviders[i]);
+      PT.Clear;
+      Provider.CollectTargets(PT);
+      for j := 0 to PT.Count - 1 do
+      begin
+        Target := TGamepadVirtualTarget(PT[j]);
+        if IsVirtualTargetValid(Target, ARefForm) then
+          AList.Add(Target);
+      end;
+    end;
+  finally
+    PT.Free;
+  end;
+end;
+
+procedure TGamepadNavManager.CollectFocusTargets(ARefForm: TCustomForm; AList: TList);
+begin
+  if not Assigned(ARefForm) or not Assigned(AList) then Exit;
+  CollectFocusableControls(ARefForm, AList);
+  CollectVirtualTargets(ARefForm, AList);
+end;
+
 function TGamepadNavManager.GetControlRectInForm(ACtrl: TControl; ARefForm: TCustomForm): TRect;
 var
   TL, BR: TPoint;
@@ -816,30 +1173,55 @@ begin
   Result := Rect(TL.X, TL.Y, BR.X, BR.Y);
 end;
 
-function TGamepadNavManager.FindBestNeighbor(ACurrent: TControl; ADir: TGamepadAction;
-  ACandidates: TList; ARefForm: TCustomForm): TControl;
+function TGamepadNavManager.GetVirtualTargetRectInForm(ATarget: TGamepadVirtualTarget;
+  ARefForm: TCustomForm): TRect;
+var
+  R: TRect;
+  TL, BR: TPoint;
+begin
+  Result := Rect(0, 0, 0, 0);
+  if not Assigned(ATarget) or not Assigned(ATarget.Anchor) or not Assigned(ARefForm) then Exit;
+  R := ATarget.GetBounds;
+  if (R.Right <= R.Left) or (R.Bottom <= R.Top) then Exit;
+  TL := ARefForm.ScreenToClient(ATarget.Anchor.ClientToScreen(R.TopLeft));
+  BR := ARefForm.ScreenToClient(ATarget.Anchor.ClientToScreen(R.BottomRight));
+  Result := Rect(TL.X, TL.Y, BR.X, BR.Y);
+end;
+
+function TGamepadNavManager.GetTargetRectInForm(ATarget: TObject;
+  ARefForm: TCustomForm): TRect;
+begin
+  Result := Rect(0, 0, 0, 0);
+  if ATarget is TControl then
+    Result := GetControlRectInForm(TControl(ATarget), ARefForm)
+  else if ATarget is TGamepadVirtualTarget then
+    Result := GetVirtualTargetRectInForm(TGamepadVirtualTarget(ATarget), ARefForm);
+end;
+
+function TGamepadNavManager.FindBestNeighborObject(ACurrent: TObject;
+  ADir: TGamepadAction; ACandidates: TList; ARefForm: TCustomForm): TObject;
 var
   CurR, CandR: TRect;
   CurCX, CurCY, CandCX, CandCY: Double;
   PrimaryDist, CrossDist, Score, BestScore: Double;
   i: Integer;
-  Cand: TControl;
+  Cand: TObject;
   ValidDir: Boolean;
 begin
   Result := nil;
   if not Assigned(ACurrent) or not Assigned(ACandidates) or not Assigned(ARefForm) then Exit;
 
-  CurR := GetControlRectInForm(ACurrent, ARefForm);
+  CurR := GetTargetRectInForm(ACurrent, ARefForm);
   CurCX := (CurR.Left + CurR.Right) * 0.5;
   CurCY := (CurR.Top + CurR.Bottom) * 0.5;
   BestScore := 1e18;
 
   for i := 0 to ACandidates.Count - 1 do
   begin
-    Cand := TControl(ACandidates[i]);
+    Cand := TObject(ACandidates[i]);
     if Cand = ACurrent then Continue;
 
-    CandR := GetControlRectInForm(Cand, ARefForm);
+    CandR := GetTargetRectInForm(Cand, ARefForm);
     CandCX := (CandR.Left + CandR.Right) * 0.5;
     CandCY := (CandR.Top + CandR.Bottom) * 0.5;
 
@@ -890,36 +1272,88 @@ begin
   end;
 end;
 
-function TGamepadNavManager.FindInitialControl(ARefForm: TCustomForm): TControl;
+function TGamepadNavManager.FindBestNeighbor(ACurrent: TControl; ADir: TGamepadAction;
+  ACandidates: TList; ARefForm: TCustomForm): TControl;
+begin
+  Result := TControl(FindBestNeighborObject(ACurrent, ADir, ACandidates, ARefForm));
+end;
+
+function TGamepadNavManager.FindInitialTargetInList(ACandidates: TList;
+  ARefForm: TCustomForm): TObject;
 var
-  List: TList;
   i: Integer;
-  Cand, Best: TControl;
+  Cand, Best: TObject;
   R: TRect;
   Score, BestScore: Double;
+begin
+  Result := nil;
+  if not Assigned(ACandidates) or not Assigned(ARefForm) then Exit;
+  Best := nil;
+  BestScore := 1e18;
+  for i := 0 to ACandidates.Count - 1 do
+  begin
+    Cand := TObject(ACandidates[i]);
+    R := GetTargetRectInForm(Cand, ARefForm);
+    Score := R.Top * 1.5 + R.Left;
+    if Score < BestScore then
+    begin
+      BestScore := Score;
+      Best := Cand;
+    end;
+  end;
+  Result := Best;
+end;
+
+function TGamepadNavManager.FindVirtualTargetInList(ACandidates: TList;
+  AProvider: TGamepadFocusProvider;
+  const AKey: string): TGamepadVirtualTarget;
+var
+  i: Integer;
+  T: TGamepadVirtualTarget;
+begin
+  Result := nil;
+  if not Assigned(ACandidates) or not Assigned(AProvider) then Exit;
+  for i := 0 to ACandidates.Count - 1 do
+    if TObject(ACandidates[i]) is TGamepadVirtualTarget then
+    begin
+      T := TGamepadVirtualTarget(ACandidates[i]);
+      if (T.Provider = AProvider) and (T.Key = AKey) then
+      begin
+        Result := T;
+        Exit;
+      end;
+    end;
+end;
+
+function TGamepadNavManager.HasCurrentFocus: Boolean;
+begin
+  Result := Assigned(CurrentFocus) or
+    (Assigned(FVirtualFocusProvider) and (FVirtualFocusKey <> ''));
+end;
+
+function TGamepadNavManager.FindInitialTarget(ARefForm: TCustomForm): TObject;
+var
+  List: TList;
 begin
   Result := nil;
   if not Assigned(ARefForm) then Exit;
   List := TList.Create;
   try
-    CollectFocusableControls(ARefForm, List);
-    Best := nil;
-    BestScore := 1e18;
-    for i := 0 to List.Count - 1 do
-    begin
-      Cand := TControl(List[i]);
-      R := GetControlRectInForm(Cand, ARefForm);
-      Score := R.Top * 1.5 + R.Left;
-      if Score < BestScore then
-      begin
-        BestScore := Score;
-        Best := Cand;
-      end;
-    end;
-    Result := Best;
+    CollectFocusTargets(ARefForm, List);
+    Result := FindInitialTargetInList(List, ARefForm);
   finally
     List.Free;
   end;
+end;
+
+function TGamepadNavManager.FindInitialControl(ARefForm: TCustomForm): TControl;
+var
+  Obj: TObject;
+begin
+  Result := nil;
+  Obj := FindInitialTarget(ARefForm);
+  if Obj is TControl then
+    Result := TControl(Obj);
 end;
 
 procedure TGamepadNavManager.ScrollControlIntoView(ACtrl: TControl);
@@ -1203,7 +1637,7 @@ begin
     if Assigned(PG.OnChange) then
       PG.OnChange(PG);
     FEditMode := False;
-    CurrentFocus := FindInitialControl(FMainForm);
+    SetCurrentFocusObject(FindInitialTarget(FMainForm));
     Result := True;
   end;
 end;
@@ -1247,9 +1681,32 @@ begin
 end;
 
 procedure TGamepadNavManager.RefreshFocusVisuals;
+var
+  Target: TGamepadVirtualTarget;
+  TargetForm: TCustomForm;
+  R: TRect;
 begin
   if not FEnabled or FVirtualMouseActive or not FGamepadActive then
   begin
+    FFocusRing.Hide;
+    Exit;
+  end;
+
+  if Assigned(FVirtualFocusProvider) then
+  begin
+    Target := GetFocusedVirtualTarget;
+    if Assigned(Target) and Assigned(Target.Anchor) and Target.IsEnabled and
+       IsControlAliveAndVisible(Target.Anchor) then
+    begin
+      Target.EnsureVisible;
+      TargetForm := GetParentForm(Target.Anchor);
+      if Assigned(TargetForm) then
+      begin
+        R := GetVirtualTargetRectInForm(Target, TargetForm);
+        FFocusRing.AttachToRect(TargetForm, R, FEditMode, Target.Anchor);
+        Exit;
+      end;
+    end;
     FFocusRing.Hide;
     Exit;
   end;
@@ -1277,6 +1734,8 @@ begin
     Txt := '[RS] Cursor   [RT/R3] Left Click   [LT] Right Click   [D-Pad] Focus Mode'
   else if FEditMode then
     Txt := '[Left/Right] Adjust   [A/B] Done'
+  else if Assigned(GetFocusedVirtualTarget) then
+    Txt := '[A] Toggle   [B] Back   [LB/RB] Sub-tabs   [Start] Save   [RS] Mouse'
   else if Assigned(CurrentFocus) and ((CurrentFocus is TTrackBar) or (CurrentFocus is TComboBox) or (CurrentFocus is TSpinEdit)) then
     Txt := '[A] Edit   [B] Back   [LB/RB] Sub-tabs   [Start] Save   [RS] Mouse'
   else if Assigned(CurrentFocus) and (CurrentFocus is TCustomEdit) then
@@ -1291,7 +1750,9 @@ function TGamepadNavManager.HandleAction(AAction: TGamepadAction): Boolean;
 var
   ActiveForm: TCustomForm;
   Candidates: TList;
-  NextCtrl: TControl;
+  TempList: TList;
+  CurrentObj, NextObj: TObject;
+  Target: TGamepadVirtualTarget;
   GF: Tgoverlayform;
 begin
   Result := False;
@@ -1324,11 +1785,26 @@ begin
     end;
   end;
 
-  // Ensure focused control is still valid on the active form
-  if not IsControlAliveAndVisible(CurrentFocus) or
-     (GetParentForm(CurrentFocus) <> ActiveForm) then
+  // Ensure focused target is still valid on the active form
+  if Assigned(FVirtualFocusProvider) then
   begin
-    CurrentFocus := nil;
+    TempList := TList.Create;
+    try
+      FVirtualFocusProvider.CollectTargets(TempList);
+      Target := FVirtualFocusProvider.FindTarget(FVirtualFocusKey);
+      if not IsVirtualTargetValid(Target, ActiveForm) then
+      begin
+        ClearCurrentFocus;
+        FEditMode := False;
+      end;
+    finally
+      TempList.Free;
+    end;
+  end
+  else if not IsControlAliveAndVisible(CurrentFocus) or
+          (GetParentForm(CurrentFocus) <> ActiveForm) then
+  begin
+    ClearCurrentFocus;
     FEditMode := False;
   end;
 
@@ -1354,28 +1830,51 @@ begin
   case AAction of
     gaUp, gaDown, gaLeft, gaRight:
       begin
-        if not Assigned(CurrentFocus) then
-          CurrentFocus := FindInitialControl(ActiveForm)
-        else
-        begin
-          Candidates := TList.Create;
-          try
-            CollectFocusableControls(ActiveForm, Candidates);
-            NextCtrl := FindBestNeighbor(CurrentFocus, AAction, Candidates, ActiveForm);
-            if Assigned(NextCtrl) then
-              CurrentFocus := NextCtrl;
-          finally
-            Candidates.Free;
+        Candidates := TList.Create;
+        try
+          CollectFocusTargets(ActiveForm, Candidates);
+          if Assigned(FVirtualFocusProvider) then
+            CurrentObj := FindVirtualTargetInList(Candidates, FVirtualFocusProvider, FVirtualFocusKey)
+          else
+            CurrentObj := CurrentFocus;
+
+          if not Assigned(CurrentObj) then
+          begin
+            ClearCurrentFocus;
+            SetCurrentFocusObject(FindInitialTargetInList(Candidates, ActiveForm));
+          end
+          else
+          begin
+            NextObj := FindBestNeighborObject(CurrentObj, AAction, Candidates, ActiveForm);
+            if Assigned(NextObj) then
+              SetCurrentFocusObject(NextObj);
           end;
+        finally
+          Candidates.Free;
         end;
-        Result := Assigned(CurrentFocus);
+        Result := HasCurrentFocus;
       end;
 
     gaConfirm:
       begin
-        if not Assigned(CurrentFocus) then
-          CurrentFocus := FindInitialControl(ActiveForm);
-        Result := ActivateControl(CurrentFocus);
+        if not HasCurrentFocus then
+        begin
+          Candidates := TList.Create;
+          try
+            CollectFocusTargets(ActiveForm, Candidates);
+            SetCurrentFocusObject(FindInitialTargetInList(Candidates, ActiveForm));
+          finally
+            Candidates.Free;
+          end;
+        end;
+        if Assigned(FVirtualFocusProvider) then
+        begin
+          Target := GetFocusedVirtualTarget;
+          if Assigned(Target) then
+            Result := Target.Activate;
+        end
+        else
+          Result := ActivateControl(CurrentFocus);
       end;
 
     gaBack:
@@ -1441,7 +1940,70 @@ begin
   end;
 end;
 
+procedure TGamepadNavManager.FocusVirtualTargetExplicit(
+  AProvider: TGamepadFocusProvider; const AKey: string);
+var
+  TempList: TList;
+  Target: TGamepadVirtualTarget;
+begin
+  if Assigned(AProvider) then
+  begin
+    TempList := TList.Create;
+    try
+      AProvider.CollectTargets(TempList);
+      Target := AProvider.FindTarget(AKey);
+      if Assigned(Target) and IsVirtualTargetValid(Target, GetActiveTargetForm) then
+        SetCurrentFocusObject(Target)
+      else
+        ClearCurrentFocus;
+    finally
+      TempList.Free;
+    end;
+  end
+  else
+    ClearCurrentFocus;
+  FEditMode := False;
+  FVirtualMouseActive := False;
+  FVirtualMouse.HidePointer;
+  if FGamepadActive then
+  begin
+    RefreshFocusVisuals;
+    UpdateHintBarText;
+  end;
+end;
+
 // Removes everything gamepad navigation drew once the controller is gone
+procedure TGamepadNavManager.NotifyContextChanged;
+var
+  ActiveForm: TCustomForm;
+  Target: TGamepadVirtualTarget;
+begin
+  ActiveForm := GetActiveTargetForm;
+  if Assigned(FVirtualFocusProvider) then
+  begin
+    Target := FVirtualFocusProvider.FindTarget(FVirtualFocusKey);
+    if not IsVirtualTargetValid(Target, ActiveForm) then
+    begin
+      ClearCurrentFocus;
+      FEditMode := False;
+    end;
+  end
+  else if Assigned(CurrentFocus) then
+  begin
+    if not IsControlAliveAndVisible(CurrentFocus) or
+       (GetParentForm(CurrentFocus) <> ActiveForm) then
+    begin
+      ClearCurrentFocus;
+      FEditMode := False;
+    end;
+  end;
+  if FGamepadActive then
+  begin
+    RefreshFocusVisuals;
+    UpdateHintBarText;
+  end;
+end;
+
 procedure TGamepadNavManager.NotifyDisconnected;
 begin
   FGamepadActive := False;

@@ -67,7 +67,12 @@ const
     'Adjusts the brightness of the brightest areas (highlights).'
   );
 
+  GAMEPAD_POLL_INITIAL_MS = 50;
+  GAMEPAD_POLL_CONNECTED_ACTIVE_MS = 16;
+  GAMEPAD_POLL_CONNECTED_INACTIVE_MS = 500;
+  GAMEPAD_POLL_DISCONNECTED_MS = 2000;
 
+function GamepadPollIntervalFor(AConnected, AActive: Boolean): Integer;
 
 type
 
@@ -3455,6 +3460,7 @@ begin
   finally
     FSyncingTweaksToggle := False;
   end;
+  if Assigned(FGamepadNav) then FGamepadNav.NotifyContextChanged;
   if Assigned(FTweaksPaintBox) then FTweaksPaintBox.Invalidate;
   if Assigned(FArgsPaintBox) then FArgsPaintBox.Invalidate;
 end;
@@ -3478,6 +3484,7 @@ begin
     Ini.Free;
   end;
   FNavToolEnabled[3] := IsOn;
+  if Assigned(FGamepadNav) then FGamepadNav.NotifyContextChanged;
   if Assigned(FTweaksPaintBox) then FTweaksPaintBox.Invalidate;
   if Assigned(FArgsPaintBox) then FArgsPaintBox.Invalidate;
 end;
@@ -5090,8 +5097,10 @@ begin
   FGamepadNav := TGamepadNavManager.Create(Self);
   FGamepadNav.Enabled := FGamepadNavEnabled;
   FGamepadNav.ApplyTheme(SavedTheme = tmDark);
+  if Assigned(FTweaksHelper) then
+    TTweaksMD3Helper(FTweaksHelper).RegisterFocusProviders;
   FGamepadPollTimer := TTimer.Create(Self);
-  FGamepadPollTimer.Interval := 2000;
+  FGamepadPollTimer.Interval := GAMEPAD_POLL_INITIAL_MS;
   FGamepadPollTimer.OnTimer := @GamepadPollTimerTick;
   FGamepadPollTimer.Enabled := FGamepadNavEnabled and (GetEnvironmentVariable('GOVERLAY_TEST') <> '1');
 
@@ -11879,6 +11888,8 @@ begin
     FTabAnimator.CancelAndSnap;
   if Assigned(FMangoHudNextUi) then
     FMangoHudNextUi.CancelMuralAnim;
+  if Assigned(FGamepadNav) then
+    FGamepadNav.NotifyContextChanged;
   if FSwitchingNavSection then
     Exit;
 
@@ -13953,6 +13964,19 @@ begin
     FGamepadPollTimer.Enabled := FGamepadNavEnabled and (GetEnvironmentVariable('GOVERLAY_TEST') <> '1');
 end;
 
+function GamepadPollIntervalFor(AConnected, AActive: Boolean): Integer;
+begin
+  if AConnected then
+  begin
+    if AActive then
+      Result := GAMEPAD_POLL_CONNECTED_ACTIVE_MS
+    else
+      Result := GAMEPAD_POLL_CONNECTED_INACTIVE_MS;
+  end
+  else
+    Result := GAMEPAD_POLL_DISCONNECTED_MS;
+end;
+
 procedure Tgoverlayform.GamepadPollTimerTick(Sender: TObject);
 var
   Actions: TGamepadActionArray;
@@ -13971,15 +13995,7 @@ begin
   if WasConnected and not FGamepadInput.Connected then
     FGamepadNav.NotifyDisconnected;
 
-  if FGamepadInput.Connected then
-  begin
-    if ActiveNow then
-      FGamepadPollTimer.Interval := 16
-    else
-      FGamepadPollTimer.Interval := 500;
-  end
-  else
-    FGamepadPollTimer.Interval := 2000;
+  FGamepadPollTimer.Interval := GamepadPollIntervalFor(FGamepadInput.Connected, ActiveNow);
 
   if not ActiveNow then
     Exit;

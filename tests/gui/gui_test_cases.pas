@@ -241,6 +241,15 @@ type
     procedure TestGamepadJsFallbackRejectsMouse;
     procedure TestGamepadDisconnectHidesVisuals;
     procedure TestGamepadNavigationSettingsPersistence;
+    procedure TestGamepadStartupPollIntervals;
+    procedure TestGamepadLibraryStartupWithoutActiveForm;
+    procedure TestGamepadVirtualTargetSpatialAndLifecycle;
+    procedure TestGamepadVirtualTargetFocusRingRectAndClip;
+    procedure TestGamepadVirtualTargetTabVisibility;
+    procedure TestTweaksFocusLayoutGeometryAndScroll;
+    procedure TestGamepadTweaksVirtualRowsAndMasterState;
+    procedure TestGamepadLaunchArgsVirtualRows;
+    procedure TestGamepadTweaksEnsureVisibleAndInvalidation;
     procedure TestMangoHudEnginePillPositionThemeAndTabSwitching;
     procedure TestMangoHudNextPresetsYamlAndCustomMode;
     procedure TestMangoHudNextMissingDependencyBanner;
@@ -263,6 +272,102 @@ uses
   qt6, qtwidgets,
   {$ENDIF}
   game_hub, Spin;
+
+type
+  TTestVirtualProvider = class;
+
+  TTestVirtualTarget = class(TGamepadVirtualTarget)
+  public
+    Index: Integer;
+    function GetBounds: TRect; override;
+    function IsEnabled: Boolean; override;
+    function Activate: Boolean; override;
+    procedure EnsureVisible; override;
+  end;
+
+  TTestVirtualProvider = class(TGamepadFocusProvider)
+  public
+    Anchor: TControl;
+    Keys: array of string;
+    Rects: array of TRect;
+    EnabledFlags: array of Boolean;
+    ActivationCounts: array of Integer;
+    EnsureCounts: array of Integer;
+    constructor Create(AAnchor: TControl);
+    function Add(const AKey: string; const ARect: TRect; AEnabled: Boolean = True): Integer;
+    procedure RebuildTargets; override;
+  end;
+
+function TTestVirtualTarget.GetBounds: TRect;
+begin
+  Result := TTestVirtualProvider(Provider).Rects[Index];
+end;
+
+function TTestVirtualTarget.IsEnabled: Boolean;
+begin
+  Result := TTestVirtualProvider(Provider).EnabledFlags[Index];
+end;
+
+function TTestVirtualTarget.Activate: Boolean;
+begin
+  Inc(TTestVirtualProvider(Provider).ActivationCounts[Index]);
+  Result := True;
+end;
+
+procedure TTestVirtualTarget.EnsureVisible;
+begin
+  Inc(TTestVirtualProvider(Provider).EnsureCounts[Index]);
+end;
+
+constructor TTestVirtualProvider.Create(AAnchor: TControl);
+begin
+  inherited Create;
+  Anchor := AAnchor;
+end;
+
+function TTestVirtualProvider.Add(const AKey: string; const ARect: TRect;
+  AEnabled: Boolean): Integer;
+var
+  N: Integer;
+begin
+  N := Length(Keys);
+  SetLength(Keys, N + 1);
+  SetLength(Rects, N + 1);
+  SetLength(EnabledFlags, N + 1);
+  SetLength(ActivationCounts, N + 1);
+  SetLength(EnsureCounts, N + 1);
+  Keys[N] := AKey;
+  Rects[N] := ARect;
+  EnabledFlags[N] := AEnabled;
+  ActivationCounts[N] := 0;
+  EnsureCounts[N] := 0;
+  Result := N;
+end;
+
+procedure TTestVirtualProvider.RebuildTargets;
+var
+  i: Integer;
+  T: TTestVirtualTarget;
+begin
+  if not Assigned(Anchor) then Exit;
+  for i := 0 to High(Keys) do
+  begin
+    T := TTestVirtualTarget.Create(Self, Keys[i], Anchor);
+    T.Index := i;
+    AddTarget(T);
+  end;
+end;
+
+function FindFocusLayoutItem(const ALayout: TTweakFocusLayout;
+  const AKey: string): Integer;
+var
+  i: Integer;
+begin
+  Result := -1;
+  for i := 0 to High(ALayout) do
+    if ALayout[i].Key = AKey then
+      Exit(i);
+end;
 
 const
   // State the MangoHud toggle buttons already carry: the click handlers switch
@@ -13301,6 +13406,756 @@ begin
   finally
     goverlayform.FGamepadNavItem.Checked := True;
     goverlayform.GamepadNavMenuItemClick(goverlayform.FGamepadNavItem);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestGamepadStartupPollIntervals;
+var
+  OrigInterval: Integer;
+begin
+  OrigInterval := goverlayform.FGamepadPollTimer.Interval;
+  try
+    AssertEquals('Initial gamepad poll interval is short',
+      GAMEPAD_POLL_INITIAL_MS, goverlayform.FGamepadPollTimer.Interval);
+    AssertTrue('Initial interval avoids the 2-second startup delay',
+      goverlayform.FGamepadPollTimer.Interval < 2000);
+
+    AssertEquals('Connected and active poll uses 16 ms',
+      16, GamepadPollIntervalFor(True, True));
+    AssertEquals('Connected and inactive poll uses 500 ms',
+      500, GamepadPollIntervalFor(True, False));
+    AssertEquals('Disconnected hotplug poll uses 2000 ms',
+      2000, GamepadPollIntervalFor(False, True));
+
+    goverlayform.FGamepadPollTimer.Interval := 999;
+    goverlayform.GamepadPollTimerTick(nil);
+    AssertEquals('Poll tick falls back to hotplug interval when no controller is connected',
+      GAMEPAD_POLL_DISCONNECTED_MS, goverlayform.FGamepadPollTimer.Interval);
+  finally
+    goverlayform.FGamepadPollTimer.Interval := OrigInterval;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestGamepadLibraryStartupWithoutActiveForm;
+var
+  Nav: TGamepadNavManager;
+begin
+  Nav := goverlayform.FGamepadNav;
+  AssertNotNull('FGamepadNav is assigned', Nav);
+  try
+    Nav.NotifyDisconnected;
+    goverlayform.gamesLabelClick(nil);
+    Application.ProcessMessages;
+
+    Nav.ActiveWindowOverride := -1;
+    Nav.ApplicationActiveOverride := 1;
+    Nav.SimulateNoActiveFormForTest := True;
+
+    AssertTrue('Predicate accepts active app with visible main form and no active form',
+      IsApplicationWindowActive(True, False, True));
+    AssertFalse('Predicate rejects inactive app without active form',
+      IsApplicationWindowActive(False, False, True));
+    AssertFalse('Predicate rejects hidden main form without active form',
+      IsApplicationWindowActive(True, False, False));
+
+    AssertTrue('HandleAction succeeds on startup Library without an active form',
+      Nav.HandleAction(gaDown));
+    AssertTrue('Hint bar visible after first Library action', Nav.HintBar.Visible);
+    AssertNotNull('Focus assigned on startup Library', Nav.FocusedControl);
+    AssertTrue('Focus ring visible on startup Library', Nav.FocusRing.Visible);
+
+    Nav.ActiveWindowOverride := 0;
+    Nav.ApplicationActiveOverride := -1;
+    AssertFalse('Inactive override still suppresses input',
+      Nav.HandleAction(gaDown));
+  finally
+    Nav.ActiveWindowOverride := -1;
+    Nav.ApplicationActiveOverride := -1;
+    Nav.SimulateNoActiveFormForTest := False;
+    Nav.NotifyDisconnected;
+    Nav.NotifyRealMouseMove;
+    goverlayform.gamesLabelClick(nil);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestGamepadVirtualTargetSpatialAndLifecycle;
+var
+  Nav: TGamepadNavManager;
+  Provider: TTestVirtualProvider;
+  Anchor: TPaintBox;
+  PanelWasVisible: Boolean;
+begin
+  Nav := goverlayform.FGamepadNav;
+  AssertNotNull('FGamepadNav is assigned', Nav);
+  PanelWasVisible := goverlayform.goverlayPanel.Visible;
+  Anchor := TPaintBox.Create(goverlayform);
+  Provider := nil;
+  try
+    Nav.NotifyDisconnected;
+    goverlayform.goverlayPanel.Visible := False;
+    Anchor.Parent := goverlayform;
+    Anchor.SetBounds(400, 280, 280, 120);
+    Anchor.Visible := True;
+    Anchor.BringToFront;
+
+    Provider := TTestVirtualProvider.Create(Anchor);
+    Provider.Add('left', Rect(10, 20, 110, 60), True);
+    Provider.Add('right', Rect(150, 20, 270, 60), True);
+    Nav.RegisterFocusProvider(Provider);
+
+    Nav.ActiveWindowOverride := 1;
+    AssertTrue('Initial gamepad action activates navigation', Nav.HandleAction(gaDown));
+
+    Nav.FocusVirtualTargetExplicit(Provider, 'left');
+    AssertEquals('Virtual target left focused', 'left', Nav.FocusedVirtualTargetKey);
+    AssertNull('Native FocusedControl is nil for virtual focus', Nav.FocusedControl);
+    AssertTrue('Focus ring visible for virtual target', Nav.FocusRing.Visible);
+
+    AssertTrue('D-Pad right moves from virtual target to neighbor',
+      Nav.HandleAction(gaRight));
+    AssertEquals('Spatial navigation selected right virtual target',
+      'right', Nav.FocusedVirtualTargetKey);
+
+    AssertTrue('Confirm activates focused virtual target',
+      Nav.HandleAction(gaConfirm));
+    AssertEquals('Activation callback invoked once',
+      1, Provider.ActivationCounts[1]);
+
+    Anchor.Visible := False;
+    Nav.HandleAction(gaDown);
+    AssertEquals('Hiding anchor clears virtual focus',
+      '', Nav.FocusedVirtualTargetKey);
+    AssertNull('Hiding anchor clears virtual target', Nav.FocusedVirtualTarget);
+
+    Anchor.Visible := True;
+    Nav.FocusVirtualTargetExplicit(Provider, 'right');
+    AssertEquals('Virtual target refocuses after anchor becomes visible',
+      'right', Nav.FocusedVirtualTargetKey);
+
+    Nav.UnregisterFocusProvider(Provider);
+    AssertEquals('Unregistering provider clears virtual focus',
+      '', Nav.FocusedVirtualTargetKey);
+    AssertFalse('Focus ring hides after provider unregister', Nav.FocusRing.Visible);
+  finally
+    if Assigned(Nav) then
+    begin
+      if Assigned(Provider) then
+        Nav.UnregisterFocusProvider(Provider);
+      Nav.ActiveWindowOverride := -1;
+      Nav.NotifyDisconnected;
+      Nav.NotifyRealMouseMove;
+    end;
+    Provider.Free;
+    Anchor.Free;
+    goverlayform.goverlayPanel.Visible := PanelWasVisible;
+    goverlayform.gamesLabelClick(nil);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestGamepadVirtualTargetFocusRingRectAndClip;
+var
+  Nav: TGamepadNavManager;
+  Provider: TTestVirtualProvider;
+  Anchor: TPaintBox;
+  ExpTL, ExpBR: TPoint;
+  RectBefore, RectAfter: TRect;
+begin
+  Nav := goverlayform.FGamepadNav;
+  AssertNotNull('FGamepadNav is assigned', Nav);
+  Anchor := TPaintBox.Create(goverlayform);
+  Provider := nil;
+  try
+    Nav.NotifyDisconnected;
+    Anchor.Parent := goverlayform;
+    Anchor.SetBounds(360, 300, 240, 100);
+    Anchor.Visible := True;
+    Anchor.BringToFront;
+
+    Provider := TTestVirtualProvider.Create(Anchor);
+    Provider.Add('row', Rect(20, 15, 180, 55), True);
+    Nav.RegisterFocusProvider(Provider);
+
+    Nav.ActiveWindowOverride := 1;
+    AssertTrue('Initial gamepad action activates navigation', Nav.HandleAction(gaDown));
+    Nav.FocusVirtualTargetExplicit(Provider, 'row');
+    Application.ProcessMessages;
+
+    AssertTrue('Focus ring visible for anchored virtual target', Nav.FocusRing.Visible);
+    ExpTL := goverlayform.ScreenToClient(Anchor.ClientToScreen(Point(20, 15)));
+    ExpBR := goverlayform.ScreenToClient(Anchor.ClientToScreen(Point(180, 55)));
+    AssertEquals('Ring rect left follows anchor target', ExpTL.X, Nav.FocusRing.TargetRect.Left);
+    AssertEquals('Ring rect top follows anchor target', ExpTL.Y, Nav.FocusRing.TargetRect.Top);
+    AssertEquals('Ring rect right follows anchor target', ExpBR.X, Nav.FocusRing.TargetRect.Right);
+    AssertEquals('Ring rect bottom follows anchor target', ExpBR.Y, Nav.FocusRing.TargetRect.Bottom);
+    AssertEquals('EnsureVisible called for focused virtual target',
+      1, Provider.EnsureCounts[0]);
+
+    RectBefore := Nav.FocusRing.TargetRect;
+    Provider.Rects[0] := Rect(20, 35, 180, 75);
+    Nav.NotifyContextChanged;
+    RectAfter := Nav.FocusRing.TargetRect;
+    AssertEquals('Ring rect follows updated target bounds',
+      RectBefore.Top + 20, RectAfter.Top);
+    AssertTrue('EnsureVisible called again after context refresh',
+      Provider.EnsureCounts[0] >= 2);
+
+    Provider.Rects[0] := Rect(300, 15, 340, 55); // outside anchor viewport
+    Nav.NotifyContextChanged;
+    AssertFalse('Focus ring hides when target is clipped off viewport',
+      Nav.FocusRing.Visible);
+    AssertTrue('Clipped ring rect is cleared',
+      (Nav.FocusRing.TargetRect.Right <= Nav.FocusRing.TargetRect.Left) or
+      (Nav.FocusRing.TargetRect.Bottom <= Nav.FocusRing.TargetRect.Top));
+
+    Provider.Rects[0] := Rect(-30, 15, 40, 55); // partially visible
+    Nav.NotifyContextChanged;
+    AssertTrue('Partially visible target keeps ring visible', Nav.FocusRing.Visible);
+    ExpTL := goverlayform.ScreenToClient(Anchor.ClientToScreen(Point(0, 15)));
+    AssertEquals('Partially clipped ring starts at anchor viewport edge',
+      ExpTL.X, Nav.FocusRing.TargetRect.Left);
+  finally
+    if Assigned(Nav) then
+    begin
+      if Assigned(Provider) then
+        Nav.UnregisterFocusProvider(Provider);
+      Nav.ActiveWindowOverride := -1;
+      Nav.NotifyDisconnected;
+      Nav.NotifyRealMouseMove;
+    end;
+    Provider.Free;
+    Anchor.Free;
+    goverlayform.gamesLabelClick(nil);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestGamepadVirtualTargetTabVisibility;
+var
+  Nav: TGamepadNavManager;
+  Provider: TTestVirtualProvider;
+begin
+  Nav := goverlayform.FGamepadNav;
+  AssertNotNull('FGamepadNav is assigned', Nav);
+  Provider := nil;
+  try
+    Nav.NotifyDisconnected;
+    goverlayform.tweaksLabelClick(nil);
+    Application.ProcessMessages;
+
+    Provider := TTestVirtualProvider.Create(goverlayform.FTweaksPaintBox);
+    Provider.Add('row', Rect(20, 220, 300, 260), True);
+    Nav.RegisterFocusProvider(Provider);
+
+    Nav.ActiveWindowOverride := 1;
+    AssertTrue('Initial gamepad action activates navigation', Nav.HandleAction(gaDown));
+    Nav.FocusVirtualTargetExplicit(Provider, 'row');
+    AssertEquals('Virtual target focused on active Tweaks tab',
+      'row', Nav.FocusedVirtualTargetKey);
+    AssertTrue('Focus ring visible on active Tweaks tab', Nav.FocusRing.Visible);
+
+    goverlayform.mangohudLabelClick(nil);
+    Application.ProcessMessages;
+    AssertEquals('Leaving owning tab clears virtual focus',
+      '', Nav.FocusedVirtualTargetKey);
+    AssertNull('Leaving owning tab clears focused virtual target',
+      Nav.FocusedVirtualTarget);
+    AssertFalse('Focus ring hidden after leaving owning tab', Nav.FocusRing.Visible);
+
+    goverlayform.tweaksLabelClick(nil);
+    Application.ProcessMessages;
+    Nav.FocusVirtualTargetExplicit(Provider, 'row');
+    AssertEquals('Returning to owning tab restores virtual target focus',
+      'row', Nav.FocusedVirtualTargetKey);
+    AssertTrue('Focus ring visible after returning to owning tab', Nav.FocusRing.Visible);
+  finally
+    if Assigned(Nav) then
+    begin
+      if Assigned(Provider) then
+        Nav.UnregisterFocusProvider(Provider);
+      Nav.ActiveWindowOverride := -1;
+      Nav.NotifyDisconnected;
+      Nav.NotifyRealMouseMove;
+    end;
+    Provider.Free;
+    goverlayform.gamesLabelClick(nil);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestTweaksFocusLayoutGeometryAndScroll;
+var
+  Helper: TTweaksMD3Helper;
+  PB2Col, PB1Col: TPaintBox;
+  Layout2Col, Layout1Col: TTweakFocusLayout;
+  idx: Integer;
+  R: TRect;
+  OrigScroll, OrigArgsScroll: Integer;
+  OrigChecked: Boolean;
+begin
+  Helper := TTweaksMD3Helper(goverlayform.FTweaksHelper);
+  AssertNotNull('Tweaks helper assigned', Helper);
+  NavigateTweaksTab;
+  goverlayform.FTweaksMasterToggle.Checked := True;
+  goverlayform.LoadTweaksFromFGMod;
+  Application.ProcessMessages;
+
+  PB2Col := TPaintBox.Create(goverlayform);
+  PB1Col := TPaintBox.Create(goverlayform);
+  OrigScroll := goverlayform.FTweaksScrollPos;
+  OrigArgsScroll := goverlayform.FArgsScrollPos;
+  try
+    PB2Col.SetBounds(0, 0, 800, 600);
+    PB1Col.SetBounds(0, 0, 500, 600);
+    goverlayform.FTweaksScrollPos := 0;
+
+    Layout2Col := Helper.BuildTweaksFocusLayout(PB2Col);
+    idx := FindFocusLayoutItem(Layout2Col, 'tweak:0');
+    AssertTrue('2-column layout includes first tweak row', idx >= 0);
+    R := Layout2Col[idx].Rect;
+    AssertEquals('2-column row left matches card inner left', 12, R.Left);
+    AssertEquals('2-column row top matches CARD_GAP + card header', 42, R.Top);
+    AssertEquals('2-column row right matches first column edge', 396, R.Right);
+    AssertEquals('2-column row bottom matches item height', 92, R.Bottom);
+
+    Layout1Col := Helper.BuildTweaksFocusLayout(PB1Col);
+    idx := FindFocusLayoutItem(Layout1Col, 'tweak:0');
+    AssertTrue('1-column layout includes first tweak row', idx >= 0);
+    R := Layout1Col[idx].Rect;
+    AssertEquals('1-column row left matches card inner left', 12, R.Left);
+    AssertEquals('1-column row top matches CARD_GAP + card header', 42, R.Top);
+    AssertEquals('1-column row right matches card inner right', 488, R.Right);
+    AssertEquals('1-column row bottom matches item height', 92, R.Bottom);
+
+    try
+      goverlayform.FTweaksScrollPos := 30;
+      Layout2Col := Helper.BuildTweaksFocusLayout(PB2Col);
+      idx := FindFocusLayoutItem(Layout2Col, 'tweak:0');
+      AssertTrue('Scrolled layout keeps first tweak row', idx >= 0);
+      AssertEquals('Scrolled target top shifts by scroll position', 12,
+        Layout2Col[idx].Rect.Top);
+    finally
+      goverlayform.FTweaksScrollPos := 0;
+    end;
+
+    // The mouse hit-test path must use the same geometry: clicking the
+    // center of the computed target rect toggles the same row.
+    Layout2Col := Helper.BuildTweaksFocusLayout(goverlayform.FTweaksPaintBox);
+    idx := FindFocusLayoutItem(Layout2Col, 'tweak:0');
+    AssertTrue('Paintbox layout includes first tweak row', idx >= 0);
+    R := Layout2Col[idx].Rect;
+    OrigChecked := goverlayform.simdeckCheckBox.Checked;
+    try
+      goverlayform.simdeckCheckBox.Checked := False;
+      goverlayform.TweaksMD3MouseDown(goverlayform.FTweaksPaintBox, mbLeft, [],
+        R.Left + R.Width div 2, R.Top + R.Height div 2);
+      AssertTrue('Mouse click at target rect center toggles row ON',
+        goverlayform.simdeckCheckBox.Checked);
+      goverlayform.TweaksMD3MouseDown(goverlayform.FTweaksPaintBox, mbLeft, [],
+        R.Left + R.Width div 2, R.Top + R.Height div 2);
+      AssertFalse('Second mouse click at target rect center toggles row OFF',
+        goverlayform.simdeckCheckBox.Checked);
+    finally
+      goverlayform.simdeckCheckBox.Checked := OrigChecked;
+    end;
+
+    // Arguments layout shares the same item-rect helper and follows scroll.
+    try
+      goverlayform.FArgsScrollPos := 0;
+      Layout2Col := Helper.BuildArgsFocusLayout(PB2Col);
+      idx := FindFocusLayoutItem(Layout2Col, 'arg:pre:0');
+      AssertTrue('Args layout includes first predefined argument', idx >= 0);
+      R := Layout2Col[idx].Rect;
+      goverlayform.FArgsScrollPos := 25;
+      Layout1Col := Helper.BuildArgsFocusLayout(PB2Col);
+      idx := FindFocusLayoutItem(Layout1Col, 'arg:pre:0');
+      AssertTrue('Scrolled args layout keeps predefined argument', idx >= 0);
+      AssertEquals('Args target rect shifts by scroll position',
+        R.Top - 25, Layout1Col[idx].Rect.Top);
+    finally
+      goverlayform.FArgsScrollPos := OrigArgsScroll;
+    end;
+  finally
+    PB2Col.Free;
+    PB1Col.Free;
+    goverlayform.FTweaksScrollPos := OrigScroll;
+    goverlayform.FArgsScrollPos := OrigArgsScroll;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestGamepadTweaksVirtualRowsAndMasterState;
+var
+  Nav: TGamepadNavManager;
+  Helper: TTweaksMD3Helper;
+  Provider: TGamepadFocusProvider;
+  Layout: TTweakFocusLayout;
+  idx, i, Row, AddedRow: Integer;
+  PrevKey: string;
+  MasterToggle: TToggleSwitch;
+  OrigScroll: Integer;
+begin
+  Nav := goverlayform.FGamepadNav;
+  Helper := TTweaksMD3Helper(goverlayform.FTweaksHelper);
+  AssertNotNull('FGamepadNav assigned', Nav);
+  AssertNotNull('Tweaks helper assigned', Helper);
+  MasterToggle := goverlayform.FTweaksMasterToggle;
+  AddedRow := -1;
+  OrigScroll := goverlayform.FTweaksScrollPos;
+  try
+    Nav.NotifyDisconnected;
+    NavigateTweaksTab;
+    goverlayform.FTweaksScrollPos := 0;
+    MasterToggle.Checked := True;
+    goverlayform.LoadTweaksFromFGMod;
+    Application.ProcessMessages;
+
+    Provider := Helper.TweaksFocusProvider;
+    AssertNotNull('Tweaks focus provider registered', Provider);
+    Nav.ActiveWindowOverride := 1;
+    AssertTrue('Gamepad action activates tweaks navigation',
+      Nav.HandleAction(gaDown));
+
+    Layout := Helper.BuildTweaksFocusLayout(goverlayform.FTweaksPaintBox);
+    for i := 0 to TWEAK_ROW_COUNT - 1 do
+      if not TWEAK_ROWS[i].Hidden then
+      begin
+        idx := FindFocusLayoutItem(Layout, 'tweak:' + IntToStr(i));
+        AssertTrue('Layout exposes visible tweak row ' + IntToStr(i), idx >= 0);
+        AssertTrue('Visible tweak row enabled by default ' + IntToStr(i),
+          Layout[idx].Enabled);
+      end;
+
+    goverlayform.autoSaveTimer.Enabled := False;
+    goverlayform.simdeckCheckBox.Checked := False;
+    Nav.FocusVirtualTargetExplicit(Provider, 'tweak:0');
+    AssertEquals('First tweak row focused', 'tweak:0', Nav.FocusedVirtualTargetKey);
+    AssertTrue('Confirm toggles first tweak row ON',
+      Nav.HandleAction(gaConfirm));
+    AssertTrue('SteamDeck checkbox toggled ON', goverlayform.simdeckCheckBox.Checked);
+    AssertEquals('Toggle auto-saves SteamDeck=1', '1',
+      ReadBgmodConf('Env', 'SteamDeck'));
+    AssertTrue('Confirm toggles first tweak row OFF',
+      Nav.HandleAction(gaConfirm));
+    AssertFalse('SteamDeck checkbox toggled OFF', goverlayform.simdeckCheckBox.Checked);
+    AssertFalse('Toggle auto-saves SteamDeck removal',
+      ReadBgmodConf('Env', 'SteamDeck') = '1');
+
+    PrevKey := Nav.FocusedVirtualTargetKey;
+    AssertTrue('D-Pad moves between virtual tweak rows', Nav.HandleAction(gaRight));
+    AssertTrue('D-Pad selected another tweak row',
+      (Nav.FocusedVirtualTargetKey <> '') and
+      (Nav.FocusedVirtualTargetKey <> PrevKey));
+
+    // Custom-variable rows are exposed and toggle their grid cell.
+    Row := goverlayform.FTweaksGrid.RowCount;
+    goverlayform.FTweaksGrid.RowCount := Row + 1;
+    AddedRow := Row;
+    goverlayform.FTweaksGrid.Cells[0, Row] := '0';
+    goverlayform.FTweaksGrid.Cells[1, Row] := TweakCategoryName(TWEAK_CAT_CUSTOM);
+    goverlayform.FTweaksGrid.Cells[2, Row] := 'GAMEPAD_TEST_VAR=1';
+    goverlayform.FTweaksGrid.Cells[3, Row] := 'Local';
+    Layout := Helper.BuildTweaksFocusLayout(goverlayform.FTweaksPaintBox);
+    AssertTrue('Layout exposes custom variable row',
+      FindFocusLayoutItem(Layout, 'custom:' + IntToStr(Row)) >= 0);
+    Nav.FocusVirtualTargetExplicit(Provider, 'custom:' + IntToStr(Row));
+    AssertEquals('Custom variable row focused',
+      'custom:' + IntToStr(Row), Nav.FocusedVirtualTargetKey);
+    AssertTrue('Confirm toggles custom variable ON',
+      Nav.HandleAction(gaConfirm));
+    AssertEquals('Custom variable grid cell enabled', '1',
+      goverlayform.FTweaksGrid.Cells[0, Row]);
+    AssertTrue('Confirm toggles custom variable OFF',
+      Nav.HandleAction(gaConfirm));
+    AssertEquals('Custom variable grid cell disabled', '0',
+      goverlayform.FTweaksGrid.Cells[0, Row]);
+
+    // Mutually exclusive latency options disable conflicting rows.
+    goverlayform.FProtonVkd3dLowLatencyCheckBox.Checked := True;
+    try
+      Layout := Helper.BuildTweaksFocusLayout(goverlayform.FTweaksPaintBox);
+      idx := FindFocusLayoutItem(Layout, 'tweak:23');
+      AssertTrue('Conflicting low-latency row present in layout', idx >= 0);
+      AssertFalse('Conflicting low-latency row is disabled', Layout[idx].Enabled);
+      Nav.FocusVirtualTargetExplicit(Provider, 'tweak:23');
+      AssertEquals('Disabled conflicting row cannot receive focus', '',
+        Nav.FocusedVirtualTargetKey);
+    finally
+      goverlayform.FProtonVkd3dLowLatencyCheckBox.Checked := False;
+    end;
+
+    // Master OFF disables all virtual rows; native master toggle remains usable.
+    MasterToggle.Checked := False;
+    Layout := Helper.BuildTweaksFocusLayout(goverlayform.FTweaksPaintBox);
+    idx := FindFocusLayoutItem(Layout, 'tweak:0');
+    AssertTrue('Tweaks row present in layout when master OFF', idx >= 0);
+    AssertFalse('Tweaks row disabled when master OFF', Layout[idx].Enabled);
+    Nav.FocusVirtualTargetExplicit(Provider, 'tweak:0');
+    AssertEquals('Master OFF blocks virtual row focus', '',
+      Nav.FocusedVirtualTargetKey);
+
+    Nav.FocusControlExplicit(MasterToggle);
+    AssertTrue('Master toggle remains focusable and actionable',
+      Nav.HandleAction(gaConfirm));
+    AssertTrue('Master toggle turned ON by confirm', MasterToggle.Checked);
+    AssertTrue('D-Pad moves from native master toggle into virtual rows',
+      Nav.HandleAction(gaDown));
+    AssertTrue('Focus reached a virtual tweak row from master toggle',
+      Nav.FocusedVirtualTargetKey <> '');
+  finally
+    goverlayform.autoSaveTimer.Enabled := False;
+    if Assigned(Nav) then
+    begin
+      Nav.ActiveWindowOverride := -1;
+      Nav.NotifyDisconnected;
+      Nav.NotifyRealMouseMove;
+    end;
+    goverlayform.FProtonVkd3dLowLatencyCheckBox.Checked := False;
+    if AddedRow >= 0 then
+    begin
+      if goverlayform.FTweaksGrid.RowCount > AddedRow then
+        goverlayform.FTweaksGrid.DeleteRow(AddedRow);
+    end;
+    goverlayform.FTweaksScrollPos := OrigScroll;
+    goverlayform.gamesLabelClick(nil);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestGamepadLaunchArgsVirtualRows;
+var
+  Nav: TGamepadNavManager;
+  Helper: TTweaksMD3Helper;
+  Provider: TGamepadFocusProvider;
+  Layout: TTweakFocusLayout;
+  idx, ArgRow, CustomArgRow, CmdRow, i: Integer;
+  OrigArgCell: string;
+  DummyDesc: string;
+  PrevKey: string;
+  GamemodeRow: Integer;
+  OrigArgsScroll: Integer;
+begin
+  Nav := goverlayform.FGamepadNav;
+  Helper := TTweaksMD3Helper(goverlayform.FTweaksHelper);
+  AssertNotNull('FGamepadNav assigned', Nav);
+  AssertNotNull('Tweaks helper assigned', Helper);
+  CustomArgRow := -1;
+  CmdRow := -1;
+  OrigArgsScroll := goverlayform.FArgsScrollPos;
+  try
+    Nav.NotifyDisconnected;
+    NavigateTweaksTab;
+    goverlayform.FTweaksMasterToggle.Checked := True;
+    goverlayform.FArgsScrollPos := 0;
+    goverlayform.goverlayPageControl.ActivePage := goverlayform.launchArgsTabSheet;
+    goverlayform.launchArgsTabSheetShow(nil);
+    Application.ProcessMessages;
+
+    Provider := Helper.ArgsFocusProvider;
+    AssertNotNull('Args focus provider registered', Provider);
+    Nav.ActiveWindowOverride := 1;
+    AssertTrue('Gamepad action activates launch args navigation',
+      Nav.HandleAction(gaDown));
+
+    ArgRow := -1;
+    GamemodeRow := -1;
+    for i := 1 + TWEAK_ROW_COUNT to goverlayform.FTweaksGrid.RowCount - 1 do
+    begin
+      if (goverlayform.FTweaksGrid.Cells[1, i] = TweakCategoryName(TWEAK_CAT_ARGS)) and
+         SameText(goverlayform.FTweaksGrid.Cells[2, i], '-novid') then
+        ArgRow := i;
+      if (goverlayform.FTweaksGrid.Cells[1, i] = TweakCategoryName(TWEAK_CAT_WRAPPERS)) and
+         SameText(goverlayform.FTweaksGrid.Cells[2, i], 'gamemoderun') then
+        GamemodeRow := i;
+    end;
+    AssertTrue('Predefined -novid row exists', ArgRow >= 0);
+    OrigArgCell := goverlayform.FTweaksGrid.Cells[0, ArgRow];
+
+    Layout := Helper.BuildArgsFocusLayout(goverlayform.FArgsPaintBox);
+    for i := 0 to PREDEFINED_ARG_COUNT - 1 do
+      AssertTrue('Layout exposes predefined argument ' + IntToStr(i),
+        FindFocusLayoutItem(Layout, 'arg:pre:' + IntToStr(i)) >= 0);
+
+    goverlayform.autoSaveTimer.Enabled := False;
+    goverlayform.FTweaksGrid.Cells[0, ArgRow] := '0';
+    Nav.FocusVirtualTargetExplicit(Provider, 'arg:pre:0');
+    AssertEquals('Predefined argument focused', 'arg:pre:0',
+      Nav.FocusedVirtualTargetKey);
+    AssertTrue('Confirm toggles predefined argument ON',
+      Nav.HandleAction(gaConfirm));
+    AssertEquals('Predefined -novid grid cell ON', '1',
+      goverlayform.FTweaksGrid.Cells[0, ArgRow]);
+    AssertEquals('Argument toggle auto-saves -novid=1', '1',
+      ReadBgmodConf('Args', '-novid'));
+    AssertTrue('Confirm toggles predefined argument OFF',
+      Nav.HandleAction(gaConfirm));
+    AssertEquals('Predefined -novid grid cell OFF', '0',
+      goverlayform.FTweaksGrid.Cells[0, ArgRow]);
+
+    PrevKey := Nav.FocusedVirtualTargetKey;
+    AssertTrue('D-Pad moves between launch args rows', Nav.HandleAction(gaRight));
+    AssertTrue('D-Pad selected another launch args row',
+      (Nav.FocusedVirtualTargetKey <> '') and
+      (Nav.FocusedVirtualTargetKey <> PrevKey));
+
+    // Add custom argument row.
+    CustomArgRow := goverlayform.FTweaksGrid.RowCount;
+    goverlayform.FTweaksGrid.RowCount := CustomArgRow + 1;
+    goverlayform.FTweaksGrid.Cells[0, CustomArgRow] := '0';
+    goverlayform.FTweaksGrid.Cells[1, CustomArgRow] := TweakCategoryName(TWEAK_CAT_ARGS);
+    goverlayform.FTweaksGrid.Cells[2, CustomArgRow] := '+gamepad_test_arg';
+    goverlayform.FTweaksGrid.Cells[3, CustomArgRow] := 'Local';
+
+    // Add ordered pre-launch command row.
+    CmdRow := CustomArgRow + 1;
+    goverlayform.FTweaksGrid.RowCount := CmdRow + 1;
+    goverlayform.FTweaksGrid.Cells[0, CmdRow] := '0';
+    goverlayform.FTweaksGrid.Cells[1, CmdRow] := TweakCategoryName(TWEAK_CAT_PRELAUNCH);
+    goverlayform.FTweaksGrid.Cells[2, CmdRow] := 'echo gamepad_test';
+    goverlayform.FTweaksGrid.Cells[3, CmdRow] := 'Local';
+
+    Layout := Helper.BuildArgsFocusLayout(goverlayform.FArgsPaintBox);
+    AssertTrue('Layout exposes custom argument row',
+      FindFocusLayoutItem(Layout, 'arg:custom:' + IntToStr(CustomArgRow)) >= 0);
+    AssertTrue('Layout exposes ordered command row',
+      FindFocusLayoutItem(Layout, 'cmd:' + IntToStr(TWEAK_CAT_PRELAUNCH) + ':' +
+        IntToStr(CmdRow)) >= 0);
+
+    Nav.FocusVirtualTargetExplicit(Provider,
+      'arg:custom:' + IntToStr(CustomArgRow));
+    AssertEquals('Custom argument row focused',
+      'arg:custom:' + IntToStr(CustomArgRow), Nav.FocusedVirtualTargetKey);
+    AssertTrue('Confirm toggles custom argument ON',
+      Nav.HandleAction(gaConfirm));
+    AssertEquals('Custom argument grid cell ON', '1',
+      goverlayform.FTweaksGrid.Cells[0, CustomArgRow]);
+
+    Nav.FocusVirtualTargetExplicit(Provider,
+      'cmd:' + IntToStr(TWEAK_CAT_PRELAUNCH) + ':' + IntToStr(CmdRow));
+    AssertEquals('Ordered command row focused',
+      'cmd:' + IntToStr(TWEAK_CAT_PRELAUNCH) + ':' + IntToStr(CmdRow),
+      Nav.FocusedVirtualTargetKey);
+    AssertTrue('Confirm toggles ordered command ON',
+      Nav.HandleAction(gaConfirm));
+    AssertEquals('Ordered command grid cell ON', '1',
+      goverlayform.FTweaksGrid.Cells[0, CmdRow]);
+
+    if (GamemodeRow >= 0) and (not goverlayform.IsGamemodeInstalled) then
+    begin
+      Layout := Helper.BuildArgsFocusLayout(goverlayform.FArgsPaintBox);
+      idx := FindFocusLayoutItem(Layout,
+        'cmd:' + IntToStr(TWEAK_CAT_WRAPPERS) + ':' + IntToStr(GamemodeRow));
+      AssertTrue('Gamemode wrapper row present in layout', idx >= 0);
+      AssertFalse('Gamemode wrapper row disabled when not installed',
+        Layout[idx].Enabled);
+    end;
+  finally
+    goverlayform.autoSaveTimer.Enabled := False;
+    if Assigned(Nav) then
+    begin
+      Nav.ActiveWindowOverride := -1;
+      Nav.NotifyDisconnected;
+      Nav.NotifyRealMouseMove;
+    end;
+    if CmdRow >= 0 then
+    begin
+      if goverlayform.FTweaksGrid.RowCount > CmdRow then
+        goverlayform.FTweaksGrid.DeleteRow(CmdRow);
+    end;
+    if CustomArgRow >= 0 then
+    begin
+      if goverlayform.FTweaksGrid.RowCount > CustomArgRow then
+        goverlayform.FTweaksGrid.DeleteRow(CustomArgRow);
+    end;
+    if ArgRow >= 0 then
+      goverlayform.FTweaksGrid.Cells[0, ArgRow] := OrigArgCell;
+    goverlayform.FArgsScrollPos := OrigArgsScroll;
+    goverlayform.gamesLabelClick(nil);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestGamepadTweaksEnsureVisibleAndInvalidation;
+var
+  Nav: TGamepadNavManager;
+  Helper: TTweaksMD3Helper;
+  Provider: TGamepadFocusProvider;
+  Layout: TTweakFocusLayout;
+  idx: Integer;
+  OrigScroll: Integer;
+  R: TRect;
+  ExpTL, ExpBR: TPoint;
+begin
+  Nav := goverlayform.FGamepadNav;
+  Helper := TTweaksMD3Helper(goverlayform.FTweaksHelper);
+  AssertNotNull('FGamepadNav assigned', Nav);
+  AssertNotNull('Tweaks helper assigned', Helper);
+  OrigScroll := goverlayform.FTweaksScrollPos;
+  try
+    Nav.NotifyDisconnected;
+    NavigateTweaksTab;
+    goverlayform.FTweaksMasterToggle.Checked := True;
+    goverlayform.LoadTweaksFromFGMod;
+    goverlayform.TweaksMD3Paint(goverlayform.FTweaksPaintBox);
+    Application.ProcessMessages;
+
+    Provider := Helper.TweaksFocusProvider;
+    AssertNotNull('Tweaks focus provider registered', Provider);
+    goverlayform.FTweaksScrollPos := 0;
+    goverlayform.FTweaksScrollBar.Position := 0;
+    Nav.ActiveWindowOverride := 1;
+    AssertTrue('Gamepad action activates tweaks navigation',
+      Nav.HandleAction(gaDown));
+
+    Nav.FocusVirtualTargetExplicit(Provider, 'tweak:44');
+    AssertEquals('Off-screen bottom row focused', 'tweak:44',
+      Nav.FocusedVirtualTargetKey);
+    AssertTrue('Focusing off-screen row scrolls Tweaks down',
+      goverlayform.FTweaksScrollPos > 0);
+    Layout := Helper.BuildTweaksFocusLayout(goverlayform.FTweaksPaintBox);
+    idx := FindFocusLayoutItem(Layout, 'tweak:44');
+    AssertTrue('Focused bottom row present in layout', idx >= 0);
+    R := Layout[idx].Rect;
+    AssertTrue('Focused row visible inside paintbox viewport',
+      (R.Top >= 0) and (R.Bottom <= goverlayform.FTweaksPaintBox.ClientHeight));
+
+    AssertTrue('Focus ring visible after auto-scroll', Nav.FocusRing.Visible);
+    ExpTL := goverlayform.ScreenToClient(
+      goverlayform.FTweaksPaintBox.ClientToScreen(R.TopLeft));
+    ExpBR := goverlayform.ScreenToClient(
+      goverlayform.FTweaksPaintBox.ClientToScreen(R.BottomRight));
+    AssertEquals('Focus ring top aligns with scrolled row',
+      ExpTL.Y, Nav.FocusRing.TargetRect.Top);
+    AssertEquals('Focus ring bottom aligns with scrolled row',
+      ExpBR.Y, Nav.FocusRing.TargetRect.Bottom);
+
+    // Turning the master toggle OFF invalidates stale virtual focus.
+    goverlayform.autoSaveTimer.Enabled := False;
+    goverlayform.FTweaksMasterToggle.Checked := False;
+    goverlayform.TweaksMasterToggleChange(goverlayform.FTweaksMasterToggle);
+    AssertEquals('Master OFF clears focused virtual row', '',
+      Nav.FocusedVirtualTargetKey);
+    AssertFalse('Master OFF hides focus ring', Nav.FocusRing.Visible);
+
+    // Re-enable and refocus, then switch tabs to ensure real provider clears.
+    goverlayform.FTweaksMasterToggle.Checked := True;
+    goverlayform.TweaksMasterToggleChange(goverlayform.FTweaksMasterToggle);
+    Nav.FocusVirtualTargetExplicit(Provider, 'tweak:0');
+    AssertEquals('Virtual row refocused after master ON', 'tweak:0',
+      Nav.FocusedVirtualTargetKey);
+    goverlayform.mangohudLabelClick(nil);
+    Application.ProcessMessages;
+    AssertEquals('Leaving Tweaks tab clears real virtual focus', '',
+      Nav.FocusedVirtualTargetKey);
+    AssertFalse('Focus ring hidden after leaving Tweaks tab',
+      Nav.FocusRing.Visible);
+  finally
+    goverlayform.autoSaveTimer.Enabled := False;
+    if Assigned(Nav) then
+    begin
+      Nav.ActiveWindowOverride := -1;
+      Nav.NotifyDisconnected;
+      Nav.NotifyRealMouseMove;
+    end;
+    goverlayform.FTweaksScrollPos := OrigScroll;
+    if Assigned(goverlayform.FTweaksScrollBar) then
+      goverlayform.FTweaksScrollBar.Position := OrigScroll;
+    goverlayform.FTweaksMasterToggle.Checked := False;
+    goverlayform.gamesLabelClick(nil);
   end;
 end;
 

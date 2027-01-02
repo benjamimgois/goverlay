@@ -5,9 +5,24 @@ unit tweaks_md3;
 interface
 
 uses
-  Classes, SysUtils, Controls, StdCtrls, ExtCtrls, Buttons, Grids, Graphics, Types, Dialogs, Math, Forms, IniFiles, Clipbrd, goverlay_system, apputils, overlayunit, goverlay_strings, themeunit, toggle_switch;
+  Classes, SysUtils, Controls, StdCtrls, ExtCtrls, Buttons, Grids, Graphics, Types, Dialogs, Math, Forms, IniFiles, Clipbrd, goverlay_system, apputils, overlayunit, goverlay_strings, themeunit, toggle_switch, gamepad_nav;
 
 type
+  TTweakFocusItemKind = (tfkTweak, tfkCustomVar, tfkPredefinedArg, tfkCustomArg, tfkOrderedCmd);
+
+  TTweakFocusLayoutItem = record
+    Kind: TTweakFocusItemKind;
+    Key: string;
+    Category: Integer;
+    TweakIndex: Integer;
+    GridRow: Integer;
+    OrderedIndex: Integer;
+    Rect: TRect;
+    Enabled: Boolean;
+  end;
+
+  TTweakFocusLayout = array of TTweakFocusLayoutItem;
+
   TTweakRow = record
     CheckBox: TCheckBox;
     // Category is the identity of the group a row belongs to, not the text
@@ -110,10 +125,15 @@ type
   private
     FForm: Tgoverlayform;
     FAnimOffsetY: Integer;
+    FTweaksFocusProvider: TGamepadFocusProvider;
+    FArgsFocusProvider: TGamepadFocusProvider;
+    function IsTweakRowFocusEnabled(AIndex: Integer): Boolean;
   public
     constructor Create(AForm: Tgoverlayform);
+    destructor Destroy; override;
     procedure SetAnimOffsetY(AOffsetY: Integer);
     procedure InitTweaksMD3;
+    procedure RegisterFocusProviders;
     procedure Paint(Sender: TObject);
     procedure MouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
     procedure MouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
@@ -131,6 +151,13 @@ type
     procedure InitTweaksCards;
     procedure SaveTweaksConfig;
     procedure LoadTweaksFromFGMod;
+    function BuildTweaksFocusLayout(APaintBox: TPaintBox): TTweakFocusLayout;
+    function BuildArgsFocusLayout(APaintBox: TPaintBox): TTweakFocusLayout;
+    function IsFocusItemEnabled(const AItem: TTweakFocusLayoutItem): Boolean;
+    function ActivateFocusItem(const AItem: TTweakFocusLayoutItem): Boolean;
+    procedure EnsureFocusItemVisible(const AItem: TTweakFocusLayoutItem; AAnchor: TPaintBox);
+    property TweaksFocusProvider: TGamepadFocusProvider read FTweaksFocusProvider;
+    property ArgsFocusProvider: TGamepadFocusProvider read FArgsFocusProvider;
   end;
 
 function GetTweakRowCheckBox(Form: Tgoverlayform; Index: Integer): TCheckBox;
@@ -156,6 +183,151 @@ uses
   {$ELSE}
   qt5;
   {$ENDIF}
+
+const
+  CARD_MARGIN_X      = 4;
+  CARD_GAP           = 10;
+  CARD_HDR_H         = 32;
+  INFO_BANNER_H      = 34;
+  CARD_PAD_BOTTOM    = 8;
+  ITEM_H             = 50;
+  CARD_CORNER_RADIUS = 6;
+
+type
+  TTweaksFocusProviderImpl = class(TGamepadFocusProvider)
+  private
+    FForm: Tgoverlayform;
+    FHelper: TTweaksMD3Helper;
+    FAnchor: TPaintBox;
+    FIsArgs: Boolean;
+    FLayout: TTweakFocusLayout;
+  public
+    constructor Create(AHelper: TTweaksMD3Helper; AAnchor: TPaintBox;
+      AIsArgs: Boolean);
+    procedure RefreshLayout;
+    procedure RebuildTargets; override;
+    function ItemRect(AIndex: Integer): TRect;
+  end;
+
+  TTweaksFocusTarget = class(TGamepadVirtualTarget)
+  private
+    FHelper: TTweaksMD3Helper;
+    FItem: TTweakFocusLayoutItem;
+    FIndex: Integer;
+  public
+    constructor Create(AProvider: TTweaksFocusProviderImpl;
+      const AItem: TTweakFocusLayoutItem; AAnchor: TPaintBox;
+      AHelper: TTweaksMD3Helper; AIndex: Integer);
+    function GetBounds: TRect; override;
+    function IsEnabled: Boolean; override;
+    function Activate: Boolean; override;
+    procedure EnsureVisible; override;
+  end;
+
+function TweakItemRect(AInnerLeft, AInnerRight, AColGap, AColW,
+  ATopBase, AIndex, AItemHeight: Integer; AIs2Col: Boolean): TRect;
+var
+  Col, Row: Integer;
+begin
+  if AIs2Col then
+  begin
+    Col := AIndex mod 2;
+    Row := AIndex div 2;
+    if Col = 0 then
+      Result := Rect(AInnerLeft, ATopBase + Row * AItemHeight,
+        AInnerLeft + AColW, ATopBase + (Row + 1) * AItemHeight)
+    else
+      Result := Rect(AInnerLeft + AColW + AColGap,
+        ATopBase + Row * AItemHeight, AInnerRight,
+        ATopBase + (Row + 1) * AItemHeight);
+  end
+  else
+    Result := Rect(AInnerLeft, ATopBase + AIndex * AItemHeight,
+      AInnerRight, ATopBase + (AIndex + 1) * AItemHeight);
+end;
+
+function TweakOrderedItemRect(AInnerLeft, AInnerRight, ATopBase,
+  AIndex, AItemHeight: Integer): TRect;
+begin
+  Result := Rect(AInnerLeft, ATopBase + AIndex * AItemHeight,
+    AInnerRight, ATopBase + (AIndex + 1) * AItemHeight);
+end;
+
+constructor TTweaksFocusProviderImpl.Create(AHelper: TTweaksMD3Helper;
+  AAnchor: TPaintBox; AIsArgs: Boolean);
+begin
+  inherited Create;
+  FHelper := AHelper;
+  FForm := AHelper.FForm;
+  FAnchor := AAnchor;
+  FIsArgs := AIsArgs;
+end;
+
+procedure TTweaksFocusProviderImpl.RefreshLayout;
+begin
+  if FIsArgs then
+    FLayout := FHelper.BuildArgsFocusLayout(FAnchor)
+  else
+    FLayout := FHelper.BuildTweaksFocusLayout(FAnchor);
+end;
+
+procedure TTweaksFocusProviderImpl.RebuildTargets;
+var
+  i: Integer;
+  T: TTweaksFocusTarget;
+begin
+  ClearTargets;
+  RefreshLayout;
+  for i := 0 to High(FLayout) do
+  begin
+    T := TTweaksFocusTarget.Create(Self, FLayout[i], FAnchor, FHelper, i);
+    AddTarget(T);
+  end;
+end;
+
+function TTweaksFocusProviderImpl.ItemRect(AIndex: Integer): TRect;
+begin
+  if (AIndex >= 0) and (AIndex < Length(FLayout)) then
+    Result := FLayout[AIndex].Rect
+  else
+    Result := Rect(0, 0, 0, 0);
+end;
+
+constructor TTweaksFocusTarget.Create(AProvider: TTweaksFocusProviderImpl;
+  const AItem: TTweakFocusLayoutItem; AAnchor: TPaintBox;
+  AHelper: TTweaksMD3Helper; AIndex: Integer);
+begin
+  inherited Create(AProvider, AItem.Key, AAnchor);
+  FHelper := AHelper;
+  FItem := AItem;
+  FIndex := AIndex;
+end;
+
+function TTweaksFocusTarget.GetBounds: TRect;
+begin
+  Result := TTweaksFocusProviderImpl(Provider).ItemRect(FIndex);
+end;
+
+function TTweaksFocusTarget.IsEnabled: Boolean;
+begin
+  Result := FHelper.IsFocusItemEnabled(FItem);
+end;
+
+function TTweaksFocusTarget.Activate: Boolean;
+begin
+  Result := FHelper.ActivateFocusItem(FItem);
+end;
+
+procedure TTweaksFocusTarget.EnsureVisible;
+var
+  P: TTweaksFocusProviderImpl;
+begin
+  P := TTweaksFocusProviderImpl(Provider);
+  P.RefreshLayout;
+  FItem.Rect := P.ItemRect(FIndex);
+  FHelper.EnsureFocusItemVisible(FItem, TPaintBox(Anchor));
+  P.RefreshLayout;
+end;
 
 function TweakCategoryName(ACategory: Integer): string;
 begin
@@ -662,6 +834,218 @@ constructor TTweaksMD3Helper.Create(AForm: Tgoverlayform);
 begin
   FForm := AForm;
   FAnimOffsetY := 0;
+  FTweaksFocusProvider := nil;
+  FArgsFocusProvider := nil;
+end;
+
+destructor TTweaksMD3Helper.Destroy;
+begin
+  if Assigned(FForm) and Assigned(FForm.FGamepadNav) then
+  begin
+    if Assigned(FTweaksFocusProvider) then
+      FForm.FGamepadNav.UnregisterFocusProvider(FTweaksFocusProvider);
+    if Assigned(FArgsFocusProvider) then
+      FForm.FGamepadNav.UnregisterFocusProvider(FArgsFocusProvider);
+  end;
+  FreeAndNil(FTweaksFocusProvider);
+  FreeAndNil(FArgsFocusProvider);
+  inherited Destroy;
+end;
+
+procedure TTweaksMD3Helper.RegisterFocusProviders;
+begin
+  if not Assigned(FForm) or not Assigned(FForm.FGamepadNav) then Exit;
+  if Assigned(FTweaksFocusProvider) then
+    FForm.FGamepadNav.RegisterFocusProvider(FTweaksFocusProvider);
+  if Assigned(FArgsFocusProvider) then
+    FForm.FGamepadNav.RegisterFocusProvider(FArgsFocusProvider);
+end;
+
+function TTweaksMD3Helper.IsTweakRowFocusEnabled(AIndex: Integer): Boolean;
+var
+  Chk: TCheckBox;
+  IsKorthos: Boolean;
+begin
+  Result := False;
+  if (AIndex < 0) or (AIndex >= TWEAK_ROW_COUNT) then Exit;
+  Chk := GetTweakRowCheckBox(FForm, AIndex);
+  if not Assigned(Chk) then Exit;
+  if (TWEAK_ROWS[AIndex].VarName = '#gamemode') and
+     (not FForm.IsGamemodeInstalled) then
+    Exit;
+
+  IsKorthos := (Chk = FForm.FLowLatencyCheckBox) or
+               (Chk = FForm.FLowLatencyReflexCheckBox) or
+               (Chk = FForm.FLowLatencySpoofNvidiaCheckBox) or
+               (Chk = FForm.FLowLatencyHideAmdGpuCheckBox);
+
+  if (Chk = FForm.FAntilagCheckBox) and (not Chk.Checked) and
+     (FForm.FLowLatencyCheckBox.Checked or
+      FForm.FLowLatencyReflexCheckBox.Checked or
+      FForm.FLowLatencySpoofNvidiaCheckBox.Checked or
+      FForm.FLowLatencyHideAmdGpuCheckBox.Checked) then
+    Exit;
+
+  if IsKorthos and (not Chk.Checked) and FForm.FAntilagCheckBox.Checked then
+    Exit;
+
+  if IsKorthos and (not Chk.Checked) and
+     FForm.FProtonVkd3dLowLatencyCheckBox.Checked then
+    Exit;
+
+  if (Chk = FForm.FProtonVkd3dLowLatencyCheckBox) and (not Chk.Checked) and
+     (FForm.FLowLatencyCheckBox.Checked or
+      FForm.FLowLatencyReflexCheckBox.Checked or
+      FForm.FLowLatencySpoofNvidiaCheckBox.Checked or
+      FForm.FLowLatencyHideAmdGpuCheckBox.Checked) then
+    Exit;
+
+  if (Chk = FForm.FLowLatencySpoofNvidiaCheckBox) and (not Chk.Checked) and
+     FForm.FLowLatencyHideAmdGpuCheckBox.Checked then
+    Exit;
+
+  if (Chk = FForm.FLowLatencyHideAmdGpuCheckBox) and (not Chk.Checked) and
+     FForm.FLowLatencySpoofNvidiaCheckBox.Checked then
+    Exit;
+
+  Result := True;
+end;
+
+function TTweaksMD3Helper.IsFocusItemEnabled(
+  const AItem: TTweakFocusLayoutItem): Boolean;
+begin
+  Result := (not Assigned(FForm.FTweaksMasterToggle)) or
+            FForm.FTweaksMasterToggle.Checked;
+  if not Result then Exit;
+
+  case AItem.Kind of
+    tfkTweak:
+      Result := IsTweakRowFocusEnabled(AItem.TweakIndex);
+    tfkCustomVar, tfkPredefinedArg, tfkCustomArg:
+      Result := True;
+    tfkOrderedCmd:
+      Result := not ((AItem.Category = TWEAK_CAT_WRAPPERS) and
+                     SameText(FForm.FTweaksGrid.Cells[2, AItem.GridRow], 'gamemoderun') and
+                     (not FForm.IsGamemodeInstalled));
+  end;
+end;
+
+function TTweaksMD3Helper.ActivateFocusItem(
+  const AItem: TTweakFocusLayoutItem): Boolean;
+var
+  Chk: TCheckBox;
+  r: Integer;
+  ArgText: string;
+begin
+  Result := False;
+  if not IsFocusItemEnabled(AItem) then Exit;
+  if not Assigned(FForm.FTweaksGrid) then Exit;
+
+  case AItem.Kind of
+    tfkTweak:
+      begin
+        Chk := GetTweakRowCheckBox(FForm, AItem.TweakIndex);
+        if not Assigned(Chk) then Exit;
+        Chk.Checked := not Chk.Checked;
+        if Assigned(FForm.FTweaksPaintBox) then
+          FForm.FTweaksPaintBox.Invalidate;
+        FForm.TriggerAutoSave;
+        Result := True;
+      end;
+
+    tfkCustomVar:
+      begin
+        r := AItem.GridRow;
+        if (r < 1 + TWEAK_ROW_COUNT) or (r >= FForm.FTweaksGrid.RowCount) then Exit;
+        if FForm.FTweaksGrid.Cells[0, r] = '1' then
+          FForm.FTweaksGrid.Cells[0, r] := '0'
+        else
+          FForm.FTweaksGrid.Cells[0, r] := '1';
+        if Assigned(FForm.FTweaksPaintBox) then
+          FForm.FTweaksPaintBox.Invalidate;
+        FForm.TriggerAutoSave;
+        Result := True;
+      end;
+
+    tfkPredefinedArg:
+      begin
+        ArgText := PREDEFINED_ARGS[AItem.TweakIndex].Arg;
+        for r := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
+          if (FForm.FTweaksGrid.Cells[1, r] = TweakCategoryName(TWEAK_CAT_ARGS)) and
+             SameText(FForm.FTweaksGrid.Cells[2, r], ArgText) then
+          begin
+            if FForm.FTweaksGrid.Cells[0, r] = '1' then
+              FForm.FTweaksGrid.Cells[0, r] := '0'
+            else
+              FForm.FTweaksGrid.Cells[0, r] := '1';
+            if Assigned(FForm.FArgsPaintBox) then
+              FForm.FArgsPaintBox.Invalidate;
+            FForm.TriggerAutoSave;
+            Result := True;
+            Exit;
+          end;
+      end;
+
+    tfkCustomArg, tfkOrderedCmd:
+      begin
+        r := AItem.GridRow;
+        if (r < 1 + TWEAK_ROW_COUNT) or (r >= FForm.FTweaksGrid.RowCount) then Exit;
+        if FForm.FTweaksGrid.Cells[0, r] = '1' then
+          FForm.FTweaksGrid.Cells[0, r] := '0'
+        else
+          FForm.FTweaksGrid.Cells[0, r] := '1';
+        if Assigned(FForm.FArgsPaintBox) then
+          FForm.FArgsPaintBox.Invalidate;
+        FForm.TriggerAutoSave;
+        Result := True;
+      end;
+  end;
+end;
+
+procedure TTweaksMD3Helper.EnsureFocusItemVisible(
+  const AItem: TTweakFocusLayoutItem; AAnchor: TPaintBox);
+var
+  IsArgs: Boolean;
+  PB: TPaintBox;
+  SB: TScrollBar;
+  R: TRect;
+  ScrollPos, MaxScroll, Margin, NewPos: Integer;
+begin
+  if not Assigned(AAnchor) then Exit;
+  IsArgs := Assigned(FForm.FArgsPaintBox) and (AAnchor = FForm.FArgsPaintBox);
+  if IsArgs then
+  begin
+    PB := FForm.FArgsPaintBox;
+    SB := FForm.FArgsScrollBar;
+    ScrollPos := FForm.FArgsScrollPos;
+  end
+  else
+  begin
+    PB := FForm.FTweaksPaintBox;
+    SB := FForm.FTweaksScrollBar;
+    ScrollPos := FForm.FTweaksScrollPos;
+  end;
+  if not Assigned(PB) or not Assigned(SB) then Exit;
+
+  Margin := 24;
+  R := AItem.Rect;
+  NewPos := ScrollPos;
+  if R.Top < Margin then
+    NewPos := ScrollPos + (R.Top - Margin)
+  else if R.Bottom > PB.ClientHeight - Margin then
+    NewPos := ScrollPos + (R.Bottom - (PB.ClientHeight - Margin));
+
+  MaxScroll := Max(0, SB.Max);
+  if NewPos < 0 then NewPos := 0;
+  if NewPos > MaxScroll then NewPos := MaxScroll;
+  if NewPos = ScrollPos then Exit;
+
+  if IsArgs then
+    FForm.FArgsScrollPos := NewPos
+  else
+    FForm.FTweaksScrollPos := NewPos;
+  SB.Position := NewPos;
+  PB.Invalidate;
 end;
 
 procedure TTweaksMD3Helper.SetAnimOffsetY(AOffsetY: Integer);
@@ -677,6 +1061,249 @@ end;
 function TTweaksMD3Helper.HeaderHeight: Integer;
 begin
   Result := 32;
+end;
+
+function TTweaksMD3Helper.BuildTweaksFocusLayout(
+  APaintBox: TPaintBox): TTweakFocusLayout;
+var
+  Is2Col, MasterOn: Boolean;
+  CardLeft, CardRight, InnerLeft, InnerRight, InnerW, ColGap, ColW: Integer;
+  Y, CatIdx, ItemCount, BannerH, Rows, CardH, CatItemCount, i: Integer;
+  CustomVarCount, CustomItemCount: Integer;
+  R: TRect;
+  CatName: string;
+  Chk: TCheckBox;
+
+  procedure AddItem(AKind: TTweakFocusItemKind; const AKey: string;
+    ACategory, ATweakIndex, AGridRow, AOrderedIndex: Integer;
+    const ARect: TRect; AEnabled: Boolean);
+  var
+    N: Integer;
+  begin
+    N := Length(Result);
+    SetLength(Result, N + 1);
+    Result[N].Kind := AKind;
+    Result[N].Key := AKey;
+    Result[N].Category := ACategory;
+    Result[N].TweakIndex := ATweakIndex;
+    Result[N].GridRow := AGridRow;
+    Result[N].OrderedIndex := AOrderedIndex;
+    Result[N].Rect := ARect;
+    Result[N].Enabled := AEnabled;
+  end;
+
+begin
+  SetLength(Result, 0);
+  if not Assigned(APaintBox) then Exit;
+
+  Is2Col := APaintBox.Width >= 700;
+  MasterOn := (not Assigned(FForm.FTweaksMasterToggle)) or
+             FForm.FTweaksMasterToggle.Checked;
+  CardLeft := CARD_MARGIN_X;
+  CardRight := APaintBox.Width - CARD_MARGIN_X;
+  InnerLeft := CardLeft + 8;
+  InnerRight := CardRight - 8;
+  InnerW := InnerRight - InnerLeft;
+  ColGap := 8;
+  ColW := (InnerW - ColGap) div 2;
+  Y := -FForm.FTweaksScrollPos + CARD_GAP + FAnimOffsetY;
+
+  for CatIdx := 0 to 5 do
+  begin
+    ItemCount := 0;
+    for i := 0 to TWEAK_ROW_COUNT - 1 do
+      if (TWEAK_ROWS[i].Category = CatIdx) and (not TWEAK_ROWS[i].Hidden) then
+        Inc(ItemCount);
+    if ItemCount = 0 then Continue;
+
+    BannerH := 0;
+    if CatIdx = TWEAK_CAT_EXPERIMENTAL then
+      BannerH := INFO_BANNER_H + CARD_PAD_BOTTOM;
+
+    if Is2Col then
+      Rows := (ItemCount + 1) div 2
+    else
+      Rows := ItemCount;
+    CardH := CARD_HDR_H + BannerH + (Rows * ITEM_H) + CARD_PAD_BOTTOM;
+
+    CatItemCount := 0;
+    for i := 0 to TWEAK_ROW_COUNT - 1 do
+    begin
+      if (TWEAK_ROWS[i].Category <> CatIdx) or TWEAK_ROWS[i].Hidden then
+        Continue;
+      R := TweakItemRect(InnerLeft, InnerRight, ColGap, ColW,
+        Y + CARD_HDR_H + BannerH, CatItemCount, ITEM_H, Is2Col);
+      Chk := GetTweakRowCheckBox(FForm, i);
+      AddItem(tfkTweak, 'tweak:' + IntToStr(i), CatIdx, i, -1, -1, R,
+        Assigned(Chk) and (MasterOn and IsTweakRowFocusEnabled(i)));
+      Inc(CatItemCount);
+    end;
+    Inc(Y, CardH + CARD_GAP);
+  end;
+
+  Inc(Y, INFO_BANNER_H + CARD_GAP);
+
+  CustomVarCount := 0;
+  if Assigned(FForm.FTweaksGrid) and
+     (FForm.FTweaksGrid.RowCount > 1 + TWEAK_ROW_COUNT) then
+  begin
+    CatName := TweakCategoryName(TWEAK_CAT_CUSTOM);
+    for i := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
+      if FForm.FTweaksGrid.Cells[1, i] = CatName then
+        Inc(CustomVarCount);
+  end;
+
+  if CustomVarCount > 0 then
+  begin
+    if Is2Col then
+      Rows := (CustomVarCount + 1) div 2
+    else
+      Rows := CustomVarCount;
+    CardH := CARD_HDR_H + (Rows * ITEM_H) + CARD_PAD_BOTTOM;
+    CustomItemCount := 0;
+    CatName := TweakCategoryName(TWEAK_CAT_CUSTOM);
+    for i := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
+    begin
+      if FForm.FTweaksGrid.Cells[1, i] <> CatName then Continue;
+      R := TweakItemRect(InnerLeft, InnerRight, ColGap, ColW,
+        Y + CARD_HDR_H, CustomItemCount, ITEM_H, Is2Col);
+      AddItem(tfkCustomVar, 'custom:' + IntToStr(i), TWEAK_CAT_CUSTOM,
+        -1, i, -1, R, MasterOn);
+      Inc(CustomItemCount);
+    end;
+  end;
+end;
+
+function TTweaksMD3Helper.BuildArgsFocusLayout(
+  APaintBox: TPaintBox): TTweakFocusLayout;
+var
+  Is2Col, MasterOn: Boolean;
+  CardLeft, CardRight, InnerLeft, InnerRight, InnerW, ColGap, ColW: Integer;
+  Y, Rows, CardH, i, k, OrdIdx, TotalInCat: Integer;
+  R: TRect;
+  CatName, Cmd, DummyDesc: string;
+  procedure AddItem(AKind: TTweakFocusItemKind; const AKey: string;
+    ACategory, ATweakIndex, AGridRow, AOrderedIndex: Integer;
+    const ARect: TRect; AEnabled: Boolean);
+  var
+    N: Integer;
+  begin
+    N := Length(Result);
+    SetLength(Result, N + 1);
+    Result[N].Kind := AKind;
+    Result[N].Key := AKey;
+    Result[N].Category := ACategory;
+    Result[N].TweakIndex := ATweakIndex;
+    Result[N].GridRow := AGridRow;
+    Result[N].OrderedIndex := AOrderedIndex;
+    Result[N].Rect := ARect;
+    Result[N].Enabled := AEnabled;
+  end;
+
+  procedure AddOrderedSection(ACategory: Integer);
+  var
+    CardHeight, idx, GridRow: Integer;
+    ItemR: TRect;
+    CN: string;
+  begin
+    CN := TweakCategoryName(ACategory);
+    TotalInCat := 0;
+    if Assigned(FForm.FTweaksGrid) and
+       (FForm.FTweaksGrid.RowCount > 1 + TWEAK_ROW_COUNT) then
+      for idx := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
+        if FForm.FTweaksGrid.Cells[1, idx] = CN then
+          Inc(TotalInCat);
+    if TotalInCat > 0 then
+      CardHeight := CARD_HDR_H + (TotalInCat * ITEM_H) + CARD_PAD_BOTTOM
+    else
+      CardHeight := CARD_HDR_H + 36;
+
+    if TotalInCat > 0 then
+    begin
+      OrdIdx := 0;
+      for idx := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
+      begin
+        if FForm.FTweaksGrid.Cells[1, idx] <> CN then Continue;
+        GridRow := idx;
+        ItemR := TweakOrderedItemRect(InnerLeft, InnerRight,
+          Y + CARD_HDR_H, OrdIdx, ITEM_H);
+        Cmd := FForm.FTweaksGrid.Cells[2, GridRow];
+        AddItem(tfkOrderedCmd, 'cmd:' + IntToStr(ACategory) + ':' +
+          IntToStr(GridRow), ACategory, -1, GridRow, OrdIdx, ItemR,
+          MasterOn and (not ((ACategory = TWEAK_CAT_WRAPPERS) and
+            SameText(Cmd, 'gamemoderun') and (not FForm.IsGamemodeInstalled))));
+        Inc(OrdIdx);
+      end;
+    end;
+    Inc(Y, CardHeight + CARD_GAP);
+  end;
+
+begin
+  SetLength(Result, 0);
+  if not Assigned(APaintBox) then Exit;
+
+  Is2Col := APaintBox.Width >= 700;
+  MasterOn := (not Assigned(FForm.FTweaksMasterToggle)) or
+             FForm.FTweaksMasterToggle.Checked;
+  CardLeft := CARD_MARGIN_X;
+  CardRight := APaintBox.Width - CARD_MARGIN_X;
+  InnerLeft := CardLeft + 8;
+  InnerRight := CardRight - 8;
+  InnerW := InnerRight - InnerLeft;
+  ColGap := 8;
+  ColW := (InnerW - ColGap) div 2;
+  Y := -FForm.FArgsScrollPos + CARD_GAP + FAnimOffsetY;
+
+  Inc(Y, INFO_BANNER_H + CARD_GAP);
+  AddOrderedSection(TWEAK_CAT_PRELAUNCH);
+  AddOrderedSection(TWEAK_CAT_WRAPPERS);
+
+  if Is2Col then
+    Rows := (PREDEFINED_ARG_COUNT + 1) div 2
+  else
+    Rows := PREDEFINED_ARG_COUNT;
+  CardH := CARD_HDR_H + (Rows * ITEM_H) + CARD_PAD_BOTTOM;
+  for i := 0 to PREDEFINED_ARG_COUNT - 1 do
+  begin
+    R := TweakItemRect(InnerLeft, InnerRight, ColGap, ColW,
+      Y + CARD_HDR_H, i, ITEM_H, Is2Col);
+    AddItem(tfkPredefinedArg, 'arg:pre:' + IntToStr(i), TWEAK_CAT_ARGS,
+      i, -1, -1, R, MasterOn);
+  end;
+  Inc(Y, CardH + CARD_GAP);
+
+  TotalInCat := 0;
+  if Assigned(FForm.FTweaksGrid) and
+     (FForm.FTweaksGrid.RowCount > 1 + TWEAK_ROW_COUNT) then
+    for i := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
+      if (FForm.FTweaksGrid.Cells[1, i] = TweakCategoryName(TWEAK_CAT_ARGS)) and
+         (not FindPredefinedArg(FForm.FTweaksGrid.Cells[2, i], DummyDesc)) then
+        Inc(TotalInCat);
+  if TotalInCat > 0 then
+  begin
+    if Is2Col then
+      Rows := (TotalInCat + 1) div 2
+    else
+      Rows := TotalInCat;
+    CardH := CARD_HDR_H + (Rows * ITEM_H) + CARD_PAD_BOTTOM;
+    k := 0;
+    for i := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
+    begin
+      if (FForm.FTweaksGrid.Cells[1, i] <> TweakCategoryName(TWEAK_CAT_ARGS)) or
+         FindPredefinedArg(FForm.FTweaksGrid.Cells[2, i], DummyDesc) then
+        Continue;
+      R := TweakItemRect(InnerLeft, InnerRight, ColGap, ColW,
+        Y + CARD_HDR_H, k, ITEM_H, Is2Col);
+      AddItem(tfkCustomArg, 'arg:custom:' + IntToStr(i), TWEAK_CAT_ARGS,
+        -1, i, -1, R, MasterOn);
+      Inc(k);
+    end;
+  end
+  else
+    CardH := CARD_HDR_H + 36;
+  Inc(Y, CardH + CARD_GAP);
+
+  AddOrderedSection(TWEAK_CAT_POSTLAUNCH);
 end;
 
 procedure TTweaksMD3Helper.InitTweaksMD3;
@@ -771,6 +1398,11 @@ begin
     FForm.FArgsScrollBar.OnChange    := @FForm.ArgsMD3ScrollChange;
     ApplyModernScrollBarStylesheet(FForm.FArgsScrollBar);
   end;
+
+  if not Assigned(FTweaksFocusProvider) then
+    FTweaksFocusProvider := TTweaksFocusProviderImpl.Create(Self, FForm.FTweaksPaintBox, False);
+  if Assigned(FForm.FArgsPaintBox) and not Assigned(FArgsFocusProvider) then
+    FArgsFocusProvider := TTweaksFocusProviderImpl.Create(Self, FForm.FArgsPaintBox, True);
 
   // Hidden checkbox for AMD Anti-Lag 2 (not in LFM — created dynamically)
   FForm.FAntilagCheckBox := TCheckBox.Create(FForm);
@@ -950,15 +1582,6 @@ begin
     FForm.FTweaksGrid.Cells[3, i + 1] := TWEAK_ROWS[i].Description;
   end;
 end;
-
-const
-  CARD_MARGIN_X      = 4;
-  CARD_GAP           = 10;
-  CARD_HDR_H         = 32;
-  INFO_BANNER_H      = 34;
-  CARD_PAD_BOTTOM    = 8;
-  ITEM_H             = 50;
-  CARD_CORNER_RADIUS = 6;
 
 function GetHeaderAddButtonRect(ARight, AY: Integer): TRect;
 begin
@@ -1711,7 +2334,7 @@ var
       for k := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
       begin
         if FForm.FTweaksGrid.Cells[1, k] <> CatName then Continue;
-        ItemR := Rect(InnerLeft, Y + CARD_HDR_H + (OrdIdx * ITEM_H), InnerRight, Y + CARD_HDR_H + ((OrdIdx + 1) * ITEM_H));
+        ItemR := TweakOrderedItemRect(InnerLeft, InnerRight, Y + CARD_HDR_H, OrdIdx, ITEM_H);
         ItemRowEnabled := TweaksMasterOn and (not ((ACategory = TWEAK_CAT_WRAPPERS) and SameText(FForm.FTweaksGrid.Cells[2, k], 'gamemoderun') and (not FForm.IsGamemodeInstalled)));
         DrawItem(PB.Canvas, ItemR, FForm.FTweaksGrid.Cells[2, k], FForm.FTweaksGrid.Cells[3, k],
                  FForm.FTweaksGrid.Cells[0, k] = '1', HoverIdx = RowIdx, True, False, ItemRowEnabled, ACategory,
@@ -1834,17 +2457,7 @@ begin
     for i := 0 to PREDEFINED_ARG_COUNT - 1 do
     begin
       ItemTopY := Y + CARD_HDR_H;
-      if Is2Col then
-      begin
-        Col := i mod 2;
-        Row := i div 2;
-        if Col = 0 then
-          R := Rect(InnerLeft, ItemTopY + (Row * ITEM_H), InnerLeft + ColW, ItemTopY + ((Row + 1) * ITEM_H))
-        else
-          R := Rect(InnerLeft + ColW + ColGap, ItemTopY + (Row * ITEM_H), InnerRight, ItemTopY + ((Row + 1) * ITEM_H));
-      end
-      else
-        R := Rect(InnerLeft, ItemTopY + (i * ITEM_H), InnerRight, ItemTopY + ((i + 1) * ITEM_H));
+      R := TweakItemRect(InnerLeft, InnerRight, ColGap, ColW, ItemTopY, i, ITEM_H, Is2Col);
 
       IsRowEnabled := False;
       if Assigned(FForm.FTweaksGrid) and (FForm.FTweaksGrid.RowCount > 1 + TWEAK_ROW_COUNT) then
@@ -1923,17 +2536,7 @@ begin
         if (FForm.FTweaksGrid.Cells[1, i] <> TweakCategoryName(TWEAK_CAT_ARGS)) or
            FindPredefinedArg(FForm.FTweaksGrid.Cells[2, i], ItemVarName) then Continue;
 
-        if Is2Col then
-        begin
-          Col := ArgItemCount mod 2;
-          Row := ArgItemCount div 2;
-          if Col = 0 then
-            R := Rect(InnerLeft, Y + CARD_HDR_H + (Row * ITEM_H), InnerLeft + ColW, Y + CARD_HDR_H + ((Row + 1) * ITEM_H))
-          else
-            R := Rect(InnerLeft + ColW + ColGap, Y + CARD_HDR_H + (Row * ITEM_H), InnerRight, Y + CARD_HDR_H + ((Row + 1) * ITEM_H));
-        end
-        else
-          R := Rect(InnerLeft, Y + CARD_HDR_H + (ArgItemCount * ITEM_H), InnerRight, Y + CARD_HDR_H + ((ArgItemCount + 1) * ITEM_H));
+        R := TweakItemRect(InnerLeft, InnerRight, ColGap, ColW, Y + CARD_HDR_H, ArgItemCount, ITEM_H, Is2Col);
 
         DrawItem(PB.Canvas, R, FForm.FTweaksGrid.Cells[2, i], FForm.FTweaksGrid.Cells[3, i],
                  FForm.FTweaksGrid.Cells[0, i] = '1', HoverIdx = RowIdx, True, True, TweaksMasterOn, TWEAK_CAT_ARGS,
@@ -2081,35 +2684,9 @@ begin
       if (TWEAK_ROWS[i].Category <> CatIdx) or TWEAK_ROWS[i].Hidden then Continue;
       Chk := GetTweakRowCheckBox(FForm, i);
       ItemTopY := Y + CARD_HDR_H + BannerH;
-      if Is2Col then
-      begin
-        Col := CatItemCount mod 2;
-        Row := CatItemCount div 2;
-        if Col = 0 then
-          R := Rect(InnerLeft, ItemTopY + (Row * ITEM_H), InnerLeft + ColW, ItemTopY + ((Row + 1) * ITEM_H))
-        else
-          R := Rect(InnerLeft + ColW + ColGap, ItemTopY + (Row * ITEM_H), InnerRight, ItemTopY + ((Row + 1) * ITEM_H));
-      end
-      else
-        R := Rect(InnerLeft, ItemTopY + (CatItemCount * ITEM_H), InnerRight, ItemTopY + ((CatItemCount + 1) * ITEM_H));
+      R := TweakItemRect(InnerLeft, InnerRight, ColGap, ColW, ItemTopY, CatItemCount, ITEM_H, Is2Col);
 
-      IsRowEnabled := True;
-      if ((Chk = FForm.FLowLatencyCheckBox) or
-          (Chk = FForm.FLowLatencyReflexCheckBox) or
-          (Chk = FForm.FLowLatencySpoofNvidiaCheckBox) or
-          (Chk = FForm.FLowLatencyHideAmdGpuCheckBox)) and
-         FForm.FProtonVkd3dLowLatencyCheckBox.Checked then
-        IsRowEnabled := False;
-
-      if (Chk = FForm.FProtonVkd3dLowLatencyCheckBox) and
-         (FForm.FLowLatencyCheckBox.Checked or
-          FForm.FLowLatencyReflexCheckBox.Checked or
-          FForm.FLowLatencySpoofNvidiaCheckBox.Checked or
-          FForm.FLowLatencyHideAmdGpuCheckBox.Checked) then
-        IsRowEnabled := False;
-
-      if (TWEAK_ROWS[i].VarName = '#gamemode') and (not GamemodeInstalled) then
-        IsRowEnabled := False;
+      IsRowEnabled := IsTweakRowFocusEnabled(i);
 
       ItemVarName := TWEAK_ROWS[i].VarName;
       if (Chk = FForm.FVkd3dRtasSizeMultCheckBox) then
@@ -2208,17 +2785,7 @@ begin
     for i := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
     begin
       if FForm.FTweaksGrid.Cells[1, i] <> TweakCategoryName(TWEAK_CAT_CUSTOM) then Continue;
-      if Is2Col then
-      begin
-        Col := CustomItemCount mod 2;
-        Row := CustomItemCount div 2;
-        if Col = 0 then
-          R := Rect(InnerLeft, Y + CARD_HDR_H + (Row * ITEM_H), InnerLeft + ColW, Y + CARD_HDR_H + ((Row + 1) * ITEM_H))
-        else
-          R := Rect(InnerLeft + ColW + ColGap, Y + CARD_HDR_H + (Row * ITEM_H), InnerRight, Y + CARD_HDR_H + ((Row + 1) * ITEM_H));
-      end
-      else
-        R := Rect(InnerLeft, Y + CARD_HDR_H + (CustomItemCount * ITEM_H), InnerRight, Y + CARD_HDR_H + ((CustomItemCount + 1) * ITEM_H));
+      R := TweakItemRect(InnerLeft, InnerRight, ColGap, ColW, Y + CARD_HDR_H, CustomItemCount, ITEM_H, Is2Col);
 
       DrawItem(PB.Canvas, R, FForm.FTweaksGrid.Cells[2, i], FForm.FTweaksGrid.Cells[3, i],
                FForm.FTweaksGrid.Cells[0, i] = '1', HoverIdx = RowIdx, True, False, True, TWEAK_CAT_CUSTOM,
@@ -2303,7 +2870,7 @@ var
       for k := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
       begin
         if FForm.FTweaksGrid.Cells[1, k] <> CatName then Continue;
-        ItemR := Rect(InnerLeft, YPos + CARD_HDR_H + (OrdIdx * ITEM_H), InnerRight, YPos + CARD_HDR_H + ((OrdIdx + 1) * ITEM_H));
+        ItemR := TweakOrderedItemRect(InnerLeft, InnerRight, YPos + CARD_HDR_H, OrdIdx, ITEM_H);
         if (X >= ItemR.Left) and (X < ItemR.Right) and (Y >= ItemR.Top) and (Y < ItemR.Bottom) then
         begin
           FForm.FArgsHoverIdx := RowIdx;
@@ -2387,17 +2954,7 @@ begin
       for i := 0 to PREDEFINED_ARG_COUNT - 1 do
       begin
         ItemTopY := YPos + CARD_HDR_H;
-        if Is2Col then
-        begin
-          Col := i mod 2;
-          Row := i div 2;
-          if Col = 0 then
-            ItemRect := Rect(InnerLeft, ItemTopY + (Row * ITEM_H), InnerLeft + ColW, ItemTopY + ((Row + 1) * ITEM_H))
-          else
-            ItemRect := Rect(InnerLeft + ColW + ColGap, ItemTopY + (Row * ITEM_H), InnerRight, ItemTopY + ((Row + 1) * ITEM_H));
-        end
-        else
-          ItemRect := Rect(InnerLeft, ItemTopY + (i * ITEM_H), InnerRight, ItemTopY + ((i + 1) * ITEM_H));
+        ItemRect := TweakItemRect(InnerLeft, InnerRight, ColGap, ColW, ItemTopY, i, ITEM_H, Is2Col);
 
         if (X >= ItemRect.Left) and (X < ItemRect.Right) and (Y >= ItemRect.Top) and (Y < ItemRect.Bottom) then
         begin
@@ -2458,17 +3015,7 @@ begin
         if (FForm.FTweaksGrid.Cells[1, i] <> TweakCategoryName(TWEAK_CAT_ARGS)) or
            FindPredefinedArg(FForm.FTweaksGrid.Cells[2, i], DummyDesc) then Continue;
 
-        if Is2Col then
-        begin
-          Col := ArgItemCount mod 2;
-          Row := ArgItemCount div 2;
-          if Col = 0 then
-            ItemRect := Rect(InnerLeft, YPos + CARD_HDR_H + (Row * ITEM_H), InnerLeft + ColW, YPos + CARD_HDR_H + ((Row + 1) * ITEM_H))
-          else
-            ItemRect := Rect(InnerLeft + ColW + ColGap, YPos + CARD_HDR_H + (Row * ITEM_H), InnerRight, YPos + CARD_HDR_H + ((Row + 1) * ITEM_H));
-        end
-        else
-          ItemRect := Rect(InnerLeft, YPos + CARD_HDR_H + (ArgItemCount * ITEM_H), InnerRight, YPos + CARD_HDR_H + ((ArgItemCount + 1) * ITEM_H));
+        ItemRect := TweakItemRect(InnerLeft, InnerRight, ColGap, ColW, YPos + CARD_HDR_H, ArgItemCount, ITEM_H, Is2Col);
 
         if (X >= ItemRect.Left) and (X < ItemRect.Right) and (Y >= ItemRect.Top) and (Y < ItemRect.Bottom) then
         begin
@@ -2568,17 +3115,7 @@ begin
     begin
       if (TWEAK_ROWS[i].Category <> CatIdx) or TWEAK_ROWS[i].Hidden then Continue;
       ItemTopY := YPos + CARD_HDR_H + BannerH;
-      if Is2Col then
-      begin
-        Col := CatItemCount mod 2;
-        Row := CatItemCount div 2;
-        if Col = 0 then
-          ItemRect := Rect(InnerLeft, ItemTopY + (Row * ITEM_H), InnerLeft + ColW, ItemTopY + ((Row + 1) * ITEM_H))
-        else
-          ItemRect := Rect(InnerLeft + ColW + ColGap, ItemTopY + (Row * ITEM_H), InnerRight, ItemTopY + ((Row + 1) * ITEM_H));
-      end
-      else
-        ItemRect := Rect(InnerLeft, ItemTopY + (CatItemCount * ITEM_H), InnerRight, ItemTopY + ((CatItemCount + 1) * ITEM_H));
+      ItemRect := TweakItemRect(InnerLeft, InnerRight, ColGap, ColW, ItemTopY, CatItemCount, ITEM_H, Is2Col);
 
       if (X >= ItemRect.Left) and (X < ItemRect.Right) and (Y >= ItemRect.Top) and (Y < ItemRect.Bottom) then
       begin
@@ -2671,17 +3208,7 @@ begin
       for i := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
       begin
         if FForm.FTweaksGrid.Cells[1, i] <> TweakCategoryName(TWEAK_CAT_CUSTOM) then Continue;
-        if Is2Col then
-        begin
-          Col := CustomItemCount mod 2;
-          Row := CustomItemCount div 2;
-          if Col = 0 then
-            ItemRect := Rect(InnerLeft, YPos + CARD_HDR_H + (Row * ITEM_H), InnerLeft + ColW, YPos + CARD_HDR_H + ((Row + 1) * ITEM_H))
-          else
-            ItemRect := Rect(InnerLeft + ColW + ColGap, YPos + CARD_HDR_H + (Row * ITEM_H), InnerRight, YPos + CARD_HDR_H + ((Row + 1) * ITEM_H));
-        end
-        else
-          ItemRect := Rect(InnerLeft, YPos + CARD_HDR_H + (CustomItemCount * ITEM_H), InnerRight, YPos + CARD_HDR_H + ((CustomItemCount + 1) * ITEM_H));
+        ItemRect := TweakItemRect(InnerLeft, InnerRight, ColGap, ColW, YPos + CARD_HDR_H, CustomItemCount, ITEM_H, Is2Col);
 
         if (X >= ItemRect.Left) and (X < ItemRect.Right) and (Y >= ItemRect.Top) and (Y < ItemRect.Bottom) then
         begin
@@ -2801,7 +3328,7 @@ var
       for k := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
       begin
         if FForm.FTweaksGrid.Cells[1, k] <> CatName then Continue;
-        ItemR := Rect(InnerLeft, YPos + CARD_HDR_H + (OrdIdx * ITEM_H), InnerRight, YPos + CARD_HDR_H + ((OrdIdx + 1) * ITEM_H));
+        ItemR := TweakOrderedItemRect(InnerLeft, InnerRight, YPos + CARD_HDR_H, OrdIdx, ITEM_H);
         if (X >= ItemR.Left) and (X < ItemR.Right) and (Y >= ItemR.Top) and (Y < ItemR.Bottom) then
         begin
           IsPredefWrap := (ACategory = TWEAK_CAT_WRAPPERS) and FindPredefinedWrapper(FForm.FTweaksGrid.Cells[2, k], DummyDesc);
@@ -2938,17 +3465,7 @@ begin
     for i := 0 to PREDEFINED_ARG_COUNT - 1 do
     begin
       ItemTopY := YPos + CARD_HDR_H;
-      if Is2Col then
-      begin
-        Col := i mod 2;
-        Row := i div 2;
-        if Col = 0 then
-          ItemRect := Rect(InnerLeft, ItemTopY + (Row * ITEM_H), InnerLeft + ColW, ItemTopY + ((Row + 1) * ITEM_H))
-        else
-          ItemRect := Rect(InnerLeft + ColW + ColGap, ItemTopY + (Row * ITEM_H), InnerRight, ItemTopY + ((Row + 1) * ITEM_H));
-      end
-      else
-        ItemRect := Rect(InnerLeft, ItemTopY + (i * ITEM_H), InnerRight, ItemTopY + ((i + 1) * ITEM_H));
+      ItemRect := TweakItemRect(InnerLeft, InnerRight, ColGap, ColW, ItemTopY, i, ITEM_H, Is2Col);
 
       if (X >= ItemRect.Left) and (X < ItemRect.Right) and (Y >= ItemRect.Top) and (Y < ItemRect.Bottom) then
       begin
@@ -3015,17 +3532,7 @@ begin
         if (FForm.FTweaksGrid.Cells[1, i] <> TweakCategoryName(TWEAK_CAT_ARGS)) or
            FindPredefinedArg(FForm.FTweaksGrid.Cells[2, i], DummyDesc) then Continue;
 
-        if Is2Col then
-        begin
-          Col := ArgItemCount mod 2;
-          Row := ArgItemCount div 2;
-          if Col = 0 then
-            ItemRect := Rect(InnerLeft, YPos + CARD_HDR_H + (Row * ITEM_H), InnerLeft + ColW, YPos + CARD_HDR_H + ((Row + 1) * ITEM_H))
-          else
-            ItemRect := Rect(InnerLeft + ColW + ColGap, YPos + CARD_HDR_H + (Row * ITEM_H), InnerRight, YPos + CARD_HDR_H + ((Row + 1) * ITEM_H));
-        end
-        else
-          ItemRect := Rect(InnerLeft, YPos + CARD_HDR_H + (ArgItemCount * ITEM_H), InnerRight, YPos + CARD_HDR_H + ((ArgItemCount + 1) * ITEM_H));
+        ItemRect := TweakItemRect(InnerLeft, InnerRight, ColGap, ColW, YPos + CARD_HDR_H, ArgItemCount, ITEM_H, Is2Col);
 
         if (X >= ItemRect.Left) and (X < ItemRect.Right) and (Y >= ItemRect.Top) and (Y < ItemRect.Bottom) then
         begin
@@ -3115,17 +3622,7 @@ begin
     begin
       if (TWEAK_ROWS[i].Category <> CatIdx) or TWEAK_ROWS[i].Hidden then Continue;
       ItemTopY := YPos + CARD_HDR_H + BannerH;
-      if Is2Col then
-      begin
-        Col := CatItemCount mod 2;
-        Row := CatItemCount div 2;
-        if Col = 0 then
-          ItemRect := Rect(InnerLeft, ItemTopY + (Row * ITEM_H), InnerLeft + ColW, ItemTopY + ((Row + 1) * ITEM_H))
-        else
-          ItemRect := Rect(InnerLeft + ColW + ColGap, ItemTopY + (Row * ITEM_H), InnerRight, ItemTopY + ((Row + 1) * ITEM_H));
-      end
-      else
-        ItemRect := Rect(InnerLeft, ItemTopY + (CatItemCount * ITEM_H), InnerRight, ItemTopY + ((CatItemCount + 1) * ITEM_H));
+      ItemRect := TweakItemRect(InnerLeft, InnerRight, ColGap, ColW, ItemTopY, CatItemCount, ITEM_H, Is2Col);
 
       if (X >= ItemRect.Left) and (X < ItemRect.Right) and (Y >= ItemRect.Top) and (Y < ItemRect.Bottom) then
       begin
@@ -3231,17 +3728,7 @@ begin
     for i := 1 + TWEAK_ROW_COUNT to FForm.FTweaksGrid.RowCount - 1 do
     begin
       if FForm.FTweaksGrid.Cells[1, i] <> TweakCategoryName(TWEAK_CAT_CUSTOM) then Continue;
-      if Is2Col then
-      begin
-        Col := CustomItemCount mod 2;
-        Row := CustomItemCount div 2;
-        if Col = 0 then
-          ItemRect := Rect(InnerLeft, YPos + CARD_HDR_H + (Row * ITEM_H), InnerLeft + ColW, YPos + CARD_HDR_H + ((Row + 1) * ITEM_H))
-        else
-          ItemRect := Rect(InnerLeft + ColW + ColGap, YPos + CARD_HDR_H + (Row * ITEM_H), InnerRight, YPos + CARD_HDR_H + ((Row + 1) * ITEM_H));
-      end
-      else
-        ItemRect := Rect(InnerLeft, YPos + CARD_HDR_H + (CustomItemCount * ITEM_H), InnerRight, YPos + CARD_HDR_H + ((CustomItemCount + 1) * ITEM_H));
+      ItemRect := TweakItemRect(InnerLeft, InnerRight, ColGap, ColW, YPos + CARD_HDR_H, CustomItemCount, ITEM_H, Is2Col);
 
       if (X >= ItemRect.Left) and (X < ItemRect.Right) and (Y >= ItemRect.Top) and (Y < ItemRect.Bottom) then
       begin
