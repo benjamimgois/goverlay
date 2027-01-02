@@ -1664,6 +1664,7 @@ end;
 
 procedure TReshadeTabHelper.ReshadeScrollBoxResize(Sender: TObject);
 begin
+  if GSuppressLayoutReflow then Exit;
   if Assigned(FScrollBox) then
     ReflowReShadeTab(FScrollBox.ClientWidth);
 end;

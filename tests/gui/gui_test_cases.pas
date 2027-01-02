@@ -262,6 +262,14 @@ type
     procedure TestMangoHudNextGlobalSettingsAndYamlEditor;
     procedure TestHubApplyAccentPersistsAcrossNavigation;
     procedure TestResetGuiBaselineStateHelper;
+    procedure TestPerfLogTelemetryGate;
+    procedure TestSidebarNavigationTelemetryAndSingleSetup;
+    procedure TestSidebarReflowOnlyActiveAndNoReflowOnSwitch;
+    procedure TestSidebarAnimationElapsedAndSettles;
+    procedure TestReducedMotionAndGameModeBypass;
+    procedure TestEntranceAnimationTimePacingAndFrameSkip;
+    procedure TestSidebarThumbnailPaintCache;
+    procedure TestLibraryHoverTimeBasedAndNoBitmapRebuild;
   end;
 
 implementation
@@ -271,7 +279,49 @@ uses
   {$IFDEF LCLqt6}
   qt6, qtwidgets,
   {$ENDIF}
-  game_hub, Spin;
+  game_hub, Spin, sidebar_nav, tab_anim, IntfGraphics;
+
+{$IFDEF UNIX}
+function gui_setenv(const name, value: PChar; overwrite: cint): cint; cdecl; external 'c' name 'setenv';
+function gui_unsetenv(const name: PChar): cint; cdecl; external 'c' name 'unsetenv';
+{$ENDIF}
+
+procedure TestSetEnv(const AName, AValue: string);
+begin
+  {$IFDEF UNIX}
+  gui_setenv(PChar(AName), PChar(AValue), 1);
+  {$ENDIF}
+end;
+
+procedure TestUnsetEnv(const AName: string);
+begin
+  {$IFDEF UNIX}
+  gui_unsetenv(PChar(AName));
+  {$ENDIF}
+end;
+
+procedure TestRestoreEnv(const AName, AOldValue: string);
+begin
+  if AOldValue = '' then
+    TestUnsetEnv(AName)
+  else
+    TestSetEnv(AName, AOldValue);
+end;
+
+function TestCountOccurrences(const ANeedle, AHaystack: string): Integer;
+var
+  P: Integer;
+begin
+  Result := 0;
+  P := 1;
+  while P <= Length(AHaystack) do
+  begin
+    P := Pos(ANeedle, AHaystack, P);
+    if P = 0 then Break;
+    Inc(Result);
+    Inc(P, Length(ANeedle));
+  end;
+end;
 
 type
   TTestVirtualProvider = class;
@@ -15933,6 +15983,460 @@ begin
     goverlayform.FActiveGameIsNonSteam := False;
     goverlayform.FNavActive := 0;
     goverlayform.gamesLabelClick(nil);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestPerfLogTelemetryGate;
+var
+  OldPerf, PerfPath, Content: string;
+begin
+  OldPerf := GetEnvironmentVariable('GOVERLAY_PERF');
+  PerfPath := GetPerfLogPath;
+  try
+    if FileExists(PerfPath) then DeleteFile(PerfPath);
+    TestUnsetEnv('GOVERLAY_PERF');
+    PerfLogResetCache;
+    PerfLog('unit_test', 7, 'off');
+    AssertFalse('disabled telemetry does not create perf.log', FileExists(PerfPath));
+
+    TestSetEnv('GOVERLAY_PERF', '1');
+    PerfLogResetCache;
+    PerfLog('unit_test', 7, 'on');
+    AssertTrue('enabled telemetry writes perf.log', FileExists(PerfPath));
+    Content := ReadFileText(PerfPath);
+    AssertTrue('perf record has PERF prefix', Pos('[PERF]', Content) > 0);
+    AssertTrue('perf record has phase', Pos('phase=unit_test', Content) > 0);
+    AssertTrue('perf record has duration', Pos('ms=7', Content) > 0);
+    AssertTrue('perf record has detail', Pos('detail=on', Content) > 0);
+  finally
+    TestRestoreEnv('GOVERLAY_PERF', OldPerf);
+    PerfLogResetCache;
+    if FileExists(PerfPath) then DeleteFile(PerfPath);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestSidebarNavigationTelemetryAndSingleSetup;
+var
+  OldPerf, PerfPath, Content: string;
+begin
+  OldPerf := GetEnvironmentVariable('GOVERLAY_PERF');
+  PerfPath := GetPerfLogPath;
+  try
+    TestSetEnv('GOVERLAY_PERF', '1');
+    PerfLogResetCache;
+    if FileExists(PerfPath) then DeleteFile(PerfPath);
+
+    goverlayform.FActiveGameName := '';
+    goverlayform.gamesLabelClick(nil);
+    if FileExists(PerfPath) then DeleteFile(PerfPath);
+
+    goverlayform.tweaksLabelClick(nil);
+    Application.ProcessMessages;
+    Content := ReadFileText(PerfPath);
+    AssertTrue('nav telemetry logs state update', Pos('phase=nav_state_update', Content) > 0);
+    AssertTrue('nav telemetry logs setup phase', Pos('phase=setup', Content) > 0);
+    AssertTrue('nav telemetry logs layout phase', Pos('phase=layout', Content) > 0);
+    AssertTrue('nav telemetry logs first idle phase', Pos('phase=nav_first_idle', Content) > 0);
+    AssertEquals('tweaks setup runs once per sidebar switch',
+      1, TestCountOccurrences('phase=tab_show ms=0 detail=tweaks', Content));
+
+    if FileExists(PerfPath) then DeleteFile(PerfPath);
+    goverlayform.goverlayPageControl.ActivePage := goverlayform.launchArgsTabSheet;
+    goverlayform.goverlayPageControlChange(nil);
+    Application.ProcessMessages;
+    Content := ReadFileText(PerfPath);
+    AssertEquals('launch args sub-tab setup runs once',
+      1, TestCountOccurrences('phase=tab_show ms=0 detail=launch_args', Content));
+
+    if FileExists(PerfPath) then DeleteFile(PerfPath);
+    goverlayform.vkbasaltLabelClick(nil);
+    Content := ReadFileText(PerfPath);
+    AssertEquals('post-processing section setup runs once',
+      1, TestCountOccurrences('phase=tab_show ms=0 detail=reshade', Content));
+
+    if FileExists(PerfPath) then DeleteFile(PerfPath);
+    goverlayform.optiscalerLabelClick(nil);
+    Content := ReadFileText(PerfPath);
+    AssertEquals('upscalers section setup runs once',
+      1, TestCountOccurrences('phase=tab_show ms=0 detail=optiscaler', Content));
+
+    if FileExists(PerfPath) then DeleteFile(PerfPath);
+    goverlayform.FActiveGameName := 'PerfContextGame';
+    goverlayform.mangohudLabelClick(nil);
+    Content := ReadFileText(PerfPath);
+    AssertEquals('game-context section switch prepares once',
+      1, TestCountOccurrences('phase=tab_show ms=0 detail=preset', Content));
+
+    if FileExists(PerfPath) then DeleteFile(PerfPath);
+    goverlayform.FActiveGameName := '';
+    goverlayform.mangohudLabelClick(nil);
+    Content := ReadFileText(PerfPath);
+    AssertEquals('global-context section switch prepares once',
+      1, TestCountOccurrences('phase=tab_show ms=0 detail=preset', Content));
+
+    TestUnsetEnv('GOVERLAY_PERF');
+    PerfLogResetCache;
+    if FileExists(PerfPath) then DeleteFile(PerfPath);
+    goverlayform.tweaksLabelClick(nil);
+    AssertFalse('disabled telemetry emits no file during navigation', FileExists(PerfPath));
+  finally
+    TestRestoreEnv('GOVERLAY_PERF', OldPerf);
+    PerfLogResetCache;
+    if FileExists(PerfPath) then DeleteFile(PerfPath);
+    goverlayform.FActiveGameName := '';
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestSidebarReflowOnlyActiveAndNoReflowOnSwitch;
+var
+  PresetLeft, VisualW: Integer;
+begin
+  goverlayform.FActiveGameName := '';
+  goverlayform.FNavCollapsed := False;
+  goverlayform.FNavAnimCurrent := NAV_W_EXPANDED * 10;
+  goverlayform.FNavAnimTarget := NAV_W_EXPANDED;
+  goverlayform.mangohudLabelClick(nil);
+  goverlayform.ApplyNavWidth(NAV_W_EXPANDED, True);
+  goverlayform.goverlayPageControl.ActivePage := goverlayform.visualTabSheet;
+  goverlayform.PrepareActiveTabShow(True);
+
+  AssertTrue('visual tab active for reflow test',
+    goverlayform.goverlayPageControl.ActivePage = goverlayform.visualTabSheet);
+  PresetLeft := goverlayform.FPresetsWrapper.Left;
+  VisualW := goverlayform.FVisualCards[0].Width;
+
+  goverlayform.ApplyNavWidth(NAV_W_COLLAPSED, True);
+  AssertEquals('hidden preset tab is not reflowed on width change',
+    PresetLeft, goverlayform.FPresetsWrapper.Left);
+  AssertTrue('active visual tab is reflowed on width change',
+    goverlayform.FVisualCards[0].Width <> VisualW);
+
+  goverlayform.ApplyNavWidth(NAV_W_EXPANDED, True);
+
+  PresetLeft := goverlayform.FPresetsWrapper.Left;
+  VisualW := goverlayform.FVisualCards[0].Width;
+  goverlayform.SetNavActive(2);
+  AssertEquals('SetNavActive does not reflow hidden preset tab',
+    PresetLeft, goverlayform.FPresetsWrapper.Left);
+  AssertEquals('SetNavActive does not reflow active visual tab',
+    VisualW, goverlayform.FVisualCards[0].Width);
+
+  goverlayform.SetNavActive(0);
+end;
+
+procedure TGoverlayGuiTests.TestSidebarAnimationElapsedAndSettles;
+var
+  OldPerf, PerfPath, Content: string;
+  PresetLeft, VisualW: Integer;
+begin
+  OldPerf := GetEnvironmentVariable('GOVERLAY_PERF');
+  PerfPath := GetPerfLogPath;
+  try
+    goverlayform.FActiveGameName := '';
+    goverlayform.FNavCollapsed := False;
+    goverlayform.FNavAnimCurrent := NAV_W_EXPANDED * 10;
+    goverlayform.FNavAnimTarget := NAV_W_EXPANDED;
+    goverlayform.mangohudLabelClick(nil);
+    goverlayform.ApplyNavWidth(NAV_W_EXPANDED, True);
+    goverlayform.goverlayPageControl.ActivePage := goverlayform.visualTabSheet;
+    goverlayform.PrepareActiveTabShow(True);
+    PresetLeft := goverlayform.FPresetsWrapper.Left;
+    VisualW := goverlayform.FVisualCards[0].Width;
+
+    TestSetEnv('GOVERLAY_PERF', '1');
+    PerfLogResetCache;
+    if FileExists(PerfPath) then DeleteFile(PerfPath);
+
+    goverlayform.NavToggleClick(nil);
+    // Simulate a delayed tick arriving well after the 180 ms animation window.
+    goverlayform.FNavAnimStartTick := GetTickCount64 - 500;
+    goverlayform.FNavAnimLastTick := goverlayform.FNavAnimStartTick;
+    goverlayform.NavAnimTick(nil);
+
+    AssertEquals('delayed tick snaps sidebar to target width',
+      NAV_W_COLLAPSED, goverlayform.goverlayPaintBox.Width);
+    AssertFalse('delayed tick stops sidebar animation timer',
+      goverlayform.FNavAnimTimer.Enabled);
+    AssertEquals('hidden preset tab remains untouched after collapse settle',
+      PresetLeft, goverlayform.FPresetsWrapper.Left);
+    AssertTrue('active visual tab reflows at final collapsed width',
+      goverlayform.FVisualCards[0].Width <> VisualW);
+    if FileExists(PerfPath) then
+    begin
+      Content := ReadFileText(PerfPath);
+      AssertTrue('sidebar animation tick telemetry logged',
+        Pos('phase=nav_anim_tick', Content) > 0);
+    end;
+
+    goverlayform.FNavCollapsed := False;
+    goverlayform.FNavAnimCurrent := NAV_W_EXPANDED * 10;
+    goverlayform.FNavAnimTarget := NAV_W_EXPANDED;
+    goverlayform.ApplyNavCollapsed;
+  finally
+    TestRestoreEnv('GOVERLAY_PERF', OldPerf);
+    PerfLogResetCache;
+    if FileExists(PerfPath) then DeleteFile(PerfPath);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestReducedMotionAndGameModeBypass;
+var
+  OldTest, OldReduce, OldGsDisplay, OldGsStats, OldSession: string;
+  Panel: TPanel;
+  Anim: TTabEntranceAnimator;
+  Top0: Integer;
+begin
+  OldTest := GetEnvironmentVariable('GOVERLAY_TEST');
+  OldReduce := GetEnvironmentVariable('GOVERLAY_REDUCE_MOTION');
+  OldGsDisplay := GetEnvironmentVariable('GAMESCOPE_WAYLAND_DISPLAY');
+  OldGsStats := GetEnvironmentVariable('GAMESCOPE_STATS');
+  OldSession := GetEnvironmentVariable('DESKTOP_SESSION');
+  Panel := TPanel.Create(goverlayform);
+  Anim := TTabEntranceAnimator.Create;
+  try
+    Panel.Parent := goverlayform;
+    Panel.Align := alNone;
+    Panel.SetBounds(0, 0, 40, 40);
+    Panel.Visible := True;
+    Top0 := Panel.Top;
+
+    TestSetEnv('GOVERLAY_TEST', '0');
+    TestUnsetEnv('GOVERLAY_REDUCE_MOTION');
+    TestUnsetEnv('GAMESCOPE_WAYLAND_DISPLAY');
+    TestUnsetEnv('GAMESCOPE_STATS');
+    TestSetEnv('DESKTOP_SESSION', 'plasma');
+
+    TestSetEnv('GOVERLAY_REDUCE_MOTION', '1');
+    ResetReducedMotionCache;
+    Anim.StartForControls([Panel]);
+    AssertFalse('reduced motion bypasses entrance timer', Anim.Active);
+    AssertEquals('reduced motion leaves control at resting position', Top0, Panel.Top);
+    goverlayform.FLastAnimatedTab := nil;
+    goverlayform.TriggerTabEntranceAnimation;
+    AssertFalse('reduced motion bypasses form tab trigger',
+      goverlayform.FTabAnimator.Active);
+    goverlayform.FLastAnimatedTab := goverlayform.goverlayPageControl.ActivePage;
+
+    TestUnsetEnv('GOVERLAY_REDUCE_MOTION');
+    TestSetEnv('GAMESCOPE_WAYLAND_DISPLAY', 'gamescope-0');
+    ResetReducedMotionCache;
+    Anim.StartForControls([Panel]);
+    AssertFalse('gamescope display env bypasses entrance timer', Anim.Active);
+    AssertEquals('gamescope display env leaves control at rest', Top0, Panel.Top);
+
+    TestUnsetEnv('GAMESCOPE_WAYLAND_DISPLAY');
+    TestSetEnv('DESKTOP_SESSION', 'gamescope-wayland');
+    ResetReducedMotionCache;
+    Anim.StartForControls([Panel]);
+    AssertFalse('gamescope session bypasses entrance timer', Anim.Active);
+
+    TestSetEnv('DESKTOP_SESSION', 'plasma');
+    ResetReducedMotionCache;
+    Anim.StartForControls([Panel]);
+    AssertTrue('normal desktop still starts entrance animation', Anim.Active);
+    AssertEquals('normal desktop shifts control for entrance',
+      Top0 + TAB_ANIM_RISE_PX, Panel.Top);
+    Anim.CancelAndSnap;
+    AssertFalse('cancel stops animation', Anim.Active);
+    AssertEquals('cancel snaps control to resting position', Top0, Panel.Top);
+  finally
+    Anim.Free;
+    Panel.Free;
+    TestRestoreEnv('GOVERLAY_TEST', OldTest);
+    TestRestoreEnv('GOVERLAY_REDUCE_MOTION', OldReduce);
+    TestRestoreEnv('GAMESCOPE_WAYLAND_DISPLAY', OldGsDisplay);
+    TestRestoreEnv('GAMESCOPE_STATS', OldGsStats);
+    TestRestoreEnv('DESKTOP_SESSION', OldSession);
+    ResetReducedMotionCache;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestEntranceAnimationTimePacingAndFrameSkip;
+var
+  OldTest, OldReduce, OldGsDisplay, OldGsStats, OldSession, OldPerf: string;
+  PerfPath, Content: string;
+  Panel: TPanel;
+  Anim: TTabEntranceAnimator;
+  Top0, i: Integer;
+begin
+  OldTest := GetEnvironmentVariable('GOVERLAY_TEST');
+  OldReduce := GetEnvironmentVariable('GOVERLAY_REDUCE_MOTION');
+  OldGsDisplay := GetEnvironmentVariable('GAMESCOPE_WAYLAND_DISPLAY');
+  OldGsStats := GetEnvironmentVariable('GAMESCOPE_STATS');
+  OldSession := GetEnvironmentVariable('DESKTOP_SESSION');
+  OldPerf := GetEnvironmentVariable('GOVERLAY_PERF');
+  PerfPath := GetPerfLogPath;
+  Panel := TPanel.Create(goverlayform);
+  Anim := TTabEntranceAnimator.Create;
+  try
+    Panel.Parent := goverlayform;
+    Panel.Align := alNone;
+    Panel.SetBounds(0, 0, 40, 40);
+    Panel.Visible := True;
+    Top0 := Panel.Top;
+
+    TestSetEnv('GOVERLAY_TEST', '0');
+    TestUnsetEnv('GOVERLAY_REDUCE_MOTION');
+    TestUnsetEnv('GAMESCOPE_WAYLAND_DISPLAY');
+    TestUnsetEnv('GAMESCOPE_STATS');
+    TestSetEnv('DESKTOP_SESSION', 'plasma');
+    ResetReducedMotionCache;
+    TestSetEnv('GOVERLAY_PERF', '1');
+    PerfLogResetCache;
+    if FileExists(PerfPath) then DeleteFile(PerfPath);
+
+    Anim.StartForControls([Panel]);
+    AssertTrue('animation starts in normal mode', Anim.Active);
+    AssertEquals('first frame starts 16px below rest', Top0 + TAB_ANIM_RISE_PX, Panel.Top);
+
+    // Let the first timer tick capture the start timestamp, then simulate a
+    // rendering stall longer than the 180 ms animation window.
+    for i := 1 to 3 do
+    begin
+      Sleep(20);
+      Application.ProcessMessages;
+    end;
+    AssertTrue('animation still active before delayed frame', Anim.Active);
+    Sleep(250);
+    Application.ProcessMessages;
+
+    AssertFalse('delayed tick finishes animation immediately', Anim.Active);
+    AssertEquals('delayed tick snaps control to resting position', Top0, Panel.Top);
+    AssertTrue('tab animation tick telemetry logged', FileExists(PerfPath));
+    if FileExists(PerfPath) then
+    begin
+      Content := ReadFileText(PerfPath);
+      AssertTrue('tab animation tick phase recorded',
+        Pos('phase=tab_anim_tick', Content) > 0);
+    end;
+  finally
+    Anim.Free;
+    Panel.Free;
+    TestRestoreEnv('GOVERLAY_TEST', OldTest);
+    TestRestoreEnv('GOVERLAY_REDUCE_MOTION', OldReduce);
+    TestRestoreEnv('GAMESCOPE_WAYLAND_DISPLAY', OldGsDisplay);
+    TestRestoreEnv('GAMESCOPE_STATS', OldGsStats);
+    TestRestoreEnv('DESKTOP_SESSION', OldSession);
+    TestRestoreEnv('GOVERLAY_PERF', OldPerf);
+    ResetReducedMotionCache;
+    PerfLogResetCache;
+    if FileExists(PerfPath) then DeleteFile(PerfPath);
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestSidebarThumbnailPaintCache;
+var
+  OldCollapsed, OldActive: Integer;
+  BeforeBuilds, BeforeHits: Integer;
+begin
+  OldCollapsed := Ord(goverlayform.FNavCollapsed);
+  OldActive := goverlayform.FNavActive;
+  goverlayform.FNavActive := 1;
+  goverlayform.FActiveGameName := '';
+  goverlayform.FNavCollapsed := False;
+  goverlayform.LoadGlobalThumb;
+  goverlayform.goverlayPaintBoxPaint(nil);
+
+  BeforeBuilds := goverlayform.FSidebarThumbCacheBuilds;
+  BeforeHits := goverlayform.FSidebarThumbCacheHits;
+  goverlayform.goverlayPaintBoxPaint(nil);
+  AssertEquals('repeated sidebar paint reuses cached thumbnail',
+    BeforeBuilds, goverlayform.FSidebarThumbCacheBuilds);
+  AssertTrue('repeated sidebar paint records cache hit',
+    goverlayform.FSidebarThumbCacheHits > BeforeHits);
+
+  goverlayform.InvalidateSidebarThumbCache;
+  goverlayform.goverlayPaintBoxPaint(nil);
+  AssertEquals('invalidated thumbnail cache rebuilds once',
+    BeforeBuilds + 1, goverlayform.FSidebarThumbCacheBuilds);
+
+  BeforeBuilds := goverlayform.FSidebarThumbCacheBuilds;
+  goverlayform.FNavCollapsed := True;
+  goverlayform.goverlayPaintBoxPaint(nil);
+  AssertEquals('collapsed state change invalidates thumbnail cache',
+    BeforeBuilds + 1, goverlayform.FSidebarThumbCacheBuilds);
+
+  goverlayform.FNavCollapsed := OldCollapsed <> 0;
+  goverlayform.FNavActive := OldActive;
+  goverlayform.InvalidateSidebarThumbCache;
+end;
+
+procedure TGoverlayGuiTests.TestLibraryHoverTimeBasedAndNoBitmapRebuild;
+var
+  Card: TPanel;
+  Img: TImage;
+  Bmp: TBitmap;
+  Orig: TLazIntfImage;
+  BaseLeft, BaseTop: Integer;
+begin
+  goverlayform.gamesLabelClick(nil);
+  Application.ProcessMessages;
+  if Assigned(goverlayform.FGamesPanel) then
+    goverlayform.FGamesPanel.Handle;
+  Card := TPanel.Create(goverlayform.FGamesPanel);
+  Img := TImage.Create(Card);
+  Bmp := TBitmap.Create;
+  try
+    Card.Parent := goverlayform.FGamesPanel;
+    Card.Align := alNone;
+    Card.SetBounds(300, 300, CARD_W, CARD_H);
+    Img.Parent := Card;
+    Img.Tag := 9995;
+    Img.SetBounds(0, 0, CARD_W, CARD_H);
+    Card.Handle;
+    Bmp.SetSize(10, 10);
+    Img.Picture.Bitmap.Assign(Bmp);
+    Orig := TLazIntfImage.Create(4, 4);
+    Orig.CreateData;
+    goverlayform.FCardPanels.Add(Card);
+    goverlayform.FOrigCovers.Add(Orig);
+
+    goverlayform.FHoveredCard := nil;
+    if Assigned(goverlayform.FHoverTimer) then
+      goverlayform.FHoverTimer.Enabled := False;
+    BaseLeft := Card.Left;
+    BaseTop := Card.Top;
+
+    TGamesTabHelper(goverlayform.FGamesHelper).GameCardMouseEnter(Img);
+    AssertTrue('hover entered on card', goverlayform.FHoveredCard = Card);
+    AssertTrue('hover animation timer enabled', goverlayform.FHoverTimer.Enabled);
+
+    Sleep(250);
+    goverlayform.HoverTimerTick(nil);
+    AssertTrue('hover remains on card at expanded target',
+      goverlayform.FHoveredCard = Card);
+    AssertFalse('elapsed hover tick finishes immediately',
+      goverlayform.FHoverTimer.Enabled);
+    AssertEquals('card reaches expanded size', CARD_W + 6, Card.Width);
+    AssertEquals('cover image was not rebuilt during hover',
+      10, Img.Picture.Bitmap.Width);
+
+    TGamesTabHelper(goverlayform.FGamesHelper).GameCardMouseLeave(Img);
+    AssertTrue('hover leave starts animation', goverlayform.FHoverTimer.Enabled);
+    Sleep(250);
+    goverlayform.HoverTimerTick(nil);
+    AssertTrue('hovered card cleared after leave settles',
+      goverlayform.FHoveredCard = nil);
+    AssertFalse('hover timer stops after leave settles',
+      goverlayform.FHoverTimer.Enabled);
+    AssertEquals('hover restores original left', BaseLeft, Card.Left);
+    AssertEquals('hover restores original top', BaseTop, Card.Top);
+    AssertEquals('hover restores original width', CARD_W, Card.Width);
+    AssertEquals('hover restores original height', CARD_H, Card.Height);
+    AssertEquals('hover restores image width', CARD_W, Img.Width);
+    AssertEquals('hover restores image height', CARD_H, Img.Height);
+  finally
+    if Assigned(goverlayform.FHoverTimer) then
+      goverlayform.FHoverTimer.Enabled := False;
+    goverlayform.FHoveredCard := nil;
+    if Assigned(goverlayform.FCardPanels) then
+      goverlayform.FCardPanels.Remove(Card);
+    if Assigned(goverlayform.FOrigCovers) then
+      goverlayform.FOrigCovers.Remove(Orig);
+    Orig.Free;
+    Bmp.Free;
+    Img.Free;
+    Card.Free;
   end;
 end;
 

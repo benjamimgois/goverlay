@@ -4921,6 +4921,7 @@ end;
 
 procedure TMangoHudNextUiHelper.SettingsScrollResize(Sender: TObject);
 begin
+  if GSuppressLayoutReflow then Exit;
   ReflowSettingsTab(FSettingsScroll.ClientWidth);
 end;
 
@@ -5325,6 +5326,7 @@ end;
 
 procedure TMangoHudNextUiHelper.PresetsScrollBoxResize(Sender: TObject);
 begin
+  if GSuppressLayoutReflow then Exit;
   if Assigned(FPresetsScrollBox) and (FPresetsScrollBox.ClientWidth > 100) then
     Reflow(FPresetsScrollBox.ClientWidth, FPresetsScrollBox.ClientHeight);
 end;

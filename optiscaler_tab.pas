@@ -3605,6 +3605,7 @@ end;
 
 procedure TOptiScalerTabHelper.OsScrollBoxResize(Sender: TObject);
 begin
+  if GSuppressLayoutReflow then Exit;
   if Assigned(FForm) and Assigned(FForm.FTabAnimator) and FForm.FTabAnimator.Active then
   begin
     if Assigned(FForm.FOsScrollBox) and (Abs(FForm.FOsScrollBox.ClientWidth - FLastReflowW) <= 24) then

@@ -14,6 +14,9 @@ const
   TAB_ANIM_STAGGER_MS     = 15;
   TAB_ANIM_MAX_STAGGER_IDX = 4;
 
+function IsReducedMotionMode: Boolean;
+procedure ResetReducedMotionCache;
+
 type
   TTabPaintOffsetCallback = procedure(AOffsetY: Integer) of object;
 
@@ -29,6 +32,7 @@ type
   private
     FTimer: TTimer;
     FStartTick: QWord;
+    FLastTick: QWord;
     FItems: array of TTabAnimItem;
     FCardParent: TWinControl;
     FPaintBox: TPaintBox;
@@ -54,10 +58,39 @@ type
 
 implementation
 
-{$IFDEF LCLqt6}
 uses
-  qt6, qtwidgets;
-{$ENDIF}
+  apputils
+  {$IFDEF LCLqt6}
+  , qt6, qtwidgets
+  {$ENDIF}
+  ;
+
+var
+  GReducedMotionInitialized: Boolean = False;
+  GReducedMotionMode: Boolean = False;
+
+function IsReducedMotionMode: Boolean;
+var
+  Session: string;
+begin
+  if not GReducedMotionInitialized then
+  begin
+    Session := LowerCase(GetLiveEnvValue('DESKTOP_SESSION'));
+    GReducedMotionMode :=
+      (GetLiveEnvValue('GOVERLAY_REDUCE_MOTION') = '1') or
+      (GetLiveEnvValue('GAMESCOPE_WAYLAND_DISPLAY') <> '') or
+      (GetLiveEnvValue('GAMESCOPE_STATS') <> '') or
+      (Pos('gamescope', Session) > 0);
+    GReducedMotionInitialized := True;
+  end;
+  Result := GReducedMotionMode;
+end;
+
+procedure ResetReducedMotionCache;
+begin
+  GReducedMotionInitialized := False;
+  GReducedMotionMode := False;
+end;
 
 { TTabEntranceAnimator }
 
@@ -80,7 +113,7 @@ end;
 
 function TTabEntranceAnimator.IsTestBypass: Boolean;
 begin
-  Result := GetEnvironmentVariable('GOVERLAY_TEST') = '1';
+  Result := GetLiveEnvValue('GOVERLAY_TEST') = '1';
 end;
 
 procedure TTabEntranceAnimator.CancelAndSnap;
@@ -118,6 +151,7 @@ begin
   FPaintBox := nil;
   FPaintOffsetCb := nil;
   FStartTick := 0;
+  FLastTick := 0;
   FActive := False;
 end;
 
@@ -192,6 +226,7 @@ begin
   {$ENDIF}
 
   FStartTick := 0;
+  FLastTick := 0;
   FActive := True;
   FTimer.Enabled := True;
 end;
@@ -204,7 +239,7 @@ var
   Wrapper: TPanel;
 begin
   CancelAndSnap;
-  if (not Assigned(ATab)) or (not ATab.Showing) or IsTestBypass then
+  if (not Assigned(ATab)) or (not ATab.Showing) or IsTestBypass or IsReducedMotionMode then
     Exit;
 
   // 1. Find the primary visible TScrollBox direct child (prefer alClient / largest area)
@@ -291,7 +326,7 @@ var
   i, Count: Integer;
 begin
   CancelAndSnap;
-  if IsTestBypass then
+  if IsTestBypass or IsReducedMotionMode then
     Exit;
 
   Count := 0;
@@ -320,7 +355,7 @@ begin
   if (not Assigned(APaintBox)) or (not Assigned(AOffsetCb)) then
     Exit;
 
-  if (not APaintBox.IsVisible) or IsTestBypass then
+  if (not APaintBox.IsVisible) or IsTestBypass or IsReducedMotionMode then
   begin
     AOffsetCb(0);
     APaintBox.Invalidate;
@@ -333,6 +368,7 @@ begin
   FPaintBox.Invalidate;
 
   FStartTick := 0;
+  FLastTick := 0;
   FActive := True;
   FTimer.Enabled := True;
 end;
@@ -344,7 +380,7 @@ var
   i, Count: Integer;
 begin
   CancelAndSnap;
-  if IsTestBypass then
+  if IsTestBypass or IsReducedMotionMode then
   begin
     if Assigned(AOffsetCb) then
       AOffsetCb(0);
@@ -377,6 +413,7 @@ begin
   else if Assigned(FPaintOffsetCb) then
   begin
     FStartTick := 0;
+    FLastTick := 0;
     FActive := True;
     FTimer.Enabled := True;
   end;
@@ -385,16 +422,30 @@ end;
 procedure TTabEntranceAnimator.OnTick(Sender: TObject);
 var
   i, LocalElapsed: Integer;
-  Elapsed: QWord;
+  Elapsed, NowTick, TickInterval: QWord;
   T, Ease: Double;
   AllDone: Boolean;
 begin
+  NowTick := GetTickCount64;
+  if PerfLogEnabled then
+  begin
+    if FLastTick > 0 then
+      TickInterval := NowTick - FLastTick
+    else
+      TickInterval := 0;
+    FLastTick := NowTick;
+  end;
   if FStartTick = 0 then
   begin
-    FStartTick := GetTickCount64;
+    FStartTick := NowTick;
+    if PerfLogEnabled then
+      PerfLog('tab_anim_tick', TickInterval, 'first=1');
     Exit;
   end;
-  Elapsed := GetTickCount64 - FStartTick;
+  Elapsed := NowTick - FStartTick;
+  if PerfLogEnabled then
+    PerfLog('tab_anim_tick', TickInterval, Format('elapsed=%d items=%d',
+      [Elapsed, Length(FItems)]));
   AllDone := True;
 
   if Length(FItems) > 0 then
@@ -449,6 +500,8 @@ begin
     FCardParent := nil;
     FPaintBox := nil;
     FPaintOffsetCb := nil;
+    FStartTick := 0;
+    FLastTick := 0;
     FActive := False;
   end;
 end;

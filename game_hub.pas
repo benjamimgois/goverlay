@@ -2395,6 +2395,7 @@ end;
 
 procedure TGameHubHelper.HubScrollBoxResize(Sender: TObject);
 begin
+  if GSuppressLayoutReflow then Exit;
   if (not Assigned(FHubScrollBox)) or (not FHubScrollBox.Visible) then Exit;
   if Abs(FHubScrollBox.ClientWidth - FLastHubClientW) <= 1 then Exit;
   ReflowLayout;

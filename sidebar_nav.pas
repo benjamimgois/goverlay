@@ -26,6 +26,8 @@ const
   NAV_LIGHT_ACTIVE    = $00C0C0C0;
   NAV_W_EXPANDED  = 211;
   NAV_W_COLLAPSED = 60;
+  NAV_ANIM_MS     = 180;
+  NAV_ANIM_INTERVAL_MS = 16;
 
 type
   TSidebarNavHelper = class
@@ -65,7 +67,7 @@ type
     procedure ApplyNavCollapsed;
     procedure NavToggleClick(Sender: TObject);
     procedure NavAnimTick(Sender: TObject);
-    procedure ApplyNavWidth(AWidth: Integer);
+    procedure ApplyNavWidth(AWidth: Integer; AReflowActive: Boolean = True);
   end;
 
 implementation
@@ -174,9 +176,12 @@ begin
 
   FForm.FNavAnimCurrent := IfThen(FForm.FNavCollapsed, NAV_W_COLLAPSED, NAV_W_EXPANDED) * 10;
   FForm.FNavAnimTarget  := IfThen(FForm.FNavCollapsed, NAV_W_COLLAPSED, NAV_W_EXPANDED);
+  FForm.FNavAnimFromWidth := IfThen(FForm.FNavCollapsed, NAV_W_COLLAPSED, NAV_W_EXPANDED);
+  FForm.FNavAnimStartTick := 0;
+  FForm.FNavAnimLastTick := 0;
 
   FForm.FNavAnimTimer := TTimer.Create(FForm);
-  FForm.FNavAnimTimer.Interval := 12;  // ~80fps
+  FForm.FNavAnimTimer.Interval := NAV_ANIM_INTERVAL_MS;
   FForm.FNavAnimTimer.Enabled  := False;
   FForm.FNavAnimTimer.OnTimer  := @FForm.NavAnimTick;
 
@@ -1469,8 +1474,10 @@ var
   i: Integer;
   IconPath: string;
   IsActive: Boolean;
+  PerfStart: QWord;
 begin
   DbgLog(Format('  SetNavActive(%d) BEGIN', [AIndex]));
+  PerfStart := GetTickCount64;
   FForm.FNavActive := AIndex;
   if AIndex >= 0 then
     FForm.goverlayPageControl.BorderSpacing.Bottom := 0;
@@ -1521,7 +1528,8 @@ begin
   else
     FForm.StopCube;
   UpdateGamesNavItemCaption;
-  ApplyNavWidth(IfThen(FForm.FNavCollapsed, NAV_W_COLLAPSED, NAV_W_EXPANDED));
+  if PerfLogEnabled then
+    PerfLog('nav_state_update', GetTickCount64 - PerfStart, Format('item=%d', [AIndex]));
   DbgLog(Format('  SetNavActive(%d) END', [AIndex]));
 end;
 
@@ -1635,7 +1643,7 @@ var
 begin
   NavW := IfThen(FForm.FNavCollapsed, NAV_W_COLLAPSED, NAV_W_EXPANDED);
   FForm.FNavAnimCurrent := NavW * 10;
-  ApplyNavWidth(NavW);
+  ApplyNavWidth(NavW, True);
 
   if FForm.FNavCollapsed then
     FForm.FNavToggleBtn.Caption := '»'
@@ -1650,6 +1658,10 @@ var
 begin
   FForm.FNavCollapsed  := not FForm.FNavCollapsed;
   FForm.FNavAnimTarget := IfThen(FForm.FNavCollapsed, NAV_W_COLLAPSED, NAV_W_EXPANDED);
+  FForm.FNavAnimFromWidth := FForm.FNavAnimCurrent div 10;
+  FForm.FNavAnimStartTick := GetTickCount64;
+  FForm.FNavAnimLastTick := FForm.FNavAnimStartTick;
+  FForm.FNavAnimTimer.Interval := NAV_ANIM_INTERVAL_MS;
   FForm.FNavAnimTimer.Enabled := True;
 
   // Persist state for next session
@@ -1665,103 +1677,107 @@ begin
 end;
 
 procedure TSidebarNavHelper.NavAnimTick(Sender: TObject);
-const
-  EASE = 0.22; // fraction of remaining distance per tick (ease-out)
 var
   PrevW, NextW: Integer;
+  NowTick, Elapsed, TickInterval: QWord;
+  T, Ease: Double;
 begin
-  PrevW := FForm.FNavAnimCurrent div 10;
+  NowTick := GetTickCount64;
+  if FForm.FNavAnimStartTick = 0 then
+    FForm.FNavAnimStartTick := NowTick;
+  if FForm.FNavAnimLastTick > 0 then
+    TickInterval := NowTick - FForm.FNavAnimLastTick
+  else
+    TickInterval := 0;
+  FForm.FNavAnimLastTick := NowTick;
+  Elapsed := NowTick - FForm.FNavAnimStartTick;
 
-  // Ease-out: move a fraction of remaining distance each tick
-  FForm.FNavAnimCurrent := FForm.FNavAnimCurrent +
-    Round((FForm.FNavAnimTarget * 10 - FForm.FNavAnimCurrent) * EASE);
+  if PerfLogEnabled then
+    PerfLog('nav_anim_tick', TickInterval, Format('elapsed=%d target=%d',
+      [Elapsed, FForm.FNavAnimTarget]));
 
-  NextW := FForm.FNavAnimCurrent div 10;
-
-  // Snap to target when close enough
-  if Abs(NextW - FForm.FNavAnimTarget) <= 1 then
+  if Elapsed >= NAV_ANIM_MS then
   begin
     FForm.FNavAnimCurrent := FForm.FNavAnimTarget * 10;
     FForm.FNavAnimTimer.Enabled := False;
-    ApplyNavCollapsed;  // final state: show/hide labels etc.
+    ApplyNavCollapsed;
     Exit;
   end;
 
+  T := Elapsed / NAV_ANIM_MS;
+  Ease := 1.0 - Power(1.0 - T, 3);
+  NextW := Round(FForm.FNavAnimFromWidth +
+    (FForm.FNavAnimTarget - FForm.FNavAnimFromWidth) * Ease);
+  if NextW < NAV_W_COLLAPSED then NextW := NAV_W_COLLAPSED;
+  if NextW > NAV_W_EXPANDED then NextW := NAV_W_EXPANDED;
+
+  PrevW := FForm.FNavAnimCurrent div 10;
+  FForm.FNavAnimCurrent := NextW * 10;
   if NextW <> PrevW then
-  begin
-    DbgLog(Format('NavAnimTick: width %d -> %d', [PrevW, NextW]));
-    ApplyNavWidth(NextW);
-  end;
+    ApplyNavWidth(NextW, False);
 end;
 
-procedure TSidebarNavHelper.ApplyNavWidth(AWidth: Integer);
+procedure TSidebarNavHelper.ApplyNavWidth(AWidth: Integer; AReflowActive: Boolean);
 var
   i, PanelLeft, ContentW: Integer;
   ShowLabels: Boolean;
+  PrevSuppress: Boolean;
 begin
   DbgLog(Format('ApplyNavWidth(%d)', [AWidth]));
   PanelLeft  := AWidth;
   ShowLabels := AWidth > (NAV_W_COLLAPSED + NAV_W_EXPANDED) div 2;
 
-  FForm.goverlayPaintBox.Width := AWidth;
-  FForm.goverlayPanel.Left     := PanelLeft;
-  FForm.goverlayPanel.Width    := Max(1, FForm.ClientWidth - PanelLeft);
+  PrevSuppress := GSuppressLayoutReflow;
+  GSuppressLayoutReflow := True;
+  try
+    FForm.goverlayPaintBox.Width := AWidth;
+    FForm.goverlayPanel.Left     := PanelLeft;
+    FForm.goverlayPanel.Width    := Max(1, FForm.ClientWidth - PanelLeft);
 
-  for i := 0 to High(FForm.FNavItems) do
-  begin
-    FForm.FNavItems[i].Width   := Max(1, AWidth - 1);
-    FForm.FNavIndicators[i].Visible := (i = FForm.FNavActive) and ShowLabels;
-    FForm.FNavIndicators[i].SetBounds(8, 16, 3, NAV_ITEM_H - 32);
-    FForm.FNavIcons[i].Left    := IfThen(ShowLabels, 18, (AWidth - NAV_ICON_SIZE) div 2);
-    FForm.FNavIcons[i].Top     := (NAV_ITEM_H - NAV_ICON_SIZE) div 2;
-    if Assigned(FForm.FNavImgIcons[i]) then
+    for i := 0 to High(FForm.FNavItems) do
     begin
-      FForm.FNavImgIcons[i].Left   := IfThen(ShowLabels, 18, (AWidth - 32) div 2);
-      FForm.FNavImgIcons[i].Top    := (NAV_ITEM_H - 32) div 2;
-      FForm.FNavImgIcons[i].Width  := 32;
-      FForm.FNavImgIcons[i].Height := 32;
+      FForm.FNavItems[i].Width   := Max(1, AWidth - 1);
+      FForm.FNavIndicators[i].Visible := (i = FForm.FNavActive) and ShowLabels;
+      FForm.FNavIndicators[i].SetBounds(8, 16, 3, NAV_ITEM_H - 32);
+      FForm.FNavIcons[i].Left    := IfThen(ShowLabels, 18, (AWidth - NAV_ICON_SIZE) div 2);
+      FForm.FNavIcons[i].Top     := (NAV_ITEM_H - NAV_ICON_SIZE) div 2;
+      if Assigned(FForm.FNavImgIcons[i]) then
+      begin
+        FForm.FNavImgIcons[i].Left   := IfThen(ShowLabels, 18, (AWidth - 32) div 2);
+        FForm.FNavImgIcons[i].Top    := (NAV_ITEM_H - 32) div 2;
+        FForm.FNavImgIcons[i].Width  := 32;
+        FForm.FNavImgIcons[i].Height := 32;
+      end;
+      FForm.FNavLabels[i].Left    := 54;
+      FForm.FNavLabels[i].Width   := Max(1, AWidth - 82);
+      FForm.FNavLabels[i].Visible := ShowLabels;
     end;
-    FForm.FNavLabels[i].Left    := 54;
-    FForm.FNavLabels[i].Width   := Max(1, AWidth - 82);
-    FForm.FNavLabels[i].Visible := ShowLabels;
+
+    FForm.FNavToggleBtn.Left := IfThen(ShowLabels, AWidth - 28, AWidth - 26);
+    FForm.FNavToggleBtn.Top  := IfThen(ShowLabels, 68, 56);
+
+    FForm.goverlayimage.Visible  := ShowLabels;
+    FForm.goverlayimage.Left     := 10;
+    FForm.goverlayimage.Width    := Max(1, AWidth - 20);
+    FForm.FNavSmallIcon.Visible  := not ShowLabels;
+    FForm.FNavSmallIcon.Left     := (AWidth - 40) div 2;
+
+    if Assigned(FForm.FFADock) and FForm.FFADock.Visible then
+      FForm.FFADock.BringToFront;
+    if Assigned(FForm.FGameProfilePill) then
+    begin
+      FForm.FGameProfilePill.Reposition;
+      if FForm.FGameProfilePill.Visible then
+        FForm.FGameProfilePill.BringToFront;
+    end;
+    FForm.UpdateMangoHudEnginePillUI;
+
+    ContentW := Max(1, FForm.ClientWidth - AWidth);
+    if AReflowActive then
+      FForm.ReflowActiveTabContent(ContentW, FForm.ClientHeight);
+  finally
+    GSuppressLayoutReflow := PrevSuppress;
   end;
-
-  FForm.FNavToggleBtn.Left := IfThen(ShowLabels, AWidth - 28, AWidth - 26);
-  FForm.FNavToggleBtn.Top  := IfThen(ShowLabels, 68, 56);
-
-  FForm.goverlayimage.Visible  := ShowLabels;
-  FForm.goverlayimage.Left     := 10;
-  FForm.goverlayimage.Width    := Max(1, AWidth - 20);
-  FForm.FNavSmallIcon.Visible  := not ShowLabels;
-  FForm.FNavSmallIcon.Left     := (AWidth - 40) div 2;
-
-  // dependenciesLabel and dependencieSpeedButton are permanently hidden;
-  // dependency status is shown in the settings menu instead.
-
-  // Reflow all content tabs whenever the sidebar width changes
-  ContentW := Max(1, FForm.ClientWidth - AWidth);
-  FForm.ReflowPresetTab(ContentW);
-  FForm.ReflowVisualTab(ContentW, FForm.ClientHeight);
-  FForm.ReflowPerformanceTab(ContentW, FForm.ClientHeight);
-  FForm.ReflowMetricsTab(ContentW);
-  FForm.ReflowExtrasTab(ContentW);
-  FForm.ReflowOptiScalerTabNew(ContentW);
-  FForm.ReflowVkBasaltTab(ContentW);
-  FForm.ReflowVkSumiTab(ContentW);
-  if Assigned(FForm.FMangoHudNextUi) then
-    FForm.FMangoHudNextUi.Reflow(ContentW, FForm.ClientHeight);
-  if FForm.FGamesLoaded then
-    FForm.ReflowGamesGrid;
-
-  if Assigned(FForm.FFADock) and FForm.FFADock.Visible then
-    FForm.FFADock.BringToFront;
-  if Assigned(FForm.FGameProfilePill) then
-  begin
-    FForm.FGameProfilePill.Reposition;
-    if FForm.FGameProfilePill.Visible then
-      FForm.FGameProfilePill.BringToFront;
-  end;
-  FForm.UpdateMangoHudEnginePillUI;
 
   // Repaint sidebar so the thumbnail scales with the nav width
   FForm.goverlayPaintBox.Invalidate;

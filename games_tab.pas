@@ -4349,6 +4349,7 @@ begin
     end;
   end;
 
+  InvalidateSidebarThumbCache;
   goverlayPaintBox.Invalidate;
   end;
 end;
@@ -4362,6 +4363,7 @@ begin
   with FForm do
   begin
   FreeAndNil(FGameThumbBmp);
+  InvalidateSidebarThumbCache;
   // Load global icon only once
   if not Assigned(FGlobalThumbPng) then
   begin
@@ -4376,6 +4378,7 @@ begin
       end;
     end;
   end;
+  InvalidateSidebarThumbCache;
   goverlayPaintBox.Invalidate;
   end;
 end;
@@ -4600,6 +4603,7 @@ begin
     FreeAndNil(FForm.FGlobalCardThumbBmp);
     FForm.FGlobalCardThumbBmp := TBitmap.Create;
     FForm.FGlobalCardThumbBmp.Assign(ScaledBmp);
+    FForm.InvalidateSidebarThumbCache;
 
     FreeAndNil(FGlobalOrigCover);
     FGlobalOrigCover := ScaledBmp.CreateIntfImage;
@@ -5042,27 +5046,32 @@ begin
 
   if Panel = FHoveredCard then
   begin
-    // Re-entering same card (e.g. from child control): ensure brightening
+    // Re-entering same card during leave: reverse from current expansion.
     FHoverDir := 1;
-    if Assigned(FHoverTimer) and not FHoverTimer.Enabled then
-      FHoverTimer.Enabled := True;
+    FHoverStartExpand := FHoverCurrentExpand;
+    FHoverTargetExpand := SEL_EXPAND;
+    FHoverStartTick := GetTickCount64;
+    FHoverLastTick := FHoverStartTick;
+    if not Assigned(FHoverTimer) then
+    begin
+      FHoverTimer := TTimer.Create(FForm);
+      FHoverTimer.Interval := 16;
+      FHoverTimer.OnTimer := @HoverTimerTick;
+    end;
+    FHoverTimer.Enabled := True;
     Exit;
   end;
 
-  // Snap previous hovered card back to dim and restore its size instantly.
+  // Snap previous hovered card back to its resting size without rebuilding cover pixels.
   if Assigned(FHoveredCard) then
   begin
-    ApplyCardBrightness(FHoveredCard, 100);
     for j := 0 to FHoveredCard.ControlCount - 1 do
       if FHoveredCard.Controls[j].Tag = 9990 then
       begin
         FHoveredCard.Controls[j].Visible := False;
         Break;
       end;
-    FHoveredCard.SetBounds(
-      FHoveredCard.Left + (FHoveredCard.Width - CARD_W) div 2,
-      FHoveredCard.Top  + (FHoveredCard.Height - CARD_H) div 2,
-      CARD_W, CARD_H);
+    FHoveredCard.SetBounds(FHoverBaseLeft, FHoverBaseTop, CARD_W, CARD_H);
     for j := 0 to FHoveredCard.ControlCount - 1 do
       if (FHoveredCard.Controls[j] is TImage) and (FHoveredCard.Controls[j].Tag <> 9990) then
       begin
@@ -5076,6 +5085,11 @@ begin
   FHoverDir        := 1;
   FHoverBaseLeft   := Panel.Left;
   FHoverBaseTop    := Panel.Top;
+  FHoverCurrentExpand := 0;
+  FHoverStartExpand := 0;
+  FHoverTargetExpand := SEL_EXPAND;
+  FHoverStartTick := GetTickCount64;
+  FHoverLastTick := FHoverStartTick;
 
   for j := 0 to Panel.ControlCount - 1 do
     if Panel.Controls[j].Tag = 9990 then
@@ -5132,8 +5146,12 @@ begin
       Break;
     end;
 
-  // Smooth shrink-back is driven by HoverTimerTick
+  // Smooth shrink-back is driven by elapsed-time HoverTimerTick.
   FHoverDir := -1;
+  FHoverStartExpand := FHoverCurrentExpand;
+  FHoverTargetExpand := 0;
+  FHoverStartTick := GetTickCount64;
+  FHoverLastTick := FHoverStartTick;
   if Assigned(FHoverTimer) then
     FHoverTimer.Enabled := True;
   end;
@@ -5748,6 +5766,7 @@ begin
       except
         FreeAndNil(FGameThumbBmp);
       end;
+      InvalidateSidebarThumbCache;
       if Assigned(goverlayPaintBox) then
         goverlayPaintBox.Invalidate;
     finally
@@ -6327,6 +6346,7 @@ end;
 
 procedure TGamesTabHelper.GamesScrollBoxResize(Sender: TObject);
 begin
+  if GSuppressLayoutReflow then Exit;
   with FForm do
   begin
   if FInReflow then Exit;

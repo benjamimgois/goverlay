@@ -705,6 +705,7 @@ type
     procedure vkbasaltTabSheetShow(Sender: TObject);
     procedure VkBasaltTabSheetResize(Sender: TObject);
     procedure vkSumiTabSheetShow(Sender: TObject);
+    procedure presetTabSheetShow(Sender: TObject);
     procedure performanceTabSheetShow(Sender: TObject);
     procedure visualTabSheetShow(Sender: TObject);
     procedure metricsTabSheetShow(Sender: TObject);
@@ -1409,6 +1410,8 @@ type
     FTabAnimator:      TTabEntranceAnimator;
     FLastAnimatedTab:  TTabSheet;
     FSwitchingNavSection: Boolean;
+    FPreparedTab: TTabSheet;
+    FActiveTabPrepared: Boolean;
     FOptiScalerHelper: TObject;
     FHomeHelper:       TObject;
 
@@ -1430,6 +1433,12 @@ type
     FNavAnimTimer:   TTimer;             // sidebar animation timer
     FNavAnimTarget:  Integer;            // animation target width
     FNavAnimCurrent: Integer;            // animation current width (fixed-point *10)
+    FNavAnimFromWidth: Integer;          // animation starting width
+    FNavAnimStartTick: QWord;            // animation start timestamp
+    FNavAnimLastTick:  QWord;            // previous animation tick timestamp
+    FPerfNavName: string;
+    FPerfNavStartTick: QWord;
+    FPerfNavIdleQueued: Boolean;
 
      // Settings button (bottom of sidebar)
     FSettingsIconLbl: TLabel;
@@ -1461,11 +1470,16 @@ type
     FGameDiscoveryThread: TThread;
   FClosing: Boolean;  // true when form is closing — threads check this
     FHoveredCard:    TPanel;    // card currently under mouse
-    FHoverBrightness: Integer; // 0..100 (0=35% dim, 100=full bright)
-    FHoverDir:       Integer;  // +1 brightening, -1 dimming
-    FHoverTimer:     TTimer;   // drives hover brightness animation
+    FHoverBrightness: Integer; // 0..100 progress (kept for diagnostics)
+    FHoverDir:       Integer;  // +1 expand, -1 shrink
+    FHoverTimer:     TTimer;   // drives hover scale animation
     FHoverBaseLeft:  Integer;  // original Left of hovered card before expansion
     FHoverBaseTop:   Integer;  // original Top of hovered card before expansion
+    FHoverStartTick: QWord;    // hover transition start timestamp
+    FHoverLastTick:  QWord;    // previous hover tick timestamp
+    FHoverStartExpand: Double; // scale expansion at transition start
+    FHoverTargetExpand: Double;// target expansion (0 or SEL_EXPAND)
+    FHoverCurrentExpand: Integer;
     FInReflow:       Boolean;  // true while ReflowGamesGrid is running
     FReflowCount:    Integer;  // debug: how many reflows in a row
     FCardPanels:  TList;    // ordered list of game card TPanels
@@ -1482,6 +1496,15 @@ type
     FGlobalCardThumbBmp: TBitmap;              // Global Config card drawn on the sidebar paintbox
     FGameThumbFlying:    Boolean;              // true while card cover is flying into sidebar slot
     FGlobalThumbPng:    TPortableNetworkGraphic; // global-config icon (white, transparent)
+    FSidebarThumbCache: TBitmap;
+    FSidebarThumbCacheSrc: TObject;
+    FSidebarThumbCacheMode: Integer;
+    FSidebarThumbCacheW: Integer;
+    FSidebarThumbCacheH: Integer;
+    FSidebarThumbCacheCollapsed: Boolean;
+    FSidebarThumbCacheBg: TColor;
+    FSidebarThumbCacheBuilds: Integer;
+    FSidebarThumbCacheHits: Integer;
     FGameCardMenu: TPopupMenu;      // right-click context menu for game cards
     FRemoveFoldersMenu: TPopupMenu;  // right-click context menu for Add Non-Steam Folder card
     FGamesPopupMenu: TPopupMenu;     // contextual menu for Games tab floating dock
@@ -1672,7 +1695,12 @@ type
     procedure NavItemPaint(Sender: TObject);
     procedure NavToggleClick(Sender: TObject);
     procedure NavAnimTick(Sender: TObject);
-    procedure ApplyNavWidth(AWidth: Integer);
+    procedure ApplyNavWidth(AWidth: Integer; AReflowActive: Boolean = True);
+    procedure PerfNavBegin(const AName: string);
+    procedure PerfNavPhase(const APhase: string);
+    procedure PerfNavQueueIdle;
+    procedure PerfNavIdleCallback(AData: PtrInt);
+    procedure InvalidateSidebarThumbCache;
     procedure ApplyNavCollapsed;
     function  GetLaunchCommand: string;
     function  GetGameConfigDir(const AGameName: string): string;
@@ -1683,6 +1711,7 @@ type
     function  LoadMangoHudConfigFromFile(const ASourceFile: string): Boolean;
     procedure LoadMangoHudConfigDialog;
     procedure LoadGameToggleStates;
+    procedure ReflowActiveTabContent(AContentW, AContentH: Integer);
     procedure ReflowPresetTab(AContentW: Integer);
     procedure ReflowVisualTab(AContentW, AContentH: Integer);
     procedure ReflowPerformanceTab(AContentW, AContentH: Integer);
@@ -1748,6 +1777,8 @@ type
     procedure SyncChillLimitsFromState;
     procedure UpdateChillMangoWarning;
     procedure ChillProfileCardPaint(Sender: TObject);
+    procedure ActiveTabShow(Sender: TObject);
+    procedure PrepareActiveTabShow(AForce: Boolean = False);
     procedure goverlayPageControlChange(Sender: TObject);
     function  CloneGlobalConfigToGame(const AGameName: string; const AGamePath: string = ''): Boolean;
     procedure GameCardCloneGlobalClick(Sender: TObject);
@@ -1993,6 +2024,7 @@ const
   GRAD_H      = 55;
   CARD_MARGIN = 8;
   SEL_EXPAND  = 3;  // px expansion per side for hover scale-up (~1.03×)
+  HOVER_ANIM_MS = 160;
 
 // Forward declaration — defined later in the file
 
@@ -2194,6 +2226,7 @@ end;
 
 procedure Tgoverlayform.tweaksLabelClick(Sender: TObject);
 begin
+  PerfNavBegin('tweaks');
   DbgLog('>> tweaksLabelClick BEGIN');
   SetNavActive(4);
 
@@ -2239,12 +2272,12 @@ UpdateGlobalEnableMenuItemVisibility;
   ApplyToolEnabledState(3, FNavToolEnabled[3]);
   SetSaveBtnEnabled(True);
 
-// Reload tweak checkboxes from the correct fgmod (game-specific or global)
-// depending on the current context. Without this, the UI always shows the
-// global state loaded at startup, even when a game is selected.
-LoadTweaksFromFGMod;
+PrepareActiveTabShow(True);
 UpdateToolMissingDependencyBanners;
+PerfNavPhase('setup');
 TriggerTabEntranceAnimation;
+PerfNavPhase('layout');
+PerfNavQueueIdle;
 
 end;
 
@@ -2291,6 +2324,7 @@ procedure Tgoverlayform.vkbasaltLabelClick(Sender: TObject);
 var
   GameCfgDir: string;
 begin
+  PerfNavBegin('post_processing');
   DbgLog('>> vkbasaltLabelClick BEGIN');
 
   // In game mode, point vkBasalt config to the active game-specific folder
@@ -2308,9 +2342,7 @@ begin
     VKSUMICFGFILE := IncludeTrailingPathDelimiter(GetVkSumiConfigDir()) + 'vkSumi.conf';
   end;
 
-  // Reload UI from the correct config file (VKBASALTCFGFILE was just updated above)
-  LoadVkBasaltConfig;
-  LoadVkSumiConfig;
+  // ReShade config is not reloaded by its show handler, so load it once here.
   if Assigned(FReshadeHelper) then
     TReshadeTabHelper(FReshadeHelper).LoadConfig;
 
@@ -2352,16 +2384,16 @@ begin
   commandPanel.Visible:=false;
   UpdateMangoHudEnginePillUI;
 
-  if Assigned(reshadeTabSheet) then
-    reshadeTabSheetShow(nil)
-  else
-    vkbasaltTabSheetShow(nil);
+  PrepareActiveTabShow(True);
 
   // Floating dock — show Preview and Menu buttons for vkBasalt/vkSumi
   if Assigned(FFADock) then FFADock.UpdateForTab(True, True, False);
   UpdateGlobalEnableMenuItemVisibility;
   UpdateToolMissingDependencyBanners;
+  PerfNavPhase('setup');
   TriggerTabEntranceAnimation;
+  PerfNavPhase('layout');
+  PerfNavQueueIdle;
 
 end;
 
@@ -2538,74 +2570,104 @@ begin
     (TWidth - ThumbW) div 2 + ThumbW, IconTop + ThumbH);
 end;
 
+procedure Tgoverlayform.InvalidateSidebarThumbCache;
+begin
+  FSidebarThumbCacheSrc := nil;
+  FSidebarThumbCacheMode := 0;
+  FSidebarThumbCacheW := 0;
+  FSidebarThumbCacheH := 0;
+end;
+
 procedure Tgoverlayform.goverlayPaintBoxPaint(Sender: TObject);
 const
   THUMB_MARGIN = 8;
   THUMB_GAP    = 12;
 var
   TWidth, THeight: Integer;
-  OffBmp: TBitmap;
   ThumbY, ThumbW, ThumbH: Integer;
   ThumbDst: TRect;
   AvailH, IconTop: Integer;
+  BgColor: TColor;
+
+  function GetCachedThumb(AMode: Integer; AImage: TGraphic; ADstW, ADstH: Integer): TBitmap;
+  begin
+    Result := nil;
+    if (not Assigned(AImage)) or (ADstW <= 0) or (ADstH <= 0) then Exit;
+    if (Assigned(FSidebarThumbCache) and
+        (FSidebarThumbCacheSrc = TObject(AImage)) and
+        (FSidebarThumbCacheMode = AMode) and
+        (FSidebarThumbCacheW = ADstW) and
+        (FSidebarThumbCacheH = ADstH) and
+        (FSidebarThumbCacheCollapsed = FNavCollapsed) and
+        (FSidebarThumbCacheBg = BgColor)) then
+    begin
+      Inc(FSidebarThumbCacheHits);
+      Exit(FSidebarThumbCache);
+    end;
+
+    if not Assigned(FSidebarThumbCache) then
+      FSidebarThumbCache := TBitmap.Create;
+    FSidebarThumbCache.SetSize(ADstW, ADstH);
+    FSidebarThumbCache.Canvas.Brush.Style := bsSolid;
+    FSidebarThumbCache.Canvas.Brush.Color := BgColor;
+    FSidebarThumbCache.Canvas.FillRect(Rect(0, 0, ADstW, ADstH));
+    FSidebarThumbCache.Canvas.StretchDraw(Rect(0, 0, ADstW, ADstH), AImage);
+    FSidebarThumbCacheSrc := TObject(AImage);
+    FSidebarThumbCacheMode := AMode;
+    FSidebarThumbCacheW := ADstW;
+    FSidebarThumbCacheH := ADstH;
+    FSidebarThumbCacheCollapsed := FNavCollapsed;
+    FSidebarThumbCacheBg := BgColor;
+    Inc(FSidebarThumbCacheBuilds);
+    Result := FSidebarThumbCache;
+  end;
+
 begin
   TWidth  := goverlayPaintBox.Width;
   THeight := goverlayPaintBox.Height;
+  if (TWidth <= 0) or (THeight <= 0) then Exit;
 
-  // --- Glassmorphism simulation: single solid deep-navy fill + subtle borders ---
-  OffBmp := TBitmap.Create;
-  try
-    OffBmp.SetSize(TWidth, THeight);
+  if CurrentTheme = tmLight then
+    BgColor := RGBToColor(238, 238, 238)
+  else
+    BgColor := RGBToColor(22, 26, 40);
 
-    // Body — theme-aware background
-    if CurrentTheme = tmLight then
-      OffBmp.Canvas.Brush.Color := RGBToColor(238, 238, 238)
-    else
-      OffBmp.Canvas.Brush.Color := RGBToColor(22, 26, 40);
-    OffBmp.Canvas.FillRect(Rect(0, 0, TWidth, THeight));
+  // Solid theme background + subtle edge lines, painted directly (no per-paint bitmap).
+  goverlayPaintBox.Canvas.Brush.Style := bsSolid;
+  goverlayPaintBox.Canvas.Brush.Color := BgColor;
+  goverlayPaintBox.Canvas.FillRect(Rect(0, 0, TWidth, THeight));
 
-    // Left specular — subtle edge highlight
-    if CurrentTheme = tmLight then
-      OffBmp.Canvas.Pen.Color := RGBToColor(200, 200, 200)
-    else
-      OffBmp.Canvas.Pen.Color := RGBToColor(55, 64, 95);
-    OffBmp.Canvas.Line(0, 0, 0, THeight);
+  if CurrentTheme = tmLight then
+    goverlayPaintBox.Canvas.Pen.Color := RGBToColor(200, 200, 200)
+  else
+    goverlayPaintBox.Canvas.Pen.Color := RGBToColor(55, 64, 95);
+  goverlayPaintBox.Canvas.Line(0, 0, 0, THeight);
 
-    // Right rail separator — subtle 1px line delimiting nav rail from content
-    if CurrentTheme = tmLight then
-      OffBmp.Canvas.Pen.Color := RGBToColor(218, 218, 218)
-    else
-      OffBmp.Canvas.Pen.Color := RGBToColor(36, 42, 62);
-    OffBmp.Canvas.Line(TWidth - 1, 0, TWidth - 1, THeight);
-
-    goverlayPaintBox.Canvas.Draw(0, 0, OffBmp);
-  finally
-    OffBmp.Free;
-  end;
+  if CurrentTheme = tmLight then
+    goverlayPaintBox.Canvas.Pen.Color := RGBToColor(218, 218, 218)
+  else
+    goverlayPaintBox.Canvas.Pen.Color := RGBToColor(36, 42, 62);
+  goverlayPaintBox.Canvas.Line(TWidth - 1, 0, TWidth - 1, THeight);
 
   // Draw thumbnail/icon in the gap between the last nav item and the settings button.
   if (Length(FNavItems) > 0) and
      (Assigned(FGameThumbBmp) or Assigned(FGlobalCardThumbBmp) or Assigned(FGlobalThumbPng)) then
   begin
-    // Top boundary: just below the last nav item (in paintbox coordinates)
     ThumbY := (FNavItems[High(FNavItems)].Top - goverlayPaintBox.Top)
               + FNavItems[High(FNavItems)].Height + THUMB_GAP;
-
-    // Bottom boundary: settings button area ≈ 52px from paintbox bottom
     ThumbH := (THeight - 52) - ThumbY - THUMB_GAP;
     if ThumbH < 4 then ThumbH := 4;
-
-    // Width fills the sidebar minus margins
     ThumbW := TWidth - THUMB_MARGIN * 2;
     if ThumbW < 4 then ThumbW := 4;
 
     if Assigned(FGameThumbBmp) and (FGameThumbBmp.Width > 0) then
     begin
-      // While the clicked card is flying into this slot, leave the slot empty.
       if not FGameThumbFlying then
       begin
         ThumbDst := GetGameThumbRect(FGameThumbBmp.Width, FGameThumbBmp.Height);
-        goverlayPaintBox.Canvas.StretchDraw(ThumbDst, FGameThumbBmp);
+        goverlayPaintBox.Canvas.Draw(ThumbDst.Left, ThumbDst.Top,
+          GetCachedThumb(1, FGameThumbBmp, ThumbDst.Right - ThumbDst.Left,
+            ThumbDst.Bottom - ThumbDst.Top));
       end;
     end
     else if (FActiveGameName = '') and
@@ -2615,13 +2677,14 @@ begin
       if not FGameThumbFlying then
       begin
         ThumbDst := GetGameThumbRect(FGlobalCardThumbBmp.Width, FGlobalCardThumbBmp.Height);
-        goverlayPaintBox.Canvas.StretchDraw(ThumbDst, FGlobalCardThumbBmp);
+        goverlayPaintBox.Canvas.Draw(ThumbDst.Left, ThumbDst.Top,
+          GetCachedThumb(2, FGlobalCardThumbBmp, ThumbDst.Right - ThumbDst.Left,
+            ThumbDst.Bottom - ThumbDst.Top));
       end;
     end
     else if Assigned(FGlobalThumbPng) and (FGlobalThumbPng.Width > 0)
          and (FNavActive > 0) then
     begin
-      // Collapsed: icon at 75%, font 7, short label; expanded: 50%, font 9, full label
       if ThumbW > ThumbH then ThumbW := ThumbH
       else ThumbH := ThumbW;
       if FNavCollapsed then
@@ -2638,7 +2701,6 @@ begin
       end;
       goverlayPaintBox.Canvas.Font.Style := [];
 
-      // Vertically center icon+gap+label within the available slot
       AvailH := (THeight - 52) - ThumbY - THUMB_GAP;
       IconTop := ThumbY + (AvailH - ThumbH - 6 - 16) div 2;
       if IconTop < ThumbY then IconTop := ThumbY;
@@ -2646,9 +2708,9 @@ begin
       ThumbDst := Rect(
         (TWidth - ThumbW) div 2, IconTop,
         (TWidth - ThumbW) div 2 + ThumbW, IconTop + ThumbH);
-      goverlayPaintBox.Canvas.StretchDraw(ThumbDst, FGlobalThumbPng);
+      goverlayPaintBox.Canvas.Draw(ThumbDst.Left, ThumbDst.Top,
+        GetCachedThumb(3, FGlobalThumbPng, ThumbW, ThumbH));
 
-      // Label: "Global" when collapsed, "Global config" when expanded
       if CurrentTheme = tmLight then
         goverlayPaintBox.Canvas.Font.Color := clBlack
       else
@@ -3563,6 +3625,7 @@ procedure Tgoverlayform.reshadeTabSheetShow(Sender: TObject);
 var
   VkShadersDir: string;
 begin
+  if PerfLogEnabled then PerfLog('tab_show', 0, 'reshade');
   UpdateTabModulePlaceholders;
 
   VkShadersDir := TConfigManager.GetReshadeFolder;
@@ -3590,6 +3653,7 @@ end;
 
 procedure Tgoverlayform.ReshadeTabSheetResize(Sender: TObject);
 begin
+  if GSuppressLayoutReflow then Exit;
   if (goverlayPageControl.ActivePage = reshadeTabSheet) and Assigned(FReshadeHelper) and
      Assigned(reshadeTabSheet) and (reshadeTabSheet.ClientWidth > 0) then
     TReshadeTabHelper(FReshadeHelper).ReflowReShadeTab(reshadeTabSheet.ClientWidth);
@@ -3600,6 +3664,7 @@ var
   RepoDir: string;
   ContentW: Integer;
 begin
+  if PerfLogEnabled then PerfLog('tab_show', 0, 'vkbasalt');
   UpdateTabModulePlaceholders;
   if not TConfigManager.IsModuleEnabled(MODULE_VKBASALT) then
   begin
@@ -3639,6 +3704,7 @@ end;
 
 procedure Tgoverlayform.VkBasaltTabSheetResize(Sender: TObject);
 begin
+  if GSuppressLayoutReflow then Exit;
   if (goverlayPageControl.ActivePage = vkbasaltTabSheet) and (vkbasaltTabSheet.ClientWidth > 0) then
     ReflowVkBasaltTab(vkbasaltTabSheet.ClientWidth);
 end;
@@ -3649,6 +3715,7 @@ var
   Card: TPanel;
   ci, gi: Integer;
 begin
+  if PerfLogEnabled then PerfLog('tab_show', 0, 'vksumi');
   UpdateTabModulePlaceholders;
   UpdateToolMissingDependencyBanners;
   if (not TConfigManager.IsModuleEnabled(MODULE_VKSUMI)) or (not IsVkSumiInstalled) then
@@ -3687,10 +3754,21 @@ begin
   end;
 end;
 
+procedure Tgoverlayform.presetTabSheetShow(Sender: TObject);
+var
+  ContentW: Integer;
+begin
+  if PerfLogEnabled then PerfLog('tab_show', 0, 'preset');
+  if Assigned(FFADock) then FFADock.UpdateForTab(True, True, False);
+  ContentW := Max(1, Self.ClientWidth - goverlayPaintBox.Width);
+  ReflowPresetTab(ContentW);
+end;
+
 procedure Tgoverlayform.performanceTabSheetShow(Sender: TObject);
 var
   ContentW: Integer;
 begin
+  if PerfLogEnabled then PerfLog('tab_show', 0, 'performance');
   if Assigned(FFADock) then FFADock.UpdateForTab(True, True, False);
   ContentW := Max(1, Self.ClientWidth - goverlayPaintBox.Width);
   ReflowPerformanceTab(ContentW, Self.ClientHeight);
@@ -3704,8 +3782,13 @@ begin
 end;
 
 procedure Tgoverlayform.visualTabSheetShow(Sender: TObject);
+var
+  ContentW: Integer;
 begin
+  if PerfLogEnabled then PerfLog('tab_show', 0, 'visual');
   if Assigned(FFADock) then FFADock.UpdateForTab(True, True, False);
+  ContentW := Max(1, Self.ClientWidth - goverlayPaintBox.Width);
+  ReflowVisualTab(ContentW, Self.ClientHeight);
   UpdateVisualCardTheme;
   if Assigned(FMangoHelper) then
   begin
@@ -3716,6 +3799,7 @@ end;
 
 procedure Tgoverlayform.metricsTabSheetShow(Sender: TObject);
 begin
+  if PerfLogEnabled then PerfLog('tab_show', 0, 'metrics');
   if Assigned(FFADock) then FFADock.UpdateForTab(True, True, False);
   if Assigned(FMangoHelper) then
   begin
@@ -3727,6 +3811,7 @@ end;
 
 procedure Tgoverlayform.extrasTabSheetShow(Sender: TObject);
 begin
+  if PerfLogEnabled then PerfLog('tab_show', 0, 'extras');
   if Assigned(FFADock) then FFADock.UpdateForTab(True, True, False);
   if Assigned(FMangoHelper) then
   begin
@@ -3738,6 +3823,7 @@ end;
 
 procedure Tgoverlayform.benchmarksTabSheetShow(Sender: TObject);
 begin
+  if PerfLogEnabled then PerfLog('tab_show', 0, 'benchmarks');
   if Assigned(FFADock) then
     FFADock.UpdateForTab(False, False, False, False, False);
   if Assigned(FPasPlotPanel) then
@@ -3751,12 +3837,14 @@ end;
 
 procedure Tgoverlayform.BenchmarksTabSheetResize(Sender: TObject);
 begin
+  if GSuppressLayoutReflow then Exit;
   if Assigned(FPasPlotPanel) and Assigned(benchmarksTabSheet) and (benchmarksTabSheet.ClientWidth > 0) then
     FPasPlotPanel.ReflowLayout(benchmarksTabSheet.ClientWidth);
 end;
 
 procedure Tgoverlayform.tweaksTabSheetShow(Sender: TObject);
 begin
+  if PerfLogEnabled then PerfLog('tab_show', 0, 'tweaks');
   LoadTweaksFromFGMod;
   SyncTweaksMasterToggle;
   UpdateToolMissingDependencyBanners;
@@ -3766,6 +3854,7 @@ end;
 
 procedure Tgoverlayform.launchArgsTabSheetShow(Sender: TObject);
 begin
+  if PerfLogEnabled then PerfLog('tab_show', 0, 'launch_args');
   LoadTweaksFromFGMod;
   UpdateToolMissingDependencyBanners;
   if Assigned(FArgsPaintBox) then
@@ -4025,6 +4114,8 @@ begin
     FreeAndNil(FOrigCovers);
   end;
   FreeAndNil(FCardPanels);
+  FSidebarThumbCacheSrc := nil;
+  FreeAndNil(FSidebarThumbCache);
   FreeAndNil(FGlobalThumbPng);
   FreeAndNil(FMangoIconGfx);
   FreeAndNil(FOptiIconGfx);
@@ -4772,7 +4863,6 @@ begin
   reshadeTabSheet.Caption     := 'ReShade';
   reshadeTabSheet.TabVisible  := False;
   reshadeTabSheet.PageIndex   := vkbasaltTabSheet.PageIndex;
-  reshadeTabSheet.OnShow      := @reshadeTabSheetShow;
   reshadeTabSheet.OnResize    := @ReshadeTabSheetResize;
 
   FReshadeHelper := TReshadeTabHelper.Create(Self);
@@ -4791,7 +4881,6 @@ begin
   losslessScalingTabSheet.Caption     := 'Frame Interpolation';
   losslessScalingTabSheet.TabVisible  := False;
   losslessScalingTabSheet.PageIndex   := optiscalertabsheet.PageIndex + 1;
-  losslessScalingTabSheet.OnShow      := @losslessScalingTabSheetShow;
 
   // Create Frame Limiter (vkNemu) tab sheet inside Upscalers
   frameLimiterTabSheet := TTabSheet.Create(goverlayPageControl);
@@ -4799,7 +4888,6 @@ begin
   frameLimiterTabSheet.Caption     := 'Frame Limiter';
   frameLimiterTabSheet.TabVisible  := False;
   frameLimiterTabSheet.PageIndex   := losslessScalingTabSheet.PageIndex + 1;
-  frameLimiterTabSheet.OnShow      := @frameLimiterTabSheetShow;
 
   // Tweaks sub-tabs: EnvVars and Launch options
   tweaksTabSheet.Caption := 'EnvVars';
@@ -4808,7 +4896,6 @@ begin
   launchArgsTabSheet.Caption     := 'Launch options';
   launchArgsTabSheet.TabVisible  := False;
   launchArgsTabSheet.PageIndex   := tweaksTabSheet.PageIndex + 1;
-  launchArgsTabSheet.OnShow      := @launchArgsTabSheetShow;
 
   BuildVkSumiTab;
   InitTweaksCards;
@@ -5015,23 +5102,15 @@ begin
   InitOptiScalerTab;
 
   // Initialize OptiScaler tab
-  optiscalerTabSheet.OnShow := @optiscalerTabSheetShow;
 
   // Initialize Lossless Scaling tab
   InitLosslessScalingTab;
 
   // Initialize vkBasalt tab modern UI
   InitVkBasaltTab;
-   vkbasaltTabSheet.OnShow := @vkbasaltTabSheetShow;
    vkbasaltTabSheet.OnResize := @VkBasaltTabSheetResize;
 
    // Initialize vkSumi tab
-   vksumiTabSheet.OnShow := @vkSumiTabSheetShow;
-   performanceTabSheet.OnShow := @performanceTabSheetShow;
-   visualTabSheet.OnShow := @visualTabSheetShow;
-   metricsTabSheet.OnShow := @metricsTabSheetShow;
-   extrasTabSheet.OnShow := @extrasTabSheetShow;
-   tweaksTabSheet.OnShow := @tweaksTabSheetShow;
    goverlayPageControl.OnChange := @goverlayPageControlChange;
 
   // Initialize Extras tab
@@ -5043,7 +5122,6 @@ begin
   benchmarksTabSheet.Caption     := 'PasPlot';
   benchmarksTabSheet.TabVisible  := False;
   benchmarksTabSheet.PageIndex   := extrasTabSheet.PageIndex + 1;
-  benchmarksTabSheet.OnShow      := @benchmarksTabSheetShow;
   benchmarksTabSheet.OnResize    := @BenchmarksTabSheetResize;
 
   FPasPlotPanel := TPasPlotPanel.Create(benchmarksTabSheet, FActiveGameName);
@@ -5052,6 +5130,11 @@ begin
 
   // Initialize Home tab
   InitHomeTab;
+
+  // All pages share one show dispatcher so setup runs once regardless of
+  // whether the page was reached from the sidebar or a sub-tab.
+  for i := 0 to goverlayPageControl.PageCount - 1 do
+    goverlayPageControl.Pages[i].OnShow := @ActiveTabShow;
 
   // Enable keyboard shortcuts
   Self.KeyPreview := True;
@@ -6686,6 +6769,7 @@ var
   WasInGameMode: Boolean;
   LastGameName: string;
 begin
+  PerfNavBegin('games');
   // When on a tool tab, item 0 returns to the active context's Profile Hub
   // ("Game Hub" in Game mode, "Global Hub" in Global mode).
   if (FNavActive > 0) and Assigned(FGameHubHelper) then
@@ -6722,6 +6806,10 @@ begin
       TGameHubHelper(FGameHubHelper).ShowGameHub(nil)
     else
       TGameHubHelper(FGameHubHelper).ShowGlobalHub;
+    PrepareActiveTabShow(True);
+    PerfNavPhase('setup');
+    PerfNavPhase('layout');
+    PerfNavQueueIdle;
     Exit;
   end;
 
@@ -6840,13 +6928,18 @@ begin
 
   if FGamesLoaded and Assigned(FGamesScrollBox) and (FGamesScrollBox.ClientWidth > 0) then
     ReflowGamesGrid;
+  PrepareActiveTabShow(True);
+  PerfNavPhase('setup');
   TriggerTabEntranceAnimation;
+  PerfNavPhase('layout');
+  PerfNavQueueIdle;
 end;
 
 procedure Tgoverlayform.mangohudLabelClick(Sender: TObject);
 var
   GameCfgDir: string;
 begin
+  PerfNavBegin('mangohud');
   DbgLog('>> mangohudLabelClick BEGIN');
 
   if FMangoHudEngine = mheClassic then
@@ -6895,21 +6988,22 @@ if Assigned(FFADock) then FFADock.UpdateForTab(True, True, False);
 UpdateGlobalEnableMenuItemVisibility;
 UpdateGameProfileStatusUI;
 
-// Reload config when entering the MangoHud tab
+// Reload config when entering the MangoHud tab, then prepare once.
 if FMangoHudEngine = mheNext then
 begin
   if Assigned(FMangoHudNextUi) then
-  begin
     FMangoHudNextUi.LoadConfig;
-    FMangoHudNextUi.Reflow(goverlayPanel.ClientWidth, goverlayPanel.ClientHeight);
-  end;
 end
 else
   LoadMangoHudConfig;
+PrepareActiveTabShow(True);
 UpdateToolMissingDependencyBanners;
 if Assigned(FFADock) then
   FFADock.BringToFront;
+PerfNavPhase('setup');
 TriggerTabEntranceAnimation;
+PerfNavPhase('layout');
+PerfNavQueueIdle;
 
 DbgLog('<< mangohudLabelClick END');
 end;
@@ -7599,6 +7693,7 @@ end;
 
 procedure Tgoverlayform.optiscalerLabelClick(Sender: TObject);
 begin
+  PerfNavBegin('upscalers');
   DbgLog('>> optiscalerLabelClick BEGIN');
   SetNavActive(3);
 
@@ -7642,20 +7737,15 @@ begin
   commandPanel.Visible := False;
   UpdateMangoHudEnginePillUI;
 
-  if goverlayPageControl.ActivePage = losslessScalingTabSheet then
-    losslessScalingTabSheetShow(nil)
-  else if Assigned(frameLimiterTabSheet) and (goverlayPageControl.ActivePage = frameLimiterTabSheet) then
-    frameLimiterTabSheetShow(nil)
-  else
-  begin
-    FLastOptiScalerShowTick := 0;
-    optiscalerTabSheetShow(nil);
-  end;
+  PrepareActiveTabShow(True);
 
   UpdateToolMissingDependencyBanners;
   if Assigned(FFADock) and FFADock.Visible then
     FFADock.BringToFront;
+  PerfNavPhase('setup');
   TriggerTabEntranceAnimation;
+  PerfNavPhase('layout');
+  PerfNavQueueIdle;
 
   DbgLog('<< optiscalerLabelClick END');
 end;
@@ -10271,9 +10361,94 @@ begin
   TSidebarNavHelper(FNavHelper).NavAnimTick(Sender);
 end;
 
-procedure Tgoverlayform.ApplyNavWidth(AWidth: Integer);
+procedure Tgoverlayform.ApplyNavWidth(AWidth: Integer; AReflowActive: Boolean);
 begin
-  TSidebarNavHelper(FNavHelper).ApplyNavWidth(AWidth);
+  TSidebarNavHelper(FNavHelper).ApplyNavWidth(AWidth, AReflowActive);
+end;
+
+procedure Tgoverlayform.PerfNavBegin(const AName: string);
+begin
+  if not PerfLogEnabled then Exit;
+  FPerfNavName := AName;
+  FPerfNavStartTick := GetTickCount64;
+  FPerfNavIdleQueued := False;
+end;
+
+procedure Tgoverlayform.PerfNavPhase(const APhase: string);
+begin
+  if not PerfLogEnabled then Exit;
+  PerfLog(APhase, GetTickCount64 - FPerfNavStartTick, FPerfNavName);
+end;
+
+procedure Tgoverlayform.PerfNavQueueIdle;
+begin
+  if (not PerfLogEnabled) or FPerfNavIdleQueued then Exit;
+  FPerfNavIdleQueued := True;
+  Application.QueueAsyncCall(@PerfNavIdleCallback, 0);
+end;
+
+procedure Tgoverlayform.PerfNavIdleCallback(AData: PtrInt);
+begin
+  FPerfNavIdleQueued := False;
+  if not PerfLogEnabled then Exit;
+  PerfLog('nav_first_idle', GetTickCount64 - FPerfNavStartTick, FPerfNavName);
+end;
+
+procedure Tgoverlayform.ReflowActiveTabContent(AContentW, AContentH: Integer);
+var
+  CurTab: TTabSheet;
+begin
+  if not Assigned(goverlayPageControl) then Exit;
+  CurTab := goverlayPageControl.ActivePage;
+  if not Assigned(CurTab) then Exit;
+  if AContentW < 1 then
+    AContentW := Max(1, ClientWidth - goverlayPaintBox.Width);
+  if AContentH < 1 then
+    AContentH := Max(1, ClientHeight);
+
+  if CurTab = presetTabSheet then
+    ReflowPresetTab(AContentW)
+  else if CurTab = visualTabSheet then
+    ReflowVisualTab(AContentW, AContentH)
+  else if CurTab = performanceTabSheet then
+    ReflowPerformanceTab(AContentW, AContentH)
+  else if CurTab = metricsTabSheet then
+    ReflowMetricsTab(AContentW)
+  else if CurTab = extrasTabSheet then
+    ReflowExtrasTab(AContentW)
+  else if CurTab = optiscalerTabSheet then
+    ReflowOptiScalerTabNew(AContentW)
+  else if CurTab = losslessScalingTabSheet then
+    ReflowLosslessScalingTab(AContentW)
+  else if CurTab = vkbasaltTabSheet then
+    ReflowVkBasaltTab(AContentW)
+  else if CurTab = vksumiTabSheet then
+    ReflowVkSumiTab(AContentW)
+  else if Assigned(frameLimiterTabSheet) and (CurTab = frameLimiterTabSheet) then
+    ReflowFrameLimiterTab
+  else if CurTab = gamesTabSheet then
+  begin
+    if Assigned(FGameHubHelper) and TGameHubHelper(FGameHubHelper).IsHubVisible then
+      TGameHubHelper(FGameHubHelper).ReflowLayout
+    else if FGamesLoaded then
+      ReflowGamesGrid;
+  end
+  else if Assigned(reshadeTabSheet) and (CurTab = reshadeTabSheet) then
+  begin
+    if Assigned(FReshadeHelper) then
+      TReshadeTabHelper(FReshadeHelper).ReflowReShadeTab(AContentW);
+  end
+  else if Assigned(benchmarksTabSheet) and (CurTab = benchmarksTabSheet) then
+  begin
+    if Assigned(FPasPlotPanel) then
+      FPasPlotPanel.ReflowLayout(AContentW);
+  end
+  else if IsActivePageMangoHudNext and Assigned(FMangoHudNextUi) then
+    FMangoHudNextUi.Reflow(AContentW, AContentH)
+  else if (CurTab = tweaksTabSheet) and Assigned(FTweaksPaintBox) then
+    FTweaksPaintBox.Invalidate
+  else if Assigned(launchArgsTabSheet) and (CurTab = launchArgsTabSheet) and Assigned(FArgsPaintBox) then
+    FArgsPaintBox.Invalidate;
 end;
 
 procedure Tgoverlayform.FormResize(Sender: TObject);
@@ -10295,9 +10470,9 @@ begin
 
   if Length(FNavItems) > 0 then
   begin
-    // ApplyNavWidth already reflows every tab (including the games grid).
-    ApplyNavWidth(NavW);
-    ReflowLosslessScalingTab(ContentW);
+    // ApplyNavWidth reflows only the currently active tab; hidden tabs
+    // refresh their layout when shown.
+    ApplyNavWidth(NavW, True);
   end
   else
   begin
@@ -11646,6 +11821,7 @@ end;
 
 procedure Tgoverlayform.frameLimiterTabSheetShow(Sender: TObject);
 begin
+  if PerfLogEnabled then PerfLog('tab_show', 0, 'frame_limiter');
   if Assigned(FFADock) then
     FFADock.UpdateForTab(True, True, False);
   LoadVkNemuConfig;
@@ -11658,6 +11834,7 @@ end;
 
 procedure Tgoverlayform.FrameLimiterScrollBoxResize(Sender: TObject);
 begin
+  if GSuppressLayoutReflow then Exit;
   ReflowFrameLimiterTab;
 end;
 
@@ -11882,6 +12059,60 @@ begin
   end;
 end;
 
+procedure Tgoverlayform.ActiveTabShow(Sender: TObject);
+begin
+  if FSwitchingNavSection then Exit;
+  FActiveTabPrepared := False;
+  PrepareActiveTabShow;
+end;
+
+procedure Tgoverlayform.PrepareActiveTabShow(AForce: Boolean = False);
+begin
+  if not Assigned(goverlayPageControl) then Exit;
+  if (not AForce) and FActiveTabPrepared and
+     (FPreparedTab = goverlayPageControl.ActivePage) then
+    Exit;
+  FPreparedTab := goverlayPageControl.ActivePage;
+  FActiveTabPrepared := True;
+  if goverlayPageControl.ActivePage = losslessScalingTabSheet then
+    losslessScalingTabSheetShow(nil)
+  else if Assigned(frameLimiterTabSheet) and
+          (goverlayPageControl.ActivePage = frameLimiterTabSheet) then
+    frameLimiterTabSheetShow(nil)
+  else if goverlayPageControl.ActivePage = optiscalerTabSheet then
+    optiscalerTabSheetShow(nil)
+  else if goverlayPageControl.ActivePage = vkbasaltTabSheet then
+    vkbasaltTabSheetShow(nil)
+  else if Assigned(reshadeTabSheet) and
+          (goverlayPageControl.ActivePage = reshadeTabSheet) then
+    reshadeTabSheetShow(nil)
+  else if goverlayPageControl.ActivePage = vksumiTabSheet then
+    vkSumiTabSheetShow(nil)
+  else if goverlayPageControl.ActivePage = tweaksTabSheet then
+    tweaksTabSheetShow(nil)
+  else if Assigned(launchArgsTabSheet) and
+          (goverlayPageControl.ActivePage = launchArgsTabSheet) then
+    launchArgsTabSheetShow(nil)
+  else if goverlayPageControl.ActivePage = presetTabSheet then
+    presetTabSheetShow(nil)
+  else if goverlayPageControl.ActivePage = visualTabSheet then
+    visualTabSheetShow(nil)
+  else if goverlayPageControl.ActivePage = performanceTabSheet then
+    performanceTabSheetShow(nil)
+  else if goverlayPageControl.ActivePage = metricsTabSheet then
+    metricsTabSheetShow(nil)
+  else if goverlayPageControl.ActivePage = extrasTabSheet then
+    extrasTabSheetShow(nil)
+  else if Assigned(benchmarksTabSheet) and
+          (goverlayPageControl.ActivePage = benchmarksTabSheet) then
+    benchmarksTabSheetShow(nil)
+  else if IsActivePageMangoHudNext and Assigned(FMangoHudNextUi) then
+  begin
+    if Assigned(FFADock) then FFADock.UpdateForTab(True, True, False);
+    FMangoHudNextUi.Reflow(goverlayPanel.ClientWidth, goverlayPanel.ClientHeight);
+  end;
+end;
+
 procedure Tgoverlayform.goverlayPageControlChange(Sender: TObject);
 begin
   if Assigned(FTabAnimator) then
@@ -11898,44 +12129,7 @@ begin
   if goverlayPageControl.ActivePage <> optiscalerTabSheet then
     FLastOptiScalerShowTick := 0;
 
-  if goverlayPageControl.ActivePage = losslessScalingTabSheet then
-    losslessScalingTabSheetShow(nil)
-  else if Assigned(frameLimiterTabSheet) and (goverlayPageControl.ActivePage = frameLimiterTabSheet) then
-    frameLimiterTabSheetShow(nil)
-  else if goverlayPageControl.ActivePage = optiscalerTabSheet then
-    optiscalerTabSheetShow(nil)
-  else if goverlayPageControl.ActivePage = vkbasaltTabSheet then
-    vkbasaltTabSheetShow(nil)
-  else if Assigned(reshadeTabSheet) and (goverlayPageControl.ActivePage = reshadeTabSheet) then
-    reshadeTabSheetShow(nil)
-  else if goverlayPageControl.ActivePage = vksumiTabSheet then
-    vkSumiTabSheetShow(nil)
-  else if goverlayPageControl.ActivePage = tweaksTabSheet then
-    tweaksTabSheetShow(nil)
-  else if Assigned(launchArgsTabSheet) and (goverlayPageControl.ActivePage = launchArgsTabSheet) then
-    launchArgsTabSheetShow(nil)
-  else if goverlayPageControl.ActivePage = presetTabSheet then
-  begin
-    if Assigned(FFADock) then FFADock.UpdateForTab(True, True, False);
-  end
-  else if goverlayPageControl.ActivePage = visualTabSheet then
-    visualTabSheetShow(nil)
-  else if goverlayPageControl.ActivePage = performanceTabSheet then
-    performanceTabSheetShow(nil)
-  else if goverlayPageControl.ActivePage = metricsTabSheet then
-    metricsTabSheetShow(nil)
-  else if goverlayPageControl.ActivePage = extrasTabSheet then
-    extrasTabSheetShow(nil)
-  else if Assigned(benchmarksTabSheet) and (goverlayPageControl.ActivePage = benchmarksTabSheet) then
-  begin
-    if Assigned(FFADock) then
-      FFADock.UpdateForTab(False, False, False, False, False);
-  end
-  else if IsActivePageMangoHudNext and Assigned(FMangoHudNextUi) then
-  begin
-    if Assigned(FFADock) then FFADock.UpdateForTab(True, True, False);
-    FMangoHudNextUi.Reflow(goverlayPanel.ClientWidth, goverlayPanel.ClientHeight);
-  end;
+  PrepareActiveTabShow;
 
   UpdateToolMissingDependencyBanners;
   if Assigned(FFADock) and FFADock.Visible then
@@ -11951,6 +12145,14 @@ begin
   CurTab := goverlayPageControl.ActivePage;
   if (not Assigned(CurTab)) or (CurTab = FLastAnimatedTab) then Exit;
   FLastAnimatedTab := CurTab;
+
+  if IsReducedMotionMode then
+  begin
+    if Assigned(FMangoHudNextUi) then
+      FMangoHudNextUi.CancelMuralAnim;
+    FTabAnimator.CancelAndSnap;
+    Exit;
+  end;
 
   // Exclude MangoHud Next Designer (heavy interactive canvas & anchored panels)
   if Assigned(nextDesignerTabSheet) and (CurTab = nextDesignerTabSheet) then
@@ -11999,12 +12201,16 @@ procedure Tgoverlayform.AnimateTabMethodChange(ATab: TTabSheet; AExcludeCtrl: TC
 begin
   if (not Assigned(FTabAnimator)) or (not Assigned(ATab)) or (not ATab.Showing) then Exit;
   if FLoadingConfig then Exit;
+  if IsReducedMotionMode then
+  begin
+    FTabAnimator.CancelAndSnap;
+    Exit;
+  end;
   FTabAnimator.StartForTab(ATab, AExcludeCtrl);
 end;
 
 procedure Tgoverlayform.optiscalerTabSheetShow(Sender: TObject);
 begin
-  if FSwitchingNavSection then Exit;
   if FLoadingConfig then Exit;
   if (Sender <> nil) and Assigned(FTabAnimator) and FTabAnimator.Active then Exit;
   if (Sender <> nil) and (FActiveGameName = FLastOptiScalerGame) and
@@ -12015,6 +12221,7 @@ begin
   end;
   FLastOptiScalerShowTick := GetTickCount64;
   FLastOptiScalerGame := FActiveGameName;
+  if PerfLogEnabled then PerfLog('tab_show', 0, 'optiscaler');
 
   UpdateTabModulePlaceholders;
   if not TConfigManager.IsModuleEnabled(MODULE_UPSCALERS) then
@@ -12053,6 +12260,7 @@ end;
 
 procedure Tgoverlayform.losslessScalingTabSheetShow(Sender: TObject);
 begin
+  if PerfLogEnabled then PerfLog('tab_show', 0, 'lossless');
   UpdateTabModulePlaceholders;
   if not TConfigManager.IsModuleEnabled(MODULE_FRAMEGENERATION) then
     Exit;
@@ -13414,61 +13622,84 @@ begin
   TGamesTabHelper(FGamesHelper).ApplyAllCardsDim;
 end;
 procedure Tgoverlayform.HoverTimerTick(Sender: TObject);
-const
-  STEP = 10;  // ~10 steps × 16 ms ≈ 160 ms full transition
 var
-  Brightness: Integer;
+  NowTick, Elapsed, TickInterval: QWord;
+  T, Ease: Double;
   Expand, ExpandIdx: Integer;
 begin
   if not Assigned(FHoveredCard) then
   begin
-    DbgLog('HoverTimerTick: no hovered card, stopping timer');
     FHoverTimer.Enabled := False;
     Exit;
   end;
 
   // Skip animation tick if a reflow is currently running (avoids ChangeBounds loops)
   if FInReflow then
-  begin
-    DbgLog('HoverTimerTick: reflow active, skipping');
     Exit;
-  end;
 
-  FHoverBrightness := FHoverBrightness + FHoverDir * STEP;
+  NowTick := GetTickCount64;
+  if FHoverLastTick > 0 then
+    TickInterval := NowTick - FHoverLastTick
+  else
+    TickInterval := 0;
+  FHoverLastTick := NowTick;
+  if FHoverStartTick = 0 then
+    FHoverStartTick := NowTick;
+  Elapsed := NowTick - FHoverStartTick;
 
-  // Interpolate card size smoothly using brightness as a 0..1 factor
-  Expand := Round(SEL_EXPAND * FHoverBrightness / 100.0);
+  if PerfLogEnabled then
+    PerfLog('hover_tick', TickInterval, Format('elapsed=%d target=%.1f',
+      [Elapsed, FHoverTargetExpand]));
+
+  T := Elapsed / HOVER_ANIM_MS;
+  if T >= 1.0 then
+    T := 1.0;
+  Ease := 1.0 - Power(1.0 - T, 3);
+  Expand := Round(FHoverStartExpand +
+    (FHoverTargetExpand - FHoverStartExpand) * Ease);
+  FHoverCurrentExpand := Expand;
+  if SEL_EXPAND > 0 then
+    FHoverBrightness := Round(Expand * 100 / SEL_EXPAND);
+
   FHoveredCard.SetBounds(
     FHoverBaseLeft - Expand,
     FHoverBaseTop  - Expand,
     CARD_W + 2 * Expand,
     CARD_H + 2 * Expand);
   for ExpandIdx := 0 to FHoveredCard.ControlCount - 1 do
-    if (FHoveredCard.Controls[ExpandIdx] is TImage) and (FHoveredCard.Controls[ExpandIdx].Tag <> 9990) then
+    if (FHoveredCard.Controls[ExpandIdx] is TImage) and
+       (FHoveredCard.Controls[ExpandIdx].Tag <> 9990) then
     begin
-      TImage(FHoveredCard.Controls[ExpandIdx]).SetBounds(0, 0, CARD_W + 2 * Expand, CARD_H + 2 * Expand);
+      TImage(FHoveredCard.Controls[ExpandIdx]).SetBounds(
+        0, 0, CARD_W + 2 * Expand, CARD_H + 2 * Expand);
       if FHoveredCard.Controls[ExpandIdx].Tag = 9995 then Break;
     end;
 
-  if FHoverBrightness <= 0 then
+  if T >= 1.0 then
   begin
-    FHoverBrightness := 0;
     FHoverTimer.Enabled := False;
-    ApplyCardBrightness(FHoveredCard, 100);
-    FHoveredCard := nil;
-  end
-  else if FHoverBrightness >= 100 then
-  begin
-    FHoverBrightness := 100;
-    FHoverTimer.Enabled := False;
-    ApplyCardBrightness(FHoveredCard, 100);
-  end
-  else
-  begin
-    Brightness := 100;
-    ApplyCardBrightness(FHoveredCard, Brightness);
+    if FHoverTargetExpand <= 0 then
+    begin
+      FHoveredCard.SetBounds(FHoverBaseLeft, FHoverBaseTop, CARD_W, CARD_H);
+      for ExpandIdx := 0 to FHoveredCard.ControlCount - 1 do
+        if (FHoveredCard.Controls[ExpandIdx] is TImage) and
+           (FHoveredCard.Controls[ExpandIdx].Tag <> 9990) then
+        begin
+          TImage(FHoveredCard.Controls[ExpandIdx]).SetBounds(0, 0, CARD_W, CARD_H);
+          if FHoveredCard.Controls[ExpandIdx].Tag = 9995 then Break;
+        end;
+      FHoverCurrentExpand := 0;
+      FHoverBrightness := 0;
+      FHoveredCard := nil;
+    end
+    else
+    begin
+      FHoverCurrentExpand := Round(FHoverTargetExpand);
+      FHoverBrightness := 100;
+    end;
   end;
 end;
+
 procedure Tgoverlayform.ResetCopyFeedback(Sender: TObject);
 begin
   if Sender is TTimer then

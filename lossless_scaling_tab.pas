@@ -4625,6 +4625,7 @@ end;
 
 procedure TLosslessScalingTabHelper.LsScrollBoxResize(Sender: TObject);
 begin
+  if GSuppressLayoutReflow then Exit;
   if Assigned(FForm) and (FForm is Tgoverlayform) and
      Assigned(Tgoverlayform(FForm).FTabAnimator) and Tgoverlayform(FForm).FTabAnimator.Active then
   begin

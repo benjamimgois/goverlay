@@ -651,7 +651,7 @@ begin
   FPresetsWrapper.Top         := 0;
   FPresetsWrapper.Left        := 0;
   FPresetsWrapper.Width       := WRAPPER_W;
-  FPresetsWrapper.Anchors     := [akTop, akBottom];
+  FPresetsWrapper.Anchors     := [akLeft, akTop, akBottom];
   FPresetsWrapper.Height      := presetTabSheet.ClientHeight;
 
   for i := 0 to High(CtrlsToMove) do
@@ -3599,6 +3599,7 @@ end;
 
 procedure TMangoHudUiHelper.PerfScrollBoxResize(Sender: TObject);
 begin
+  if GSuppressLayoutReflow then Exit;
   if Assigned(FForm.FPerfScrollBox) then
     ReflowPerformanceTab(FForm.FPerfScrollBox.ClientWidth, FForm.FPerfScrollBox.ClientHeight);
 end;
@@ -4700,6 +4701,7 @@ end;
 
 procedure TMangoHudUiHelper.MtScrollBoxResize(Sender: TObject);
 begin
+  if GSuppressLayoutReflow then Exit;
   if Assigned(FForm.FMtScrollBox) then
     ReflowMetricsTab(FForm.FMtScrollBox.ClientWidth);
 end;
@@ -5099,6 +5101,7 @@ end;
 
 procedure TMangoHudUiHelper.ExtScrollBoxResize(Sender: TObject);
 begin
+  if GSuppressLayoutReflow then Exit;
   if Assigned(FForm.FExtScrollBox) then
     ReflowExtrasTab(FForm.FExtScrollBox.ClientWidth);
 end;

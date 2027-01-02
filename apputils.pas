@@ -11,6 +11,25 @@ uses
 /// <summary>Write a timestamped debug message to stderr.</summary>
 procedure DbgLog(const Msg: string);
 
+/// <summary>Read an environment variable via libc getenv (reflects in-process setenv).</summary>
+function GetLiveEnvValue(const AName: string): string;
+
+/// <summary>True when interaction performance telemetry (GOVERLAY_PERF=1) is enabled.</summary>
+function PerfLogEnabled: Boolean;
+
+/// <summary>Reset the cached GOVERLAY_PERF value (used by tests after changing env).</summary>
+procedure PerfLogResetCache;
+
+/// <summary>Append an opt-in interaction performance record to perf.log.</summary>
+procedure PerfLog(const APhase: string; ADurationMs: QWord; const ADetail: string = '');
+
+/// <summary>Path of the opt-in interaction performance log in the Goverlay config folder.</summary>
+function GetPerfLogPath: string;
+
+/// <summary>Global guard used while sidebar width changes to suppress redundant resize reflows.</summary>
+var
+  GSuppressLayoutReflow: Boolean = False;
+
 /// <summary>Compare two dot-separated version strings. Returns -1, 0, or 1.</summary>
 function CompareVersions(const Version1, Version2: string): Integer;
 
@@ -67,8 +86,29 @@ function CreateDimmedPng(ASrc: TPortableNetworkGraphic; BrightFactor: Integer = 
 
 implementation
 
+uses
+  configmanager;
+
+{$IFDEF UNIX}
+function getenv(name: PChar): PChar; cdecl; external 'c' name 'getenv';
+{$ENDIF}
+
+function GetLiveEnvValue(const AName: string): string;
+var
+  P: PChar;
+begin
+  Result := '';
+  {$IFDEF UNIX}
+  P := getenv(PChar(AName));
+  if P <> nil then
+    Result := string(P);
+  {$ENDIF}
+end;
+
 var
   GDbgT0: QWord = 0;  // Debug log baseline timestamp
+  GPerfCacheInitialized: Boolean = False;
+  GPerfCacheEnabled: Boolean = False;
   GGlobalLogList: TStringList = nil;
   GGlobalLogLock: TRTLCriticalSection;
   GRawLogBuffer: string = '';
@@ -217,6 +257,55 @@ begin
   if GDbgT0 = 0 then GDbgT0 := T;
   FormattedMsg := Format('[%6d ms] %s', [T - GDbgT0, Msg]);
   WriteLn(StdErr, FormattedMsg);
+end;
+
+function PerfLogEnabled: Boolean;
+begin
+  if not GPerfCacheInitialized then
+  begin
+    GPerfCacheEnabled := GetLiveEnvValue('GOVERLAY_PERF') = '1';
+    GPerfCacheInitialized := True;
+  end;
+  Result := GPerfCacheEnabled;
+end;
+
+procedure PerfLogResetCache;
+begin
+  GPerfCacheInitialized := False;
+  GPerfCacheEnabled := False;
+end;
+
+function GetPerfLogPath: string;
+begin
+  Result := IncludeTrailingPathDelimiter(TConfigManager.GetGoverlayFolder) + 'perf.log';
+end;
+
+procedure PerfLog(const APhase: string; ADurationMs: QWord; const ADetail: string);
+var
+  LogPath, DetailClean: string;
+  F: TextFile;
+begin
+  if not PerfLogEnabled then Exit;
+  try
+    LogPath := GetPerfLogPath;
+    TConfigManager.EnsureDirectoryExists(ExtractFileDir(LogPath));
+    DetailClean := StringReplace(ADetail, LineEnding, ' ', [rfReplaceAll]);
+    DetailClean := StringReplace(DetailClean, #13, ' ', [rfReplaceAll]);
+    DetailClean := StringReplace(DetailClean, #10, ' ', [rfReplaceAll]);
+    AssignFile(F, LogPath);
+    if FileExists(LogPath) then
+      Append(F)
+    else
+      Rewrite(F);
+    try
+      WriteLn(F, Format('[PERF] t=%d phase=%s ms=%d detail=%s',
+        [GetTickCount64, APhase, ADurationMs, DetailClean]));
+    finally
+      CloseFile(F);
+    end;
+  except
+    // Telemetry must never break the UI.
+  end;
 end;
 
 function CompareVersions(const Version1, Version2: string): Integer;

@@ -1202,6 +1202,7 @@ end;
 
 procedure TVkBasaltTabHelper.VsScrollBoxResize(Sender: TObject);
 begin
+  if GSuppressLayoutReflow then Exit;
   if Assigned(FForm) and Assigned(FForm.FVsScrollBox) and (FForm.FVsScrollBox.ClientWidth > 0) then
     ReflowVkSumiTab(FForm.FVsScrollBox.ClientWidth);
 end;
