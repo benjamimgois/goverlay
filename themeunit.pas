@@ -142,6 +142,9 @@ procedure ApplyLightTheme(AControl: TWinControl);
 /// <param name="ATheme">The theme to apply (tmLight or tmDark)</param>
 procedure ApplyTheme(AControl: TWinControl; ATheme: TThemeMode);
 
+/// <summary>Monotonic revision incremented whenever ApplyTheme runs; used by tab theme caches.</summary>
+function GetThemeRevision: Integer;
+
 /// <summary>
 /// Toggles between light and dark theme
 /// </summary>
@@ -662,9 +665,18 @@ begin
   DoApplyTheme(AControl, tmLight);
 end;
 
+var
+  GThemeRevision: Integer = 0;
+
+function GetThemeRevision: Integer;
+begin
+  Result := GThemeRevision;
+end;
+
 procedure ApplyTheme(AControl: TWinControl; ATheme: TThemeMode);
 begin
   CurrentTheme := ATheme;
+  Inc(GThemeRevision);
 
   case ATheme of
     tmLight: ApplyLightTheme(AControl);

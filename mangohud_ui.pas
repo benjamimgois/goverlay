@@ -53,6 +53,19 @@ type
     // When True, the active MangoHud config is the fps_only preset.
     // Any user control interaction (GenericControlChange/Click) clears this.
     FFpsOnly: Boolean;
+    // Per-tab theme application cache (mode + global theme revision)
+    FVisualThemeCacheValid: Boolean;
+    FVisualThemeCacheMode: TThemeMode;
+    FVisualThemeCacheRevision: Integer;
+    FPerfThemeCacheValid: Boolean;
+    FPerfThemeCacheMode: TThemeMode;
+    FPerfThemeCacheRevision: Integer;
+    FMetricsThemeCacheValid: Boolean;
+    FMetricsThemeCacheMode: TThemeMode;
+    FMetricsThemeCacheRevision: Integer;
+    FExtrasThemeCacheValid: Boolean;
+    FExtrasThemeCacheMode: TThemeMode;
+    FExtrasThemeCacheRevision: Integer;
     procedure ApplyTimeFormat(const AFormat: string);
     function GetActiveScreenAnchor: Integer;
     procedure SetActiveScreenAnchor(AAnchor: Integer);
@@ -2469,6 +2482,9 @@ var
   j: Integer;
   SS: WideString;
 begin
+  if FVisualThemeCacheValid and (FVisualThemeCacheMode = CurrentTheme) and
+     (FVisualThemeCacheRevision = GetThemeRevision) then
+    Exit;
   with FForm do
   begin
   if not Assigned(FVisAppearanceCard) then Exit;
@@ -2595,6 +2611,9 @@ begin
   UpdateColumnsIndicator;
   SyncVisualPills;
   end;
+  FVisualThemeCacheMode := CurrentTheme;
+  FVisualThemeCacheRevision := GetThemeRevision;
+  FVisualThemeCacheValid := True;
 end;
 
 
@@ -3904,6 +3923,12 @@ var
   Card: TPanel;
   SS: WideString;
 begin
+  if FPerfThemeCacheValid and (FPerfThemeCacheMode = CurrentTheme) and
+     (FPerfThemeCacheRevision = GetThemeRevision) then
+  begin
+    RefreshFormatPills;
+    Exit;
+  end;
   with FForm do
   begin
   if not Assigned(FPerfCards[0]) then Exit;
@@ -4035,6 +4060,9 @@ begin
   if Assigned(FPerfBgPanel) then
     FPerfBgPanel.Color := IfThen(CurrentTheme = tmLight, RGBToColor(240, 243, 248), RGBToColor(22, 26, 40));
   end;
+  FPerfThemeCacheMode := CurrentTheme;
+  FPerfThemeCacheRevision := GetThemeRevision;
+  FPerfThemeCacheValid := True;
 end;
 
 
@@ -4467,6 +4495,12 @@ var
   end;
 
 begin
+  if FMetricsThemeCacheValid and (FMetricsThemeCacheMode = CurrentTheme) and
+     (FMetricsThemeCacheRevision = GetThemeRevision) then
+  begin
+    RefreshFormatPills;
+    Exit;
+  end;
   with FForm do
   begin
   if not Assigned(FMtGpuCard) and not Assigned(FMtCpuCard) and not Assigned(FMtMemCard) then Exit;
@@ -4522,6 +4556,9 @@ begin
   // Segmented dual-pill format buttons
   RefreshFormatPills;
   end;
+  FMetricsThemeCacheMode := CurrentTheme;
+  FMetricsThemeCacheRevision := GetThemeRevision;
+  FMetricsThemeCacheValid := True;
 end;
 
 
@@ -5366,6 +5403,12 @@ var
   CardBg, TextColor: TColor;
   SS: String;
 begin
+  if FExtrasThemeCacheValid and (FExtrasThemeCacheMode = CurrentTheme) and
+     (FExtrasThemeCacheRevision = GetThemeRevision) then
+  begin
+    RefreshFormatPills;
+    Exit;
+  end;
   with FForm do
   begin
   if CurrentTheme = tmLight then
@@ -5427,6 +5470,9 @@ begin
     end;
   end;
   end;
+  FExtrasThemeCacheMode := CurrentTheme;
+  FExtrasThemeCacheRevision := GetThemeRevision;
+  FExtrasThemeCacheValid := True;
 end;
 
 function HexToColor(const HexValue: string): TColor;

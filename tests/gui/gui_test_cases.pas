@@ -270,6 +270,8 @@ type
     procedure TestEntranceAnimationTimePacingAndFrameSkip;
     procedure TestSidebarThumbnailPaintCache;
     procedure TestLibraryHoverTimeBasedAndNoBitmapRebuild;
+    procedure TestTabThemeApplicationCacheSkipsAndInvalidates;
+    procedure TestSidebarVisibilityBatchesPreserveTabSets;
   end;
 
 implementation
@@ -16438,6 +16440,139 @@ begin
     Img.Free;
     Card.Free;
   end;
+end;
+
+procedure TGoverlayGuiTests.TestTabThemeApplicationCacheSkipsAndInvalidates;
+var
+  SavedTheme: TThemeMode;
+  Dummy: TPanel;
+  RevBefore: Integer;
+begin
+  SavedTheme := CurrentTheme;
+  Dummy := TPanel.Create(nil);
+  try
+    CurrentTheme := tmDark;
+
+    // Prime all caches for dark theme.
+    TMangoHudUiHelper(goverlayform.FMangoHelper).UpdateVisualCardTheme;
+    TMangoHudUiHelper(goverlayform.FMangoHelper).UpdatePerfCardTheme;
+    TMangoHudUiHelper(goverlayform.FMangoHelper).UpdateMetricsCardTheme;
+    TMangoHudUiHelper(goverlayform.FMangoHelper).UpdateExtrasCardTheme;
+    TVkBasaltTabHelper(goverlayform.FBasaltHelper).UpdateVkBasaltTheme;
+    TReshadeTabHelper(goverlayform.FReshadeHelper).UpdateReShadeTheme;
+
+    goverlayform.pcidevComboBox.Font.Color := clRed;
+    goverlayform.FPerfScrollBox.Color := clRed;
+    goverlayform.gpunameEdit.Font.Color := clRed;
+    goverlayform.networkComboBox.Font.Color := clRed;
+    goverlayform.casLabel.Font.Color := clRed;
+    goverlayform.reshadeTabSheet.Color := clRed;
+
+    // Same theme + same revision: all theme updaters must skip and leave sentinels.
+    TMangoHudUiHelper(goverlayform.FMangoHelper).UpdateVisualCardTheme;
+    TMangoHudUiHelper(goverlayform.FMangoHelper).UpdatePerfCardTheme;
+    TMangoHudUiHelper(goverlayform.FMangoHelper).UpdateMetricsCardTheme;
+    TMangoHudUiHelper(goverlayform.FMangoHelper).UpdateExtrasCardTheme;
+    TVkBasaltTabHelper(goverlayform.FBasaltHelper).UpdateVkBasaltTheme;
+    TReshadeTabHelper(goverlayform.FReshadeHelper).UpdateReShadeTheme;
+
+    AssertEquals('visual theme cache skips repeated update', clRed,
+      goverlayform.pcidevComboBox.Font.Color);
+    AssertEquals('performance theme cache skips repeated update', clRed,
+      goverlayform.FPerfScrollBox.Color);
+    AssertEquals('metrics theme cache skips repeated update', clRed,
+      goverlayform.gpunameEdit.Font.Color);
+    AssertEquals('extras theme cache skips repeated update', clRed,
+      goverlayform.networkComboBox.Font.Color);
+    AssertEquals('vkBasalt theme cache skips repeated update', clRed,
+      goverlayform.casLabel.Font.Color);
+    AssertEquals('ReShade theme cache skips repeated update', clRed,
+      goverlayform.reshadeTabSheet.Color);
+
+    // Any ApplyTheme call advances the revision and invalidates cached passes.
+    RevBefore := GetThemeRevision;
+    ApplyTheme(Dummy, tmDark);
+    AssertTrue('ApplyTheme advances theme revision', GetThemeRevision > RevBefore);
+
+    TMangoHudUiHelper(goverlayform.FMangoHelper).UpdateVisualCardTheme;
+    TMangoHudUiHelper(goverlayform.FMangoHelper).UpdatePerfCardTheme;
+    TMangoHudUiHelper(goverlayform.FMangoHelper).UpdateMetricsCardTheme;
+    TMangoHudUiHelper(goverlayform.FMangoHelper).UpdateExtrasCardTheme;
+    TVkBasaltTabHelper(goverlayform.FBasaltHelper).UpdateVkBasaltTheme;
+    TReshadeTabHelper(goverlayform.FReshadeHelper).UpdateReShadeTheme;
+
+    AssertTrue('visual theme reapplied after revision change',
+      goverlayform.pcidevComboBox.Font.Color <> clRed);
+    AssertTrue('performance theme reapplied after revision change',
+      goverlayform.FPerfScrollBox.Color <> clRed);
+    AssertTrue('metrics theme reapplied after revision change',
+      goverlayform.gpunameEdit.Font.Color <> clRed);
+    AssertTrue('extras theme reapplied after revision change',
+      goverlayform.networkComboBox.Font.Color <> clRed);
+    AssertTrue('vkBasalt theme reapplied after revision change',
+      goverlayform.casLabel.Font.Color <> clRed);
+    AssertTrue('ReShade theme reapplied after revision change',
+      goverlayform.reshadeTabSheet.Color <> clRed);
+  finally
+    CurrentTheme := SavedTheme;
+    TMangoHudUiHelper(goverlayform.FMangoHelper).UpdateVisualCardTheme;
+    TMangoHudUiHelper(goverlayform.FMangoHelper).UpdatePerfCardTheme;
+    TMangoHudUiHelper(goverlayform.FMangoHelper).UpdateMetricsCardTheme;
+    TMangoHudUiHelper(goverlayform.FMangoHelper).UpdateExtrasCardTheme;
+    TVkBasaltTabHelper(goverlayform.FBasaltHelper).UpdateVkBasaltTheme;
+    TReshadeTabHelper(goverlayform.FReshadeHelper).UpdateReShadeTheme;
+    Dummy.Free;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestSidebarVisibilityBatchesPreserveTabSets;
+begin
+  goverlayform.FActiveGameName := '';
+
+  goverlayform.gamesLabelClick(nil);
+  AssertTrue('Library active after sidebar switch',
+    goverlayform.goverlayPageControl.ActivePage = goverlayform.gamesTabSheet);
+  AssertTrue('games tab visible', goverlayform.gamesTabSheet.TabVisible);
+  AssertFalse('mango preset hidden on Library', goverlayform.presetTabSheet.TabVisible);
+  AssertFalse('optiscaler hidden on Library', goverlayform.optiscalerTabSheet.TabVisible);
+
+  goverlayform.mangohudLabelClick(nil);
+  AssertTrue('MangoHud active after sidebar switch',
+    goverlayform.goverlayPageControl.ActivePage = goverlayform.presetTabSheet);
+  AssertTrue('MangoHud preset visible', goverlayform.presetTabSheet.TabVisible);
+  AssertTrue('MangoHud visual visible', goverlayform.visualTabSheet.TabVisible);
+  AssertTrue('MangoHud performance visible', goverlayform.performanceTabSheet.TabVisible);
+  AssertTrue('MangoHud metrics visible', goverlayform.metricsTabSheet.TabVisible);
+  AssertTrue('MangoHud extras visible', goverlayform.extrasTabSheet.TabVisible);
+  AssertFalse('games hidden on MangoHud', goverlayform.gamesTabSheet.TabVisible);
+  AssertFalse('optiscaler hidden on MangoHud', goverlayform.optiscalerTabSheet.TabVisible);
+
+  goverlayform.vkbasaltLabelClick(nil);
+  AssertTrue('ReShade active after Post processing switch',
+    goverlayform.goverlayPageControl.ActivePage = goverlayform.reshadeTabSheet);
+  AssertTrue('ReShade visible on Post processing', goverlayform.reshadeTabSheet.TabVisible);
+  AssertTrue('vkSumi visible on Post processing', goverlayform.vksumiTabSheet.TabVisible);
+  AssertFalse('MangoHud hidden on Post processing', goverlayform.presetTabSheet.TabVisible);
+  AssertFalse('Upscalers hidden on Post processing', goverlayform.optiscalerTabSheet.TabVisible);
+
+  goverlayform.optiscalerLabelClick(nil);
+  AssertTrue('OptiScaler active after Upscalers switch',
+    goverlayform.goverlayPageControl.ActivePage = goverlayform.optiscalerTabSheet);
+  AssertTrue('OptiScaler visible', goverlayform.optiscalerTabSheet.TabVisible);
+  AssertTrue('Lossless visible', goverlayform.losslessScalingTabSheet.TabVisible);
+  AssertTrue('Frame limiter visible',
+    (not Assigned(goverlayform.frameLimiterTabSheet)) or
+    goverlayform.frameLimiterTabSheet.TabVisible);
+  AssertFalse('post-processing hidden on Upscalers', goverlayform.reshadeTabSheet.TabVisible);
+  AssertFalse('MangoHud hidden on Upscalers', goverlayform.presetTabSheet.TabVisible);
+
+  goverlayform.tweaksLabelClick(nil);
+  AssertTrue('Tweaks active after Tweaks switch',
+    goverlayform.goverlayPageControl.ActivePage = goverlayform.tweaksTabSheet);
+  AssertTrue('Tweaks visible', goverlayform.tweaksTabSheet.TabVisible);
+  AssertTrue('Launch options visible', goverlayform.launchArgsTabSheet.TabVisible);
+  AssertFalse('Upscalers hidden on Tweaks', goverlayform.optiscalerTabSheet.TabVisible);
+  AssertFalse('MangoHud hidden on Tweaks', goverlayform.presetTabSheet.TabVisible);
 end;
 
 initialization

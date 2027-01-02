@@ -29,6 +29,9 @@ type
     FDragCurrentX: Integer;
     FHoverChipIdx: Integer;
     FHoverBtn: TPipelineHoverBtn;
+    FVkThemeCacheValid: Boolean;
+    FVkThemeCacheMode: TThemeMode;
+    FVkThemeCacheRevision: Integer;
   public
     constructor Create(AForm: Tgoverlayform);
     destructor Destroy; override;
@@ -415,6 +418,9 @@ var
   TextColor: TColor;
   SS: WideString;
 begin
+  if FVkThemeCacheValid and (FVkThemeCacheMode = CurrentTheme) and
+     (FVkThemeCacheRevision = GetThemeRevision) then
+    Exit;
   with FForm do
   begin
     // Repaint the four vkBasalt cards with the current theme colors
@@ -502,6 +508,9 @@ begin
     if Assigned(FVkPipelinePB) then FVkPipelinePB.Invalidate;
     if Assigned(FVkReshadePB) then FVkReshadePB.Invalidate;
   end;
+  FVkThemeCacheMode := CurrentTheme;
+  FVkThemeCacheRevision := GetThemeRevision;
+  FVkThemeCacheValid := True;
 end;
 
 procedure TVkBasaltTabHelper.ReflowVkBasaltTab(AContentW: Integer);

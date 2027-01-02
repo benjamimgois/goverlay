@@ -27,6 +27,9 @@ type
     FForm: TForm;
     FScrollBox: TScrollBox;
     FBgPanel: TPanel;
+    FReShadeThemeCacheValid: Boolean;
+    FReShadeThemeCacheMode: TThemeMode;
+    FReShadeThemeCacheRevision: Integer;
 
     // Card 0: Method
     FMethodCard: TPanel;
@@ -1384,6 +1387,9 @@ var
   BgClr, CardBg, TxtClr, SubClr: TColor;
   MainForm: Tgoverlayform;
 begin
+  if FReShadeThemeCacheValid and (FReShadeThemeCacheMode = CurrentTheme) and
+     (FReShadeThemeCacheRevision = GetThemeRevision) then
+    Exit;
   IsLight := CurrentTheme = tmLight;
   BgClr := IfThen(IsLight, $00F0F0F0, RGBToColor(22, 26, 40));
   CardBg := IfThen(IsLight, clWhite, DARK_CARD_BG);
@@ -1419,6 +1425,9 @@ begin
 
   UpdatePlatformNotice;
   SyncMethodToggleUI;
+  FReShadeThemeCacheMode := CurrentTheme;
+  FReShadeThemeCacheRevision := GetThemeRevision;
+  FReShadeThemeCacheValid := True;
 end;
 
 procedure TReshadeTabHelper.ApplyMethodSelection(AMethod: TReshadeMethod; ASave: Boolean);

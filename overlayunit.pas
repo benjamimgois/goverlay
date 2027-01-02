@@ -1779,6 +1779,8 @@ type
     procedure ChillProfileCardPaint(Sender: TObject);
     procedure ActiveTabShow(Sender: TObject);
     procedure PrepareActiveTabShow(AForce: Boolean = False);
+    procedure BeginTabVisibilityBatch;
+    procedure EndTabVisibilityBatch;
     procedure goverlayPageControlChange(Sender: TObject);
     function  CloneGlobalConfigToGame(const AGameName: string; const AGamePath: string = ''): Boolean;
     procedure GameCardCloneGlobalClick(Sender: TObject);
@@ -2231,7 +2233,8 @@ begin
   SetNavActive(4);
 
 //Enable goverlay tabs
-FSwitchingNavSection := True;
+BeginTabVisibilityBatch;
+  FSwitchingNavSection := True;
 try
   goverlayPageControl.ShowTabs:=true;
   presetTabSheet.TabVisible:=false;
@@ -2258,6 +2261,7 @@ try
     goverlayPageControl.ActivePage:=tweaksTabsheet;
 finally
   FSwitchingNavSection := False;
+  EndTabVisibilityBatch;
 end;
 
 //Hide notification messages
@@ -2347,6 +2351,7 @@ begin
     TReshadeTabHelper(FReshadeHelper).LoadConfig;
 
   //Show ReShade, vkBasalt and vkSumi tabs
+  BeginTabVisibilityBatch;
   FSwitchingNavSection := True;
   try
     goverlayPageControl.ShowTabs:=true;
@@ -2375,6 +2380,7 @@ begin
       goverlayPageControl.ActivePage:=vkbasaltTabsheet;
   finally
     FSwitchingNavSection := False;
+  EndTabVisibilityBatch;
   end;
 
   SetNavActive(2);
@@ -2781,7 +2787,8 @@ begin
     if (Y >= ThumbY) and (Y <= goverlayPaintBox.Height - 52) then
     begin
       SetNavActive(0);
-      FSwitchingNavSection := True;
+      BeginTabVisibilityBatch;
+  FSwitchingNavSection := True;
       try
         goverlayPageControl.ShowTabs := False;
         presetTabSheet.TabVisible := False;
@@ -2804,6 +2811,7 @@ begin
         goverlayPageControl.ActivePage := gamesTabSheet;
       finally
         FSwitchingNavSection := False;
+  EndTabVisibilityBatch;
       end;
 
       notificationLabel.Visible := False;
@@ -2859,6 +2867,7 @@ begin
   SetNavActive(0);
   UpdateGamesNavItemCaption;
 
+  BeginTabVisibilityBatch;
   FSwitchingNavSection := True;
   try
     goverlayPageControl.ShowTabs := False;
@@ -2883,6 +2892,7 @@ begin
     goverlayPageControl.ActivePage := gamesTabSheet;
   finally
     FSwitchingNavSection := False;
+  EndTabVisibilityBatch;
   end;
 
   notificationLabel.Visible := False;
@@ -6775,7 +6785,8 @@ begin
   if (FNavActive > 0) and Assigned(FGameHubHelper) then
   begin
     SetNavActive(0);
-    FSwitchingNavSection := True;
+    BeginTabVisibilityBatch;
+  FSwitchingNavSection := True;
     try
       goverlayPageControl.ShowTabs := False;
       presetTabSheet.TabVisible := False;
@@ -6798,6 +6809,7 @@ begin
       goverlayPageControl.ActivePage := gamesTabSheet;
     finally
       FSwitchingNavSection := False;
+  EndTabVisibilityBatch;
     end;
     notificationLabel.Visible := False;
     commandPanel.Visible := False;
@@ -6877,6 +6889,7 @@ begin
   SetNavActive(0);
 
   //Disable tabs
+  BeginTabVisibilityBatch;
   FSwitchingNavSection := True;
   try
     goverlayPageControl.ShowTabs:=false;
@@ -6903,6 +6916,7 @@ begin
     goverlayPageControl.ActivePage:=gamesTabSheet;
   finally
     FSwitchingNavSection := False;
+  EndTabVisibilityBatch;
   end;
 
   if Assigned(FGameHubHelper) then
@@ -6959,7 +6973,8 @@ begin
   SetNavActive(1);
 
 //Enable goverlay tabs
-FSwitchingNavSection := True;
+BeginTabVisibilityBatch;
+  FSwitchingNavSection := True;
 try
   goverlayPageControl.ShowTabs:=true;
   vkbasalttabsheet.TabVisible:=false; //disable vkbasalt tab
@@ -6976,6 +6991,7 @@ try
   ApplyMangoHudEngineTabs;
 finally
   FSwitchingNavSection := False;
+  EndTabVisibilityBatch;
 end;
 
 //Hide notification messages
@@ -7698,6 +7714,7 @@ begin
   SetNavActive(3);
 
   // Disable unrelated tabs
+  BeginTabVisibilityBatch;
   FSwitchingNavSection := True;
   try
     goverlayPageControl.ShowTabs := True;
@@ -7730,6 +7747,7 @@ begin
       goverlayPageControl.ActivePage := optiscalerTabsheet;
   finally
     FSwitchingNavSection := False;
+  EndTabVisibilityBatch;
   end;
 
   // Hide notification messages
@@ -12064,6 +12082,26 @@ begin
   if FSwitchingNavSection then Exit;
   FActiveTabPrepared := False;
   PrepareActiveTabShow;
+end;
+
+procedure Tgoverlayform.BeginTabVisibilityBatch;
+begin
+  if not Assigned(goverlayPageControl) then Exit;
+  goverlayPageControl.DisableAlign;
+  {$IFDEF LCLqt6}
+  if goverlayPageControl.HandleAllocated then
+    QWidget_setUpdatesEnabled(TQtWidget(goverlayPageControl.Handle).Widget, False);
+  {$ENDIF}
+end;
+
+procedure Tgoverlayform.EndTabVisibilityBatch;
+begin
+  if not Assigned(goverlayPageControl) then Exit;
+  goverlayPageControl.EnableAlign;
+  {$IFDEF LCLqt6}
+  if goverlayPageControl.HandleAllocated then
+    QWidget_setUpdatesEnabled(TQtWidget(goverlayPageControl.Handle).Widget, True);
+  {$ENDIF}
 end;
 
 procedure Tgoverlayform.PrepareActiveTabShow(AForce: Boolean = False);
