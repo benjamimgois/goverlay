@@ -1894,7 +1894,6 @@ begin
   BuildHeroUI;
   BuildBodyUI;
   BuildRightSidebarUI;
-  ApplyTheme;
 end;
 
 procedure TGameHubHelper.ApplyTheme;
@@ -1994,6 +1993,7 @@ end;
 procedure TGameHubHelper.ShowGameHub(ACard: TPanel);
 begin
   InitHub;
+  ApplyTheme;
   FIsGlobalMode := False;
   LoadCoverFromCard(ACard);
   StartHeroLoadForGame(
@@ -2021,6 +2021,7 @@ end;
 procedure TGameHubHelper.ShowGlobalHub;
 begin
   InitHub;
+  ApplyTheme;
   FIsGlobalMode := True;
   LoadGlobalArtwork;
 

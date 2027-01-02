@@ -39,6 +39,7 @@ end;
 
 procedure TConsoleListener.StartTest(ATest: TTest);
 begin
+  ResetGuiBaselineState;
   Write('[RUNNING] ', ATest.TestName, '...');
   Flush(Output);
 end;

@@ -2869,7 +2869,7 @@ begin
 
         if Assigned(FUnmanagedIniToggle) then
         begin
-          FUnmanagedIniToggle.Visible := True;
+          FUnmanagedIniToggle.Visible := IsCustom;
           ItemW := FUnmanagedIniToggle.GetOptimalWidth;
           if ItemW < 120 then ItemW := 180;
           X5 := Max(PAD + 46 + ComboW + 8 + CheckW + 16, CW - PAD - ItemW);

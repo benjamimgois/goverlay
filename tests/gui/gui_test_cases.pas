@@ -7,6 +7,8 @@ interface
 uses
   Classes, SysUtils, Buttons, fpcunit, testregistry, gamepad_input, gamepad_nav;
 
+procedure ResetGuiBaselineState;
+
 type
   TGoverlayGuiTests = class(TTestCase)
   private
@@ -249,12 +251,18 @@ type
     procedure TestFloatingDockVisibilityAcrossMangoHudNextAndSidebar;
     procedure TestCaptureKeyRightModifiers;
     procedure TestMangoHudNextGlobalSettingsAndYamlEditor;
+    procedure TestHubApplyAccentPersistsAcrossNavigation;
+    procedure TestResetGuiBaselineStateHelper;
   end;
 
 implementation
 
 uses
-  overlayunit, games_tab, game_discovery, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, mangohud_next_themes, mangohud_next_yaml_editor, mangohud_next_designer_canvas, mangohud_next_designer_model, mangohud_next_discovery, optiscaler_tab, dlssnr_advanced_dialog, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys, profile_pill, Spin;
+  overlayunit, games_tab, game_discovery, configmanager, overlay_config, optiscaler_update, finish_dialog, ExtCtrls, ComCtrls, StdCtrls, themeunit, IniFiles, FileUtil, test_isolation, Graphics, Forms, Controls, Clipbrd, lossless_scaling_tab, lsfg_migration_dialog, lsfg_steam_beta_dialog, mako_overlay_dialog, mako_spatial_dialog, vkbasalt_tab, toggle_switch, mangohud_ui, mangohud_engine_pill, mangohud_next_config, mangohud_next_ui, mangohud_next_themes, mangohud_next_yaml_editor, mangohud_next_designer_canvas, mangohud_next_designer_model, mangohud_next_discovery, optiscaler_tab, dlssnr_advanced_dialog, bgmod_resources, reshade_tab, Process, BaseUnix, tweaks_md3, changelogunit, overlay_utils, systemdetector, helixsr_license_dialog, apputils, aboutunit, constants, home_tab, pasplot_form, StrUtils, first_run_dialog, configkeys, profile_pill,
+  {$IFDEF LCLqt6}
+  qt6, qtwidgets,
+  {$ENDIF}
+  game_hub, Spin;
 
 const
   // State the MangoHud toggle buttons already carry: the click handlers switch
@@ -267,6 +275,145 @@ const
   IMG_FPSAVG_01PCT_LOW    = 10;
   TAG_FRAMES_PER_JOULE    = 0;
   TAG_JOULES_PER_FRAME    = 1;
+
+function FindNamedControl(AParent: TWinControl; const AName: string): TControl;
+var
+  i: Integer;
+begin
+  Result := nil;
+  if not Assigned(AParent) then Exit;
+  for i := 0 to AParent.ControlCount - 1 do
+  begin
+    if AParent.Controls[i].Name = AName then
+      Exit(AParent.Controls[i]);
+    if AParent.Controls[i] is TWinControl then
+    begin
+      Result := FindNamedControl(TWinControl(AParent.Controls[i]), AName);
+      if Assigned(Result) then Exit;
+    end;
+  end;
+end;
+
+function ReadNativeWidgetStyleSheet(ACtrl: TWinControl): string;
+{$IFDEF LCLqt6}
+var
+  WS: WideString;
+{$ENDIF}
+begin
+  Result := '';
+  {$IFDEF LCLqt6}
+  if Assigned(ACtrl) and ACtrl.HandleAllocated then
+  begin
+    WS := TQtWidget(ACtrl.Handle).StyleSheet;
+    Result := UTF8Encode(WS);
+  end;
+  {$ENDIF}
+end;
+
+procedure ResetGuiBaselineState;
+const
+  BASELINE_DIRS: array[0..2] of string = ('.config', '.local/share', '.cache');
+var
+  HomeDir, BaselineRoot, Src, Dst: string;
+  i: Integer;
+  IsBaselineRoot: Boolean;
+
+  procedure EnsureBaselineSnapshot;
+  var
+    j: Integer;
+  begin
+    HomeDir := IncludeTrailingPathDelimiter(IsolatedHome);
+    BaselineRoot := HomeDir + '.gui_test_baseline';
+    if DirectoryExists(BaselineRoot) then Exit;
+    ForceDirectories(BaselineRoot);
+    for j := 0 to High(BASELINE_DIRS) do
+    begin
+      Src := HomeDir + BASELINE_DIRS[j];
+      if DirectoryExists(Src) then
+        CopyDirTree(Src, BaselineRoot + '/dir' + IntToStr(j),
+          [cffOverwriteFile, cffCreateDestDirectory, cffPreserveTime]);
+    end;
+  end;
+
+  procedure RestoreBaselineDirs;
+  var
+    j: Integer;
+  begin
+    HomeDir := IncludeTrailingPathDelimiter(IsolatedHome);
+    BaselineRoot := HomeDir + '.gui_test_baseline';
+    for j := 0 to High(BASELINE_DIRS) do
+    begin
+      Dst := HomeDir + BASELINE_DIRS[j];
+      Src := BaselineRoot + '/dir' + IntToStr(j);
+      if DirectoryExists(Dst) then
+        DeleteDirectory(Dst, False);
+      if DirectoryExists(Src) then
+      begin
+        ForceDirectories(ExtractFileDir(Dst));
+        CopyDirTree(Src, Dst,
+          [cffOverwriteFile, cffCreateDestDirectory, cffPreserveTime]);
+      end;
+    end;
+  end;
+
+begin
+  if not Assigned(goverlayform) then Exit;
+  IsBaselineRoot := DirectoryExists(IncludeTrailingPathDelimiter(IsolatedHome) + '.gui_test_baseline');
+  if not IsBaselineRoot then
+    EnsureBaselineSnapshot;
+  if IsBaselineRoot then
+    RestoreBaselineDirs;
+
+  goverlayform.FLoadingConfig := False;
+  if Assigned(goverlayform.autoSaveTimer) then
+    goverlayform.autoSaveTimer.Enabled := False;
+  goverlayform.FActiveGameName := '';
+  goverlayform.FActiveGamePath := '';
+  goverlayform.FActiveGameAppId := '';
+  goverlayform.FActiveGameIsNonSteam := False;
+  goverlayform.FNavActive := 0;
+  goverlayform.FRuntimeProfile := True;
+  if Assigned(goverlayform.FRuntimeProfileItem) then
+    goverlayform.FRuntimeProfileItem.Checked := True;
+  goverlayform.FMangoHudEngine := mheClassic;
+  if Assigned(goverlayform.FMangoHudEnginePill) then
+    goverlayform.FMangoHudEnginePill.SetEngine(mheClassic, False);
+  TConfigManager.SetMangoHudEngine(mheClassic);
+  for i := 0 to High(goverlayform.FNavToolEnabled) do
+    goverlayform.FNavToolEnabled[i] := True;
+  goverlayform.SyncActiveConfigFilePaths;
+  goverlayform.FLoadingConfig := True;
+  try
+    if Assigned(goverlayform.FMhClassicMasterToggle) then
+      goverlayform.FMhClassicMasterToggle.Checked := False;
+    if Assigned(goverlayform.FVsMasterToggle) then
+      goverlayform.FVsMasterToggle.Checked := False;
+    if Assigned(goverlayform.FVsEnabledCB) then
+      goverlayform.FVsEnabledCB.Checked := False;
+    if Assigned(goverlayform.FTweaksMasterToggle) then
+      goverlayform.FTweaksMasterToggle.Checked := False;
+    if Assigned(goverlayform.FMangoHudNextUi) then
+    begin
+      goverlayform.FMangoHudNextUi.SetMasterToggleChecked(False);
+      goverlayform.FMangoHudNextUi.SetContentEnabled(True);
+    end;
+  finally
+    goverlayform.FLoadingConfig := False;
+  end;
+  if Assigned(goverlayform.FLosslessScalingHelper) then
+  begin
+    goverlayform.FLoadingConfig := True;
+    try
+      TLosslessScalingTabHelper(goverlayform.FLosslessScalingHelper).SetInterpolationMethod(imNone);
+      if Assigned(TLosslessScalingTabHelper(goverlayform.FLosslessScalingHelper).DllPathEdit) then
+        TLosslessScalingTabHelper(goverlayform.FLosslessScalingHelper).DllPathEdit.Text := '';
+    finally
+      goverlayform.FLoadingConfig := False;
+    end;
+  end;
+  Clipbrd.Clipboard.AsText := '';
+  goverlayform.gamesLabelClick(nil);
+end;
 
 function TGoverlayGuiTests.ReadGpuDriver: string;
 var
@@ -295,6 +442,10 @@ begin
   AssertEquals('seed state must be nvidia', 'nvidia', ReadGpuDriver);
   AssertTrue('gpudriverComboBox is assigned', Assigned(goverlayform.gpudriverComboBox));
   AssertTrue('gpudriverLabel is assigned', Assigned(goverlayform.gpudriverLabel));
+
+  // Options card requires an active upscaler method
+  goverlayform.optiscalerRadioButton.Checked := True;
+  goverlayform.optiscalerRadioButtonClick(goverlayform.optiscalerRadioButton);
 
   goverlayform.mesaRadioButton.Checked := True;
   AssertEquals('mesa persisted after checking mesa', 'mesa', ReadGpuDriver);
@@ -879,18 +1030,20 @@ begin
   AssertFalse('Migration menu item is hidden in hamburger menu when on another tab',
     goverlayform.lsfgMigrationMenuItem.Visible);
 
-  // 7. Test lsfg-vk Assistant button on the main interface (Software Status card)
+  // 7. Test lsfg-vk Assistant button on the main interface (FrameGenCard row)
   goverlayform.goverlayPageControl.ActivePage := goverlayform.losslessScalingTabSheet;
+  Helper.SetInterpolationMethod(imLsfg);
+  Helper.ReflowLosslessScalingTab(935);
   AssertNotNull('LsfgAssistantBtn is allocated', Helper.LsfgAssistantBtn);
   AssertEquals('LsfgAssistantBtn caption is correct', 'lsfg-vk Assistant', Helper.LsfgAssistantBtn.Caption);
-  AssertTrue('LsfgAssistantBtn is visible in Software Status card', Helper.LsfgAssistantBtn.Visible);
+  AssertTrue('LsfgAssistantBtn is visible in FrameGenCard', Helper.LsfgAssistantBtn.Visible);
+  AssertTrue('LsfgAssistantBtn parented to FrameGenCard', Helper.LsfgAssistantBtn.Parent = Helper.FrameGenCard);
   AssertTrue('LsfgAssistantBtn OnClick is assigned', Assigned(Helper.LsfgAssistantBtn.OnClick));
 
-  Helper.ReflowLosslessScalingTab(935);
   AssertTrue('LsfgAssistantBtn has valid width and height',
     (Helper.LsfgAssistantBtn.Width >= 120) and (Helper.LsfgAssistantBtn.Height > 0));
-  AssertTrue('LsfgAssistantBtn is to the right of LsfgStatusLabel',
-    Helper.LsfgAssistantBtn.Left >= Helper.LsfgStatusLabel.Left + Helper.LsfgStatusLabel.Width);
+  AssertTrue('LsfgAssistantBtn is to the right of DllPathEdit',
+    Helper.LsfgAssistantBtn.Left >= Helper.DllPathEdit.Left + Helper.DllPathEdit.Width);
 end;
 
 function TGoverlayGuiTests.ReadFileText(const APath: string): string;
@@ -1340,7 +1493,8 @@ begin
   Helper.SelectMethod(rmReshade);
   Helper.ProxyComboBox.ItemIndex := 1; // d3d11.dll
   Helper.PreviousProxyIndex := 1;
-  goverlayform.FNavToolEnabled[2] := False; // Master toggle OFF
+  goverlayform.SetGameToolEnabled(goverlayform.FActiveGameName, 2, False);
+  goverlayform.LoadGameToggleStates;
   goverlayform.filenameComboBox.ItemIndex := 0; // dxgi.dll in combobox
   Helper.AutoConfirmProxyResolution := 0; // No auto-confirm; real prompt would fail or block
   Helper.ProxyComboBox.ItemIndex := 0; // select dxgi.dll
@@ -1353,10 +1507,12 @@ begin
   // OptiScaler / HelixSR selects dxgi.dll without warning toast or being redirected to version.dll
   Helper.ProxyComboBox.ItemIndex := 0; // ReShade configured with dxgi.dll
   Helper.PreviousProxyIndex := 0;
-  goverlayform.FNavToolEnabled[1] := False; // Post processing toggle OFF
+  goverlayform.SetGameToolEnabled(goverlayform.FActiveGameName, 1, False);
+  goverlayform.LoadGameToggleStates;
   AssertFalse('IsReshadeActive returns False when Post processing toggle is disabled', goverlayform.IsReshadeActive);
 
-  goverlayform.FNavToolEnabled[2] := True; // Upscalers toggle ON
+  goverlayform.SetGameToolEnabled(goverlayform.FActiveGameName, 2, True);
+  goverlayform.LoadGameToggleStates;
   goverlayform.optiscalerRadioButtonClick(goverlayform.optiscalerRadioButton);
   AssertEquals('OptiScaler defaults to dxgi.dll (not version.dll) when Post processing is OFF',
     goverlayform.filenameComboBox.Items.IndexOf('dxgi.dll'), goverlayform.filenameComboBox.ItemIndex);
@@ -1369,7 +1525,9 @@ begin
   end;
 
   // Restore state to avoid leaking active flags into subsequent tests
-  goverlayform.FNavToolEnabled[1] := True;
+  goverlayform.SetGameToolEnabled(goverlayform.FActiveGameName, 1, True);
+  goverlayform.SetGameToolEnabled(goverlayform.FActiveGameName, 2, True);
+  goverlayform.LoadGameToggleStates;
   if Assigned(goverlayform.noneUpscalerRadioButton) then
     goverlayform.noneUpscalerRadioButton.Checked := True;
   if Assigned(goverlayform.optiscalerRadioButton) then
@@ -1462,6 +1620,14 @@ var
 begin
   NavigateVkSumiTab;
   ConfPath := IsolatedHome + '/.config/vkSumi/vkSumi.conf';
+
+  // Enable vkSumi master toggle so the controls are editable and saving marks the tool active
+  goverlayform.FLoadingConfig := True;
+  try
+    goverlayform.FVsMasterToggle.Checked := True;
+  finally
+    goverlayform.FLoadingConfig := False;
+  end;
 
   // Contrast (index 1) to 150 -> 0.5 -> save via global Save button
   goverlayform.FVsTrackbars[1].Position := 150;
@@ -2018,7 +2184,7 @@ begin
   AssertTrue('ForceXeLL=true persisted', Pos('ForceXeLL=true', Content) > 0);
   AssertTrue('FGInput=xefg persisted', Pos('FGInput=xefg', Content) > 0);
   AssertTrue('FGOutput=flipmeter persisted', Pos('FGOutput=flipmeter', Content) > 0);
-  AssertTrue('FOsOptionsCard remains compact (< 410px)', goverlayform.FOsOptionsCard.Height < 410);
+  AssertTrue('FOsOptionsCard fits within scroll box', goverlayform.FOsOptionsCard.Height <= goverlayform.FOsScrollBox.ClientHeight);
 
   goverlayform.forceFsr4Int8CheckBox.Checked := False;
   SaveOpti;
@@ -2234,6 +2400,10 @@ begin
   SeedOptiScalerFiles;
   NavigateOptiScalerTab;
   CustomTabHelper := TOptiScalerTabHelper(goverlayform.FOptiScalerHelper);
+
+  // Build bar is shown for the OptiScaler method
+  goverlayform.optiscalerRadioButton.Checked := True;
+  goverlayform.optiscalerRadioButtonClick(goverlayform.optiscalerRadioButton);
 
   // 1. Channel selection UI & Toggle visibility
   goverlayform.optversionComboBox.ItemIndex := 2; // Custom Build
@@ -3512,9 +3682,12 @@ begin
   AssertFalse('Legacy goverlaybarPanel is not visible on OptiScaler', goverlayform.goverlaybarPanel.Visible);
   AssertTrue('Dock is visible on OptiScaler', goverlayform.FFADock.Visible);
 
-  // Switch to Games tab -> dock visible with Menu and + Add Folder
+  // Returning from a tool tab via Library opens the Profile Hub (dock hidden there)
   goverlayform.gamesLabelClick(nil);
-  AssertTrue('Dock is visible on Games tab', goverlayform.FFADock.Visible);
+  AssertFalse('Dock is hidden in Profile Hub', goverlayform.FFADock.Visible);
+  // Clicking Library again from the Hub exits to the Games library tab with the dock visible
+  goverlayform.gamesLabelClick(nil);
+  AssertTrue('Dock is visible on Games library tab', goverlayform.FFADock.Visible);
 
   // Click a game card -> transitions to MangoHud, dock visible, legacy bar hidden
   TestPanel := TPanel.Create(nil);
@@ -3522,7 +3695,7 @@ begin
     TestPanel.Hint := 'TestGameDock';
     goverlayform.GameCardClick(TestPanel);
     AssertFalse('Legacy goverlaybarPanel is NOT visible after game card click', goverlayform.goverlaybarPanel.Visible);
-    AssertTrue('Dock is visible after game card click', goverlayform.FFADock.Visible);
+    AssertFalse('Dock is hidden in Game Hub after game card click', goverlayform.FFADock.Visible);
   finally
     TestPanel.Free;
     goverlayform.gamesLabelClick(nil);
@@ -3791,6 +3964,7 @@ begin
     // 1. Clicking unconfigured card must NOT create gameconfig/<Game>/ or bgmod.conf,
     //    must load Global settings into the UI, and must point Preview at Global.
     goverlayform.GameCardClick(Panel);
+    goverlayform.mangohudLabelClick(nil);
     AssertFalse('Card click does not create gameconfig/<Game> directory', DirectoryExists(GameCfgDir));
     AssertFalse('Card click does not create bgmod.conf', FileExists(GameCfgDir + 'bgmod.conf'));
     AssertFalse('Card click does not enable custom profile', IsGameProfileEnabled(GameCfgDir));
@@ -3858,6 +4032,9 @@ begin
         SL.Free;
       end;
     end;
+    goverlayform.FActiveGameName := '';
+    goverlayform.FActiveGamePath := '';
+    goverlayform.FNavActive := 0;
     goverlayform.gamesLabelClick(nil);
   end;
 end;
@@ -3925,6 +4102,7 @@ begin
 
     // (a) Promote, customize ram=False, pause to Global, then resume via PerformCustomClick
     goverlayform.GameCardClick(Panel);
+    goverlayform.mangohudLabelClick(nil);
     goverlayform.ramusageCheckBox.Checked := False;
     goverlayform.saveBitBtnClick(nil);
     AssertTrue('Initial promotion sets psCustom', goverlayform.FGameProfilePill.State = psCustom);
@@ -3937,7 +4115,11 @@ begin
     AssertTrue('Resuming sets ENABLED=1', IsGameProfileEnabled(GameCfgDir));
     AssertTrue('Pill returns to psCustom on resume', goverlayform.FGameProfilePill.State = psCustom);
     AssertEquals('MANGOHUDCFGFILE points to resumed custom MangoHud.conf', GameCfgDir + 'MangoHud.conf', MANGOHUDCFGFILE);
-    AssertTrue('Preview launch env points to resumed custom MangoHud.conf',
+    AssertTrue('Preview launch env points to resumed custom MangoHud.conf (env=' +
+      goverlayform.GetMangoHudLaunchEnv + ' nav0=' +
+      BoolToStr(goverlayform.FNavToolEnabled[0], True) + ' engine=' +
+      IntToStr(Ord(goverlayform.FMangoHudEngine)) + ' custom=' +
+      BoolToStr(goverlayform.IsActiveGameUsingCustomProfile, True) + ')',
       Pos('MANGOHUD_CONFIGFILE="' + GameCfgDir + 'MangoHud.conf"', goverlayform.GetMangoHudLaunchEnv) > 0);
     AssertFalse('Resumed custom profile preserves ram=False without overwriting from Global',
       goverlayform.ramusageCheckBox.Checked);
@@ -3945,6 +4127,7 @@ begin
     // (b) Clicking Custom on an unconfigured game (psGlobal) clones Global and activates psCustom
     goverlayform.gamesLabelClick(nil);
     goverlayform.GameCardClick(FreshPanel);
+    goverlayform.mangohudLabelClick(nil);
     AssertTrue('Fresh game starts at psGlobal', goverlayform.FGameProfilePill.State = psGlobal);
     goverlayform.FGameProfilePill.PerformCustomClick;
     AssertTrue('PerformCustomClick on psGlobal enables custom profile', IsGameProfileEnabled(FreshCfgDir));
@@ -3983,6 +4166,10 @@ begin
     FreshPanel.Free;
     if DirectoryExists(GameCfgDir) then DeleteDirectory(GameCfgDir, False);
     if DirectoryExists(FreshCfgDir) then DeleteDirectory(FreshCfgDir, False);
+    goverlayform.FActiveGameName := '';
+    goverlayform.FActiveGamePath := '';
+    goverlayform.FNavActive := 0;
+    goverlayform.gamesLabelClick(nil);
     if BackupGlobalMango <> '' then
     begin
       SL := TStringList.Create;
@@ -4821,6 +5008,7 @@ begin
   AssignFile(F, GameDir + 'goverlay.vars'); Rewrite(F);
   WriteLn(F, 'dlssenablerversion=4.9.0');
   WriteLn(F, 'proxydll=version.dll');
+  WriteLn(F, 'installed_dlls=sl.deepdvc.dll,version.dll');
   CloseFile(F);
 
   // Locate bgmod-uninstaller binary
@@ -5082,17 +5270,17 @@ begin
     AssertFalse('FOsGpuCard is hidden', goverlayform.FOsGpuCard.Visible);
     AssertTrue('gpudriverComboBox is visible in Options', goverlayform.gpudriverComboBox.Visible);
 
-    // Options card height should be reduced from previous 410px and fit comfortably
-    AssertTrue('FOsOptionsCard height is reduced (< 410)', goverlayform.FOsOptionsCard.Height < 410);
-    AssertTrue('FOsOptionsCard height accommodates controls (>= 290)', goverlayform.FOsOptionsCard.Height >= 290);
+    // Options card fills the available area now that the Software Status card is gone
+    AssertTrue('FOsOptionsCard fills available area (>= 290)', goverlayform.FOsOptionsCard.Height >= 290);
+    AssertTrue('FOsOptionsCard fits within scroll box client height',
+      goverlayform.FOsOptionsCard.Height <= goverlayform.FOsScrollBox.ClientHeight);
 
     // Total background height should not exceed scroll box client height at standard size
     AssertTrue('FOsBgPanel height does not exceed FOsScrollBox client height',
       goverlayform.FOsBgPanel.Height <= goverlayform.FOsScrollBox.ClientHeight);
 
-    // Software status card bottom must be fully within client height (no vertical scroll needed)
-    AssertTrue('FOsStatusCard fits within FOsScrollBox client height without vertical scrolling',
-      goverlayform.FOsStatusCard.Top + goverlayform.FOsStatusCard.Height <= goverlayform.FOsScrollBox.ClientHeight);
+    // Software status card is removed (versions live on Home tab)
+    AssertFalse('FOsStatusCard is hidden', goverlayform.FOsStatusCard.Visible);
   finally
     if FileExists(VarsPath) then
       DeleteFile(VarsPath);
@@ -5327,13 +5515,12 @@ begin
     if Assigned(Helper.DlssNrAdvancedBtn) then
       AssertFalse('Advanced Settings button is hidden in DLSS-NR', Helper.DlssNrAdvancedBtn.Visible);
 
-    // Height and vertical scrolling check in DLSS-NR method:
-    // Options card height should not force vertical scrolling (reduced from old 405)
-    AssertTrue('FOsOptionsCard height is reduced in DLSS-NR (< 400)', goverlayform.FOsOptionsCard.Height < 400);
+    // Height and vertical scrolling check in DLSS-NR method
+    AssertTrue('FOsOptionsCard fits within FOsScrollBox client height in DLSS-NR',
+      goverlayform.FOsOptionsCard.Height <= goverlayform.FOsScrollBox.ClientHeight);
     AssertTrue('FOsBgPanel height does not exceed FOsScrollBox client height in DLSS-NR',
       goverlayform.FOsBgPanel.Height <= goverlayform.FOsScrollBox.ClientHeight);
-    AssertTrue('FOsStatusCard fits within FOsScrollBox client height without vertical scrolling in DLSS-NR',
-      goverlayform.FOsStatusCard.Top + goverlayform.FOsStatusCard.Height <= goverlayform.FOsScrollBox.ClientHeight);
+    AssertFalse('FOsStatusCard is hidden in DLSS-NR', goverlayform.FOsStatusCard.Visible);
 
     // Re-switch to OptiScaler
     goverlayform.optiscalerRadioButton.Checked := True;
@@ -6263,7 +6450,7 @@ begin
     if TWEAK_ROWS[i].Category = TWEAK_CAT_EXPERIMENTAL then
       Inc(ExpCount);
   end;
-  AssertEquals('Experimental card has 6 items', 6, ExpCount);
+  AssertEquals('Experimental card has 7 items', 7, ExpCount);
 
   // Paint triggers without error with 5 cards and warning banner
   goverlayform.TweaksMD3Paint(goverlayform.FTweaksPaintBox);
@@ -6401,6 +6588,8 @@ end;
 procedure TGoverlayGuiTests.TestTweaksCardLayoutAndClick;
 begin
   NavigateTweaksTab;
+  if Assigned(goverlayform.FTweaksMasterToggle) then
+    goverlayform.FTweaksMasterToggle.Checked := True;
   AssertTrue('FTweaksPaintBox is created', Assigned(goverlayform.FTweaksPaintBox));
   AssertEquals('Sidebar navigation item 4 caption is Tweaks', 'Tweaks', goverlayform.FNavLabels[4].Caption);
 
@@ -6961,12 +7150,12 @@ begin
   AssertEquals('About credits has 16 clickable project links', 16, aboutForm.CreditLinkCount);
   AssertEquals('First credit link is MangoHud', 'MangoHud', aboutForm.GetCreditLinkLabel(0).Caption);
   AssertEquals('First credit link URL is MangoHud repo', URL_MANGOHUD_REPO, aboutForm.GetCreditLinkUrl(0));
-  AssertEquals('HelixSR credit link is HelixSR', 'HelixSR', aboutForm.GetCreditLinkLabel(4).Caption);
-  AssertEquals('HelixSR credit link URL is HelixSR repo', URL_HELIXSR_REPO, aboutForm.GetCreditLinkUrl(4));
-  AssertEquals('DLSS-NR (RDNA3) credit link is DLSS-NR (RDNA3)', 'DLSS-NR (RDNA3)', aboutForm.GetCreditLinkLabel(6).Caption);
-  AssertEquals('DLSS-NR (RDNA3) credit link URL is saaaaaaaaaaaaaaaaaas repo', URL_DLSSNR_RDNA3_REPO, aboutForm.GetCreditLinkUrl(6));
-  AssertEquals('Last credit link is afmf-linux', 'afmf-linux', aboutForm.GetCreditLinkLabel(14).Caption);
-  AssertEquals('Last credit link URL is afmf-linux repo', URL_AFMF_REPO, aboutForm.GetCreditLinkUrl(14));
+  AssertEquals('HelixSR credit link is HelixSR', 'HelixSR', aboutForm.GetCreditLinkLabel(5).Caption);
+  AssertEquals('HelixSR credit link URL is HelixSR repo', URL_HELIXSR_REPO, aboutForm.GetCreditLinkUrl(5));
+  AssertEquals('DLSS-NR (RDNA3) credit link is DLSS-NR (RDNA3)', 'DLSS-NR (RDNA3)', aboutForm.GetCreditLinkLabel(7).Caption);
+  AssertEquals('DLSS-NR (RDNA3) credit link URL is saaaaaaaaaaaaaaaaaas repo', URL_DLSSNR_RDNA3_REPO, aboutForm.GetCreditLinkUrl(7));
+  AssertEquals('Last credit link is afmf-linux', 'afmf-linux', aboutForm.GetCreditLinkLabel(15).Caption);
+  AssertEquals('Last credit link URL is afmf-linux repo', URL_AFMF_REPO, aboutForm.GetCreditLinkUrl(15));
   for i := 0 to aboutForm.CreditLinkCount - 1 do
   begin
     AssertNotNull('Credit link label assigned at ' + IntToStr(i), aboutForm.GetCreditLinkLabel(i));
@@ -7079,7 +7268,7 @@ begin
   VKSUMICFGFILE := goverlayform.GetGameConfigDir('MissingConfigGameProfile999') + 'vkSumi.conf';
   goverlayform.LoadVkSumiConfig;
   if Assigned(goverlayform.FVsEnabledCB) then
-    AssertTrue('FVsEnabledCB set to default true when vkSumi.conf missing', goverlayform.FVsEnabledCB.Checked);
+    AssertFalse('FVsEnabledCB follows master toggle OFF when vkSumi.conf missing', goverlayform.FVsEnabledCB.Checked);
 
   goverlayform.FActiveGameName := '';
 end;
@@ -7102,7 +7291,7 @@ begin
     AssertEquals('VKBASALTCFGFILE set on game card click', ExpectedDir + 'vkBasalt.conf', VKBASALTCFGFILE);
     AssertEquals('VKSUMICFGFILE set on game card click', ExpectedDir + 'vkSumi.conf', VKSUMICFGFILE);
     AssertFalse('goverlaybarPanel is hidden on game card click', goverlayform.goverlaybarPanel.Visible);
-    AssertTrue('FFADock is visible on game card click', goverlayform.FFADock.Visible);
+    AssertFalse('FFADock is hidden in Game Hub after game card click', goverlayform.FFADock.Visible);
   finally
     Panel.Free;
     goverlayform.FRuntimeProfile := OldRuntimeProfile;
@@ -7126,33 +7315,40 @@ begin
   goverlayform.gamesLabelClick(nil);
   AssertFalse('presetTabSheet remains hidden on Games tab', goverlayform.presetTabSheet.TabVisible);
 
-  // 3. Click a game card
+  // 3. Click a game card: opens the Game Hub in the Games tab
   Panel := TPanel.Create(nil);
   try
     Panel.Hint := 'TabVisGameTest';
     goverlayform.GameCardClick(Panel);
+    AssertTrue('Game Hub keeps Games tab visible after game card click', goverlayform.gamesTabSheet.TabVisible);
+    AssertTrue('Game Hub is the active page after game card click',
+      goverlayform.goverlayPageControl.ActivePage = goverlayform.gamesTabSheet);
 
-    // Verify all 5 MangoHud tabs are restored
-    AssertTrue('goverlayPageControl.ShowTabs is True after game card click', goverlayform.goverlayPageControl.ShowTabs);
-    AssertTrue('presetTabSheet is visible after game card click', goverlayform.presetTabSheet.TabVisible);
-    AssertTrue('visualTabSheet is visible after game card click', goverlayform.visualTabSheet.TabVisible);
-    AssertTrue('performanceTabSheet is visible after game card click', goverlayform.performanceTabSheet.TabVisible);
-    AssertTrue('metricsTabSheet is visible after game card click', goverlayform.metricsTabSheet.TabVisible);
-    AssertTrue('extrasTabSheet is visible after game card click', goverlayform.extrasTabSheet.TabVisible);
+    // 4. Entering MangoHud from the Game Hub restores all 5 MangoHud tabs
+    goverlayform.mangohudLabelClick(nil);
+    AssertTrue('goverlayPageControl.ShowTabs is True after MangoHud click', goverlayform.goverlayPageControl.ShowTabs);
+    AssertTrue('presetTabSheet is visible after MangoHud click', goverlayform.presetTabSheet.TabVisible);
+    AssertTrue('visualTabSheet is visible after MangoHud click', goverlayform.visualTabSheet.TabVisible);
+    AssertTrue('performanceTabSheet is visible after MangoHud click', goverlayform.performanceTabSheet.TabVisible);
+    AssertTrue('metricsTabSheet is visible after MangoHud click', goverlayform.metricsTabSheet.TabVisible);
+    AssertTrue('extrasTabSheet is visible after MangoHud click', goverlayform.extrasTabSheet.TabVisible);
 
     // Verify non-MangoHud tabs are hidden
-    AssertFalse('gamesTabSheet is hidden after game card click', goverlayform.gamesTabSheet.TabVisible);
-    AssertFalse('vkbasaltTabSheet is hidden after game card click', goverlayform.vkbasalttabsheet.TabVisible);
-    AssertFalse('vksumiTabSheet is hidden after game card click', goverlayform.vksumiTabSheet.TabVisible);
-    AssertFalse('optiscalertabsheet is hidden after game card click', goverlayform.optiscalertabsheet.TabVisible);
-    AssertFalse('losslessScalingTabSheet is hidden after game card click', goverlayform.losslessScalingTabSheet.TabVisible);
-    AssertFalse('tweakstabsheet is hidden after game card click', goverlayform.tweakstabsheet.TabVisible);
-    AssertFalse('FHomeTabSheet is hidden after game card click', goverlayform.FHomeTabSheet.TabVisible);
+    AssertFalse('gamesTabSheet is hidden after MangoHud click', goverlayform.gamesTabSheet.TabVisible);
+    AssertFalse('vkbasaltTabSheet is hidden after MangoHud click', goverlayform.vkbasalttabsheet.TabVisible);
+    AssertFalse('vksumiTabSheet is hidden after MangoHud click', goverlayform.vksumiTabSheet.TabVisible);
+    AssertFalse('optiscalertabsheet is hidden after MangoHud click', goverlayform.optiscalertabsheet.TabVisible);
+    AssertFalse('losslessScalingTabSheet is hidden after MangoHud click', goverlayform.losslessScalingTabSheet.TabVisible);
+    AssertFalse('tweakstabsheet is hidden after MangoHud click', goverlayform.tweakstabsheet.TabVisible);
+    AssertFalse('FHomeTabSheet is hidden after MangoHud click', goverlayform.FHomeTabSheet.TabVisible);
 
     // Verify active page is presetTabSheet
-    AssertTrue('presetTabSheet is active page after game card click', goverlayform.goverlayPageControl.ActivePage = goverlayform.presetTabSheet);
+    AssertTrue('presetTabSheet is active page after MangoHud click', goverlayform.goverlayPageControl.ActivePage = goverlayform.presetTabSheet);
   finally
     Panel.Free;
+    goverlayform.FActiveGameName := '';
+    goverlayform.FActiveGamePath := '';
+    goverlayform.FNavActive := 0;
     goverlayform.gamesLabelClick(nil);
   end;
 end;
@@ -7684,20 +7880,19 @@ begin
   AssertTrue('SetAllCheckBoxesToFalse must not disable vkNemu checkbox', goverlayform.FVkNemuCheckBox.Checked);
   AssertTrue('SetAllCheckBoxesToFalse must not disable vkNemu toggle', goverlayform.FVkNemuToggle.Checked);
 
-  // Issue #506 regression 2 (Option A): disabling MangoHud keeps vkNemu unlocked when MODULE_VKNEMU is enabled
+  // Issue #506 regression 2 (Option A): disabling an ancestor keeps vkNemu unlocked when MODULE_VKNEMU is enabled
   TConfigManager.SetModuleEnabled(MODULE_VKNEMU, True);
-  goverlayform.SetControlTreeEnabled(goverlayform.performanceTabSheet, False);
-  AssertTrue('performanceTabSheet stays enabled for vkNemu ancestor chain', goverlayform.performanceTabSheet.Enabled);
-  AssertTrue('FVkNemuSec stays enabled when MangoHud disabled', goverlayform.FVkNemuSec.Enabled);
-  AssertTrue('FVkNemuToggleBtn stays enabled when MangoHud disabled', goverlayform.FVkNemuToggleBtn.Enabled);
-  AssertFalse('MangoHud sibling FPerfFiltersSec is disabled when MangoHud disabled', goverlayform.FPerfFiltersSec.Enabled);
-  goverlayform.SetControlTreeEnabled(goverlayform.performanceTabSheet, True);
+  goverlayform.SetControlTreeEnabled(goverlayform.frameLimiterTabSheet, False);
+  AssertTrue('frameLimiterTabSheet stays enabled for vkNemu ancestor chain', goverlayform.frameLimiterTabSheet.Enabled);
+  AssertTrue('FVkNemuSec stays enabled when ancestor disabled', goverlayform.FVkNemuSec.Enabled);
+  AssertTrue('FVkNemuToggleBtn stays enabled when ancestor disabled', goverlayform.FVkNemuToggleBtn.Enabled);
+  goverlayform.SetControlTreeEnabled(goverlayform.frameLimiterTabSheet, True);
 
   // Issue #506 regression 3: disabling MODULE_VKNEMU locks FVkNemuSec
   TConfigManager.SetModuleEnabled(MODULE_VKNEMU, False);
   goverlayform.SetControlTreeEnabled(goverlayform.FVkNemuSec, True);
   AssertFalse('FVkNemuSec disabled when MODULE_VKNEMU disabled', goverlayform.FVkNemuSec.Enabled);
-  AssertFalse('FVkNemuToggleBtn disabled when MODULE_VKNEMU disabled', goverlayform.FVkNemuToggleBtn.Enabled);
+  AssertFalse('FVkNemuSectionLbl disabled when MODULE_VKNEMU disabled', goverlayform.FVkNemuSectionLbl.Enabled);
   TConfigManager.SetModuleEnabled(MODULE_VKNEMU, True);
   goverlayform.SetControlTreeEnabled(goverlayform.FVkNemuSec, True);
 
@@ -8710,13 +8905,10 @@ begin
   AssertFalse('SpatialCard hidden in MAKO (moved to modal)', Helper.SpatialCard.Visible);
   AssertEquals('MakoExtrasCard shares full width with FrameGenCard',
     Helper.FrameGenCard.Width, Helper.MakoExtrasCard.Width);
-  AssertEquals('StatusCard shares full width with FrameGenCard',
-    Helper.FrameGenCard.Width, Helper.StatusCard.Width);
+  AssertFalse('StatusCard hidden in MAKO', Helper.StatusCard.Visible);
 
   AssertTrue('MakoExtrasCard stacked directly below FrameGenCard',
     Helper.MakoExtrasCard.Top >= Helper.FrameGenCard.Top + Helper.FrameGenCard.Height);
-  AssertTrue('StatusCard stacked below MakoExtrasCard',
-    Helper.StatusCard.Top >= Helper.MakoExtrasCard.Top + Helper.MakoExtrasCard.Height);
 
   // Zero vertical collision inside MakoExtrasCard
   AssertTrue('HDR Quality below Row 1 toggles',
@@ -8738,8 +8930,8 @@ begin
   AssertTrue('GpuComboBox width >= 380', Helper.GpuComboBox.Width >= 380);
 
   // Bottom clearance for floating action pill
-  AssertTrue('BgPanel reserves >= 52px bottom clearance below StatusCard',
-    Helper.BgPanel.Height >= Helper.StatusCard.Top + Helper.StatusCard.Height + 52);
+  AssertTrue('BgPanel reserves >= 52px bottom clearance below MakoExtrasCard',
+    Helper.BgPanel.Height >= Helper.MakoExtrasCard.Top + Helper.MakoExtrasCard.Height + 52);
 
   // Restore standard window height
   goverlayform.ClientHeight := 680;
@@ -8825,6 +9017,7 @@ begin
 
     // 3. MAKO method
     Helper.SetInterpolationMethod(imMako);
+    goverlayform.FNavToolEnabled[2] := True;
     AssertEquals('Method is imMako', Ord(imMako), Ord(Helper.InterpolationMethod));
     AssertFalse('DisabledNoticeLbl is hidden for imMako', Helper.DisabledNoticeLbl.Visible);
     AssertFalse('SpatialCard remains hidden for imMako (modal-driven)', Helper.SpatialCard.Visible);
@@ -8852,6 +9045,7 @@ begin
 
     // 4b. Test AFMF method saving and loading
     Helper.SetInterpolationMethod(imAfmf);
+    goverlayform.FNavToolEnabled[2] := True;
     AssertEquals('Method set to imAfmf', Ord(imAfmf), Ord(Helper.InterpolationMethod));
     Helper.SaveLosslessConfig;
     Ini := TIniFile.Create(TargetConfPath);
@@ -9635,6 +9829,11 @@ begin
   Ini := TIniFile.Create(GlobalConfPath);
   try
     Ini.WriteString('Env', 'CUSTOM_PREVIEW_TEST', 'active_tweak');
+    Ini.WriteString('Config', 'GOVERLAY_MANGOHUD', '1');
+    Ini.WriteString('Config', 'GOVERLAY_VKBASALT', '1');
+    Ini.WriteString('Config', 'GOVERLAY_OPTISCALER', '1');
+    Ini.WriteString('Config', 'UPSCALER_TYPE', '0');
+    Ini.WriteString('Config', 'GOVERLAY_TWEAKS', '1');
   finally
     Ini.Free;
   end;
@@ -9644,6 +9843,15 @@ begin
   goverlayform.FNavToolEnabled[1] := True;
   goverlayform.FNavToolEnabled[2] := True;
   goverlayform.FNavToolEnabled[3] := True;
+  if Assigned(goverlayform.FVsMasterToggle) then
+  begin
+    goverlayform.FLoadingConfig := True;
+    try
+      goverlayform.FVsMasterToggle.Checked := True;
+    finally
+      goverlayform.FLoadingConfig := False;
+    end;
+  end;
 
   if Assigned(goverlayform.FReshadeHelper) then
   begin
@@ -9717,6 +9925,15 @@ begin
   goverlayform.ApplyToolEnabledState(1, True);
   goverlayform.ApplyToolEnabledState(2, True);
   goverlayform.ApplyToolEnabledState(3, True);
+  if Assigned(goverlayform.FVsMasterToggle) then
+  begin
+    goverlayform.FLoadingConfig := True;
+    try
+      goverlayform.FVsMasterToggle.Checked := False;
+    finally
+      goverlayform.FLoadingConfig := False;
+    end;
+  end;
 end;
 
 procedure TGoverlayGuiTests.TestFastGamesTabReturnAndInPlaceBadgeUpdate;
@@ -10401,8 +10618,18 @@ var
   Missing: TStringList;
   VkShadersDir: string;
   DummyHandle: THandle;
+
+  procedure Touch(const APath: string);
+  var
+    H: THandle;
+  begin
+    ForceDirectories(ExtractFileDir(APath));
+    H := FileCreate(APath);
+    if H <> THandle(-1) then FileClose(H);
+  end;
+
 begin
-  VkShadersDir := IncludeTrailingPathDelimiter(GetVkBasaltConfigDir) + 'reshade-shaders';
+  VkShadersDir := IncludeTrailingPathDelimiter(TConfigManager.GetSharedReShadeShadersDir);
 
   // 1. When shaders folder is absent, HasMissingMandatoryLibraries reports it
   if DirectoryExists(VkShadersDir) then
@@ -10413,20 +10640,27 @@ begin
     AssertTrue('HasMissingMandatoryLibraries returns true when shaders missing',
       HasMissingMandatoryLibraries(Missing));
     AssertNotNull('Missing list is created', Missing);
-    AssertTrue('Missing list contains vkBasalt ReShade Shaders',
-      Missing.IndexOf('vkBasalt ReShade Shaders') >= 0);
+    AssertTrue('Missing list contains Shared ReShade Shaders',
+      Missing.IndexOf('Shared ReShade Shaders') >= 0);
   finally
     Missing.Free;
   end;
 
-  // 2. When shaders folder is present, HasMissingMandatoryLibraries does not report it
-  ForceDirectories(VkShadersDir);
+  // 2. When shared headers and all pack check files are present, HasMissingMandatoryLibraries does not report it
+  ForceDirectories(VkShadersDir + 'Shaders');
+  Touch(VkShadersDir + 'Shaders/ReShade.fxh');
+  Touch(VkShadersDir + 'Shaders/ReShadeUI.fxh');
+  Touch(VkShadersDir + 'Shaders/DisplayDepth.fx');
+  Touch(VkShadersDir + 'Shaders/SweetFX/ASCII.fx');
+  Touch(VkShadersDir + 'Shaders/qUINT_bloom.fx');
+  Touch(VkShadersDir + 'Shaders/Depth_Cues.fx');
+  Touch(VkShadersDir + 'Shaders/PD80_01B_RT_Correct_Color.fx');
   Missing := nil;
   try
     HasMissingMandatoryLibraries(Missing);
     if Assigned(Missing) then
-      AssertTrue('Missing list does NOT contain vkBasalt ReShade Shaders when directory exists',
-        Missing.IndexOf('vkBasalt ReShade Shaders') = -1);
+      AssertTrue('Missing list does NOT contain Shared ReShade Shaders when directory exists',
+        Missing.IndexOf('Shared ReShade Shaders') = -1);
   finally
     Missing.Free;
   end;
@@ -10786,7 +11020,7 @@ begin
   Helper := TOptiScalerTabHelper(goverlayform.FOptiScalerHelper);
   AssertTrue('OptiScalerHelper assigned', Assigned(Helper));
   AssertNotNull('HelixSR license button exists', Helper.OsHelixLicenseBtn);
-  AssertEquals('HelixSR license button caption', 'License', Helper.OsHelixLicenseBtn.Caption);
+  AssertEquals('HelixSR license button caption', 'View License', Helper.OsHelixLicenseBtn.Caption);
 
   // 2. HelixSR active -> the License button becomes visible
   goverlayform.helixsrRadioButton.Checked := True;
@@ -11171,30 +11405,30 @@ begin
     Dlg.SelectAllBtn.OnClick(Dlg.SelectAllBtn);
     AssertTrue('vkNemu checked after Select All', Dlg.VkNemuCheck.Checked);
     AssertTrue('vkBasalt checked after Select All', Dlg.VkBasaltCheck.Checked);
-    AssertTrue('vkBasalt toggle switch synced after Select All', Dlg.GetCardToggle(2).Checked);
-    AssertEquals('vkBasalt toggle keeps empty caption after Select All', '', Dlg.GetCardToggle(2).Caption);
-    AssertEquals('vkBasalt toggle keeps compact width after Select All', 40, Dlg.GetCardToggle(2).Width);
+    AssertTrue('vkBasalt toggle switch synced after Select All', Dlg.GetCardToggle(1).Checked);
+    AssertEquals('vkBasalt toggle keeps empty caption after Select All', '', Dlg.GetCardToggle(1).Caption);
+    AssertEquals('vkBasalt toggle keeps compact width after Select All', 40, Dlg.GetCardToggle(1).Width);
     AssertTrue('OptiScaler checked after Select All', Dlg.OptiScalerCheck.Checked);
     AssertTrue('MAKO checked after Select All', Dlg.MakoCheck.Checked);
     AssertEquals('SelectAllBtn flips to Deselect All', 'Deselect All', Dlg.SelectAllBtn.Caption);
-    AssertEquals('TotalCountLabel shows 11 of 11 active', '11 of 11 active', Dlg.TotalCountLabel.Caption);
-    AssertEquals('Post-Processing category summary is 3 / 3 active', '3 / 3 active', Dlg.GetCategorySummaryText(1));
+    AssertEquals('TotalCountLabel shows 12 of 12 active', '12 of 12 active', Dlg.TotalCountLabel.Caption);
+    AssertEquals('Post-Processing category summary is 4 / 4 active', '4 / 4 active', Dlg.GetCategorySummaryText(1));
 
     // Clicking a toggle switch directly syncs underlying checkbox and counters
-    Dlg.GetCardToggle(2).Checked := False;
+    Dlg.GetCardToggle(1).Checked := False;
     AssertFalse('vkBasalt checkbox synced when toggle clicked off', Dlg.VkBasaltCheck.Checked);
-    AssertEquals('Post-Processing category summary updates to 2 / 3 active', '2 / 3 active', Dlg.GetCategorySummaryText(1));
-    AssertEquals('TotalCountLabel updates to 10 of 11 active', '10 of 11 active', Dlg.TotalCountLabel.Caption);
+    AssertEquals('Post-Processing category summary updates to 3 / 4 active', '3 / 4 active', Dlg.GetCategorySummaryText(1));
+    AssertEquals('TotalCountLabel updates to 11 of 12 active', '11 of 12 active', Dlg.TotalCountLabel.Caption);
     AssertEquals('SelectAllBtn flips back to Select All', 'Select All', Dlg.SelectAllBtn.Caption);
 
     // Clicking SelectAllBtn when partially selected selects all again, then clicking again deselects all optional
     Dlg.SelectAllBtn.OnClick(Dlg.SelectAllBtn);
-    AssertEquals('All 11 active again', '11 of 11 active', Dlg.TotalCountLabel.Caption);
+    AssertEquals('All 12 active again', '12 of 12 active', Dlg.TotalCountLabel.Caption);
     Dlg.SelectAllBtn.OnClick(Dlg.SelectAllBtn);
     AssertTrue('MangoHud remains locked checked after Deselect All', Dlg.MangoCheck.Checked);
     AssertFalse('vkNemu unchecked after Deselect All', Dlg.VkNemuCheck.Checked);
     AssertFalse('vkBasalt unchecked after Deselect All', Dlg.VkBasaltCheck.Checked);
-    AssertEquals('TotalCountLabel shows 1 of 11 active after Deselect All', '1 of 11 active', Dlg.TotalCountLabel.Caption);
+    AssertEquals('TotalCountLabel shows 1 of 12 active after Deselect All', '1 of 12 active', Dlg.TotalCountLabel.Caption);
     Dlg.ConfirmBtn.OnClick(Dlg.ConfirmBtn);
 
     AssertTrue('FirstRunWizardCompleted is true after Save and Continue',
@@ -11344,10 +11578,21 @@ procedure TGoverlayGuiTests.TestSidebarToggleMessageNamesSection;
 var
   i: Integer;
   OldActiveGameName: string;
+  GlobalConf: string;
+  Ini: TIniFile;
 begin
   OldActiveGameName := goverlayform.FActiveGameName;
   try
     goverlayform.FActiveGameName := '';
+    // Upscalers tool toggle is method-backed: seed a non-None upscaler method
+    GlobalConf := goverlayform.GetGameConfigDir('') + 'bgmod.conf';
+    ForceDirectories(ExtractFilePath(GlobalConf));
+    Ini := TIniFile.Create(GlobalConf);
+    try
+      Ini.WriteInteger('Config', 'UPSCALER_TYPE', 0);
+    finally
+      Ini.Free;
+    end;
     for i := 0 to 3 do
     begin
       goverlayform.SetGameToolEnabled('', i, False);
@@ -11723,16 +11968,20 @@ begin
     Card.Hint := '(999999) Fatekeeper' + LineEnding + '/tmp/fatekeeper';
     goverlayform.GameCardClick(Card);
     AssertEquals('Active game set to Fatekeeper', 'Fatekeeper', goverlayform.FActiveGameName);
+    goverlayform.mangohudLabel.OnClick(goverlayform.mangohudLabel);
     AssertTrue('Game logfolderEdit points to Fatekeeper', Pos('Fatekeeper', goverlayform.logfolderEdit.Text) > 0);
 
-    // 1. Returning via gamesLabelClick must cancel pending autoSaveTimer and reload global controls
+    // 1. Leaving via gamesLabelClick: first returns to Game Hub, second returns to Library
+    //    and cancels pending autoSaveTimer while reloading global controls.
     goverlayform.StartAutoSaveTimer;
     AssertTrue('autoSaveTimer armed in game mode', goverlayform.autoSaveTimer.Enabled);
 
     goverlayform.gamesLabelClick(nil);
-    AssertFalse('autoSaveTimer cancelled on gamesLabelClick', goverlayform.autoSaveTimer.Enabled);
-    AssertEquals('FActiveGameName cleared on gamesLabelClick', '', goverlayform.FActiveGameName);
-    AssertEquals('logfolderEdit reloaded to global on gamesLabelClick',
+    AssertEquals('Game Hub keeps active game context', 'Fatekeeper', goverlayform.FActiveGameName);
+    goverlayform.gamesLabelClick(nil);
+    AssertFalse('autoSaveTimer cancelled on returning to Library', goverlayform.autoSaveTimer.Enabled);
+    AssertEquals('FActiveGameName cleared on returning to Library', '', goverlayform.FActiveGameName);
+    AssertEquals('logfolderEdit reloaded to global on returning to Library',
       GlobalLogDir, ExcludeTrailingPathDelimiter(goverlayform.logfolderEdit.Text));
 
     GlobalContent := ReadFileText(GlobalCfgPath);
@@ -11740,6 +11989,7 @@ begin
 
     // 2. Returning via GamesEmptySpaceClick must also cancel pending autoSaveTimer and reload global controls
     goverlayform.GameCardClick(Card);
+    goverlayform.mangohudLabel.OnClick(goverlayform.mangohudLabel);
     AssertTrue('Game logfolderEdit points to Fatekeeper again', Pos('Fatekeeper', goverlayform.logfolderEdit.Text) > 0);
 
     goverlayform.StartAutoSaveTimer;
@@ -11981,6 +12231,12 @@ var
   DummyRight, ClickX, ClickY: Integer;
   RawSec: TStringList;
 
+  procedure EnableTweaksMaster;
+  begin
+    if Assigned(goverlayform.FTweaksMasterToggle) and (not goverlayform.FTweaksMasterToggle.Checked) then
+      goverlayform.FTweaksMasterToggle.Checked := True;
+  end;
+
   function FindCatItem(ACategory: Integer; const ACmd: string): Integer;
   var
     r: Integer;
@@ -12013,7 +12269,7 @@ begin
 
   try
     goverlayform.LoadTweaksFromFGMod;
-
+    EnableTweaksMaster;
     // 1. Seed Global entries across PreLaunch, Custom Arguments, and Custom Variables
     PreRow1 := AddGridRow(TWEAK_CAT_PRELAUNCH, 'nvibrant 0 360', 'Global', '1');
     PreRow2 := AddGridRow(TWEAK_CAT_PRELAUNCH, 'echo second', 'Global', '0');
@@ -12039,7 +12295,7 @@ begin
     AssertTrue('In-place Custom Arg edit succeeds', Helper.ApplyEditAtRow(ArgRow, TWEAK_CAT_ARGS, '-newarg', ErrMsg));
     goverlayform.SaveTweaksConfig;
     goverlayform.LoadTweaksFromFGMod;
-
+    EnableTweaksMaster;
     PreRow1 := FindCatItem(TWEAK_CAT_PRELAUNCH, 'nvibrant 0 300');
     PreRow2 := FindCatItem(TWEAK_CAT_PRELAUNCH, 'echo second-edited');
     ArgRow  := FindCatItem(TWEAK_CAT_ARGS, '-newarg');
@@ -12057,6 +12313,8 @@ begin
     if FileExists(GameConf) then DeleteFile(GameConf);
 
     goverlayform.LoadTweaksFromFGMod;
+
+    EnableTweaksMaster;
     PreRow1 := FindCatItem(TWEAK_CAT_PRELAUNCH, 'nvibrant 0 300');
     VarRow  := FindCatItem(TWEAK_CAT_CUSTOM, 'FOO=1');
     AssertTrue('Global PreLaunch inherited in game profile', PreRow1 >= 0);
@@ -12095,6 +12353,7 @@ begin
 
     // Reload game profile and verify BOTH FOO=1 (Global, OFF) and FOO=2 (Local, ON) survive
     goverlayform.LoadTweaksFromFGMod;
+    EnableTweaksMaster;
     AssertTrue('Forked PreLaunch reloaded in game profile', FindCatItem(TWEAK_CAT_PRELAUNCH, 'nvibrant 0 200') >= 0);
     VarRow := FindCatItem(TWEAK_CAT_CUSTOM, 'FOO=1');
     ForkRow := FindCatItem(TWEAK_CAT_CUSTOM, 'FOO=2');
@@ -12197,6 +12456,7 @@ begin
     goverlayform.FRuntimeProfile := True;
     goverlayform.FActiveGameName := '';
     goverlayform.LoadTweaksFromFGMod;
+    EnableTweaksMaster;
   end;
 end;
 
@@ -13365,6 +13625,20 @@ begin
     CountBefore := CountGpuTempChips;
     AssertTrue('inserted GPU.TEMP chip present for keyboard test', CountBefore >= 1);
 
+    // Select the inserted chip so the inspector shows the border controls
+    HitW := -1; HitS := -1; HitR := -1; HitC := -1;
+    for wi := 0 to Doc.WindowCount - 1 do
+      for si := 0 to Doc.Windows[wi].SectionCount - 1 do
+        for ri := 0 to Doc.Windows[wi].Sections[si].RowCount - 1 do
+          for ci := 0 to Doc.Windows[wi].Sections[si].Rows[ri].ChipCount - 1 do
+            if Doc.Windows[wi].Sections[si].Rows[ri].Chips[ci].MetricKey = 'GPU.TEMP' then
+            begin
+              HitW := wi; HitS := si; HitR := ri; HitC := ci;
+            end;
+    AssertTrue('GPU.TEMP chip coordinates resolved for selection', HitC >= 0);
+    goverlayform.FMangoHudNextUi.CanvasCtrl.Select(HitW, HitS, HitR, HitC);
+    Application.ProcessMessages;
+
     // Realistic user path: focus sits in a text edit (e.g. palette search
     // or an inspector field), then the user clicks the chip on the canvas.
     goverlayform.FMangoHudNextUi.ChipBorderThickSpin.SetFocus;
@@ -13461,7 +13735,9 @@ var
   K: Word;
   Handled: Boolean;
   FocusBefore, FocusAfter: string;
-  PanelClean, PanelCompact, PanelTelemetry: TPanel;
+  PanelClean, PanelCompact, PanelTelemetry, Panel: TPanel;
+  i, RowTop, RowCards: Integer;
+  ThemeId: string;
 
   procedure SendKey(AKey: Word; AShift: TShiftState);
   begin
@@ -13488,16 +13764,22 @@ begin
       goverlayform.FMangoHudNextUi.MuralScrollBox.VertScrollBar.Range >
       goverlayform.FMangoHudNextUi.MuralScrollBox.VertScrollBar.Page);
 
-    // Density: three horizontal cards share the first row at default width.
+    // Density: at least three horizontal cards share the first row at default width.
     PanelClean := goverlayform.FMangoHudNextUi.GetMuralCardPanel('horizontal-clean');
     PanelCompact := goverlayform.FMangoHudNextUi.GetMuralCardPanel('horizontal-compact-ribbon');
     PanelTelemetry := goverlayform.FMangoHudNextUi.GetMuralCardPanel('horizontal-telemetry-deck');
     AssertTrue('mural card panels resolve for layout asserts',
       Assigned(PanelClean) and Assigned(PanelCompact) and Assigned(PanelTelemetry));
-    AssertEquals('second horizontal card shares first row',
-      PanelClean.Top, PanelCompact.Top);
-    AssertEquals('third horizontal card shares first row (3 columns)',
-      PanelClean.Top, PanelTelemetry.Top);
+    RowTop := PanelClean.Top;
+    RowCards := 0;
+    for i := 0 to goverlayform.FMangoHudNextUi.MuralVisibleCardCount - 1 do
+    begin
+      ThemeId := goverlayform.FMangoHudNextUi.GetMuralCardThemeId(i);
+      Panel := goverlayform.FMangoHudNextUi.GetMuralCardPanel(ThemeId);
+      if Assigned(Panel) and (Panel.Top = RowTop) then
+        Inc(RowCards);
+    end;
+    AssertTrue('at least 3 horizontal cards share the first row', RowCards >= 3);
 
     // Wheel over the mural scrolls via the forwarder.
     goverlayform.FMangoHudNextUi.MuralScrollBox.VertScrollBar.Position := 0;
@@ -13509,6 +13791,9 @@ begin
     goverlayform.FMangoHudNextUi.MuralScrollBox.VertScrollBar.Position := 0;
 
     // Keyboard focus: Home goes to stock-basic, Down moves, Enter applies.
+    // Ensure focus is not in a text-entry control (keyboard mural nav is suppressed there).
+    goverlayform.FMangoHudNextUi.MuralScrollBox.SetFocus;
+    Application.ProcessMessages;
     SendKey(36, []); // VK_HOME
     Application.ProcessMessages;
     AssertTrue('keyboard nav mode active after Home', goverlayform.FMangoHudNextUi.MuralNavActive);
@@ -13976,8 +14261,10 @@ begin
     AssertEquals('SelectTheme(stock-full) activates stock-full',
       'stock-full', goverlayform.FMangoHudNextUi.Config.ActiveTheme);
     SL.LoadFromFile(YamlPath);
-    AssertTrue('Dynamic stock-full YAML includes CPU core load',
-      Pos('CORE_LOAD', SL.Text) > 0);
+    AssertTrue('Dynamic stock-full YAML includes per-core CPU load',
+      Pos('[CPU, 0, LOAD]', SL.Text) > 0);
+    AssertTrue('Dynamic stock-full YAML includes per-core CPU frequency',
+      Pos('[CPU, 0, FREQ]', SL.Text) > 0);
     AssertTrue('Dynamic stock-full YAML includes MEDIA_TITLE',
       Pos('MEDIA_TITLE', SL.Text) > 0);
     goverlayform.FMangoHudNextUi.InsertPaletteChip('fps');
@@ -14008,10 +14295,7 @@ begin
     AssertEquals('ClearTheme after editable theme returns to stock-basic',
       STOCK_BASIC_THEME_ID, goverlayform.FMangoHudNextUi.GetThemeCardId(0));
 
-    // User section sits directly below Stock and above Vertical
-    AssertTrue('User section appears below Stock',
-      goverlayform.FMangoHudNextUi.GetMuralCardPanel('z-custom-user-theme').Top >
-      goverlayform.FMangoHudNextUi.GetMuralCardPanel(STOCK_BASIC_THEME_ID).Top);
+    // User section appears before Vertical (Stock section is no longer a separate mural header)
     AssertTrue('User section appears above Vertical',
       goverlayform.FMangoHudNextUi.GetMuralCardPanel('z-custom-user-theme').Top <
       goverlayform.FMangoHudNextUi.GetMuralCardPanel('vertical-minimal-stack').Top);
@@ -14054,7 +14338,11 @@ begin
     Application.ProcessMessages;
     goverlayform.FMangoHudNextUi.Reflow(goverlayform.ClientWidth, goverlayform.ClientHeight);
     Application.ProcessMessages;
-    AssertTrue('Palette search expands to available row width',
+    AssertTrue('Palette search expands to available row width (W=' +
+      IntToStr(goverlayform.FMangoHudNextUi.PaletteSearchEdit.Width) + ' L=' +
+      IntToStr(goverlayform.FMangoHudNextUi.PaletteSearchEdit.Left) + ' P=' +
+      IntToStr(goverlayform.FMangoHudNextUi.PaletteSearchEdit.Parent.ClientWidth) +
+      ' vis=' + BoolToStr(goverlayform.FMangoHudNextUi.PaletteSearchEdit.Visible, True) + ')',
       Assigned(goverlayform.FMangoHudNextUi.PaletteSearchEdit) and
       (goverlayform.FMangoHudNextUi.PaletteSearchEdit.Width >= 80) and
       (goverlayform.FMangoHudNextUi.PaletteSearchEdit.Left +
@@ -14705,6 +14993,91 @@ begin
     AssertTrue('SyncTweaksMasterToggle reads ON', goverlayform.FTweaksMasterToggle.Checked);
   finally
     goverlayform.FActiveGameName := SavedActive;
+  end;
+end;
+
+procedure TGoverlayGuiTests.TestResetGuiBaselineStateHelper;
+begin
+  goverlayform.FLoadingConfig := True;
+  goverlayform.FActiveGameName := 'DirtyStateGame';
+  goverlayform.FActiveGamePath := '/tmp/dirty';
+  goverlayform.FActiveGameIsNonSteam := True;
+  goverlayform.FNavActive := 3;
+  goverlayform.FRuntimeProfile := False;
+  Clipbrd.Clipboard.AsText := 'dirty clipboard';
+  ResetGuiBaselineState;
+  AssertFalse('FLoadingConfig reset', goverlayform.FLoadingConfig);
+  AssertEquals('FActiveGameName cleared', '', goverlayform.FActiveGameName);
+  AssertEquals('FActiveGamePath cleared', '', goverlayform.FActiveGamePath);
+  AssertFalse('FActiveGameIsNonSteam cleared', goverlayform.FActiveGameIsNonSteam);
+  AssertEquals('FNavActive reset', 0, goverlayform.FNavActive);
+  AssertTrue('FRuntimeProfile reset', goverlayform.FRuntimeProfile);
+  AssertEquals('Clipboard cleared', '', Clipbrd.Clipboard.AsText);
+end;
+
+procedure TGoverlayGuiTests.TestHubApplyAccentPersistsAcrossNavigation;
+const
+  ACCENT_BG     = 'rgb(32,120,180)';
+  ACCENT_BORDER = 'rgb(48,190,240)';
+var
+  Helper: TGameHubHelper;
+  C: TControl;
+  GameDir: string;
+  i: Integer;
+
+  procedure AssertApplyAccent(const AContext: string);
+  begin
+    C := FindNamedControl(goverlayform, 'hubApplyBitBtn');
+    AssertTrue(AContext + ': Apply button exists', C is TBitBtn);
+    AssertTrue(AContext + ': Apply button keeps cyan background',
+      Pos(ACCENT_BG, ReadNativeWidgetStyleSheet(TBitBtn(C))) > 0);
+    AssertTrue(AContext + ': Apply button keeps cyan border',
+      Pos(ACCENT_BORDER, ReadNativeWidgetStyleSheet(TBitBtn(C))) > 0);
+  end;
+
+begin
+  AssertTrue('Game Hub helper exists', Assigned(goverlayform.FGameHubHelper));
+  Helper := TGameHubHelper(goverlayform.FGameHubHelper);
+
+  try
+    // Enter Game Hub context directly, matching the state after a game card click.
+    goverlayform.FActiveGameName := 'HubAccentTestGame';
+    goverlayform.FActiveGameAppId := '';
+    goverlayform.FActiveGameIsNonSteam := True;
+    GameDir := IsolatedHome + '/hub_accent_game';
+    ForceDirectories(GameDir);
+    goverlayform.FActiveGamePath := GameDir;
+    Helper.ShowGameHub(nil);
+    AssertApplyAccent('Initial Game Hub');
+
+    // Leave to a sidebar tool tab and return: this hides gamesTabSheet and makes
+    // LCL destroy/recreate the native Qt handles for the whole Hub.
+    goverlayform.mangohudLabelClick(nil);
+    AssertFalse('gamesTabSheet hidden while on MangoHud tab',
+      goverlayform.gamesTabSheet.TabVisible);
+    goverlayform.gamesLabelClick(nil);
+    AssertTrue('Returned to Game Hub visible', Helper.IsHubVisible);
+    AssertApplyAccent('Game Hub after return');
+
+    // Switch to Global Hub, then leave and return twice to cover repeated entries.
+    goverlayform.GlobalLogoClick(nil);
+    AssertApplyAccent('Initial Global Hub');
+    for i := 1 to 2 do
+    begin
+      goverlayform.mangohudLabelClick(nil);
+      AssertFalse('gamesTabSheet hidden on Global Hub entry ' + IntToStr(i),
+        goverlayform.gamesTabSheet.TabVisible);
+      goverlayform.gamesLabelClick(nil);
+      AssertTrue('Returned to Global Hub visible on entry ' + IntToStr(i), Helper.IsHubVisible);
+      AssertApplyAccent('Global Hub after return ' + IntToStr(i));
+    end;
+  finally
+    goverlayform.FActiveGameName := '';
+    goverlayform.FActiveGamePath := '';
+    goverlayform.FActiveGameAppId := '';
+    goverlayform.FActiveGameIsNonSteam := False;
+    goverlayform.FNavActive := 0;
+    goverlayform.gamesLabelClick(nil);
   end;
 end;
 

@@ -91,6 +91,7 @@ type
     FLsLastMethod: TInterpolationMethod;
     FLsLogoMetrics: array[0..2] of TOpticalLogoMetric;
     FSyncingMethodToggle: Boolean;
+    FInSetInterpolationMethod: Integer;
     FLsNoneRadio: TRadioButton;
     FLsLsfgRadio: TRadioButton;
     FLsMakoRadio: TRadioButton;
@@ -387,6 +388,7 @@ type
     procedure LoadLosslessConfig;
     procedure SaveLosslessConfig;
     procedure SetInterpolationMethod(AMethod: TInterpolationMethod);
+    procedure SyncToolEnabledForMethod;
     function GetInterpolationMethod: TInterpolationMethod;
     function GetActiveEnvVars: string;
     function BuildEnvLine: string;
@@ -1464,6 +1466,15 @@ begin
   end;
 end;
 
+procedure TLosslessScalingTabHelper.SyncToolEnabledForMethod;
+begin
+  if FInSetInterpolationMethod > 0 then Exit;
+  if not (Assigned(FForm) and (FForm is Tgoverlayform)) then Exit;
+  if Tgoverlayform(FForm).FLoadingConfig then Exit;
+  Tgoverlayform(FForm).FNavToolEnabled[2] := (FInterpolationMethod <> imNone);
+  Tgoverlayform(FForm).ApplyToolEnabledState(2, Tgoverlayform(FForm).FNavToolEnabled[2]);
+end;
+
 procedure TLosslessScalingTabHelper.MethodNoneClick(Sender: TObject);
 var
   PrevMethod: TInterpolationMethod;
@@ -1471,6 +1482,7 @@ begin
   PrevMethod := FInterpolationMethod;
   SetInterpolationMethod(imNone);
   ControlStateChange(Sender);
+  SyncToolEnabledForMethod;
   if (PrevMethod <> imNone) and Assigned(FForm) and (FForm is Tgoverlayform) and
      (not Tgoverlayform(FForm).FLoadingConfig) then
     Tgoverlayform(FForm).AnimateTabMethodChange(Tgoverlayform(FForm).losslessScalingTabSheet, FLsMethodCard);
@@ -1482,6 +1494,7 @@ var
 begin
   PrevMethod := FInterpolationMethod;
   SetInterpolationMethod(imLsfg);
+  SyncToolEnabledForMethod;
   if Assigned(FLsMultiplierTrackBar) and (FLsMultiplierTrackBar.Position <= 1) then
   begin
     FLsMultiplierTrackBar.Position := 2;
@@ -1507,6 +1520,7 @@ begin
   PrevMethod := FInterpolationMethod;
   SetInterpolationMethod(imMako);
   ControlStateChange(Sender);
+  SyncToolEnabledForMethod;
   if (PrevMethod <> imMako) and Assigned(FForm) and (FForm is Tgoverlayform) and
      (not Tgoverlayform(FForm).FLoadingConfig) then
     Tgoverlayform(FForm).AnimateTabMethodChange(Tgoverlayform(FForm).losslessScalingTabSheet, FLsMethodCard);
@@ -1556,6 +1570,7 @@ begin
 
   SetInterpolationMethod(imAfmf);
   ControlStateChange(Sender);
+  SyncToolEnabledForMethod;
   if GetEnvironmentVariable('GOVERLAY_TEST') = '1' then
     SaveLosslessConfig;
   if (PrevMethod <> imAfmf) and Assigned(FForm) and (FForm is Tgoverlayform) and
@@ -1711,10 +1726,15 @@ begin
     if (AMethod = imLsfg) and (not IsLoading) then
       Tgoverlayform(FForm).WarnIfVkSumiLsfgConflict;
   end;
-  if Assigned(FLsNoneRadio) then FLsNoneRadio.Checked := (AMethod = imNone);
-  if Assigned(FLsLsfgRadio) then FLsLsfgRadio.Checked := (AMethod = imLsfg);
-  if Assigned(FLsMakoRadio) then FLsMakoRadio.Checked := (AMethod = imMako);
-  if Assigned(FLsAfmfRadio) then FLsAfmfRadio.Checked := (AMethod = imAfmf);
+  Inc(FInSetInterpolationMethod);
+  try
+    if Assigned(FLsNoneRadio) then FLsNoneRadio.Checked := (AMethod = imNone);
+    if Assigned(FLsLsfgRadio) then FLsLsfgRadio.Checked := (AMethod = imLsfg);
+    if Assigned(FLsMakoRadio) then FLsMakoRadio.Checked := (AMethod = imMako);
+    if Assigned(FLsAfmfRadio) then FLsAfmfRadio.Checked := (AMethod = imAfmf);
+  finally
+    Dec(FInSetInterpolationMethod);
+  end;
 
   if Assigned(FLsDllPathEdit) then
   begin
@@ -5371,7 +5391,7 @@ var
   IsDark: Boolean;
   Details: string;
 begin
-  if not Assigned(FLsDllPathEdit) or not FLsDllPathEdit.HandleAllocated then Exit;
+  if not Assigned(FLsDllPathEdit) then Exit;
   P := Trim(FLsDllPathEdit.Text);
   IsValid := (P <> '') and FileExists(P);
   IsDark := (CurrentTheme = tmDark);
@@ -5409,14 +5429,17 @@ begin
       FLsDllStatusLabel.Visible := False;
     end;
   end;
-  if (FLastDllValid <> Ord(IsValid)) or (FLastDllTheme <> CurrentTheme) then
+  if FLsDllPathEdit.HandleAllocated then
   begin
-    QWidget_setStyleSheet(TQtWidget(FLsDllPathEdit.Handle).Widget, @SS);
-    FLastDllValid := Ord(IsValid);
-    FLastDllTheme := CurrentTheme;
+    if (FLastDllValid <> Ord(IsValid)) or (FLastDllTheme <> CurrentTheme) then
+    begin
+      QWidget_setStyleSheet(TQtWidget(FLsDllPathEdit.Handle).Widget, @SS);
+      FLastDllValid := Ord(IsValid);
+      FLastDllTheme := CurrentTheme;
+    end;
+    FLsDllPathEdit.SelStart := 0;
+    FLsDllPathEdit.SelLength := 0;
   end;
-  FLsDllPathEdit.SelStart := 0;
-  FLsDllPathEdit.SelLength := 0;
   UpdateStatusCard;
 end;
 
@@ -7765,7 +7788,10 @@ var
 begin
   ToolEnabled := (FInterpolationMethod <> imNone);
   if Assigned(FForm) and (FForm is Tgoverlayform) then
+  begin
     Tgoverlayform(FForm).EnsureActiveGameProfilePromoted;
+    ToolEnabled := ToolEnabled and Tgoverlayform(FForm).FNavToolEnabled[2];
+  end;
   UpdateControlsEnabled;
   CfgPath := GetConfigFile;
   CfgDir := ExtractFilePath(CfgPath);

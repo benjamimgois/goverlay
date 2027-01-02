@@ -1293,7 +1293,7 @@ begin
   FPaletteSearchEdit.Height := 30;
   FPaletteSearchEdit.BorderStyle := bsSingle;
   FPaletteSearchEdit.SetBounds(34, 9,
-    Max(60, FPaletteSearchRow.ClientWidth - 34 - 140), 30);
+    Max(60, FPaletteSearchRow.ClientWidth - 152), 30);
   FPaletteSearchEdit.TextHint := 'Search chips…';
   FPaletteSearchEdit.OnChange := @PaletteSearchChange;
   FPaletteSearchEdit.OnKeyDown := @PaletteSearchKeyDown;
@@ -2462,7 +2462,7 @@ begin
   begin
     if Assigned(FPaletteSearchEdit) then
       FPaletteSearchEdit.SetBounds(34, 9,
-        Max(50, FPaletteSearchRow.ClientWidth - 34 - 140), 30);
+        Max(50, FPaletteSearchRow.ClientWidth - 152), 30);
     if Assigned(FPaletteCountLbl) then
       FPaletteCountLbl.SetBounds(FPaletteSearchRow.ClientWidth - 110, 16, 40, 16);
     if Assigned(FPaletteClearLbl) then

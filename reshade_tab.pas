@@ -1567,6 +1567,11 @@ begin
     if Assigned(FForm) and (FForm is Tgoverlayform) and not Tgoverlayform(FForm).FLoadingConfig then
       Tgoverlayform(FForm).StartAutoSaveTimer;
   end;
+
+  // Re-apply missing-dependency state after SaveConfig: saving reloads tool toggle
+  // states, which can re-enable the Save button even though the selected method is
+  // missing its runtime.
+  UpdateVkBasaltBanner(MainForm.IsVkBasaltInstalled);
 end;
 
 procedure TReshadeTabHelper.UpdateVkBasaltBanner(AVkInstalled: Boolean);

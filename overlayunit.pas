@@ -3296,7 +3296,7 @@ var
   IsOn: Boolean;
 begin
   IsOn := False;
-  CfgPath := GetGameConfigDir(FActiveGameName) + 'bgmod.conf';
+  CfgPath := GetEffectiveConfigDir + 'bgmod.conf';
   if FileExists(CfgPath) then
   begin
     Ini := TIniFile.Create(CfgPath);
@@ -3373,7 +3373,7 @@ var
   IsOn, CanEnable: Boolean;
 begin
   IsOn := False;
-  CfgPath := GetGameConfigDir(FActiveGameName) + 'bgmod.conf';
+  CfgPath := GetEffectiveConfigDir + 'bgmod.conf';
   if FileExists(CfgPath) then
   begin
     Ini := TIniFile.Create(CfgPath);
@@ -3392,6 +3392,7 @@ begin
   end;
   if Assigned(FVsEnabledCB) then
     FVsEnabledCB.Checked := IsOn;
+  FNavToolEnabled[1] := GetGameToolEnabled(GetEffectiveGameName, 1);
   CanEnable := IsOn and TConfigManager.IsModuleEnabled(MODULE_VKSUMI) and IsVkSumiInstalled;
   SetChildrenEnabled(FVsCards[1], CanEnable, FVsMasterToggle, FVsLuminanceTitleLbl);
   SetChildrenEnabled(FVsCards[2], CanEnable);
@@ -3420,6 +3421,7 @@ begin
   end;
   if Assigned(FVsEnabledCB) then
     FVsEnabledCB.Checked := IsOn;
+  FNavToolEnabled[1] := GetGameToolEnabled(GetEffectiveGameName, 1);
   CanEnable := IsOn and TConfigManager.IsModuleEnabled(MODULE_VKSUMI) and IsVkSumiInstalled;
   SetChildrenEnabled(FVsCards[1], CanEnable, FVsMasterToggle, FVsLuminanceTitleLbl);
   SetChildrenEnabled(FVsCards[2], CanEnable);
@@ -3435,7 +3437,7 @@ var
   IsOn: Boolean;
 begin
   IsOn := False;
-  CfgPath := GetGameConfigDir(FActiveGameName) + 'bgmod.conf';
+  CfgPath := GetEffectiveConfigDir + 'bgmod.conf';
   if FileExists(CfgPath) then
   begin
     Ini := TIniFile.Create(CfgPath);
@@ -11995,7 +11997,11 @@ begin
   if FLoadingConfig then Exit;
   if (Sender <> nil) and Assigned(FTabAnimator) and FTabAnimator.Active then Exit;
   if (Sender <> nil) and (FActiveGameName = FLastOptiScalerGame) and
-     (GetTickCount64 - FLastOptiScalerShowTick < 250) then Exit;
+     (GetTickCount64 - FLastOptiScalerShowTick < 250) then
+  begin
+    if Assigned(FFADock) then FFADock.UpdateForTab(False, True, False);
+    Exit;
+  end;
   FLastOptiScalerShowTick := GetTickCount64;
   FLastOptiScalerGame := FActiveGameName;
 
@@ -12041,7 +12047,11 @@ begin
     Exit;
 
   if FLoadingConfig then Exit;
-  if (FActiveGameName = FLastLosslessGame) and (GetTickCount64 - FLastLosslessShowTick < 50) then Exit;
+  if (FActiveGameName = FLastLosslessGame) and (GetTickCount64 - FLastLosslessShowTick < 50) then
+  begin
+    if Assigned(FFADock) then FFADock.UpdateForTab(True, True, False);
+    Exit;
+  end;
   FLastLosslessShowTick := GetTickCount64;
   FLastLosslessGame := FActiveGameName;
 
