@@ -145,6 +145,7 @@ type
     procedure TestUninstallRegistryCoversAllModules;
     procedure TestCollectModifiedGameTargetsAllSources;
     procedure TestConditionalBackupPreservationAndDesktopIntact;
+    procedure TestClearConfigPreservesSteamShortcutAssets;
     procedure TestResolveGOverlayCleanupPathsIncludesXdgAndCache;
   end;
 
@@ -315,6 +316,8 @@ type
   published
     procedure TestModuleConfigReadWrite;
     procedure TestModuleMigrationExistingAndFresh;
+    procedure TestSidebarCollapsedFirstRunDefaults;
+    procedure TestSidebarCollapsedPersistedUserChoice;
     procedure TestScopedHasMissingMandatoryLibraries;
     procedure TestUninstallUserModulesAndLayers;
     procedure TestCleanProfileDefaultsUpscalerToNone;
@@ -3582,6 +3585,57 @@ begin
   AssertTrue('GOverlay desktop shortcut remains intact', FileExists(GOverlayDesktop));
   AssertFalse('lsfg-vk-ui.desktop removed', FileExists(LsfgDesktop));
   AssertFalse('~/.cache/vkPost removed', DirectoryExists(IsolatedHome + '/.cache/vkPost'));
+end;
+
+procedure TClearConfigTests.TestClearConfigPreservesSteamShortcutAssets;
+var
+  DataDir, WrapperPath, IconPath, ConfPath, NestedPath: string;
+  Preserved: TStringList;
+
+  procedure Touch(const APath: string);
+  var
+    F: TextFile;
+  begin
+    ForceDirectories(ExtractFilePath(APath));
+    AssignFile(F, APath);
+    Rewrite(F);
+    WriteLn(F, 'x');
+    CloseFile(F);
+  end;
+
+begin
+  DataDir := IncludeTrailingPathDelimiter(IsolatedHome) + '.local/share/goverlay';
+  WrapperPath := DataDir + '/goverlay-steam-launch.sh';
+  IconPath := DataDir + '/goverlay.png';
+  ConfPath := DataDir + '/goverlay.conf';
+  NestedPath := DataDir + '/bgmod/bgmod';
+  Touch(WrapperPath);
+  Touch(IconPath);
+  Touch(ConfPath);
+  Touch(NestedPath);
+
+  Preserved := TStringList.Create;
+  try
+    PreserveSteamShortcutAssets(Preserved);
+    AssertTrue('Steam launch wrapper collected for preservation',
+      Preserved.IndexOf(WrapperPath) >= 0);
+    AssertTrue('Steam shortcut icon collected for preservation',
+      Preserved.IndexOf(IconPath) >= 0);
+
+    AssertTrue('Cleanup succeeds with preserved Steam assets',
+      CleanDirectoryWithPreservedBackups(DataDir, Preserved));
+    AssertTrue('Steam launch wrapper survives Clear Configuration',
+      FileExists(WrapperPath));
+    AssertTrue('Steam shortcut icon survives Clear Configuration',
+      FileExists(IconPath));
+    AssertFalse('goverlay.conf removed', FileExists(ConfPath));
+    AssertFalse('bgmod payload removed', FileExists(NestedPath));
+  finally
+    if FileExists(WrapperPath) then DeleteFile(WrapperPath);
+    if FileExists(IconPath) then DeleteFile(IconPath);
+    if DirectoryExists(DataDir) then DeleteDirectory(DataDir, False);
+    Preserved.Free;
+  end;
 end;
 
 procedure TClearConfigTests.TestResolveGOverlayCleanupPathsIncludesXdgAndCache;
@@ -10633,6 +10687,71 @@ begin
   finally
     Ini.Free;
     if FileExists(TempIniPath) then DeleteFile(TempIniPath);
+  end;
+end;
+
+procedure TGoverlayLogicTests.TestSidebarCollapsedFirstRunDefaults;
+var
+  StateFile: string;
+  CubeAutoLaunch: Boolean;
+begin
+  StateFile := IncludeTrailingPathDelimiter(GetTempDir(False)) +
+    'goverlay_ui_state_missing_' + IntToStr(GetTickCount64) + '.txt';
+  if FileExists(StateFile) then DeleteFile(StateFile);
+
+  AssertTrue('Handheld first run starts with sidebar collapsed',
+    TConfigManager.LoadSidebarCollapsedState(StateFile, True, CubeAutoLaunch));
+  AssertFalse('Cube auto launch defaults off on first run', CubeAutoLaunch);
+
+  AssertFalse('Desktop first run keeps sidebar expanded',
+    TConfigManager.LoadSidebarCollapsedState(StateFile, False, CubeAutoLaunch));
+  AssertFalse('Cube auto launch stays off on desktop first run', CubeAutoLaunch);
+end;
+
+procedure TGoverlayLogicTests.TestSidebarCollapsedPersistedUserChoice;
+var
+  StateFile: string;
+  CubeAutoLaunch: Boolean;
+  SL: TStringList;
+begin
+  StateFile := IncludeTrailingPathDelimiter(GetTempDir(False)) +
+    'goverlay_ui_state_pref_' + IntToStr(GetTickCount64) + '.txt';
+  if FileExists(StateFile) then DeleteFile(StateFile);
+  SL := TStringList.Create;
+  try
+    // A handheld user who expands the sidebar must keep it expanded.
+    SL.Clear;
+    SL.Add('0');
+    SL.Add('0');
+    SL.SaveToFile(StateFile);
+    AssertFalse('Saved expanded choice overrides handheld collapsed default',
+      TConfigManager.LoadSidebarCollapsedState(StateFile, True, CubeAutoLaunch));
+    AssertFalse('Saved cube auto launch false is preserved', CubeAutoLaunch);
+
+    // A desktop user who collapses the sidebar must keep it collapsed.
+    SL.Clear;
+    SL.Add('1');
+    SL.Add('1');
+    SL.SaveToFile(StateFile);
+    AssertTrue('Saved collapsed choice overrides desktop expanded default',
+      TConfigManager.LoadSidebarCollapsedState(StateFile, False, CubeAutoLaunch));
+    AssertTrue('Saved cube auto launch true is preserved', CubeAutoLaunch);
+
+  finally
+    SL.Free;
+    if FileExists(StateFile) then DeleteFile(StateFile);
+  end;
+
+  // Save helper round-trips an explicit user choice through the real path.
+  StateFile := TConfigManager.GetUIStateFilePath;
+  if FileExists(StateFile) then DeleteFile(StateFile);
+  try
+    TConfigManager.SaveSidebarState(False, True);
+    AssertFalse('Saved expanded sidebar choice persists',
+      TConfigManager.LoadSidebarCollapsedState(StateFile, True, CubeAutoLaunch));
+    AssertTrue('Saved cube auto launch preference persists', CubeAutoLaunch);
+  finally
+    if FileExists(StateFile) then DeleteFile(StateFile);
   end;
 end;
 

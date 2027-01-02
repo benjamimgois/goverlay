@@ -152,6 +152,23 @@ type
      /// <returns>Full path to goverlay.conf</returns>
      class function GetConfigFilePath: string;
 
+     /// <summary>
+     /// Gets GOverlay's lightweight UI state file path (sidebar collapse + cube auto launch)
+     /// </summary>
+     class function GetUIStateFilePath: string;
+
+     /// <summary>
+     /// Resolves the persisted sidebar collapsed state, falling back to AHandheldDefault
+     /// on first run (no state file or invalid first line).
+     /// </summary>
+     class function LoadSidebarCollapsedState(const AStateFilePath: string;
+       AHandheldDefault: Boolean; out ACubeAutoLaunch: Boolean): Boolean;
+
+     /// <summary>
+     /// Persists the user's sidebar collapsed state and cube auto-launch preference.
+     /// </summary>
+     class procedure SaveSidebarState(ACollapsed, ACubeAutoLaunch: Boolean);
+
      // ============================================================================
      // MODULE CONFIGURATION
      // ============================================================================
@@ -498,6 +515,70 @@ end;
 class function TConfigManager.GetConfigFilePath: string;
 begin
   Result := IncludeTrailingPathDelimiter(GetGoverlayFolder) + 'goverlay.conf';
+end;
+
+class function TConfigManager.GetUIStateFilePath: string;
+begin
+  Result := IncludeTrailingPathDelimiter(GetGoverlayFolder) + 'ui_state';
+end;
+
+class function TConfigManager.LoadSidebarCollapsedState(const AStateFilePath: string;
+  AHandheldDefault: Boolean; out ACubeAutoLaunch: Boolean): Boolean;
+var
+  SL: TStringList;
+  StateLine: string;
+begin
+  Result := AHandheldDefault;
+  ACubeAutoLaunch := False;
+  if (AStateFilePath = '') or (not FileExists(AStateFilePath)) then
+    Exit;
+  SL := TStringList.Create;
+  try
+    try
+      SL.LoadFromFile(AStateFilePath);
+      if SL.Count > 0 then
+      begin
+        StateLine := Trim(SL[0]);
+        if StateLine = '1' then
+          Result := True
+        else if StateLine = '0' then
+          Result := False;
+      end;
+      if (SL.Count > 1) and (Trim(SL[1]) = '1') then
+        ACubeAutoLaunch := True;
+    except
+      Result := AHandheldDefault;
+      ACubeAutoLaunch := False;
+    end;
+  finally
+    SL.Free;
+  end;
+end;
+
+class procedure TConfigManager.SaveSidebarState(ACollapsed, ACubeAutoLaunch: Boolean);
+var
+  UIStateFile: string;
+  SL: TStringList;
+begin
+  try
+    EnsureDirectoryExists(GetGoverlayFolder);
+    UIStateFile := GetUIStateFilePath;
+    SL := TStringList.Create;
+    try
+      if ACollapsed then
+        SL.Add('1')
+      else
+        SL.Add('0');
+      if ACubeAutoLaunch then
+        SL.Add('1')
+      else
+        SL.Add('0');
+      SL.SaveToFile(UIStateFile);
+    finally
+      SL.Free;
+    end;
+  except
+  end;
 end;
 
 // ============================================================================

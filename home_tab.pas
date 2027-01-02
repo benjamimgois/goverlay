@@ -1474,6 +1474,10 @@ begin
     ReportProgress(8, 'Cleaning external tool configurations...');
     CleanManagedExternalConfigs;
 
+    // Keep persistent Steam shortcut wrapper/icon intact so the existing
+    // non-Steam Goverlay shortcut keeps launching after Clear Configuration.
+    PreserveSteamShortcutAssets(PreservedBackups);
+
     ResolveGOverlayCleanupPaths(CleanupDirs);
     for i := 0 to CleanupDirs.Count - 1 do
     begin

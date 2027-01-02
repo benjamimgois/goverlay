@@ -210,6 +210,8 @@ type
        fLastMousePosition:TpvVector2;
        fAutoRotation:boolean;
        fDraggingCube:boolean;
+       fCloseButtonHovered:Boolean;
+       fCloseButtonPressed:Boolean;
        fVulkanRenderPass:TpvVulkanRenderPass;
        fVulkanVertexBuffer:TpvVulkanBuffer;
        fVulkanIndexBuffer:TpvVulkanBuffer;
@@ -316,6 +318,9 @@ type
        procedure DrawPillBadge(const aX, aY: TpvFloat; const aText: String; const aR, aG, aB: TpvFloat; const aScale: TpvFloat = 0.7);
        procedure GetScoreTier(const aScore: Integer; out aTierName: String; out aR, aG, aB: TpvFloat);
        procedure DrawCyberButton(const aX, aY, aW, aH: TpvFloat; const aText: String; const aHovered: Boolean; const aRole: Integer; const aTextScale: TpvFloat = 1.12);
+       procedure GetCloseButtonRect(out aX, aY, aW, aH: TpvFloat);
+       function IsCloseButtonHovered(const aPos: TpvVector2): Boolean;
+       procedure DrawCloseButton;
        procedure DrawCarouselNavBar(const aX, aY, aW, aH: TpvFloat);
        procedure DrawSideNavArrows;
        function IsCarouselDotHovered(const aPos: TpvVector2; out aDotIdx: Integer): Boolean;
@@ -1305,6 +1310,8 @@ begin
  fDraggingCube:=false;
  fLastMousePosition:=TpvVector2.Create(0.0,0.0);
  fAutoRotation:=true;
+ fCloseButtonHovered:=false;
+ fCloseButtonPressed:=false;
  FillChar(fState,SizeOf(TScreenExampleCubeState),#0);
  FillChar(fStates,SizeOf(TScreenExampleCubeStates),#0);
  fReady:=false;
@@ -2031,7 +2038,14 @@ begin
    if aPointerEvent.Button=TpvApplicationInputPointerButton.Left then begin
     fMouseLeftButtonDown:=true;
     fLastMousePosition:=ScaledPos;
-     if (fBenchmarkPhase = bpIdleMenu) and (IsStartButtonHovered(ScaledPos) or IsViewResultsButtonHovered(ScaledPos)) then begin
+    fCloseButtonPressed:=false;
+     if IsCloseButtonHovered(ScaledPos) then begin
+      fCloseButtonHovered:=true;
+      fCloseButtonPressed:=true;
+      fAutoRotation:=false;
+      fDraggingCube:=false;
+      result:=true;
+     end else if (fBenchmarkPhase = bpIdleMenu) and (IsStartButtonHovered(ScaledPos) or IsViewResultsButtonHovered(ScaledPos)) then begin
       fAutoRotation:=false;
       fDraggingCube:=false;
       result:=true;
@@ -2081,7 +2095,15 @@ begin
    if aPointerEvent.Button=TpvApplicationInputPointerButton.Left then begin
     fMouseLeftButtonDown:=false;
     fAutoRotation:=true;
-    if (fBenchmarkPhase = bpResults) and IsSideArrowHovered(ScaledPos, idx) then begin
+    if fCloseButtonPressed then begin
+     fCloseButtonPressed:=false;
+     result:=true;
+     if IsCloseButtonHovered(ScaledPos) then begin
+      fCloseButtonHovered:=false;
+      pvApplication.Terminate;
+      Exit;
+     end;
+    end else if (fBenchmarkPhase = bpResults) and IsSideArrowHovered(ScaledPos, idx) then begin
      fDraggingCube:=false;
      if idx = 0 then
        PreviousSlide
@@ -2184,6 +2206,7 @@ begin
    end;
   end;
   TpvApplicationInputPointerEventType.Motion:begin
+   fCloseButtonHovered:=IsCloseButtonHovered(ScaledPos);
    Delta:=ScaledPos-fLastMousePosition;
    if fMouseLeftButtonDown and fDraggingCube then begin
     fState.AnglePhases[1]:=fState.AnglePhases[1]+(Delta.x*0.005);
@@ -2416,6 +2439,9 @@ const f0=2.5/(2.0*pi);  // 2.5x rotation speed
      end;
      else DrawBenchmarkOverlay;
     end;
+    // Always-on close control for Game Mode / handheld sessions where the
+    // compositor does not provide a window titlebar close button.
+    DrawCloseButton;
  end;
 
 procedure TPasCubeScreen.Draw(const aSwapChainImageIndex:TpvInt32;var aWaitSemaphore:TpvVulkanSemaphore;const aWaitFence:TpvVulkanFence=nil);
@@ -3792,6 +3818,35 @@ begin
   app.TextOverlay.AddText(textX, textY, aTextScale, toaCenter, aText,
                           0.0, 0.0, 0.0, 0.0,
                           textR, textG, textB, textA);
+end;
+
+procedure TPasCubeScreen.GetCloseButtonRect(out aX, aY, aW, aH: TpvFloat);
+begin
+  // Top-left corner overlaps no slide content (results cards/titles start at
+  // x=96 and x=126 respectively) and stays visible across all phases.
+  aX := 10.0;
+  aY := 12.0;
+  aW := 112.0;
+  aH := 54.0;
+end;
+
+function TPasCubeScreen.IsCloseButtonHovered(const aPos: TpvVector2): Boolean;
+var
+  aX, aY, aW, aH: TpvFloat;
+begin
+  GetCloseButtonRect(aX, aY, aW, aH);
+  Result := (aPos.x >= aX) and (aPos.x <= aX + aW) and
+            (aPos.y >= aY) and (aPos.y <= aY + aH);
+end;
+
+procedure TPasCubeScreen.DrawCloseButton;
+var
+  aX, aY, aW, aH: TpvFloat;
+begin
+  if not fReady then Exit;
+  GetCloseButtonRect(aX, aY, aW, aH);
+  DrawCyberButton(aX, aY, aW, aH, 'CLOSE',
+    fCloseButtonHovered or fCloseButtonPressed, 2, 0.95);
 end;
 
 procedure TPasCubeScreen.DrawMenuOverlay;

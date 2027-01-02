@@ -112,8 +112,6 @@ var
   IconLbl: TLabel;
   CaptionLbl: TLabel;
   TopY: Integer;
-  UIStateFile: string;
-  SL: TStringList;
 begin
   // Hide legacy label widgets
   FForm.mangohudLabel.Visible   := False;
@@ -158,21 +156,14 @@ begin
   FForm.FNavCollapsed    := False;
   FForm.FCubeAutoLaunch  := False;  // disabled by default
 
-  // Restore sidebar collapsed state from previous session
-  UIStateFile := IncludeTrailingPathDelimiter(TConfigManager.GetGoverlayFolder) + 'ui_state';
-  if FileExists(UIStateFile) then
-  begin
-    SL := TStringList.Create;
-    try
-      SL.LoadFromFile(UIStateFile);
-      if (SL.Count > 0) and (SL[0] = '1') then
-        FForm.FNavCollapsed := True;
-      if (SL.Count > 1) and (SL[1] = '1') then
-        FForm.FCubeAutoLaunch := True;
-    finally
-      SL.Free;
-    end;
-  end;
+  // Restore sidebar collapsed state from previous session. On first run,
+  // handhelds/Steam Deck start with the sidebar collapsed to maximize content
+  // area while desktops keep the expanded default. Any explicit user toggle is
+  // persisted below and overrides this default on subsequent launches.
+  FForm.FNavCollapsed := TConfigManager.LoadSidebarCollapsedState(
+    TConfigManager.GetUIStateFilePath,
+    systemdetector.IsHandheldOrAPU,
+    FForm.FCubeAutoLaunch);
 
   FForm.FNavAnimCurrent := IfThen(FForm.FNavCollapsed, NAV_W_COLLAPSED, NAV_W_EXPANDED) * 10;
   FForm.FNavAnimTarget  := IfThen(FForm.FNavCollapsed, NAV_W_COLLAPSED, NAV_W_EXPANDED);
@@ -456,7 +447,7 @@ begin
   // Gamepad / controller UI navigation toggle
   FForm.FGamepadNavItem := TMenuItem.Create(FForm.settingsMenu);
   FForm.FGamepadNavItem.Caption := 'Gamepad navigation';
-  FForm.FGamepadNavItem.Hint := 'Navigate Goverlay with a gamepad (D-Pad/Stick spatial focus + Right Stick mouse fallback)';
+  FForm.FGamepadNavItem.Hint := 'Navigate Goverlay with a gamepad (D-Pad/Stick spatial focus + Right Stick scroll)';
   FForm.FGamepadNavItem.AutoCheck := True;
   FForm.FGamepadNavItem.Checked := FForm.FGamepadNavEnabled;
   FForm.FGamepadNavItem.OnClick := @FForm.GamepadNavMenuItemClick;
@@ -510,22 +501,11 @@ begin
 end;
 
 procedure TSidebarNavHelper.CubeAutoLaunchMenuItemClick(Sender: TObject);
-var
-  UIStateFile: string;
-  SL: TStringList;
 begin
   FForm.FCubeAutoLaunch := not FForm.FCubeAutoLaunch;
   FForm.FCubeAutoLaunchItem.Checked := FForm.FCubeAutoLaunch;
 
-  UIStateFile := IncludeTrailingPathDelimiter(TConfigManager.GetGoverlayFolder) + 'ui_state';
-  SL := TStringList.Create;
-  try
-    SL.Add(IfThen(FForm.FNavCollapsed, '1', '0'));
-    SL.Add(IfThen(FForm.FCubeAutoLaunch, '1', '0'));
-    SL.SaveToFile(UIStateFile);
-  finally
-    SL.Free;
-  end;
+  TConfigManager.SaveSidebarState(FForm.FNavCollapsed, FForm.FCubeAutoLaunch);
 end;
 
 procedure TSidebarNavHelper.UpdateGamesNavItemCaption;
@@ -1652,9 +1632,6 @@ begin
 end;
 
 procedure TSidebarNavHelper.NavToggleClick(Sender: TObject);
-var
-  UIStateFile: string;
-  SL: TStringList;
 begin
   FForm.FNavCollapsed  := not FForm.FNavCollapsed;
   FForm.FNavAnimTarget := IfThen(FForm.FNavCollapsed, NAV_W_COLLAPSED, NAV_W_EXPANDED);
@@ -1664,16 +1641,8 @@ begin
   FForm.FNavAnimTimer.Interval := NAV_ANIM_INTERVAL_MS;
   FForm.FNavAnimTimer.Enabled := True;
 
-  // Persist state for next session
-  UIStateFile := IncludeTrailingPathDelimiter(TConfigManager.GetGoverlayFolder) + 'ui_state';
-  SL := TStringList.Create;
-  try
-    SL.Add(IfThen(FForm.FNavCollapsed, '1', '0'));
-    SL.Add(IfThen(FForm.FCubeAutoLaunch, '1', '0'));
-    SL.SaveToFile(UIStateFile);
-  finally
-    SL.Free;
-  end;
+  // Persist the user's explicit choice for next session (including on handhelds).
+  TConfigManager.SaveSidebarState(FForm.FNavCollapsed, FForm.FCubeAutoLaunch);
 end;
 
 procedure TSidebarNavHelper.NavAnimTick(Sender: TObject);

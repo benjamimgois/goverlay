@@ -545,6 +545,7 @@ function IsDirectoryEmpty(const ADir: string): Boolean;
 function CleanDirectoryPreservingBackups(const ADir: string): Boolean;
 function CleanDirectoryWithPreservedBackups(const ADir: string; APreservedBackupDirs: TStrings): Boolean;
 procedure CleanManagedExternalConfigs;
+procedure PreserveSteamShortcutAssets(APreservedPaths: TStrings);
 procedure ResolveGOverlayCleanupPaths(ADirs: TStrings);
 
 type
@@ -1353,6 +1354,23 @@ begin
   end;
 end;
 
+function IsPathExactlyPreserved(const APath: string; APreservedPaths: TStrings): Boolean;
+var
+  i: Integer;
+  NormPath, NormPreserved: string;
+begin
+  Result := False;
+  if (APreservedPaths = nil) or (APreservedPaths.Count = 0) then Exit;
+  NormPath := NormalizeDirForCompare(APath);
+  if NormPath = '' then Exit;
+  for i := 0 to APreservedPaths.Count - 1 do
+  begin
+    NormPreserved := NormalizeDirForCompare(APreservedPaths[i]);
+    if (NormPreserved <> '') and (NormPath = NormPreserved) then
+      Exit(True);
+  end;
+end;
+
 function CleanDirectoryWithPreservedBackups(const ADir: string; APreservedBackupDirs: TStrings): Boolean;
 var
   SearchRec: TSearchRec;
@@ -1395,6 +1413,11 @@ begin
           Continue;
 
         ItemPath := IncludeTrailingPathDelimiter(ADir) + SearchRec.Name;
+
+        // Exact preserved files/directories (for example persistent Steam
+        // shortcut launch wrapper/icon) must survive cleanup untouched.
+        if IsPathExactlyPreserved(ItemPath, APreservedBackupDirs) then
+          Continue;
 
         if IsSymLinkPath(ItemPath) then
         begin
@@ -1447,6 +1470,30 @@ begin
       Result := False;
     end;
   end;
+end;
+
+procedure PreserveSteamShortcutAssets(APreservedPaths: TStrings);
+
+  procedure AddIfExists(const APath: string);
+  begin
+    if (APath <> '') and FileExists(APath) and
+       (APreservedPaths.IndexOf(APath) < 0) then
+      APreservedPaths.Add(APath);
+  end;
+
+var
+  DataDirs: array[0..1] of string;
+begin
+  if APreservedPaths = nil then Exit;
+  // Steam non-Steam shortcuts point at a persistent wrapper script and icon
+  // installed under ~/.local/share/goverlay. They are integration assets, not
+  // user configuration, and clearing configuration must not break the shortcut.
+  DataDirs[0] := IncludeTrailingPathDelimiter(GetGOverlayDataDir());
+  DataDirs[1] := IncludeTrailingPathDelimiter(GetUserDir) + '.local/share/goverlay/';
+  AddIfExists(DataDirs[0] + 'goverlay-steam-launch.sh');
+  AddIfExists(DataDirs[0] + 'goverlay.png');
+  AddIfExists(DataDirs[1] + 'goverlay-steam-launch.sh');
+  AddIfExists(DataDirs[1] + 'goverlay.png');
 end;
 
 procedure ResolveGOverlayCleanupPaths(ADirs: TStrings);
